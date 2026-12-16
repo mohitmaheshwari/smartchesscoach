@@ -3,8 +3,8 @@ theory tree) against the engine.  Never edits a lesson file.
 
     python scripts/validate_lesson_lines.py --engine /usr/local/bin/stockfish-avx2 --jobs 4
 
---write-evidence refreshes data/lesson_line_evidence.json, which the test
-reads: a line edited after its last passing engine check fails the test.
+--write-evidence refreshes data/lesson_line_evidence.json and
+data/lesson_lines_review.json, which the test reads: a line edited after its last passing engine check fails the test.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from services.lesson_line_validation import (  # noqa: E402
     EVIDENCE_PATH,
+    REVIEW_PATH,
     all_lines,
     evidence_record,
     grade_line,
@@ -76,7 +77,7 @@ def main() -> int:
         evidence["lines"][name] = record
         total_fail += len(graded["failures"])
         print(f"{'FAIL' if graded['failures'] else 'ok':4} {name}  "
-              f"failures={len(graded['failures'])} notes={len(graded['notes'])}")
+              f"failures={len(graded['failures'])} review={len(graded['review'])}")
         for f in graded["failures"]:
             print(f"     #{f.get('index')} {f.get('side', '')} {f.get('role', '')} {f.get('phase', '')} "
                   f"{f.get('move')} -> {f['problem']}: best {f.get('engine_best')} ({f.get('best')}), "
@@ -88,6 +89,15 @@ def main() -> int:
         Path(args.out).write_text(json.dumps(report, indent=1), encoding="utf-8")
     if args.write_evidence:
         EVIDENCE_PATH.write_text(json.dumps(evidence, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        review = {
+            "about": ("Lesson moves a person should read: student moves losing 51-149 cp, "
+                      "bait moves in trap lines, explained opponent deviations. "
+                      "Served; not failures. Written by scripts/validate_lesson_lines.py."),
+            "engine": engine_name,
+            "depth": args.depth,
+            "items": [item for name in names for item in report["lines"][name]["review"]],
+        }
+        REVIEW_PATH.write_text(json.dumps(review, indent=1) + "\n", encoding="utf-8")
     return 1 if total_fail else 0
 
 

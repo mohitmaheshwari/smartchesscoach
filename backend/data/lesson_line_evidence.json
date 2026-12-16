@@ -1,0 +1,1278 @@
+{
+ "depth": 18,
+ "engine": "Stockfish 17.1",
+ "lines": {
+  "theory_tree:basic_mates/queen_mate#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "1efa4b224ca8e901",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:basic_mates/queen_mate#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "121336bde3f20932",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:basic_mates/queen_mate#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "482625379ecfe07f",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:basic_mates/rook_mate#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "1a89738656486771",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:basic_mates/rook_mate#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "2dc49018cf868076",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:basic_mates/rook_mate#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "b4fd67442ca2179f",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:bishop_endgames/good_vs_bad_bishop#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "7bc02b5892616ec3",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:bishop_endgames/good_vs_bad_bishop#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "e502f2819855e769",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:bishop_endgames/good_vs_bad_bishop#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "7f24336b684cce76",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:bishop_endgames/opposite_color_bishops#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "8932e92ff62297dd",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:bishop_endgames/opposite_color_bishops#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "8d863094cf2a6f7b",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:bishop_endgames/opposite_color_bishops#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "ec7d941c9de28634",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/breakthrough#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "99466be932e47426",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/breakthrough#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "d08bb157b2dd1096",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/breakthrough#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "01b18aa822e1c810",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/key_squares#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "7728c958f97e455e",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/key_squares#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "bd9109e6117e9f2b",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/key_squares#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "88833644d184696c",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/king_centralization#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "ac357c7b790b2b28",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/king_centralization#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "a97f6466c95c8735",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/king_centralization#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "6668522bbfe12ca6",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/opposition#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "76978e187ea23b93",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/opposition#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "cc022250538ae671",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/opposition#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "c090444b425e6971",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/opposition#3": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "6bf588c2811ecefe",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/opposition#4": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "7fca191974007d1f",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/square_rule#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "acb38344e3c639f4",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/square_rule#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "fee28dbcbd5efa3e",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/square_rule#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "f182faaae5e04e8d",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:king_and_pawn/square_rule#3": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "4962c2d3fac8dd72",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:knight_endgames/knight_blockade#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "a037248c5868d50c",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:knight_endgames/knight_blockade#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "c2181739dd66ef6b",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:knight_endgames/knight_blockade#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "c7057e7f473c01b9",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:knight_endgames/knight_vs_bishop#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "9ef10056eeb1b8bf",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:knight_endgames/knight_vs_bishop#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "31495a39dac7aba5",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:knight_endgames/knight_vs_bishop#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "0da2b52f4e94b410",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/creating_passed_pawn#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "0f66054d124518dc",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/creating_passed_pawn#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "897ce5971f37abf7",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/creating_passed_pawn#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "90ce270b8041f915",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/outside_passed_pawn#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "8240d540f6f5fe4a",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/outside_passed_pawn#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "4029b4532fceae0b",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/outside_passed_pawn#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "f73b942d12a9b5e8",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/two_vs_one#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "ea9e8f2eee642113",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/two_vs_one#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "9f26983462cdd40a",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/two_vs_one#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "cff884920b034ec8",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/zugzwang#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "045a5b0668345005",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/zugzwang#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "a38a3e15dda3f667",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:practical_endgames/zugzwang#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "5c65f9a3ed7b17a7",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:queen_vs_pawn/stalemate_tricks#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "073ede4fb516f553",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:queen_vs_pawn/stalemate_tricks#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "d38c92183ada82bd",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:queen_vs_pawn/stalemate_tricks#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "779235b871bec0b6",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:queen_vs_pawn/stalemate_tricks#3": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "bb3d686192480919",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:queen_vs_pawn/stalemate_tricks#4": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "e537c7bd67e673cd",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:queen_vs_pawn/stalemate_tricks#5": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "e59b066fbe1d5157",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:queen_vs_pawn/stalemate_tricks#6": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "e1552e98eb989c7a",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:queen_vs_pawn/stop_promotion#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "0a74350a29b6a4eb",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:queen_vs_pawn/stop_promotion#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "a6ade8b5ec025251",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:queen_vs_pawn/stop_promotion#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "31cc4c4707a61f45",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:rook_endgames/active_rook#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "15f175d8d5a5f658",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:rook_endgames/active_rook#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "5936a49a166facc0",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:rook_endgames/active_rook#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "cc3a90d97bd15c59",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:rook_endgames/lucena#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "333bcaa4ed86b86b",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:rook_endgames/lucena#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "7ab4e081ea8a1e53",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:rook_endgames/lucena#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "025da009279a183d",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:rook_endgames/philidor#0": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "8539f50b7a57305d",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:rook_endgames/philidor#1": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "6550b57d06b32021",
+   "passed": true,
+   "review": 0
+  },
+  "theory_tree:rook_endgames/philidor#2": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "3dfb471ed5e42aa7",
+   "passed": true,
+   "review": 0
+  },
+  "traps:benoni-defense/Benoni Queenside-and-e5 Plan:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "224df01490463070",
+   "passed": true,
+   "review": 1
+  },
+  "traps:blackmar-diemer-gambit/halosar_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "5f85226f74ac33ff",
+   "passed": true,
+   "review": 1
+  },
+  "traps:blackmar-diemer-gambit/halosar_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "07800cc8ae37d33d",
+   "passed": true,
+   "review": 4
+  },
+  "traps:bogo-indian/monticelli_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "1f2caaf5847960de",
+   "passed": true,
+   "review": 0
+  },
+  "traps:bogo-indian/monticelli_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "4f251bfd7cc05e61",
+   "passed": true,
+   "review": 0
+  },
+  "traps:budapest-gambit/budapest_smothered_mate:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "62b596cc0ec358b8",
+   "passed": true,
+   "review": 0
+  },
+  "traps:budapest-gambit/budapest_smothered_mate:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "e4da45a6c483dd7f",
+   "passed": true,
+   "review": 1
+  },
+  "traps:budapest-gambit/kieninger_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "e8c859edce2691b4",
+   "passed": true,
+   "review": 0
+  },
+  "traps:budapest-gambit/kieninger_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "66bc5ddfb16c9bea",
+   "passed": true,
+   "review": 2
+  },
+  "traps:caro-kann/Caro-Kann Classical Pin:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "22d06e0735002e21",
+   "passed": true,
+   "review": 0
+  },
+  "traps:caro-kann/caro_kann_smothered_mate:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "f3e0442b0003c9a3",
+   "passed": true,
+   "review": 0
+  },
+  "traps:caro-kann/caro_kann_smothered_mate:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "bc705cd8a0ed8184",
+   "passed": true,
+   "review": 1
+  },
+  "traps:dutch-defense/dutch_defense_mate:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "9dc4c85ad52d42a8",
+   "passed": true,
+   "review": 1
+  },
+  "traps:dutch-defense/dutch_defense_mate:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "879799bc1ec44334",
+   "passed": true,
+   "review": 3
+  },
+  "traps:englund-gambit/englund_gambit_mate_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "b761a935c603dc3a",
+   "passed": true,
+   "review": 0
+  },
+  "traps:englund-gambit/englund_gambit_mate_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "a05c7daa378784b1",
+   "passed": true,
+   "review": 4
+  },
+  "traps:four-knights/Halloween Gambit:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "aa84420a15372ad3",
+   "passed": false,
+   "review": 1
+  },
+  "traps:french-defense/French Advance Milner-Barry Gambit:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "77b757c1b6083105",
+   "passed": true,
+   "review": 1
+  },
+  "traps:french-defense/Milner-Barry Gambit:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "5cb0f9155ef85569",
+   "passed": true,
+   "review": 0
+  },
+  "traps:french-defense/french_winawer_poisoned_pawn:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "055d1b21a6874d29",
+   "passed": true,
+   "review": 0
+  },
+  "traps:french-defense/french_winawer_poisoned_pawn:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "645df40541497fd2",
+   "passed": true,
+   "review": 0
+  },
+  "traps:grunfeld-defense/Grunfeld Exchange Central-Break Plan:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "07d4f565ffc015be",
+   "passed": false,
+   "review": 1
+  },
+  "traps:italian-game/Lolli Variation:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "5779582845700e9b",
+   "passed": false,
+   "review": 1
+  },
+  "traps:italian-game/Traxler Counterattack:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "9bf12a9b906eac23",
+   "passed": true,
+   "review": 2
+  },
+  "traps:italian-game/blackburne_shilling_gambit:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "6480b9f79e0f4c85",
+   "passed": true,
+   "review": 0
+  },
+  "traps:italian-game/blackburne_shilling_gambit:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "5799755959b74e3b",
+   "passed": true,
+   "review": 4
+  },
+  "traps:italian-game/fried_liver_defense:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "38a1ee0ee37d6cd1",
+   "passed": true,
+   "review": 0
+  },
+  "traps:italian-game/fried_liver_defense:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "d8cef1aa3bfa963f",
+   "passed": true,
+   "review": 1
+  },
+  "traps:italian-game/legals_mate:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "ca01db0f66440e72",
+   "passed": true,
+   "review": 0
+  },
+  "traps:italian-game/legals_mate:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "f315b320333b84e1",
+   "passed": true,
+   "review": 3
+  },
+  "traps:italian-game/scholars_mate:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "0b4b696d46534839",
+   "passed": true,
+   "review": 0
+  },
+  "traps:italian-game/scholars_mate:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "01b8c6ba8129f5ed",
+   "passed": true,
+   "review": 1
+  },
+  "traps:italian-game/scholars_mate_defense_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "f66615b82d3586c0",
+   "passed": true,
+   "review": 0
+  },
+  "traps:italian-game/scholars_mate_defense_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "a4f38fd4d63adaf6",
+   "passed": false,
+   "review": 3
+  },
+  "traps:kings-gambit/Kieseritzky Gambit Attack:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "9b1a6e83847f3fe2",
+   "passed": true,
+   "review": 1
+  },
+  "traps:kings-indian-defense/King's Indian Bayonet Attack Plan:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "3089a35094ef9aaf",
+   "passed": true,
+   "review": 0
+  },
+  "traps:london-system/englund_gambit_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "aa31f8f8e098d7f3",
+   "passed": true,
+   "review": 0
+  },
+  "traps:london-system/englund_gambit_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "0468acac13311f18",
+   "passed": false,
+   "review": 2
+  },
+  "traps:nimzo-indian/Nimzo-Indian Huebner Attack Plan:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "276add0548437d46",
+   "passed": false,
+   "review": 1
+  },
+  "traps:opera-game/opera_game_finale:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "10cb55ba86d78eea",
+   "passed": true,
+   "review": 0
+  },
+  "traps:opera-game/opera_game_finale:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "4d90f9d1fbf77df8",
+   "passed": true,
+   "review": 7
+  },
+  "traps:owens-defense/owens_defense_f_pawn_king_hunt:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "16d9dd5a3d769015",
+   "passed": true,
+   "review": 0
+  },
+  "traps:owens-defense/owens_defense_f_pawn_king_hunt:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "cef6a3e9399f5da3",
+   "passed": true,
+   "review": 3
+  },
+  "traps:petrov-defense/Cochrane Gambit:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "b0c5dfc3d4f18305",
+   "passed": true,
+   "review": 5
+  },
+  "traps:petrov-defense/petroff_marshall_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "19078a40770ccf48",
+   "passed": true,
+   "review": 0
+  },
+  "traps:petrov-defense/petroff_marshall_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "634986bcb36fa500",
+   "passed": true,
+   "review": 1
+  },
+  "traps:petrov-defense/petrov_fork_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "19078a40770ccf48",
+   "passed": true,
+   "review": 0
+  },
+  "traps:petrov-defense/petrov_fork_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "7c6b1ae961f56e59",
+   "passed": true,
+   "review": 1
+  },
+  "traps:petrov-defense/stafford_castling_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "440292ecfaf27b93",
+   "passed": false,
+   "review": 0
+  },
+  "traps:petrov-defense/stafford_castling_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "39b9bd78cc429025",
+   "passed": true,
+   "review": 5
+  },
+  "traps:petrov-defense/stafford_gambit_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "9b3105a8d8b7ab2c",
+   "passed": true,
+   "review": 0
+  },
+  "traps:petrov-defense/stafford_gambit_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "edced18c565c8577",
+   "passed": true,
+   "review": 3
+  },
+  "traps:philidor-defense/damiano_defense_punishment:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "6663facfa824ab2d",
+   "passed": true,
+   "review": 0
+  },
+  "traps:philidor-defense/damiano_defense_punishment:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "84adae3aa9b732a5",
+   "passed": true,
+   "review": 4
+  },
+  "traps:philidor-defense/philidor_legals_mate:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "2026ad11b7ae1930",
+   "passed": true,
+   "review": 0
+  },
+  "traps:philidor-defense/philidor_legals_mate:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "4812f86375fdf308",
+   "passed": true,
+   "review": 3
+  },
+  "traps:philidor-defense/philidors_legal_mate:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "98e2ae59ead0f1a3",
+   "passed": true,
+   "review": 0
+  },
+  "traps:philidor-defense/philidors_legal_mate:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "8d88d97690b70290",
+   "passed": true,
+   "review": 2
+  },
+  "traps:queens-gambit/Marshall Defense Center Lesson:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "75eff24b17403b35",
+   "passed": true,
+   "review": 0
+  },
+  "traps:queens-gambit/Marshall Defense Center Lesson:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "a67dafab33aeb7fe",
+   "passed": false,
+   "review": 0
+  },
+  "traps:queens-gambit/cambridge_springs_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "60f374b94790e491",
+   "passed": true,
+   "review": 0
+  },
+  "traps:queens-gambit/cambridge_springs_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "2880c73a454d0c96",
+   "passed": true,
+   "review": 2
+  },
+  "traps:queens-gambit/elephant_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "6f258804d149cd44",
+   "passed": true,
+   "review": 0
+  },
+  "traps:queens-gambit/elephant_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "1cc1301a84acb95f",
+   "passed": true,
+   "review": 1
+  },
+  "traps:queens-gambit/lasker_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "da6e0d4b339f2de2",
+   "passed": true,
+   "review": 0
+  },
+  "traps:queens-gambit/lasker_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "b3968822afe57a4f",
+   "passed": true,
+   "review": 4
+  },
+  "traps:queens-gambit/qga_greedy_b5_trap_qf3:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "030d23f42b30a337",
+   "passed": true,
+   "review": 0
+  },
+  "traps:queens-gambit/qga_greedy_b5_trap_qf3:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "2c9670b4cd868502",
+   "passed": true,
+   "review": 4
+  },
+  "traps:queens-gambit/rubinstein_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "cbb44d341b777050",
+   "passed": true,
+   "review": 0
+  },
+  "traps:queens-gambit/rubinstein_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "c3803dbcee0d5de8",
+   "passed": false,
+   "review": 1
+  },
+  "traps:queens-indian/Queen's Indian Bishop Activation Plan:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "8ad6fdf9f6a54c6f",
+   "passed": true,
+   "review": 0
+  },
+  "traps:ruy-lopez/fishing_pole_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "8c0699ab5c9473fa",
+   "passed": true,
+   "review": 0
+  },
+  "traps:ruy-lopez/fishing_pole_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "1e8a0b91fb126a41",
+   "passed": true,
+   "review": 3
+  },
+  "traps:ruy-lopez/mortimer_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "0d21d259e23b613f",
+   "passed": true,
+   "review": 0
+  },
+  "traps:ruy-lopez/mortimer_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "275d716f4e2562a3",
+   "passed": true,
+   "review": 2
+  },
+  "traps:ruy-lopez/noahs_ark_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "1d7a038437dd9450",
+   "passed": true,
+   "review": 0
+  },
+  "traps:ruy-lopez/noahs_ark_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "92cbc93f7c15939a",
+   "passed": true,
+   "review": 1
+  },
+  "traps:ruy-lopez/tarrasch_trap_open_lopez:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "d1f2a0a4c6aff89f",
+   "passed": true,
+   "review": 1
+  },
+  "traps:ruy-lopez/tarrasch_trap_open_lopez:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "5da0bb7ec27db749",
+   "passed": true,
+   "review": 1
+  },
+  "traps:scandinavian-defense/Main-Line Scandinavian Bishop-Pin Plan:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "276a4b33fe21186b",
+   "passed": false,
+   "review": 1
+  },
+  "traps:scandinavian-defense/Scandinavian Queen Danger:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "2ecfb693aca7f0a2",
+   "passed": false,
+   "review": 0
+  },
+  "traps:scotch/Mieses Variation:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "d6d43c77110f19ad",
+   "passed": true,
+   "review": 0
+  },
+  "traps:sicilian-defense/Magnus Smith Attack Plan:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "de7eaced97cde731",
+   "passed": false,
+   "review": 2
+  },
+  "traps:sicilian-defense/Wing Gambit:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "c93c2681614d30f8",
+   "passed": true,
+   "review": 1
+  },
+  "traps:sicilian-defense/siberian_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "68fc8dbefc85ab16",
+   "passed": true,
+   "review": 0
+  },
+  "traps:sicilian-defense/siberian_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "e557723b6ffd3726",
+   "passed": false,
+   "review": 2
+  },
+  "traps:slav-defense/slav_center_pawn_combination:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "b48f8834061635e8",
+   "passed": true,
+   "review": 0
+  },
+  "traps:slav-defense/slav_center_pawn_combination:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "b1a0d7c95fb723e0",
+   "passed": true,
+   "review": 0
+  },
+  "traps:tennison-gambit/tennison_gambit_trap:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "583b1d598a2024b7",
+   "passed": true,
+   "review": 0
+  },
+  "traps:tennison-gambit/tennison_gambit_trap:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 2,
+   "line_hash": "09b046e871e79ca2",
+   "passed": false,
+   "review": 2
+  },
+  "traps:vienna-game/frankenstein_dracula_variation:avoidance": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "04baa29a62dbb7c5",
+   "passed": true,
+   "review": 0
+  },
+  "traps:vienna-game/frankenstein_dracula_variation:execution": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 1,
+   "line_hash": "ca0a586dca7ef077",
+   "passed": false,
+   "review": 0
+  }
+ }
+}

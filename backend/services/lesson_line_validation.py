@@ -10,13 +10,19 @@ Two sources of authored lines (the two the app serves):
   data/coaching/endgame_theory_tree.json   the endgame lessons Play with Coach
                                         serves: one authored move per position
 
-Rules (Milestone 1, Step 3b):
+Rules (Milestone 1, Step 3b, thresholds set by the coordinator 16 Dec):
 
-  * every move is legal;
-  * every student move is within 50 cp of the engine's best, or, in an
-    endgame, keeps the result (win stays win, draw stays draw);
-  * every opponent reply is the engine's choice (within the same 50 cp, or in
-    an endgame it gives away no result), or the lesson explains that step.
+  HARD FAIL (the test fails):
+  * an illegal start position (board.is_valid()) or an illegal move;
+  * a student move that loses 150 cp or more, or allows mate, or in an
+    endgame gives away the result (win to draw, draw to loss);
+  * an opponent move off the engine's choice (more than 50 cp) that the
+    lesson neither explains nor uses as bait.
+  REVIEW (written to data/lesson_lines_review.json, printed by the test):
+  * a student move losing more than 50 and less than 150 cp;
+  * bait: in an execution line, a victim move before the trap line that the
+    trap line then wins with (line ends at +300 cp, or mate, for the student);
+  * an explained opponent deviation, so a person reads the text against the board.
 
 The engine is the judge; prose is never read for chess truth.  An
 "explained" opponent deviation is not a pass on its own: it is listed so a
@@ -42,10 +48,12 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 TRAPS_PATH = BACKEND_DIR / "data" / "traps.json"
 THEORY_TREE_PATH = BACKEND_DIR / "data" / "coaching" / "endgame_theory_tree.json"
 EVIDENCE_PATH = BACKEND_DIR / "data" / "lesson_line_evidence.json"
+REVIEW_PATH = BACKEND_DIR / "data" / "lesson_lines_review.json"
 
 START_FEN = chess.STARTING_FEN
 MAX_STUDENT_LOSS_CP = 50
 MAX_REPLY_LOSS_CP = 50
+HARD_LOSS_CP = 150   # a student move losing this much (or allowing mate) fails
 MATE_SCORE = 100_000
 WIN_CP = 300     # at or above: the engine calls it won
 DRAW_CP = 100    # at or below in size: the engine calls it level
@@ -237,15 +245,23 @@ def _describe(score: chess.engine.PovScore, color: chess.Color) -> str:
 
 def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
                limit: chess.engine.Limit) -> Dict[str, Any]:
-    """Grade every move from graded_from on.  Returns failures + notes."""
+    """Grade every move from graded_from on.
+
+    Returns {"failures": hard failures, "review": items a person reads, "line_end": ...}.
+    Hard: an illegal start or move; a student move that loses HARD_LOSS_CP or
+    more, allows mate, or (endgame) gives away the result; an opponent move
+    that is neither engine-endorsed, nor explained, nor bait.
+    Review: a student move losing 50..149 cp; bait; an explained deviation.
+    """
     failures: List[Dict[str, Any]] = []
-    notes: List[Dict[str, Any]] = []
+    review: List[Dict[str, Any]] = []
     board = chess.Board(line.start_fen)
     student = chess.WHITE if line.student_color == "white" else chess.BLACK
     illegal = legality_failures(line)
     if illegal:
-        return {"failures": illegal, "notes": []}
+        return {"failures": illegal, "review": [], "line_end": None}
 
+    deviations: List[Dict[str, Any]] = []   # opponent moves outside the engine's choice
     for index, san in enumerate(line.moves):
         move = board.parse_san(san)
         if index < line.graded_from:
@@ -263,6 +279,10 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
         best_cp = _cp(best_score, mover)
         played_cp = _cp(played_score, mover)
         loss = max(0, best_cp - played_cp)
+        played_mate = played_score.pov(mover).mate()
+        best_mate = best_score.pov(mover).mate()
+        allows_mate = played_mate is not None and played_mate < 0 and not (
+            best_mate is not None and best_mate < 0)
         row = {
             "lesson": f"{line.source}:{line.key}",
             "index": index,
@@ -280,34 +300,56 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
         if line.endgame:
             before, after = _result(best_cp), _result(played_cp)
             row["result_best"], row["result_played"] = before, after
-            if line.expected_result and index == 0 and mover == student:
-                if before != line.expected_result:
-                    failures.append({**row, "problem": "expected_result_wrong",
-                                     "detail": f"lesson says {line.expected_result}, engine says {before}"})
-            ok = loss <= MAX_STUDENT_LOSS_CP or (
-                before == after and before in _RANK)
-            if "unclear" in (before, after) and loss > MAX_STUDENT_LOSS_CP:
-                ok = False
+            if line.expected_result and index == 0 and mover == student \
+                    and before != line.expected_result:
+                failures.append({**row, "problem": "expected_result_wrong",
+                                 "detail": f"lesson says {line.expected_result}, engine says {before}"})
+            if before in _RANK and after in _RANK:
+                hard = _RANK[after] < _RANK[before]
+                soft = False
+            else:
+                hard = loss >= HARD_LOSS_CP
+                soft = MAX_STUDENT_LOSS_CP < loss < HARD_LOSS_CP
+            off_engine = hard or soft
         else:
-            ok = loss <= (MAX_STUDENT_LOSS_CP if mover == student else MAX_REPLY_LOSS_CP)
+            hard = loss >= HARD_LOSS_CP or allows_mate
+            soft = MAX_STUDENT_LOSS_CP < loss < HARD_LOSS_CP
+            off_engine = loss > MAX_REPLY_LOSS_CP
 
         if mover == student:
-            if not ok:
-                failures.append({**row, "problem": "student_move_loses"})
-        elif not ok:
+            if hard:
+                failures.append({**row, "problem": "mate_allowed" if allows_mate else "student_move_loses"})
+            elif soft:
+                review.append({**row, "problem": "student_move_inexact"})
+        elif off_engine:
             text = line.explanations.get(index)
             if text:
-                notes.append({**row, "problem": "explained_deviation", "explanation": text})
+                review.append({**row, "problem": "explained_deviation", "explanation": text})
             else:
-                failures.append({**row, "problem": "unexplained_reply"})
-        elif line.endgame and move != best_move:
-            b, p = best_score.pov(mover).mate(), played_score.pov(mover).mate()
-            if b is not None and p is not None and p > b:
-                notes.append({**row, "problem": "shorter_defence",
-                              "detail": f"mated {(-p) if p < 0 else p} vs best {(-b) if b < 0 else b}"})
+                deviations.append(row)
         board.push(move)
 
-    return {"failures": failures, "notes": notes}
+    line_end = _line_end(board, student, engine, limit)
+    for row in deviations:
+        # Bait: the trap side's opponent errs before the trap line, and the
+        # line then wins with it.  Only execution-style lines have bait.
+        if row["phase"] == "setup" and line.graded_from == 0 and line_end["cp"] >= WIN_CP:
+            review.append({**row, "problem": "bait", "line_end": line_end["text"]})
+        else:
+            failures.append({**row, "problem": "unexplained_reply", "line_end": line_end["text"]})
+    return {"failures": failures, "review": review, "line_end": line_end}
+
+
+def _line_end(board: chess.Board, student: chess.Color,
+              engine: chess.engine.SimpleEngine, limit: chess.engine.Limit) -> Dict[str, Any]:
+    if board.is_checkmate():
+        won = board.turn != student
+        return {"cp": MATE_SCORE if won else -MATE_SCORE,
+                "text": "student mates" if won else "student is mated"}
+    if board.is_game_over():
+        return {"cp": 0, "text": "game over: " + board.result()}
+    score = engine.analyse(board, limit)["score"]
+    return {"cp": _cp(score, student), "text": _describe(score, student) + " for the student"}
 
 
 def open_engine(command: List[str], threads: int = 4, hash_mb: int = 256) -> chess.engine.SimpleEngine:
@@ -321,6 +363,7 @@ def evidence_record(line: LessonLine, graded: Dict[str, Any], depth: int, engine
         "line_hash": line.line_hash(),
         "passed": not graded["failures"],
         "failures": len(graded["failures"]),
+        "review": len(graded["review"]),
         "depth": depth,
         "engine": engine_name,
     }

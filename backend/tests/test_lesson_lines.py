@@ -12,12 +12,19 @@ and the endgame theory tree):
    publication_status "quarantined" (curriculum_content_validator stops
    serving it) and needs no record.
 3. Engine, when STOCKFISH_PATH is set: re-grade every served line now.
+
+Hard failures (the test fails): an illegal start or move; a student move that
+loses 150 cp or more, allows mate, or gives away an endgame result; an
+opponent move off the engine's choice that is neither explained nor bait.
+Everything softer is written to data/lesson_lines_review.json and printed by
+test_review_items_are_shown, never hidden.
 """
 
 import json
 import os
 import shlex
 import sys
+import warnings
 from pathlib import Path
 
 import chess
@@ -29,6 +36,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from services.lesson_line_validation import (  # noqa: E402
     EVIDENCE_PATH,
+    REVIEW_PATH,
     TRAPS_PATH,
     all_lines,
     grade_line,
@@ -94,6 +102,21 @@ def test_every_served_line_has_passing_engine_evidence():
         elif not record["passed"]:
             problems.append(f"{name}: engine check failed ({record['failures']} failures)")
     assert problems == []
+
+
+def test_review_items_are_shown():
+    """Not a failure: the moves a person should read, printed every run."""
+    items = json.loads(REVIEW_PATH.read_text(encoding="utf-8"))["items"]
+    lines = [
+        f"{i['lesson']} #{i['index']} {i['role']} {i['move']}: {i['problem']} "
+        f"(loss {i['loss_cp']} cp, engine best {i['engine_best']})"
+        for i in items
+    ]
+    print(f"\n{len(lines)} lesson moves for review (data/lesson_lines_review.json):")
+    print("\n".join(lines))
+    if lines:
+        warnings.warn(f"{len(lines)} lesson moves need a person's review: see data/lesson_lines_review.json")
+    assert all(i["problem"] in {"student_move_inexact", "bait", "explained_deviation"} for i in items)
 
 
 @pytest.mark.skipif(not os.environ.get("STOCKFISH_PATH"), reason="STOCKFISH_PATH not set")

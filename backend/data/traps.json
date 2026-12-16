@@ -332,7 +332,9 @@
       "success_message": "Scholar's Mate refuted! You won material by exploiting White's greedy play.",
       "result_type": "wins_material",
       "difficulty": "beginner",
-      "practice_key": "scholars_mate_defense_trap"
+      "practice_key": "scholars_mate_defense_trap",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the lesson's own 6...Nxc2+ throws away the win; 6...Nxb3 wins the queen."
     },
     {
       "name": "Traxler Counterattack",
@@ -506,7 +508,9 @@
       "success_message": "The Siberian Trap! Black wins White's queen for just a knight.",
       "result_type": "wins_queen",
       "difficulty": "intermediate",
-      "practice_key": "siberian_trap"
+      "practice_key": "siberian_trap",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the lesson's own 6...Qa5 loses material (best 6...Nd5)."
     },
     {
       "name": "Magnus Smith Attack Plan",
@@ -560,7 +564,9 @@
       ],
       "success_message": "The e-pawn clears lines toward f7 while Black's queenside pawns remain split.",
       "result_type": "opening_plan",
-      "difficulty": "intermediate"
+      "difficulty": "intermediate",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the plan's own 10.Bxe6 loses a piece (best 10.Qxg4)."
     },
     {
       "name": "Wing Gambit",
@@ -825,7 +831,9 @@
       "difficulty": "advanced",
       "training_weakness": "tactical_oversight",
       "trap_color": "white",
-      "practice_key": "rubinstein_trap"
+      "practice_key": "rubinstein_trap",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the lesson's own 11.Nxd5 loses material (best 11.h3)."
     },
     {
       "name": "Cambridge Springs Trap",
@@ -1091,7 +1099,9 @@
       "result_type": "wins_queen",
       "difficulty": "beginner",
       "trap_color": "white",
-      "practice_key": "englund_gambit_trap"
+      "practice_key": "englund_gambit_trap",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the lesson's own 6.Bc3 turns a better position into a lost one (best 6.Nc3); Black then has ...Bb4, but the line has Black play ...Qb4."
     }
   ],
   "caro-kann": [
@@ -1332,7 +1342,9 @@
       "success_message": "The Scandinavian bishop-pin plan gives Black active pieces while White spends time chasing the bishop.",
       "result_type": "opening_plan",
       "difficulty": "intermediate",
-      "trap_color": "black"
+      "trap_color": "black",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the plan's own 9...Qb6 loses material (best 9...Qa6)."
     },
     {
       "name": "Scandinavian Queen Danger",
@@ -1368,7 +1380,9 @@
       "success_message": "White uses a discovered bishop attack to make Black move the queen while the knight reaches an active square.",
       "result_type": "opening_plan",
       "difficulty": "intermediate",
-      "trap_color": "white"
+      "trap_color": "white",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the plan's own 7.Nd5 loses material (best 7.Bc4)."
     }
   ],
   "ruy-lopez": [
@@ -2283,7 +2297,9 @@
       "result_type": "checkmate",
       "difficulty": "intermediate",
       "trap_color": "black",
-      "practice_key": "stafford_castling_trap"
+      "practice_key": "stafford_castling_trap",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the defence lesson's 8.d4 allows mate in one, and the defence starts from a position already lost for the student."
     }
   ],
   "budapest-gambit": [
@@ -2930,7 +2946,9 @@
       "success_message": "You gained space and then stopped when Black had defended. A good attacking plan includes knowing when not to sacrifice.",
       "result_type": "opening_plan",
       "difficulty": "advanced",
-      "trap_color": "white"
+      "trap_color": "white",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the plan's own 11.Qh5 loses material (best 11.f4)."
     }
   ],
   "vienna-game": [
@@ -3135,7 +3153,9 @@
       "success_message": "White prepares the d5 break before opening the center, so the developed pieces are ready for the resulting exchanges.",
       "result_type": "opening_plan",
       "difficulty": "advanced",
-      "trap_color": "white"
+      "trap_color": "white",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the plan's own 14.d5 gives away the advantage (best 14.Qe3)."
     }
   ],
   "benoni-defense": [
@@ -3781,7 +3801,9 @@
       "success_message": "The Halloween line teaches a trade-off: White gets space and time, while accurate Black play keeps the extra piece.",
       "result_type": "opening_plan",
       "difficulty": "intermediate",
-      "trap_color": "white"
+      "trap_color": "white",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the lesson's own 4.Nxe5 gives Black a clear advantage (best 4.Bb5)."
     }
   ]
 }
