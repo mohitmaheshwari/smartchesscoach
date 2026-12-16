@@ -338,6 +338,46 @@ def check_move(
     stage = _stage_for(position_index, len(positions))
     is_last = position_index == len(positions) - 1
 
+    # Step 8A: grade by the goal of the exercise, not by the written move. A
+    # legal move outside the authored list is right when it keeps the result
+    # (a win stays a win, a draw stays a draw), read from the tablebase when
+    # configured, else from a fixed-depth engine check whose thresholds were
+    # measured against Syzygy (services/endgame_goal_check.py). This call can
+    # take an engine search: async callers run check_move in a thread.
+    # A position marked "objective": "technique" is graded by the written
+    # moves only: there the author decided the exercise is the technique, not
+    # the result (key_squares 1: "b3 can still win ... but it does not
+    # practise today's idea"). Every other position is graded by the result.
+    if not correct and user_move is not None and position.get("objective") != "technique":
+        from services import endgame_goal_check
+
+        goal = endgame_goal_check.judge(position["fen"], user_move.uci(), correct_uci)
+        if goal.get("keeps_goal") is True:
+            played_san = board.san(user_move)
+            keeps = {"win": "also wins", "draw": "also holds the draw",
+                     "mate": "is also checkmate"}.get(goal.get("goal"), "also keeps the result")
+            return {
+                "correct": True,
+                "other_good_move": True,
+                "move_san": played_san,
+                "move_uci": user_move.uci(),
+                # The written move's idea, so the lesson's own line is shown.
+                "idea": position["idea"],
+                "on_correct": (f"Good move. {played_san} {keeps}. "
+                               f"The lesson's move here is {position['correct_move_san']}."),
+                # The authored reason belongs to the written move, not this one.
+                "reason_contract": None,
+                "lesson_move_san": position["correct_move_san"],
+                "lesson_move_uci": correct_uci,
+                "goal_check": goal,
+                "rule_reminder": position.get("rule_reminder", lesson["rule"]),
+                "is_last": is_last,
+                "stage": stage,
+                # Right, but it does not show the named technique: the same
+                # rule the tablebase path in teaching_engine uses.
+                "demonstrated": False,
+            }
+
     if correct:
         return {
             "correct": True,

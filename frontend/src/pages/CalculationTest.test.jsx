@@ -248,3 +248,58 @@ test("a line that holds is not given a correction", async () => {
   await clickButton("Check my line");
   expect(text()).not.toContain("What works instead");
 });
+
+// ── Step 8A: every good move, a lost position said plainly, no verdict
+//    without evidence ─────────────────────────────────────────────────
+
+test("a wrong move lists every good move, not one engine move as 'the move'", async () => {
+  await render();
+  await playMove("a1", "e1");
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true, status: 200,
+    json: async () => ({
+      plies: [{ ply: 1, by: "you", move: "h4", best: "c6", good_moves: ["c6", "Nf3"], verdict: "unsound" }],
+      sound_through: 0, sound_continuation: ["c6", "b5", "cxb5"],
+    }),
+  });
+  await clickButton("Check my line");
+  expect(text()).toContain("c6 or Nf3 work here");
+  expect(text()).not.toContain("was the move");
+  expect(text()).toContain("One line that works");
+});
+
+test("a position that was already lost is said to be lost (G-S09-18)", async () => {
+  await render();
+  await playMove("a1", "e1");
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true, status: 200,
+    json: async () => ({
+      plies: [{ ply: 1, by: "you", move: "f5", best: "Qxa2", good_moves: ["Qxa2"],
+                verdict: "unsound", already_lost: true }],
+      lost_before_you_moved: true,
+      sound_through: 0, sound_continuation: ["Qxa2"],
+    }),
+  });
+  await clickButton("Check my line");
+  expect(text()).toContain("Qxa2 holds on better");
+  expect(text()).toContain("This position was already lost before you moved");
+  expect(text()).not.toContain("Rf8");
+});
+
+test("a move the engine could not check gets no verdict", async () => {
+  await render();
+  await playMove("a1", "e1");
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true, status: 200,
+    json: async () => ({
+      plies: [{ ply: 1, by: "you", move: "Re1", best: null, good_moves: [], gave_up_cp: null,
+                verdict: "could_not_check" }],
+      not_checked: true, found_the_idea: null, sound_through: 0, sound_continuation: [],
+    }),
+  });
+  await clickButton("Check my line");
+  expect(text()).toContain("I could not check this move");
+  expect(text()).toContain("I am not giving a verdict");
+  expect(text()).not.toContain("That is the line");
+  expect(text()).not.toContain("does not work here");
+});

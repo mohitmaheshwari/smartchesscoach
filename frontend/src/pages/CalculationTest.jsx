@@ -263,40 +263,66 @@ export default function CalculationTest() {
   );
 }
 
+/* The good moves of one half-move, in words: "Qxa2 works here" or "Qxa2 or
+   Rf8 work here". Every move the engine scores inside the test's slack is
+   listed, not only its first choice (Step 8A: G-S09-18 named Rf8 "the move"
+   when Qxa2 was better). */
+export function betterWords(p) {
+  const good = (p.good_moves || []).filter((m) => m && m !== p.move);
+  if (good.length === 0) return p.best && p.best !== p.move ? `${p.best} was better` : null;
+  const list = good.length === 1 ? good[0] : `${good.slice(0, -1).join(", ")} or ${good[good.length - 1]}`;
+  if (p.by === "opponent") return `they had ${list}, which is stronger`;
+  if (p.already_lost) return `${list} ${good.length === 1 ? "holds on" : "hold on"} better`;
+  return `${list} ${good.length === 1 ? "works" : "work"} here`;
+}
+
+export function summaryWords(result, broke) {
+  const lost = result.lost_before_you_moved === true;
+  if (result.not_checked) {
+    return "I could not check every move of this line, so I am not giving a verdict on it.";
+  }
+  if (broke && broke.ply === 1) {
+    // "Your line holds up until that move" is nonsense when the FIRST move is
+    // the wrong one -- nothing held up.
+    return lost
+      ? "This position was already lost before you moved. That first move makes it harder to hold on."
+      : "That first move does not work here.";
+  }
+  if (broke) return "Your line holds up to that point, then it goes wrong.";
+  if (result.stopped_early) {
+    return "Everything you gave was right. There was more to see past where you stopped.";
+  }
+  return lost
+    ? "That is a good line. The position was already lost, and this holds on as well as anything."
+    : "That is the line.";
+}
+
 function Verdict({ result, onNext, hasNext }) {
   const plies = result.plies || [];
-  const broke = plies.find((p) => p.verdict && p.verdict !== "sound");
-  // "Your line holds up until that move" is nonsense when the FIRST move is
-  // the wrong one -- nothing held up.
-  const brokeAtStart = broke && broke.ply === 1;
+  const broke = plies.find((p) => p.verdict && p.verdict !== "sound" && p.verdict !== "could_not_check");
   const works = result.sound_continuation || [];
   return (
     <div className="rounded-lg border p-4" data-testid="verdict">
       <p className="text-sm font-medium">How that line held up</p>
       <ol className="mt-2 space-y-1 font-mono text-sm">
-        {plies.map((p) => (
-          <li key={p.ply} className={p.verdict === "sound" ? "" : "text-amber-700 dark:text-amber-400"}>
-            <span className="mr-2 text-xs font-sans text-muted-foreground">{p.by}</span>
-            {p.move}
-            {p.verdict !== "sound" && p.best ? (
-              <span className="ml-2 text-xs font-sans">— {p.best} was the move</span>
-            ) : null}
-          </li>
-        ))}
+        {plies.map((p) => {
+          const checked = p.verdict !== "could_not_check";
+          const better = checked && p.verdict !== "sound" ? betterWords(p) : null;
+          return (
+            <li key={p.ply} className={p.verdict === "sound" || !checked ? "" : "text-amber-700 dark:text-amber-400"}>
+              <span className="mr-2 text-xs font-sans text-muted-foreground">{p.by}</span>
+              {p.move}
+              {!checked && <span className="ml-2 text-xs font-sans">— I could not check this move</span>}
+              {better && <span className="ml-2 text-xs font-sans">— {better}</span>}
+            </li>
+          );
+        })}
       </ol>
-      <p className="mt-3 text-sm">
-        {brokeAtStart
-          ? "That first move does not work here."
-          : broke
-            ? "Your line holds up to that point, then it goes wrong."
-            : result.stopped_early
-              ? "Everything you gave was right. There was more to see past where you stopped."
-              : "That is the line."}
-      </p>
+      <p className="mt-3 text-sm">{summaryWords(result, broke)}</p>
       {works.length > 0 && (
         <div className="mt-3 rounded-md bg-muted/50 p-3">
           <p className="text-xs uppercase tracking-wide text-muted-foreground">
-            What works instead
+            {plies.some((p) => (p.good_moves || []).length > 1) ? "One line that works" : "What works instead"}
           </p>
           <p className="mt-1 font-mono text-sm">{works.join("  ")}</p>
         </div>
