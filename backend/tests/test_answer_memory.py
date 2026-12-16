@@ -13,7 +13,18 @@ import pytest
 
 from services import answer_memory as am
 from services import coaching_relationship as cr
-from tests.test_coaching_relationship_read import T0, UID, _DB
+from tests.test_coaching_relationship_read import T0, UID, _DB, _Coll
+
+
+class _InsertColl(_Coll):
+    async def insert_one(self, doc):
+        self.docs.append(dict(doc))
+
+
+class _RouteDB(_DB):
+    """The shared fake, plus insert_one, for the routes that insert."""
+    def __getitem__(self, name):
+        return self.setdefault(name, _InsertColl())
 
 FEN = "r1bqr1k1/ppp2ppp/2nb1n2/3Np3/2PP4/P2BPN2/1P1B1PPP/R2Q1RK1 b - - 0 10"
 
@@ -159,3 +170,104 @@ def test_the_route_accepts_asked_first():
 
     assert MoveEvaluationRequest(puzzle_id="g_m1", user_move="e2e4").asked_first is False
     assert MoveEvaluationRequest(puzzle_id="g_m1", user_move="e2e4", asked_first=True).asked_first is True
+
+
+# ---------------------------------------------------------------- piece 2: Develop
+@pytest.mark.asyncio
+async def test_a_calculation_line_is_right_only_when_found_and_sound():
+    db = _DB()
+    await am.calc_answered(db, UID, {"position_id": "g1:12", "found_the_idea": True, "sound_through": False,
+                                     "created_at": T0})
+    await am.calc_answered(db, UID, {"position_id": "g1:14", "found_the_idea": True, "sound_through": True,
+                                     "created_at": T0 + timedelta(minutes=1)})
+    doc = _topic(db, "calculation_depth")
+    assert [e["answer"] for e in doc["events"]] == ["wrong", "wrong", "right_alone"]
+    assert {e["surface"] for e in doc["events"]} == {"calculation_test"}
+
+
+@pytest.mark.asyncio
+async def test_three_sound_lines_make_calculation_shown_alone():
+    db = _DB()
+    for i in range(3):
+        steps = await am.calc_answered(db, UID, {"position_id": f"g1:{10 + i}", "found_the_idea": True,
+                                                 "sound_through": True, "created_at": T0 + timedelta(minutes=i)})
+    assert steps == ["shown_independently"]
+
+
+@pytest.mark.asyncio
+async def test_probe_answers_go_to_their_task_topic_with_help_and_concepts():
+    db = _DB()
+    await am.probe_answered(db, UID, {"item_id": "r1", "task": "opponent_reply", "verdict": "correct",
+                                      "hint_shown": False, "retry_index": 0, "row_ids": ["CG-05-02"]}, now=T0)
+    await am.probe_answered(db, UID, {"item_id": "r2", "task": "opponent_reply", "verdict": "correct",
+                                      "hint_shown": True, "retry_index": 0}, now=T0 + timedelta(minutes=1))
+    await am.probe_answered(db, UID, {"item_id": "r1", "task": "opponent_reply", "verdict": "correct",
+                                      "retry_index": 1}, now=T0 + timedelta(minutes=2))
+    await am.probe_answered(db, UID, {"item_id": "c1", "task": "concept_discrimination", "verdict": "incorrect",
+                                      "retry_index": 0}, now=T0)
+    assert await am.probe_answered(db, UID, {"item_id": "s1", "task": "board_move", "verdict": "skipped"}) == []
+    reply = _topic(db, "opponent_threats")
+    assert [e["answer"] for e in reply["events"]] == ["right_alone", "right_alone", "right_with_help"]
+    assert reply["concepts"] == ["CG-05-02"]
+    assert _topic(db, "pattern_recognition")["events"][-1]["answer"] == "wrong"
+    assert _topic(db, "calculation_depth") is None
+
+
+def test_the_calculation_route_keeps_the_answer(monkeypatch):
+    import asyncio
+    import sys
+    import types
+
+    from routes import calculation_test as route
+
+    db = _RouteDB()
+    db.game_analyses.docs.append({"game_id": "g1", "stockfish_analysis": {"move_evaluations": [
+        {"move_number": 12, "fen_before": FEN, "is_opponent_move": False}]}})
+
+    class _Engine:
+        engine = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    async def allow(db_, user, game_id):
+        return None
+
+    monkeypatch.setattr(route, "db", db)
+    monkeypatch.setattr(route, "require_game_access", allow)
+    monkeypatch.setattr(route, "grade_line", lambda fen, moves, engine, verdict=None:
+                        {"found_the_idea": True, "sound_through": True})
+    monkeypatch.setitem(sys.modules, "stockfish_service", types.SimpleNamespace(StockfishEngine=_Engine))
+    user = types.SimpleNamespace(user_id=UID)
+    asyncio.run(route.submit_line({"position_id": "g1:12", "moves": ["Nxd5"]}, user))
+    assert len(db.calculation_test_attempts.docs) == 1
+    assert _topic(db, "calculation_depth")["events"][-1]["answer"] == "right_alone"
+
+
+def test_the_probe_route_keeps_the_answer(monkeypatch):
+    import asyncio
+    import types
+
+    from routes import diagnostic as route
+    from services import detector_probe
+
+    db = _RouteDB()
+    item = types.SimpleNamespace(item_id="r1", row_ids=("CG-05-02",), task="opponent_reply",
+                                 truth_source="test", accept=("e2e4",), is_control=lambda: False)
+
+    async def answered(user_id):
+        return {"r1"}
+
+    monkeypatch.setattr(route, "db", db)
+    monkeypatch.setattr(route, "_probe_bank", lambda: {"r1": item})
+    monkeypatch.setattr(route, "_answered_item_ids", answered)
+    monkeypatch.setattr(detector_probe, "grade_attempt",
+                        lambda it, at: types.SimpleNamespace(verdict="correct", counts_toward_numerator=True,
+                                                             reason=""))
+    request = route.ProbeAnswerRequest(item_id="r1", answer="e2e4")
+    asyncio.run(route.answer_probe_item(request, types.SimpleNamespace(user_id=UID)))
+    assert len(db.diagnostic_probe_attempts.docs) == 1
+    assert _topic(db, "opponent_threats")["events"][-1]["answer"] == "right_alone"

@@ -95,7 +95,8 @@ def earlier_answers(doc: Optional[Mapping[str, Any]], surface: str) -> List[Dict
 
 async def record_answer(db, user_id: str, topic_key: str, *, item_id: str, correct: Optional[bool],
                         help_state: Any, surface: str, ref_kind: str,
-                        now: Optional[datetime] = None) -> List[str]:
+                        now: Optional[datetime] = None,
+                        concepts: Optional[Sequence[str]] = None) -> List[str]:
     """Write what one answer proves to the topic. Returns the event types written.
 
     `item_id` names the position or step answered (it is the event's ref id),
@@ -125,7 +126,7 @@ async def record_answer(db, user_id: str, topic_key: str, *, item_id: str, corre
         written: List[str] = []
         for step in steps:
             ev = await cr.record_once(db, user_id, topic_key, step, surface, ref=ref, now=now,
-                                      answer=code, assisted=helped)
+                                      answer=code, assisted=helped, concepts=list(concepts or []) or None)
             if ev is not None:
                 written.append(step)
         return written
@@ -217,3 +218,55 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
     except Exception:                                          # noqa: BLE001
         logger.exception("find answer not kept for %s", user_id)
         return {}
+
+
+# --------------------------------------------------------------------------
+# Develop: the calculation test and the diagnostic probes
+# --------------------------------------------------------------------------
+CALC_SURFACE = "calculation_test"
+CALC_TOPIC = "calculation_depth"
+PROBE_SURFACE = "probe"
+# A probe item's task -> the topic it tells the coach about.
+PROBE_TOPICS = {
+    "opponent_reply": "opponent_threats",       # "what will they play?"
+    "board_move": CALC_TOPIC,                   # find the move in a position
+    "concept_discrimination": "pattern_recognition",  # is this idea here, yes or no
+}
+
+
+async def calc_answered(db, user_id: str, row: Mapping[str, Any],
+                        now: Optional[datetime] = None) -> List[str]:
+    """Keep one calculation-test line (routes/calculation_test.py). Right means
+    the idea was found AND the line held up (found_the_idea and sound_through);
+    anything less is wrong. The page shows nothing about the answer before the
+    line is sent (CalculationTest.jsx), so the help state is none; a second
+    line on the same position is a retry by the item rule."""
+    found, sound = row.get("found_the_idea"), row.get("sound_through")
+    if found is None and sound is None:
+        return []
+    return await record_answer(db, user_id, CALC_TOPIC, item_id=str(row.get("position_id") or ""),
+                               correct=bool(found) and bool(sound), help_state=HELP_NONE,
+                               surface=CALC_SURFACE, ref_kind="solve_attempt",
+                               now=now or row.get("created_at"))
+
+
+async def probe_answered(db, user_id: str, doc: Mapping[str, Any],
+                         now: Optional[datetime] = None) -> List[str]:
+    """Keep one graded probe answer (routes/diagnostic.py /probe/answer).
+    Skipped and ungradable answers say nothing. A hint the page showed is
+    help; a second answer to an item comes after its accepted answers were
+    shown, so it is helped too. The item's concept ids ride along."""
+    verdict = doc.get("verdict")
+    topic = PROBE_TOPICS.get(str(doc.get("task") or ""))
+    if verdict not in ("correct", "incorrect") or not topic:
+        return []
+    if int(doc.get("retry_index") or 0) > 0:
+        help_state = "answer"
+    elif doc.get("hint_shown"):
+        help_state = "hint"
+    else:
+        help_state = HELP_NONE
+    return await record_answer(db, user_id, topic, item_id=str(doc.get("item_id") or ""),
+                               correct=verdict == "correct", help_state=help_state,
+                               surface=PROBE_SURFACE, ref_kind="diagnostic_attempt",
+                               now=now, concepts=doc.get("row_ids") or None)
