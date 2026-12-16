@@ -55,9 +55,10 @@ test("the board asks first, then his guess goes to the verified grader", async (
   expect(body.puzzle_id).toBe("g1_m2");
   expect(body.user_move).toBe("g1f3");
   expect(body.submission_id).toBeTruthy();
-  expect(body.hint_used).toBeUndefined();
-  expect(byId("find-first-question")).toBeNull();   // not a lesson step: asks as before
   expect(onGuessed).toHaveBeenCalledWith({ kind: "wrong", san: "Nf3", best: "Nf3", played: "Qh5" });
+  // Not a lesson step: it asks as before, and no hint was used.
+  expect(byId("find-first-question")).toBeNull();
+  expect(body.hint_used).toBeUndefined();
 });
 
 test("a grader that cannot check it still leads on, unticked", async () => {
