@@ -291,6 +291,20 @@ def _pwc_db(i=0):
     return db
 
 
+@pytest.fixture
+def engine(monkeypatch):
+    """The find page's engine rule, stubbed: {played move: as good as the answer?}."""
+    says = {}
+    calls = []
+
+    def rule(fen, answer_uci, played_uci):
+        calls.append(played_uci)
+        return says.get(played_uci, False)
+
+    monkeypatch.setattr(am, "_as_good_as_the_answer", rule)
+    return says, calls
+
+
 def _session(i=0, **over):
     s = {"practice_mode": True, "source_game_id": f"src{i}", "fen_history": [f"{START}#{i}"]}
     s.update(over)
@@ -298,7 +312,7 @@ def _session(i=0, **over):
 
 
 @pytest.mark.asyncio
-async def test_the_first_move_from_an_own_position_is_kept_as_assisted():
+async def test_the_first_move_from_an_own_position_is_kept_as_assisted(engine):
     right, wrong = _pwc_db(), _pwc_db()
     assert await am.position_answered(right, UID, _session(), "e5e4", now=T0) == \
         {"lesson:theme:fork": ["introduced", "practised_with_help"]}
@@ -311,7 +325,7 @@ async def test_the_first_move_from_an_own_position_is_kept_as_assisted():
 
 
 @pytest.mark.asyncio
-async def test_play_with_coach_never_makes_an_idea_known():
+async def test_play_with_coach_never_makes_an_idea_known(engine):
     db = _DB()
     for i in range(3):
         src = _pwc_db(i)
@@ -323,7 +337,7 @@ async def test_play_with_coach_never_makes_an_idea_known():
 
 
 @pytest.mark.asyncio
-async def test_not_an_own_position_says_nothing():
+async def test_not_an_own_position_says_nothing(engine):
     db = _pwc_db()
     assert await am.position_answered(db, UID, _session(practice_mode=False), "e5e4") == {}
     assert await am.position_answered(db, UID, _session(opening_practice={"key": "x"}), "e5e4") == {}
@@ -453,3 +467,128 @@ async def test_without_ai_lessons_in_the_build_find_answers_still_work(monkeypat
     monkeypatch.setitem(sys.modules, "services.ai_lessons", None)   # import fails
     db = _db_with_moves(1)
     assert list(await _answer(db, 0, True)) == ["lesson:theme:fork"]
+
+
+# ---------------------------------------------------------------------------
+# Piece 3: the first move is graded as "Find the better move" grades it
+# ---------------------------------------------------------------------------
+async def _first_move(db, played, puzzle=None, monkeypatch=None):
+    if monkeypatch is not None:
+        async def resolve(db_, item, user_id=None):
+            return puzzle
+        monkeypatch.setattr("services.verified_puzzle_runtime.resolve_verified_puzzle", resolve)
+    await am.position_answered(db, UID, _session(), played, now=T0)
+    return _topic(db, "lesson:theme:fork")["events"][-1]["answer"]
+
+
+@pytest.mark.asyncio
+async def test_a_move_in_the_accepted_set_is_right_without_a_search(engine, monkeypatch):
+    says, calls = engine
+    puzzle = {"fen": f"{START}#0", "best_move_uci": "e5e4",
+              "verified_admission": {"acceptable_moves_uci": ["e5e4", "c6d4"]}}
+    assert await _first_move(_pwc_db(), "c6d4", puzzle, monkeypatch) == am.RIGHT_WITH_HELP
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_move_the_engine_scores_as_good_is_right(engine):
+    # Not the stored best move, but within 50 of it in one search: right, as on the find page.
+    says, calls = engine
+    says["f8e8"] = True
+    db = _pwc_db()
+    await am.position_answered(db, UID, _session(), "f8e8", now=T0)
+    assert _topic(db, "lesson:theme:fork")["events"][-1]["answer"] == am.RIGHT_WITH_HELP
+    assert calls == ["f8e8"]
+
+
+@pytest.mark.asyncio
+async def test_a_move_the_engine_scores_worse_is_wrong(engine):
+    db = _pwc_db()
+    await am.position_answered(db, UID, _session(), "d6c5", now=T0)
+    assert _topic(db, "lesson:theme:fork")["events"][-1]["answer"] == am.WRONG
+
+
+@pytest.mark.asyncio
+async def test_the_find_page_grader_decides_when_it_has_the_position(monkeypatch):
+    seen = []
+
+    def grade(puzzle, played):
+        seen.append(played)
+        return {"quality": "excellent", "correct": True}
+
+    monkeypatch.setattr("services.verified_puzzle_runtime.grade_resolved_puzzle", grade)
+    puzzle = {"fen": f"{START}#0", "best_move_uci": "e5e4", "verified_admission": {}}
+    assert await _first_move(_pwc_db(), "h7h6", puzzle, monkeypatch) == am.RIGHT_WITH_HELP
+    assert seen == ["h7h6"]
+
+
+@pytest.mark.asyncio
+async def test_an_engine_check_that_does_not_finish_writes_nothing(monkeypatch):
+    import time
+
+    monkeypatch.setattr(am, "POSITION_GRADE_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(am, "_as_good_as_the_answer", lambda *a: time.sleep(0.3) or True)
+    db = _pwc_db()
+    assert await am.position_answered(db, UID, _session(), "d6c5", now=T0) == {}
+    assert db.coaching_topics.docs == []
+
+
+def test_one_move_from_an_own_position_through_the_route_is_one_assisted_event(monkeypatch, engine):
+    """POST /move, the student's first move from their own position (the S04
+    demo path): one assisted answer reaches the coach's memory, in the
+    background, and the move itself is recorded as usual."""
+    import asyncio
+
+    import chess
+
+    import routes.coach_play as route
+    from tests.test_a_move_during_the_coachs_turn import _User
+
+    fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"
+    mem = _pwc_db()
+    ga = mem.game_analyses.docs[0]["stockfish_analysis"]["move_evaluations"]
+    ga[2]["fen_before"] = fen
+    ga[2]["best_move_uci"] = "g8f6"
+    mem.move_observations.docs[0].update(fen_before=fen, user_id="u")   # the route's user
+    session = {"session_id": "own-1", "user_id": "u", "status": "active", "user_color": "black",
+               "user_rating": 1200, "action_revision": 0, "coach_move_pending": False,
+               "current_fen": fen, "fen_history": [fen], "move_history": [],
+               "practice_mode": True, "source_game_id": "src0"}
+
+    class _Sessions:
+        async def find_one(self, q, proj=None):
+            return dict(session) if q.get("session_id") == "own-1" else None
+
+        async def update_one(self, q, u, upsert=False):
+            return type("W", (), {"modified_count": 1, "matched_count": 1})()
+
+        async def find_one_and_update(self, *a, **k):
+            return dict(session)
+
+    mem.coach_sessions = _Sessions()
+
+    async def appended(db, session_id, **kw):
+        return True
+
+    async def coach_replies(**kwargs):
+        return None
+
+    monkeypatch.setattr(route, "db", mem)
+    monkeypatch.setattr(route, "_append_move_atomically", appended)
+    monkeypatch.setattr(route, "_process_move_and_respond", coach_replies)
+
+    async def go():
+        resp = await route.make_coach_play_move({"session_id": "own-1", "move": "Nf6"}, _User())
+        for _ in range(20):
+            await asyncio.sleep(0)
+        return resp
+
+    resp = asyncio.run(go())
+    assert resp["user_move_recorded"] is True
+    doc = _topic(mem, "lesson:theme:fork")
+    # One answer: a first answer writes "introduced" and what it proves.
+    assert [e["type"] for e in doc["events"]] == ["introduced", "practised_with_help"]
+    assert {e["answer"] for e in doc["events"]} == {am.RIGHT_WITH_HELP}
+    assert all(e["assisted"] is True for e in doc["events"])
+    assert {e["ref"]["id"] for e in doc["events"]} == {"src0_m10"}
+    assert [d["topic_key"] for d in mem.coaching_topics.docs] == ["lesson:theme:fork"]

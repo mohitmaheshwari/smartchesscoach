@@ -303,17 +303,68 @@ async def probe_answered(db, user_id: str, doc: Mapping[str, Any],
 # Play with Coach from a position of the student's own game
 # --------------------------------------------------------------------------
 POSITION_SURFACE = "pwc_position"
+# The engine check runs only for a move outside the accepted set (one search,
+# ~0.35 s). Slower than this means nobody checked: nothing is written.
+POSITION_GRADE_TIMEOUT_S = 5.0
+
+
+def _as_good_as_the_answer(fen: str, answer_uci: str, played_uci: str) -> Optional[bool]:
+    """The find page's own engine rule (verified_puzzle_runtime): one search,
+    within MIN_NAMING_GAP_CP of the answer. None: nobody checked."""
+    import chess
+
+    from services.verified_puzzle_runtime import _as_good_as_the_answer as same_rule
+
+    return same_rule(chess.Board(fen), answer_uci, played_uci)
+
+
+def _grade_with_engine(puzzle: Optional[Mapping[str, Any]], fen: str, best: str, played: str) -> bool:
+    """Blocking: grade_resolved_puzzle when the find page has this position,
+    else the same rule on the stored best move."""
+    if puzzle:
+        from services.verified_puzzle_runtime import grade_resolved_puzzle
+
+        grade = grade_resolved_puzzle(puzzle, played)
+        if grade.get("quality") != "invalid":
+            return bool(grade.get("correct"))
+    return _as_good_as_the_answer(fen, best, played) is True
+
+
+async def grade_like_find(db, user_id: str, item: str, fen: str, best: str, played: str) -> Optional[bool]:
+    """Grade a move on a game position exactly as "Find the better move" does
+    (verified_puzzle_runtime.grade_resolved_puzzle): right when it is in the
+    position's accepted set, else when one engine search scores it within
+    MIN_NAMING_GAP_CP (50) of the stored answer. The engine's first choice
+    flips between searches, so an exact match on best_move_uci would grade
+    the same move right one day and wrong the next. Same answer, same grade,
+    on both surfaces. None when the engine check did not finish in time."""
+    import asyncio
+
+    from services.verified_puzzle_runtime import resolve_verified_puzzle
+
+    puzzle = await resolve_verified_puzzle(db, item, user_id=user_id)
+    if puzzle and puzzle.get("fen") != fen:
+        puzzle = None
+    accepted = set(((puzzle or {}).get("verified_admission") or {}).get("acceptable_moves_uci") or [])
+    if played == best or played in accepted:
+        return True
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(_grade_with_engine, puzzle, fen, best, played),
+                                      timeout=POSITION_GRADE_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        logger.info("first move of %s not graded: engine check too slow", item)
+        return None
 
 
 async def position_answered(db, user_id: str, session: Mapping[str, Any], first_uci: str,
                             now: Optional[datetime] = None) -> Dict[str, List[str]]:
-    """Keep the FIRST move of a game played on from one of the student's own
+    """The first move of a Play with Coach game started from one of his own
     positions (PWC with practice_mode and source_game_id). The position was
-    chosen for the better move at that point of that game: the stored
-    best_move_uci at the same fen_before. The first move is right when it is
-    that move. Always assisted (help state "coach_game"): Play with Coach is
-    practice with the coach, never proof of "alone". Opening practice is not
-    this (it has its own line) and is left out. Never raises."""
+    chosen for the better move at that point of that game: the stored row at
+    the same fen_before. The first move is graded as the find page grades it
+    (grade_like_find). Always assisted (help state "coach_game"): Play with
+    Coach is practice with the coach, never proof of "alone". Opening practice
+    is not this (it has its own line) and is left out. Never raises."""
     try:
         if not session.get("practice_mode") or session.get("opening_practice"):
             return {}
@@ -329,10 +380,13 @@ async def position_answered(db, user_id: str, session: Mapping[str, Any], first_
         if not row or not best or row.get("move_number") is None:
             return {}
         item = f"{game_id}_m{row['move_number']}"
+        correct = await grade_like_find(db, user_id, item, start, str(best), str(first_uci))
+        if correct is None:
+            return {}
         out: Dict[str, List[str]] = {}
         for topic in await find_topics(db, user_id, item, start, row.get("cognitive_gap")):
             out[topic] = await record_answer(db, user_id, topic, item_id=item,
-                                             correct=str(first_uci) == str(best), help_state="coach_game",
+                                             correct=correct, help_state="coach_game",
                                              surface=POSITION_SURFACE, ref_kind="pwc_session", now=now)
         return out
     except Exception:                                          # noqa: BLE001
