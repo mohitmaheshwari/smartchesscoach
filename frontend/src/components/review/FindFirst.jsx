@@ -10,8 +10,13 @@
  * the row (services/daily_plan.find_attempts). Right or wrong, the review
  * then opens at move N, where its card shows the better move and its
  * checked reason.
+ *
+ * When the position is a step of the student's AI lesson
+ * (GET /lab/ai-lesson-step/<puzzle id>, services/ai_lessons.py), the panel
+ * asks the lesson's own question, with its hint behind a button. Opening the
+ * hint is sent with the guess as hint_used, so the answer counts as helped.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import LichessBoard from "@/components/LichessBoard";
 import { API } from "@/App";
 import usePuzzleSubmissionIdentity from "@/hooks/usePuzzleSubmissionIdentity";
@@ -80,6 +85,20 @@ export default function FindFirst({ gameId, analysis, moveNumber, userColor, onG
   const moment = useMemo(() => findMoment(analysis, moveNumber), [analysis, moveNumber]);
   const [checking, setChecking] = useState(false);
   const [submissionId, rotate] = usePuzzleSubmissionIdentity(moment ? `${gameId}_m${moveNumber}` : null);
+  const [step, setStep] = useState(null);
+  const [hintShown, setHintShown] = useState(false);
+
+  useEffect(() => {
+    if (!moment) return undefined;
+    let alive = true;
+    setStep(null);
+    setHintShown(false);
+    fetch(`${API}/lab/ai-lesson-step/${encodeURIComponent(`${gameId}_m${moveNumber}`)}`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => { if (alive) setStep(data?.step || null); })
+      .catch((err) => { console.warn("lesson step not loaded; asking as before", err); });
+    return () => { alive = false; };
+  }, [moment, gameId, moveNumber]);
 
   if (!moment) return null;
   const color = userColor === "black" ? "black" : "white";
@@ -93,7 +112,7 @@ export default function FindFirst({ gameId, analysis, moveNumber, userColor, onG
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({
+        body: JSON.stringify({ ...(hintShown ? { hint_used: true } : {}),
           puzzle_id: `${gameId}_m${moveNumber}`,
           user_move: guessUci(moveData),
           submission_id: submissionId,
@@ -115,13 +134,32 @@ export default function FindFirst({ gameId, analysis, moveNumber, userColor, onG
   return (
     <section className="px-5 py-5" data-testid="find-first">
       <div className="mx-auto flex max-w-[560px] flex-col gap-3">
-        <p className="cg-eyebrow !mb-0">Find the better move</p>
+        <p className="cg-eyebrow !mb-0">{step ? (step.title || "Your lesson") : "Find the better move"}</p>
         <p className="text-lead font-serif leading-snug text-foreground">
           Your game, move {moveNumber}. You played {moment.played}.
         </p>
-        <p className="text-body text-muted-foreground">
-          Find a better move on the board before you see the answer.
-        </p>
+        {step ? (
+          <>
+            <p className="text-body text-foreground" data-testid="find-first-question">{step.question}</p>
+            {step.hint && (hintShown ? (
+              <p className="text-note text-muted-foreground" data-testid="find-first-hint">{step.hint}</p>
+            ) : (
+              <button
+                type="button"
+                data-testid="find-first-hint-button"
+                disabled={checking}
+                onClick={() => setHintShown(true)}
+                className="min-h-[44px] self-start text-note font-medium text-primary underline underline-offset-4 disabled:opacity-50"
+              >
+                Show a hint
+              </button>
+            ))}
+          </>
+        ) : (
+          <p className="text-body text-muted-foreground">
+            Find a better move on the board before you see the answer.
+          </p>
+        )}
         <div className="aspect-square w-full max-w-[480px] self-center" data-testid="find-first-board">
           <LichessBoard
             fen={moment.fen}

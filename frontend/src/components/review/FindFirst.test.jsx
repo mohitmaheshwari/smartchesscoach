@@ -49,7 +49,7 @@ test("the board asks first, then his guess goes to the verified grader", async (
   expect(byId("find-first").textContent).toContain("You played Qh5");
   expect(byId("fake-board").dataset.fen).toBe(FEN);
   await act(async () => { byId("fake-board").click(); });
-  const [url, init] = global.fetch.mock.calls[0];
+  const [url, init] = global.fetch.mock.calls.find(([u]) => u === "/api/lab/evaluate-move");
   expect(url).toBe("/api/lab/evaluate-move");
   const body = JSON.parse(init.body);
   expect(body.puzzle_id).toBe("g1_m2");
@@ -58,6 +58,9 @@ test("the board asks first, then his guess goes to the verified grader", async (
   // The guess is asked for before anything names the answer (services/answer_memory).
   expect(body.asked_first).toBe(true);
   expect(onGuessed).toHaveBeenCalledWith({ kind: "wrong", san: "Nf3", best: "Nf3", played: "Qh5" });
+  // Not a lesson step: it asks as before, and no hint was used.
+  expect(byId("find-first-question")).toBeNull();
+  expect(body.hint_used).toBeUndefined();
 });
 
 test("a grader that cannot check it still leads on, unticked", async () => {
@@ -100,4 +103,25 @@ test("on a phone the reason card is brought into view once it is drawn", () => {
 test("the result line is shown above the review", async () => {
   await act(async () => { root.render(<FindResult result={{ kind: "wrong", san: "Qh5" }} />); });
   expect(byId("find-first-result").dataset.kind).toBe("wrong");
+});
+
+test("a lesson step asks its own question; the hint is behind a button and counts as help", async () => {
+  const onGuessed = jest.fn();
+  global.fetch = jest.fn((url) => Promise.resolve(url.includes("/lab/ai-lesson-step/")
+    ? { ok: true, json: () => Promise.resolve({ step: { title: "Endgames: push the passed pawn",
+        question: "You are winning, with little time left. What is the simplest plan?",
+        hint: "Your passed pawn wants to move." } }) }
+    : { ok: true, json: () => Promise.resolve({ is_correct: true, best_move_san: "Nf3" }) }));
+  await act(async () => {
+    root.render(<FindFirst gameId="g1" analysis={ANALYSIS} moveNumber="2" userColor="white" onGuessed={onGuessed} />);
+  });
+  expect(global.fetch.mock.calls[0][0]).toBe("/api/lab/ai-lesson-step/g1_m2");
+  expect(byId("find-first-question").textContent).toBe("You are winning, with little time left. What is the simplest plan?");
+  expect(byId("find-first").textContent).toContain("Endgames: push the passed pawn");
+  expect(byId("find-first-hint")).toBeNull();                 // hidden until asked for
+  await act(async () => { byId("find-first-hint-button").click(); });
+  expect(byId("find-first-hint").textContent).toBe("Your passed pawn wants to move.");
+  await act(async () => { byId("fake-board").click(); });
+  const [, init] = global.fetch.mock.calls.find(([u]) => u === "/api/lab/evaluate-move");
+  expect(JSON.parse(init.body)).toMatchObject({ puzzle_id: "g1_m2", user_move: "g1f3", hint_used: true });
 });
