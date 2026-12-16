@@ -41,7 +41,11 @@ def _mev(fen, mn, best, played, eval_before, cp, candidates=None):
 def _data():
     games = [_game("G1"), _game("G2", result="1-0", color="black")]
     analyses = {
+        # m22 sets up m23 as an advantage already there (after m22: 700 - 10 = +690).
+        # m24: after m23 the student stood at 755 - 691 = +64, so the +600 was handed over.
+        # m25: after m24 the student stood at 600 - 300 = +300; the +200 more is the smaller part.
         "G1": {"stockfish_analysis": {"move_evaluations": [
+            _mev(FEN_WIN, 22, "Qd8+", "h3", 700, 10),
             _mev(FEN_WIN, 23, "Qd8+", "h3", 755, 691),
             _mev(FEN_WIN, 24, "Qd8+", "h3", 600, 300),
             _mev(FEN_WIN, 25, "Qd8+", "h3", 500, 200),
@@ -280,22 +284,75 @@ def test_needs_are_closed_ids_with_checked_citations_and_rule_set_confidence():
     ]
     out = alb.validate_needs(draft, cands, "S", ["G1", "G2"])
     assert [n["need_id"] for n in out["needs"]] == ["CG-16-18"]
+    # m24 is a chance the opponent handed over: never CG-16-18 (Step 6).
     need = out["needs"][0]
     assert need["name"] == "Winning-position judgment"
     assert need["memory_topic_key"] == "lesson:ai:cg-16-18" and need["concepts"] == ["CG-16-18"]
     assert need["confidence"] == "tentative"   # one game only, whatever the draft said
-    assert [e["candidate_id"] for e in need["evidence"]] == ["G1:m23", "G1:m24", "G1:m25"]
-    assert {r["candidate_id"] for r in need["rejected_citations"]} == {"G2:m17", "nope"}
+    assert [e["candidate_id"] for e in need["evidence"]] == ["G1:m23", "G1:m25"]
+    assert {r["candidate_id"] for r in need["rejected_citations"]} == {"G1:m24", "G2:m17", "nope"}
     why = {d["need_id"]: " ".join(d["reasons"]) for d in out["dropped"]}
     assert "canonical" in why["CG-99-99"] and "closed map" in why["CG-01-01"] and "fewer" in why["CG-17-09"]
-    with_refs = alb.validate_needs([{"need_id": "CG-16-18", "evidence": ["G1:m23", "G1:m24"],
+    with_refs = alb.validate_needs([{"need_id": "CG-16-18", "evidence": ["G1:m23", "G1:m25"],
                                      "profile_refs": ["1b-real", "made-up"]}], cands, "S", ["G1"],
                                    profile_text='<a id="1b-real"></a>[observed] text')
     assert with_refs["needs"][0]["profile_refs"] == ["1b-real"]
-    other = alb.validate_needs([{"need_id": "CG-16-18", "evidence": ["G1:m23", "G1:m24"]}], cands, "S", ["G2"])
+    other = alb.validate_needs([{"need_id": "CG-16-18", "evidence": ["G1:m23", "G1:m25"]}], cands, "S", ["G2"])
     assert other["needs"] == []   # another student's game never counts
 
 
 def test_every_need_rule_points_at_a_canonical_id():
     cat = alb.catalogue()
     assert set(alb.NEED_EVIDENCE) <= set(cat)
+
+
+def _origin_data():
+    """One game, White student. Each costly move at a winning score, with the
+    score after the previous move chosen to sit on each side of the rule."""
+    mevs = [
+        _mev(FEN_WIN, 10, "Qd8+", "h3", 50, 0),      # after m10: +50 (not costly: only a previous move)
+        _mev(FEN_WIN, 11, "Qd8+", "h3", 450, 400),   # gift 400 > 50: handed -> CG-05-10; after: +50
+        _mev(FEN_WIN, 12, "Qd8+", "h3", 400, 160),   # gift 350 > 50: handed; after: +240
+        _mev(FEN_WIN, 13, "Qd8+", "h3", 420, 200),   # gift 180 <= 240: established -> CG-16-18; after: +220
+        _mev(FEN_WIN, 14, "Qd8+", "h3", 440, 250),   # gift 220 == 220: established (not larger)
+    ]
+    mate = dict(_mev(FEN_WIN, 15, "Qd8+", "h3", 900, 400), mate_info={"mate_in": 3})
+    return [_game("G9")], {"G9": {"stockfish_analysis": {"move_evaluations": mevs + [mate]}}}
+
+
+def test_a_handed_chance_never_lands_in_cg_16_18_and_an_established_one_never_in_cg_05_10():
+    """Step 6 (coordinator, approved split): CG-05-10 = the opponent just handed
+    the chance; CG-16-18 = the advantage was already there. Never both."""
+    games, analyses = _origin_data()
+    cands = {c["id"]: c for c in alb.candidates_from_games(games, analyses)}
+    origin = {cid: c["facts"]["advantage_origin"] for cid, c in cands.items()}
+    assert origin["G9:m11"] == alb.ORIGIN_HANDED and origin["G9:m12"] == alb.ORIGIN_HANDED
+    assert origin["G9:m13"] == alb.ORIGIN_ESTABLISHED and origin["G9:m14"] == alb.ORIGIN_ESTABLISHED
+    assert origin["G9:m15"] is None             # mate score: not classified, in neither need
+    assert cands["G9:m11"]["facts"]["score_after_previous_cp"] == 50
+    assert cands["G9:m11"]["facts"]["opponent_gift_cp"] == 400
+    a_rule, b_rule = alb.NEED_EVIDENCE["CG-05-10"]["test"], alb.NEED_EVIDENCE["CG-16-18"]["test"]
+    for c in cands.values():
+        assert not (a_rule(c) and b_rule(c))
+        if c["facts"]["advantage_origin"] == alb.ORIGIN_HANDED:
+            assert not b_rule(c)
+        if c["facts"]["advantage_origin"] == alb.ORIGIN_ESTABLISHED:
+            assert not a_rule(c)
+    out = alb.validate_needs([{"need_id": "CG-05-10", "evidence": ["G9:m11", "G9:m12", "G9:m13"]},
+                              {"need_id": "CG-16-18", "evidence": ["G9:m11", "G9:m13", "G9:m14"]}],
+                             list(cands.values()), "S", ["G9"])
+    got = {n["need_id"]: n for n in out["needs"]}
+    assert [e["candidate_id"] for e in got["CG-05-10"]["evidence"]] == ["G9:m11", "G9:m12"]
+    assert [r["candidate_id"] for r in got["CG-05-10"]["rejected_citations"]] == ["G9:m13"]
+    assert [e["candidate_id"] for e in got["CG-16-18"]["evidence"]] == ["G9:m13", "G9:m14"]
+    assert [r["candidate_id"] for r in got["CG-16-18"]["rejected_citations"]] == ["G9:m11"]
+    assert got["CG-05-10"]["name"] == "Last-move awareness"
+
+
+def test_need_split_same_input_same_output():
+    games, analyses = _origin_data()
+    draft = [{"need_id": "CG-05-10", "evidence": ["G9:m11", "G9:m12"]},
+             {"need_id": "CG-16-18", "evidence": ["G9:m13", "G9:m14"]}]
+    runs = [json.dumps(alb.validate_needs(draft, alb.candidates_from_games(games, analyses), "S", ["G9"]),
+                       sort_keys=True, default=str) for _ in range(2)]
+    assert runs[0] == runs[1]

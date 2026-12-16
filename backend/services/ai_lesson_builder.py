@@ -57,6 +57,28 @@ GRADER = ("POST /api/lab/evaluate-move (routes/lab.py:1234) -> "
           "search; within fast_eval_service.MIN_NAMING_GAP_CP=50 (:511) counts as right")
 LOW_CLOCK_MIN_CP_LOSS = 100
 
+# Mohit, Step 6 (16 Dec): a winning score is either an advantage the student
+# already had, or a chance the opponent's last move just handed over. The two
+# need different teaching (CG-16-18 vs CG-05-10). Measured on the student's own
+# stored scores, never on material (Mohit rejected a material rule):
+#   after_previous = score before the student's previous move - that move's cp loss
+#                    (the position the opponent faced)
+#   gift           = score now - after_previous (what the opponent's move added)
+# "handed_by_opponent" when the gift is larger than what the student already had;
+# else "established". No threshold of its own: on S04 + S12 (35 positions) a single
+# score line has no gap where +200 and +300 disagree, but every position under +200
+# had a gift larger than it (FOUNDATION\m6\S04_opportunity.md section 2b).
+ORIGIN_ESTABLISHED = "established"
+ORIGIN_HANDED = "handed_by_opponent"
+
+
+def advantage_origin(score: Optional[int], after_previous: Optional[int]) -> Optional[str]:
+    """Only for a winning score; None when either score is unknown (mate, first move)."""
+    if score is None or after_previous is None or score < WON_SCORE_CP:
+        return None
+    return ORIGIN_HANDED if score - after_previous > after_previous else ORIGIN_ESTABLISHED
+
+
 TAGS = {
     "convert_won_games": "a winning position (engine +3 or more) in a game that was not won",
     "endgame_technique": "an endgame position where the move played cost 100 cp or more",
@@ -375,6 +397,7 @@ def candidates_from_games(
             continue
         won = game_won(g)
         clocks = clocks_by_move(g.get("pgn") or "")
+        own_moves = {int(m.get("move_number") or 0): m for m in mevs if not m.get("is_opponent_move")}
         for m in mevs:
             if m.get("is_opponent_move"):
                 continue
@@ -393,6 +416,10 @@ def candidates_from_games(
             cp = int(m.get("cp_loss") or 0)
             score = student_score(m, col)
             mn = int(m.get("move_number") or 0)
+            prev = own_moves.get(mn - 1)
+            prev_score = student_score(prev, col) if prev else None
+            after_previous = (prev_score - int(prev["cp_loss"])
+                              if prev_score is not None and isinstance(prev.get("cp_loss"), (int, float)) else None)
             clock = clocks.get((mn, col))
             tags = []
             if score is not None and score >= WON_SCORE_CP and cp >= CONVERT_DROP_CP and not won:
@@ -443,6 +470,10 @@ def candidates_from_games(
                     "clock_seconds_left": clock,
                     "game_result": g.get("result"),
                     "game_won": won,
+                    "score_after_previous_cp": after_previous,
+                    "opponent_gift_cp": (score - after_previous
+                                         if score is not None and after_previous is not None else None),
+                    "advantage_origin": advantage_origin(score, after_previous),
                 },
                 "tags": tags,
             })
@@ -1138,10 +1169,17 @@ def catalogue() -> Dict[str, Dict[str, str]]:
 # comparison (e.g. with adequate-clock decisions) this builder does not
 # compute, so the need never rises above tentative.
 NEED_EVIDENCE: Dict[str, Dict[str, Any]] = {
-    "CG-16-18": {"test": lambda c: "convert_won_games" in c["tags"], "comparison": False,
-                 "shows": "a winning score (+3 or more) in a game not won, and a costly move"},
-    "CG-14-40": {"test": lambda c: {"convert_won_games", "endgame_technique"} <= set(c["tags"]),
-                 "comparison": False, "shows": "a winning endgame not converted, and a costly move"},
+    "CG-16-18": {"test": lambda c: "convert_won_games" in c["tags"]
+                 and c["facts"].get("advantage_origin") == ORIGIN_ESTABLISHED, "comparison": False,
+                 "shows": "a winning score (+3 or more) the student already had before the opponent's "
+                          "last move, in a game not won, and a costly move"},
+    "CG-05-10": {"test": lambda c: c["facts"].get("advantage_origin") == ORIGIN_HANDED
+                 and int(c["facts"].get("cp_loss") or 0) >= CONVERT_DROP_CP, "comparison": False,
+                 "shows": "the opponent's last move handed over a winning chance (more than the student "
+                          "had before it), and a costly move"},
+    "CG-14-40": {"test": lambda c: {"convert_won_games", "endgame_technique"} <= set(c["tags"])
+                 and c["facts"].get("advantage_origin") == ORIGIN_ESTABLISHED,
+                 "comparison": False, "shows": "an established winning endgame not converted, and a costly move"},
     "CG-12-06": {"test": lambda c: "endgame_technique" in c["tags"] and bool(c["facts"].get("best_is_pawn_move"))
                  and bool(c["facts"].get("best_pawn_is_passed")), "comparison": False,
                  "shows": "in an endgame, the best move pushed a passed pawn and another move was played"},
