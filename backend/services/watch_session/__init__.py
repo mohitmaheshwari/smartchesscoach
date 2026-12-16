@@ -23,18 +23,21 @@ from services.watch_session.writer import Ask, write_stop
 # about three minutes). Each stop is one writer call, the checker, and at most one retry.
 WRITE_LANES = 8
 
-SCHEMA_VERSION = 7      # 2: the opening name, one opening or known-trap stop, a trap to know (section 8)
+SCHEMA_VERSION = 8      # 2: the opening name, one opening or known-trap stop, a trap to know (section 8)
                         # 3: stops are the viewer's costly moves and looks-free captures (section 9)
                         # 4: no cap: every costly move, unpunished ones and quiet ones included (2026-12-08)
                         # 5: both sides' costly moves; a trapped piece counts as an early loss (2026-12-09)
                         # 6: any capture that loses nothing on the exchange, judged by Stockfish (9.10, 2026-12-09)
                         # 7: why each line move is played, proved on the board (section 15, 2026-12-09)
+                        # 8: a topic at most twice a game, good moves praised, quiet engine-only moves left
+                        #    out; repeated ones listed at the end (Step 8, Mohit 2026-12-16)
 
 
 def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
                   eng: Optional[chess.engine.SimpleEngine], ask: Ask,
                   on_stage: Optional[Callable[..., None]] = None, pool=None, *,
-                  student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                  student: Optional[Dict[str, Any]] = None,
+                  memory: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """game: a `games` row with game_id, pgn and user_color. Returns the watch_sessions row.
 
     on_stage(stage, **counts) is told when the engine part ends and the writing starts,
@@ -44,13 +47,17 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
     student is what the coach already understands about this player
     (player_coach_file.student_read), read once for the game and given to every stop,
     so the words can put the difficulty he is working on first where a stop shows it.
-    With None, every stop is written exactly as it was before."""
+    With None, every stop is written exactly as it was before.
+
+    memory is the student's coach memory by theme idea (answer_memory.watch_memory), read
+    once for the game: it changes which moments are taught (picker.teach_once). With None
+    the stops are the ones the game alone gives."""
     t0 = time.time()
     user_color = (game.get("user_color") or "white").lower()
     moves = game_moves(game.get("pgn") or "")
     rows = screen_game(moves, viewer_elo, user_color == "white", natural, eng, pool=pool)
     slot_job = pool.submit(lambda e: opening_slot(moves, user_color, e)) if pool else None
-    stops, dropped = pick_stops(rows, moves, eng, pool=pool)
+    stops, dropped = pick_stops(rows, moves, eng, pool=pool, memory=memory)
     # Section 8: one opening-slot stop on top of the game stops. A bigger game stop
     # close to it wins, so it never pushes out a middlegame moment.
     slot = slot_job.result() if slot_job else opening_slot(moves, user_color, eng)
@@ -86,6 +93,7 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
         "status": "ready",
         "stops": written,
         "dropped": dropped,
+        "memory": memory or {},
         "counts": {"positions": len(rows), "silent": count_silent(rows), "stops": len(written),
                    "shown": len(shown), "held": len(written) - len(shown)},
         "cost_usd": round(sum(s["cost_usd"] for s in written), 4),

@@ -1212,3 +1212,21 @@ async def test_no_lesson_step_on_a_first_try_is_still_alone(monkeypatch):
     await _find(db, 0, asked_first=True, hint_used=False)
     assert _help_states(db) == {"none"}
     assert {e["answer"] for e in _topic(db, "lesson:theme:fork")["events"]} == {"right_alone"}
+
+
+# --- Watch reads the student's theme ideas (Step 8, point 5) ---------------------------------------
+
+@pytest.mark.asyncio
+async def test_watch_memory_reads_each_theme_idea_state_and_nothing_else():
+    db = _DB()
+    await _say(db, "lesson:theme:fork", 3, True)                         # done alone
+    await _say(db, "lesson:theme:skewer", 2, True, help_state="hint")    # right only with help
+    await _say(db, "lesson:theme:pin", 1, False)                         # wrong once, never right
+    await _say(db, SQUARE, 3, False)                                     # not a theme: not read
+    mem = am.watch_memory(db.coaching_topics.docs)
+    assert mem == {"fork": am.SOLID_ALONE, "skewer": am.WITH_HELP, "pin": am.WATCH_OPEN}
+
+
+def test_watch_memory_of_nothing_is_empty_and_never_raises():
+    assert am.watch_memory([]) == {}
+    assert am.watch_memory([{"topic_key": "lesson:theme:fork", "events": "not a list"}]) == {}

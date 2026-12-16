@@ -110,6 +110,20 @@ def with_steps(session: Dict[str, Any]) -> Dict[str, Any]:
     return {**session, "stops": stops}
 
 
+def more_moments(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The viewer's own moves the topic limit left out (picker.teach_once), grouped by topic,
+    so the end of the game says the idea came up again and nothing that happened is hidden."""
+    from services.watch_session.picker import TOPIC_WORDS
+    out: Dict[str, Dict[str, Any]] = {}
+    for d in doc.get("dropped") or []:
+        t = d.get("topic")
+        if t in TOPIC_WORDS and d.get("is_user") and d.get("move_number"):
+            g = out.setdefault(t, {"topic": t, "words": TOPIC_WORDS[t], "moves": []})
+            if d["move_number"] not in g["moves"]:
+                g["moves"].append(d["move_number"])
+    return [{**g, "moves": sorted(g["moves"])} for g in out.values()]
+
+
 def public_session(doc: Dict[str, Any]) -> Dict[str, Any]:
     stops = playable_stops(doc)
     op = doc.get("opening") or {}
@@ -118,5 +132,6 @@ def public_session(doc: Dict[str, Any]) -> Dict[str, Any]:
             "moves": list(doc.get("moves_uci") or []), "stops": stops,
             "opening": op.get("name"),
             "opening_note": doc.get("opening_note") or None,
+            "more_moments": more_moments(doc),
             "trap_to_know": ({"name": ttk["name"], "family": ttk.get("family"), "moves": list(ttk["moves"]),
                               "setup_plies": ttk["setup_plies"]} if ttk else None)}

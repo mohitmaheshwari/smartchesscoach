@@ -358,15 +358,18 @@ def watch_stop_help(kinds: Any) -> str:
     kinds = set(kinds or ())
     if "looks_free" in kinds:
         return "hint"
-    if "known_trap" in kinds:
-        return "idea_named"
+    if "known_trap" in kinds or "their_gift" in kinds:
+        return "idea_named"      # "Your opponent just moved ... Is there something here for you?"
     return HELP_STOP_CUED
 
 
-def watch_help(kinds: Any, shown: Any = None, retry: bool = False) -> str:
+def watch_help(kinds: Any, shown: Any = None, retry: bool = False, hinted_retry: bool = False) -> str:
     """The help kept for a Watch try: the more of what the page says it showed
     and what the stop itself shows (an older page sends nothing), and "answer"
-    for a retry."""
+    for a retry. A second try in the same visit after the coach's hint, with no
+    lines shown, is "hint" (Step 7: a hint before the answer)."""
+    if hinted_retry:
+        return "hint"
     if retry:
         return "answer"
     floor = watch_stop_help(kinds)
@@ -436,7 +439,8 @@ async def watch_line_shown(db, user_id: str, game_id: str, ply: Any, fen: Any,
 
 async def watch_answered(db, user_id: str, game_id: str, ply: Any, fen: Any, tier: Any,
                          kinds: Any = (), shown: Any = None,
-                         now: Optional[datetime] = None) -> Dict[str, List[str]]:
+                         now: Optional[datetime] = None,
+                         hinted_retry: bool = False) -> Dict[str, List[str]]:
     """Keep one move a student tried at a Watch stop of their own game, with the
     help he had before it (watch_help). Returns {topic: event types written}.
     Never raises.
@@ -457,9 +461,12 @@ async def watch_answered(db, user_id: str, game_id: str, ply: Any, fen: Any, tie
             topic = f"lesson:theme:{idea}"
             doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic},
                                                    {"_id": 0, "events": 1})
-            retry = (any(a["puzzle_id"] == item_id for a in earlier_answers(doc, WATCH_SURFACE))
-                     or _line_was_shown(doc, item_id))
-            help_state = watch_help(kinds, shown, retry)
+            shown_lines = _line_was_shown(doc, item_id)
+            before = sum(1 for a in earlier_answers(doc, WATCH_SURFACE) if a["puzzle_id"] == item_id)
+            retry = bool(before) or shown_lines
+            # Only this visit's first try came before: the hint is all the help there was.
+            hinted = hinted_retry and not shown_lines and before <= 1
+            help_state = watch_help(kinds, shown, retry, hinted_retry=hinted)
             out[topic] = await record_answer(db, user_id, topic, item_id=item_id, correct=correct,
                                              help_state=help_state, surface=WATCH_SURFACE,
                                              ref_kind="game_move", now=now,
@@ -886,6 +893,35 @@ def idea_state(topic_key: str, topics: Sequence[Mapping[str, Any]], *,
     k, st, rows, _ = min(parts, key=lambda p: _IDEA_ORDER.index(p[3]["state"]))
     out = learning_state(st, rows, games_found=found, games_missed=missed, looks_done=looks_done)
     out["evidence"]["topic_key"] = k
+    return out
+
+
+WATCH_THEME_PREFIX = "lesson:theme:"
+WATCH_OPEN = "open"         # answered, only wrong so far (watch_memory only; not one of STATES)
+
+
+def watch_memory(topics: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
+    """{idea: learning state} for every theme idea in this student's coach memory, read
+    only, for Watch to choose which moments of a game to teach (Step 8, point 5, Mohit
+    16 Dec: "Existing coach memory records outcomes and influences subsequent decisions").
+    The idea is the theme key ("fork", "hanging_piece"), the same one watch_answered files
+    Watch answers under. An idea with nothing to read is left out. Never raises."""
+    out: Dict[str, str] = {}
+    try:
+        for doc in topics or ():
+            key = str(doc.get("topic_key") or "")
+            if not key.startswith(WATCH_THEME_PREFIX):
+                continue
+            got = topic_learning_state(key, topics)
+            state = got["state"]
+            if state == NO_EVIDENCE and got["evidence"]["wrong_positions"]:
+                # Wrong so far and never right: too little for learning_state to call it
+                # struggling (STEP_BACK_AFTER_WRONG), but the idea is open, not unknown.
+                state = WATCH_OPEN
+            if state != NO_EVIDENCE:
+                out[key[len(WATCH_THEME_PREFIX):]] = state
+    except Exception:                                          # noqa: BLE001
+        logger.exception("watch memory not read")
     return out
 
 

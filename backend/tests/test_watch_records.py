@@ -122,6 +122,19 @@ def test_a_retry_at_the_same_stop_keeps_answer():
     assert len(_events(db, "lesson:theme:fork")) == 3
 
 
+def test_a_second_try_after_the_coachs_hint_keeps_hint_not_answer():
+    """Step 7: a wrong try gets a hint and one more try in the same visit."""
+    db = _db()
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "mistake"))
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "best", shown="hint", hinted_retry=True))
+    evs = _events(db, "lesson:theme:fork")
+    assert (evs[-1].get("help"), evs[-1].get("answer")) == ("hint", am.RIGHT_WITH_HELP)
+    # Another hinted try later is not a new answer: nothing more is written.
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "mistake", shown="hint", hinted_retry=True))
+    assert len(_events(db, "lesson:theme:fork")) == len(evs)
+    assert am.watch_help((), "hint", retry=True, hinted_retry=False) == "answer"
+
+
 def test_a_retry_is_never_a_new_first_answer():
     db = _db()
     _run(am.watch_answered(db, UID, "g1", 19, FEN, "mistake"))
