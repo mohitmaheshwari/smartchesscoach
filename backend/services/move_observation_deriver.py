@@ -1324,13 +1324,21 @@ def derive_observations_for_game(
             except Exception:
                 subtype, severity = (None, None)
 
-        # Milestone 1, defect 8: judged on the board, not by the move's
-        # grade. Unjudgeable (None) sets neither flag.
+        # Milestone 1, defect 8: three ways, as 1C reported it.
+        #   responded = the threat is gone on the board;
+        #   ignored   = the threat is still there AND the move was not good
+        #               enough (_is_good_enough);
+        #   neither   = the threat is still there but the move was fine: the
+        #               player chose something better (16 Dec: an engine-best
+        #               Rxd7 that leaves a pawn en prise must not be told it
+        #               ignored a threat). Unjudgeable (None) sets neither.
+        # aggregate_user_signals' threat_response_rate counts only the first
+        # two, so "neither" stays out of the rate.
         _met = (_threat_met(prev, mv)
                 if opponent_previous is not None and opponent_previous["created_threat"]
                 else None)
         responded_to_threat = _met is True
-        ignored_opponent_threat = _met is False
+        ignored_opponent_threat = _met is False and not _is_good_enough(mv)
         # Judged by the same bar as responded_to_threat above: _is_good_enough,
         # which accepts "good" and requires the move to have cost under 50cp.
         # These two used to demand best/excellent/brilliant, so a good move that
