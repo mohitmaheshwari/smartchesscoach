@@ -111,3 +111,21 @@ def test_puzzle_id_maps_back_to_the_lesson_step():
     got = asyncio.run(ai_lessons.lesson_items_for_puzzle(db, "S", "G1_m23"))
     assert got == [{"topic_key": "lesson:ai:convert_won_games", "item_id": "convert_won_games:G1:m23"}]
     assert asyncio.run(ai_lessons.lesson_items_for_puzzle(db, "S", "G9_m1")) == []
+
+
+def test_finished_today_wins_over_a_newer_open_lesson_and_uses_local_day():
+    db = _DB()
+    asyncio.run(ai_lessons.save_lesson(db, "S", _lesson(), now=T0))
+    b = _lesson()
+    b["need_key"] = "endgame_passed_pawn"
+    asyncio.run(ai_lessons.save_lesson(db, "S", b, now=datetime(2026, 12, 17, 9, tzinfo=timezone.utc)))
+    a_doc = [d for d in db["coaching_topics"].docs if d["topic_key"] == "lesson:ai:convert_won_games"][0]
+    # Finished at 20:00 UTC on 16 Dec = 01:30 IST on 17 Dec.
+    done = datetime(2026, 12, 16, 20, tzinfo=timezone.utc)
+    a_doc["events"] = [{"answer": "right_alone", "at": done, "ref": {"id": "convert_won_games:G1:m23"}},
+                       {"answer": "completed", "at": done,
+                        "ref": {"id": "convert_won_games:endgame:rook_checkmate"}}]
+    e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-17", tz="Asia/Kolkata"))
+    assert e["lesson_id"] == "convert_won_games:2026-12-16" and e["finished_at"] == done
+    e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-18", tz="Asia/Kolkata"))
+    assert e["lesson_id"] == "endgame_passed_pawn:2026-12-17"

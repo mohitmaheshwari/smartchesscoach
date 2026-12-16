@@ -18,7 +18,7 @@ game_analyses.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from services import ai_lesson_builder as alb
@@ -118,11 +118,22 @@ def day_card_entry(topic_doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-async def lesson_for_today(db, user_id: str, day: str) -> Optional[Dict[str, Any]]:
-    """The student's current AI lesson for the day card, or None.
+def _finished_on(finished_at: datetime, day: Any, tz_name: Optional[str]) -> bool:
+    """Was the lesson finished on the student's local day? Uses the day card's
+    own bounds (daily_plan.day_bounds_utc) so 00:00-05:30 IST is not the day
+    before."""
+    from services.daily_plan import day_bounds_utc, zone
+    d = day if isinstance(day, date) else date.fromisoformat(str(day))
+    start, end = day_bounds_utc(d, zone(tz_name))
+    at = finished_at if finished_at.tzinfo else finished_at.replace(tzinfo=timezone.utc)
+    return start <= at < end
 
-    Picks the newest unfinished lesson; a lesson finished today still shows
-    (ticked), so the row does not vanish the moment it is done. Reads only
+
+async def lesson_for_today(db, user_id: str, day: Any, tz: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """The student's AI lesson for the day card, or None.
+
+    Order: a lesson finished on this local day first (so its row can tick that
+    day), then the newest unfinished lesson, else None. Reads only
     coaching_topics, by (user_id, topic_key) prefix."""
     if not user_id:
         return None
@@ -138,11 +149,11 @@ async def lesson_for_today(db, user_id: str, day: str) -> Optional[Dict[str, Any
     def built(e):
         return str(e.get("lesson_id") or "").rsplit(":", 1)[-1]
 
+    today = [e for e in entries if e["finished_at"] is not None and _finished_on(e["finished_at"], day, tz)]
+    if today:
+        return max(today, key=lambda e: e["finished_at"])
     open_ = [e for e in entries if e["finished_at"] is None]
-    if open_:
-        return max(open_, key=built)
-    today = [e for e in entries if e["finished_at"].date().isoformat() == str(day)]
-    return max(today, key=built) if today else None
+    return max(open_, key=built) if open_ else None
 
 
 async def lesson_items_for_puzzle(db, user_id: str, puzzle_id: str) -> List[Dict[str, str]]:

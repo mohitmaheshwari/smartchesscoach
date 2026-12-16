@@ -113,6 +113,10 @@ WORD_CLAIMS = (
      lambda f: not f.get("best_is_capture") and not f.get("best_gives_check")),
     (re.compile(r"\bmate\b|\bcheckmate", re.I), lambda f: f.get("best_is_mate")),
     (re.compile(r"\btwo ways\b", re.I), lambda f: f.get("best_capturers_on_target") == 2),
+    (re.compile(r"\bno tactics?\b", re.I), lambda f: f.get("no_tactic_chance") is True),
+    (re.compile(r"\bgains? space\b|\bgaining space\b", re.I), lambda f: bool(f.get("best_gains_space"))),
+    (re.compile(r"\bopens? (a|the) (line|file|diagonal)\b|\bopening a line\b", re.I),
+     lambda f: bool(f.get("best_opens_line"))),
     (re.compile(r"\bwinning\b", re.I),
      lambda f: f.get("student_score_cp") is not None and f["student_score_cp"] >= WON_SCORE_CP),
     (re.compile(r"\b(ending|endgame)\b", re.I),
@@ -218,6 +222,44 @@ def one_search_gap(move_eval: Mapping[str, Any], best_san: str, played_san: Opti
             "best_is_top": best_is_top}
 
 
+def no_tactic_chance(fen: str) -> Optional[bool]:
+    """True if tactic_opportunity finds no chance (mate in one, free material,
+    fork, skewer) for the side to move. None if it could not read the board."""
+    try:
+        from services.tactic_opportunity import opportunities
+        ops = opportunities(fen, None)
+    except Exception:
+        return None
+    if ops is None:
+        return None
+    return not any(v.get("eligible") for v in ops.values())
+
+
+def pawn_gains_space(board: chess.Board, move: chess.Move) -> bool:
+    """A pawn move into the opponent's half: rank 5+ for White, 4- for Black."""
+    if board.piece_type_at(move.from_square) != chess.PAWN:
+        return False
+    rank = chess.square_rank(move.to_square) + 1
+    return rank >= 5 if board.turn == chess.WHITE else rank <= 4
+
+
+def pawn_opens_line(board: chess.Board, move: chess.Move) -> bool:
+    """A pawn move that captures a pawn, or after which one of the mover's
+    long-range pieces (bishop, rook, queen) sees through the square the pawn
+    left: a file or diagonal through it is now open for the student."""
+    if board.piece_type_at(move.from_square) != chess.PAWN:
+        return False
+    if board.is_capture(move) and board.piece_type_at(move.to_square) == chess.PAWN:
+        return True
+    after = board.copy()
+    after.push(move)
+    me = board.turn
+    for sq in after.pieces(chess.BISHOP, me) | after.pieces(chess.ROOK, me) | after.pieces(chess.QUEEN, me):
+        if move.from_square in after.attacks(sq):
+            return True
+    return False
+
+
 def wing_of(file_letter: str) -> Optional[str]:
     return "queenside" if file_letter in "abc" else ("kingside" if file_letter in "fgh" else None)
 
@@ -264,6 +306,8 @@ def board_facts(fen: str, move_uci: str) -> Optional[Dict[str, Any]]:
         "capturers_on_target": (sum(1 for x in board.legal_moves if x.to_square == move.to_square
                                     and board.is_capture(x)) if board.is_capture(move) else 0),
         "wing": wing_of(chess.square_name(move.to_square)[0]),
+        "gains_space": pawn_gains_space(board, move),
+        "opens_line": pawn_opens_line(board, move),
         "stronger_on_wing": _stronger_on_wing(board, move),
         "san": board.san(move),
         "uci": move.uci(),
@@ -348,6 +392,9 @@ def candidates_from_games(
                     "best_to_file": facts["to_file"],
                     "best_capturers_on_target": facts["capturers_on_target"],
                     "best_stronger_on_wing": facts["stronger_on_wing"],
+                    "best_gains_space": facts["gains_space"],
+                    "best_opens_line": facts["opens_line"],
+                    "no_tactic_chance": no_tactic_chance(fen),
                     "piece_points": piece_points(chess.Board(fen)),
                     "one_search_gap_cp": gap["gap_cp"],
                     "one_search_gap_basis": gap["basis"],
@@ -404,6 +451,9 @@ def endgame_lesson_candidates(path: Path = _ENDGAMES_PATH) -> List[Dict[str, Any
                 "best_to_file": facts["to_file"],
                 "best_capturers_on_target": facts["capturers_on_target"],
                 "best_stronger_on_wing": facts["stronger_on_wing"],
+                "best_gains_space": facts["gains_space"],
+                "best_opens_line": facts["opens_line"],
+                "no_tactic_chance": no_tactic_chance(fen),
                 "piece_points": piece_points(board),
             },
             "tags": list(tags),
@@ -462,7 +512,10 @@ def fill_numbers(text: Any, summary: Mapping[str, Any]) -> tuple:
 _CLAIM_EVIDENCE = {
     "two ways": "best_capturers_on_target", "little time": "clock_seconds_left",
     "short of time": "clock_seconds_left", "winning": "student_score_cp", "ending": "piece_points",
-    "endgame": "piece_points", "calm": "student_score_cp", "seconds left": "clock_seconds_left", "where you are stronger": "best_stronger_on_wing",
+    "endgame": "piece_points", "calm": "student_score_cp",
+    "no tactics": "no_tactic_chance", "no tactic": "no_tactic_chance",
+    "gains space": "best_gains_space", "gain space": "best_gains_space",
+    "opens a line": "best_opens_line", "seconds left": "clock_seconds_left", "where you are stronger": "best_stronger_on_wing",
 }
 
 
@@ -547,7 +600,8 @@ def check_step(cand: Mapping[str, Any]) -> List[str]:
         if bool(f.get(key)) != bool(facts[fk]):
             fails.append(f"{key} does not match the board")
     for key, fk in (("best_capturers_on_target", "capturers_on_target"),
-                    ("best_stronger_on_wing", "stronger_on_wing")):
+                    ("best_stronger_on_wing", "stronger_on_wing"),
+                    ("best_gains_space", "gains_space"), ("best_opens_line", "opens_line")):
         if key in f and f[key] != facts[fk]:
             fails.append(f"{key} does not match the board")
     if cand["source"] == "own_game":
@@ -558,6 +612,8 @@ def check_step(cand: Mapping[str, Any]) -> List[str]:
             fails.append("no one-search gap stored (R129 needs one search)")
         elif gap < MIN_ONE_SEARCH_GAP_CP:
             fails.append(f"one-search gap {gap} cp is under {MIN_ONE_SEARCH_GAP_CP} cp (R129)")
+    if "no_tactic_chance" in f and f["no_tactic_chance"] != no_tactic_chance(cand["fen"]):
+        fails.append("no_tactic_chance does not match tactic_opportunity")
     if "piece_points" in f and f["piece_points"] != piece_points(chess.Board(cand["fen"])):
         fails.append("piece_points does not match the board")
     if f.get("best_to_file") != facts["to_file"]:

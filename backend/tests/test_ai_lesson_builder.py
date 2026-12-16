@@ -210,3 +210,26 @@ def test_delivery_grades_through_the_verified_grader():
     assert d["puzzle_id"] == "G1_m23"
     assert "lab/evaluate-move" in d["graded_by"] and "MIN_NAMING_GAP_CP=50" in d["graded_by"]
     assert d["then_play_from"]["practice_position"]["fen"] == FEN_WIN
+
+
+def test_space_line_and_no_tactics_checks():
+    # White to move. e5 goes into Black's half (rank 5) and lets the c1... no:
+    # here the d3 bishop is behind e4; after e5 the bishop sees through e4.
+    b = chess.Board("4k3/8/8/8/4P3/3B4/8/4K3 w - - 0 1")
+    e5 = b.parse_san("e5")
+    assert alb.pawn_gains_space(b, e5) is True
+    assert alb.pawn_opens_line(b, e5) is True
+    # A pawn push with no piece behind it opens nothing; a rank-3 push gains no space.
+    b2 = chess.Board("4k3/8/8/8/8/8/P7/4K3 w - - 0 1")
+    a3 = b2.parse_san("a3")
+    assert alb.pawn_gains_space(b2, a3) is False and alb.pawn_opens_line(b2, a3) is False
+    # Black: ...e5 is rank 5 for Black = not the opponent's half; ...e4 later would be.
+    b3 = chess.Board("4k3/4p3/8/8/8/8/8/4K3 b - - 0 1")
+    assert alb.pawn_gains_space(b3, b3.parse_san("e5")) is False
+    # Free queen on the board: a tactic chance exists, so "no tactics" fails.
+    assert alb.no_tactic_chance("4k3/8/8/8/8/8/3q4/3RK3 w - - 0 1") is False
+    assert alb.no_tactic_chance("4k3/8/8/8/8/8/8/4K3 w - - 0 1") is True
+    f = {"no_tactic_chance": False, "best_gains_space": True, "best_opens_line": False}
+    assert alb.word_claim_failures("No tactics here.", f)
+    assert alb.word_claim_failures("This gains space.", f) == []
+    assert alb.word_claim_failures("It opens a line.", f)
