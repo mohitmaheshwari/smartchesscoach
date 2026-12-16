@@ -57,8 +57,21 @@ _MOTIF_KEY = {
 }
 
 
+# A forced mate is "mate in two" only when it is one: mate in 3 plies (move, reply,
+# mate). Longer mates have no idea of their own on the day card, so they count for
+# none rather than inflating mate in two (Milestone 1, 1D, 16 Dec: 9 of 31 such
+# misses in the cohort were mate in two).
+MATE_IN_TWO_PLIES = 3
+
+
 def idea_key(tag: Mapping[str, Any]) -> Optional[str]:
-    return _CONCEPT_KEY.get(str(tag.get("concept_id") or "")) or _MOTIF_KEY.get(str(tag.get("motif") or ""))
+    concept = _CONCEPT_KEY.get(str(tag.get("concept_id") or ""))
+    if concept:
+        return concept
+    motif = str(tag.get("motif") or "")
+    if motif == "forced_mate":
+        return "mate_in_two" if (tag.get("facts") or {}).get("mate_ply") == MATE_IN_TWO_PLIES else None
+    return _MOTIF_KEY.get(motif)
 
 
 def record(observations: Iterable[Mapping[str, Any]], attempts: Iterable[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
