@@ -457,7 +457,7 @@
       ],
       "safe_moves": [],
       "variation_name": "Smith-Morra Gambit, Siberian Variation",
-      "description": "Black's queen and knight aim at h2. If White kicks the knight with h3, it jumps to d4 and the queen mates.",
+      "description": "Black's queen and knight aim at h2. If White kicks the knight with h3, it jumps to d4; if White takes it, Qh2 is mate.",
       "trap_color": "black",
       "setup_moves": [
         "e4",
@@ -490,7 +490,7 @@
         },
         {
           "move": "Nd4",
-          "explanation": "The knight hops to d4, where it attacks the queen on e2."
+          "explanation": "The knight hops to d4 and attacks the queen on e2. Taking it allows the mate; every other move leaves White about a piece down."
         },
         {
           "move": "Nxd4",
@@ -501,7 +501,7 @@
           "explanation": "Checkmate. White's own rook on f1 takes the king's escape square."
         }
       ],
-      "success_message": "The Siberian Trap: after h3 the knight goes to d4, and the queen mates on h2.",
+      "success_message": "The Siberian Trap: after h3 the knight goes to d4. If White takes it, Qh2 is mate; if White refuses, White ends up about a piece down.",
       "result_type": "checkmate",
       "difficulty": "intermediate",
       "practice_key": "siberian_trap"
