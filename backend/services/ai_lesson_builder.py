@@ -6,7 +6,7 @@ Smallest working version (Milestone 1, Step 3, part L).
 Flow:
   1. candidates_from_games(): every teachable position comes from the
      student's stored games (fen_before, stored engine best move, stored
-     score) or from the repo's verified endgame lessons (data/endgames.json).
+     score) or from the live endgame theory tree (data/coaching/endgame_theory_tree.json).
      Each candidate carries board-computed facts and one or more need tags.
   2. evidence_summary(): counts per tag, so the writer sees what the games
      show (e.g. "N of M games reached +3 and were not won").
@@ -71,15 +71,20 @@ TOOL_FOR_TAG = {
     "clock_pressure": "find_better_move",
 }
 
-_ENDGAMES_PATH = Path(__file__).resolve().parent.parent / "data" / "endgames.json"
-# Which verified endgame lessons serve which need.
-_ENDGAME_LESSON_TAGS = {
-    "queen_checkmate": ("convert_won_games", "endgame_technique"),
-    "rook_checkmate": ("convert_won_games", "endgame_technique"),
-    "opposition": ("endgame_technique",),
-    "rule_of_square": ("endgame_technique",),
-    "lucena_position": ("endgame_technique",),
-    "philidor_position": ("endgame_technique",),
+# Endgame steps come ONLY from the live, validated theory tree (coordinator,
+# 16 Dec: data/endgames.json is unused by live code and broken). Served at
+# /endgames/<category>/<lesson> by endgame_theory_service.
+_THEORY_TREE_PATH = Path(__file__).resolve().parent.parent / "data" / "coaching" / "endgame_theory_tree.json"
+# Which need each theory-tree category serves. basic_mates finish a won
+# game; the rest are endgame technique.
+_THEORY_CATEGORY_TAGS = {
+    "basic_mates": ("convert_won_games", "endgame_technique"),
+    "king_and_pawn": ("endgame_technique",),
+    "rook_endgames": ("endgame_technique",),
+    "queen_vs_pawn": ("endgame_technique",),
+    "bishop_endgames": ("endgame_technique",),
+    "knight_endgames": ("endgame_technique",),
+    "practical_endgames": ("endgame_technique",),
 }
 
 _PIECE_POINTS = ((chess.KNIGHT, 3), (chess.BISHOP, 3), (chess.ROOK, 5), (chess.QUEEN, 9))
@@ -444,10 +449,6 @@ def candidates_from_games(
     return out
 
 
-# Step 3b (coordinator): endgames.json / traps.json lines are validated before
-# use; rook_checkmate opened 1.Re4+ Kxe4. Keys listed here have been
-# validated; until then no outside line is offered.
-VALIDATED_OUTSIDE_KEYS: frozenset = frozenset()
 
 
 def moved_piece_hangs(fen: str, move_uci: str) -> bool:
@@ -466,65 +467,90 @@ def moved_piece_hangs(fen: str, move_uci: str) -> bool:
         if any(m.to_square == to for m in free_material_moves(board)):
             return True
     except Exception:
-        pass
+        return True  # cannot prove it safe: refuse (fail closed)
     defended = board.is_attacked_by(not board.turn, to)
     return any(m.to_square == to and board.is_capture(m) for m in board.legal_moves) and not defended
 
 
-def endgame_lesson_candidates(path: Path = _ENDGAMES_PATH,
-                              validated: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
-    """Verified outside positions: the repo's endgame lessons. The expected
-    answer is the lesson's own first solution move, checked legal here."""
+def _theory_position_ok(pos: Mapping[str, Any]) -> Optional[chess.Move]:
+    """One theory-tree position: a valid board, the stated side to move, and
+    the lesson's correct move legal and matching its SAN. None if any fails."""
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        board = chess.Board(pos["fen"])
+    except Exception:
+        return None
+    if not board.is_valid():
+        return None
+    if pos.get("side_to_move") and pos["side_to_move"] != ("white" if board.turn else "black"):
+        return None
+    try:
+        move = chess.Move.from_uci(pos["correct_move_uci"])
+        if move not in board.legal_moves or board.parse_san(pos["correct_move_san"]) != move:
+            return None
+    except Exception:
+        return None
+    return move
+
+
+def endgame_lesson_candidates(path: Path = _THEORY_TREE_PATH,
+                              publishable: Optional[Callable[[str], bool]] = None) -> List[Dict[str, Any]]:
+    """Outside positions: lessons of the live endgame theory tree. A lesson is
+    offered only if the curriculum validator publishes it, EVERY position of
+    it has a valid board and a legal correct move, and the first move does not
+    simply hang the moved piece. The step is the whole lesson (its page);
+    the first position is the one the question is about."""
+    try:
+        tree = json.loads(Path(path).read_text(encoding="utf-8"))
     except Exception:
         return []
+    if publishable is None:
+        from services.curriculum_content_validator import get_publishable_content_ids
+        published = get_publishable_content_ids("endgames")  # one validator run
+        publishable = published.__contains__
     out = []
-    allowed = set(VALIDATED_OUTSIDE_KEYS if validated is None else validated)
-    for key, tags in _ENDGAME_LESSON_TAGS.items():
-        if key not in allowed:
-            continue
-        lesson = data.get(key) or {}
-        fen = lesson.get("setup_fen")
-        sol = lesson.get("solution_moves") or []
-        if not fen or not sol:
-            continue
-        try:
+    for cat, tags in _THEORY_CATEGORY_TAGS.items():
+        for key, lesson in ((tree.get(cat) or {}).get("lessons") or {}).items():
+            lesson_id = f"{cat}/{key}"
+            positions = (lesson or {}).get("positions") or []
+            if not positions or not publishable(lesson_id):
+                continue
+            moves = [_theory_position_ok(pos) for pos in positions]
+            if any(m is None for m in moves):
+                continue
+            fen, move = positions[0]["fen"], moves[0]
+            facts = board_facts(fen, move.uci())
+            if not facts or moved_piece_hangs(fen, move.uci()):
+                continue
             board = chess.Board(fen)
-            move = board.parse_san(sol[0])
-        except Exception:
-            continue
-        facts = board_facts(fen, move.uci())
-        if not facts or moved_piece_hangs(fen, move.uci()):
-            continue
-        out.append({
-            "id": f"endgame:{key}",
-            "source": "endgame_lesson",
-            "lesson_key": key,
-            "lesson_name": lesson.get("name"),
-            "color": facts["side_to_move"],
-            "fen": fen,
-            "played_san": None,
-            "expected": {"move_san": facts["san"], "move_uci": facts["uci"], "source": "endgame lesson (data/endgames.json)"},
-            "facts": {
-                "best_is_capture": facts["is_capture"],
-                "best_gives_check": facts["gives_check"],
-                "best_is_mate": facts["is_mate"],
-                "best_is_pawn_move": facts["is_pawn_move"],
-                "best_pawn_is_passed": facts["pawn_is_passed"],
-                "best_is_king_move": facts["is_king_move"],
-                "best_piece": facts["piece"],
-                "best_is_pawn_break": facts["is_pawn_break"],
-                "best_to_file": facts["to_file"],
-                "best_capturers_on_target": facts["capturers_on_target"],
-                "best_stronger_on_wing": facts["stronger_on_wing"],
-                "best_gains_space": facts["gains_space"],
-                "best_opens_line": facts["opens_line"],
-                "no_tactic_chance": no_tactic_chance(fen),
-                "piece_points": piece_points(board),
-            },
-            "tags": list(tags),
-        })
+            out.append({
+                "id": f"endgame:{lesson_id}",
+                "source": "endgame_lesson",
+                "lesson_key": lesson_id,
+                "lesson_name": lesson.get("title") or lesson.get("name") or key,
+                "color": facts["side_to_move"],
+                "fen": fen,
+                "played_san": None,
+                "expected": {"move_san": facts["san"], "move_uci": facts["uci"],
+                             "source": "endgame theory tree (data/coaching/endgame_theory_tree.json)"},
+                "facts": {
+                    "best_is_capture": facts["is_capture"],
+                    "best_gives_check": facts["gives_check"],
+                    "best_is_mate": facts["is_mate"],
+                    "best_is_pawn_move": facts["is_pawn_move"],
+                    "best_pawn_is_passed": facts["pawn_is_passed"],
+                    "best_is_king_move": facts["is_king_move"],
+                    "best_piece": facts["piece"],
+                    "best_is_pawn_break": facts["is_pawn_break"],
+                    "best_to_file": facts["to_file"],
+                    "best_capturers_on_target": facts["capturers_on_target"],
+                    "best_stronger_on_wing": facts["stronger_on_wing"],
+                    "best_gains_space": facts["gains_space"],
+                    "best_opens_line": facts["opens_line"],
+                    "no_tactic_chance": no_tactic_chance(fen),
+                    "piece_points": piece_points(board),
+                },
+                "tags": list(tags),
+            })
     return out
 
 
@@ -647,7 +673,7 @@ def writer_prompt(profile_lines: Sequence[str], summary: Mapping[str, Any],
             "position_tag": "one of " + ", ".join(TAGS),
             "why": "short sentences, simple words, why this student. No numbers ever: say how often with {tag.often} or {tag.<count>_often}",
             "concept": "the general idea in short sentences; no moves, no squares, no claim about a position",
-            "worked_example": {"candidate_id": "id from candidates", "question": "what to ask first"},
+            "worked_example": {"candidate_id": "id of one of the student's OWN positions", "intro": "one short sentence that sets the scene; no question; the board then shows the move, the line and the reasons"},
             "steps": [{"candidate_id": "id from candidates", "question": "what to ask", "hint": "a nudge, no moves; words like check, capture, pawn, passed pawn, king, quiet, mate are checked against the expected move"}],
         },
     })
@@ -666,6 +692,11 @@ Writer = Callable[[str, str], Awaitable[str]]
 def check_step(cand: Mapping[str, Any]) -> List[str]:
     """Board checks for one candidate; returns failures (empty = pass)."""
     fails = []
+    try:
+        if not chess.Board(cand["fen"]).is_valid():
+            return ["start position is not a valid chess position"]
+    except Exception:
+        return ["position unreadable"]
     facts = board_facts(cand["fen"], cand["expected"]["move_uci"])
     if not facts:
         return ["expected move is not legal in the position"]
@@ -746,7 +777,8 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
             why_drop += check_step(cand)
         texts = {}
         evidence: List[Dict[str, Any]] = []
-        for field in ("question", "hint"):
+        fields = ("intro",) if st["role"] == "worked_example" else ("question", "hint")
+        for field in fields:
             filled, nfails = fill_numbers(st.get(field), summary)
             texts[field] = filled.strip()
             why_drop += [f"{field}: {f}" for f in nfails]
@@ -755,7 +787,10 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
                 why_drop += [f"{field}: {f}" for f in san_failures(filled, cand["fen"])]
             if cand is not None:
                 why_drop += [f"{field}: {f}" for f in word_claim_failures(filled, cand["facts"], evidence)]
-        if not str(st.get("question") or "").strip():
+        if st["role"] == "worked_example":
+            if "?" in texts.get("intro", ""):
+                why_drop.append("intro asks a question (the worked example shows; practice asks)")
+        elif not str(st.get("question") or "").strip():
             why_drop.append("question is empty")
         if why_drop:
             dropped.append({"candidate_id": cid, "role": st["role"], "reasons": why_drop})
@@ -765,6 +800,36 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
         if broken:  # a verifier crashed: fix it, do not ship a half-proved example
             dropped.append({"candidate_id": cid, "role": st["role"],
                             "reasons": [f"{w['source']}: {w['error']}" for w in broken]})
+            continue
+        if why is not None:
+            if cand["source"] != "own_game":
+                dropped.append({"candidate_id": cid, "role": st["role"],
+                                "reasons": ["the worked example must be the student's own position"]})
+                continue
+            shown_ex = worked_show(cand, why)
+            bad = plain_text_failures(shown_ex["note"])
+            if bad:
+                dropped.append({"candidate_id": cid, "role": st["role"],
+                                "reasons": [f"note: {f}" for f in bad]})
+                continue
+            seen.add(cid)
+            steps_out.append({
+                "step": len(steps_out) + 1,
+                "candidate_id": cid,
+                "source": cand["source"],
+                "role": "worked_example",
+                "intro": texts.get("intro", ""),
+                "fen": cand["fen"],
+                "student_played": cand.get("played_san"),
+                "expected_answer": dict(cand["expected"], graded_by="shown, not graded"),
+                "facts": cand["facts"],
+                "claims_checked": evidence,
+                "board_checks": "pass",
+                "why": why,
+                "show": shown_ex,
+                "delivery": {"tool": "home_line_board", "url": shown_ex["turn"]["href"],
+                             "turn": shown_ex["turn"], "graded_by": "shown, not graded"},
+            })
             continue
         seen.add(cid)
         delivery = step_delivery(cand, tag)
@@ -782,10 +847,10 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
             "claims_checked": evidence,
             "board_checks": "pass",
             "role": st["role"],
-            "reason_check": reason_check(cand),
+            # an endgame-tree step gives its own reviewed feedback (on_correct /
+            # on_wrong) on its page; the reason pick is for own positions
+            "reason_check": reason_check(cand) if cand["source"] == "own_game" else None,
         })
-        if why is not None:
-            steps_out[-1]["why"] = why
         if len(steps_out) >= MAX_STEPS:
             break
     has_worked = bool(steps_out) and steps_out[0]["role"] == "worked_example"
@@ -812,6 +877,52 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
         "dropped": dropped,
         "memory_topic_key": memory_topic_key(need_key) if need_key else None,
     }
+
+
+def worked_show(cand: Mapping[str, Any], why: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """What the worked example shows, all from verified sources: the position,
+    the stored best move as an arrow, the stored engine line replayed legally
+    (one board per move, so a page can play it out), and the tool reasons.
+    `turn` is the Home talk's line-board shape (moment_reason.lesson_board:
+    a still board, the move drawn, "One way it goes: ..." under it)."""
+    fen, uci = cand["fen"], cand["expected"]["move_uci"]
+    board = chess.Board(fen)
+    line = []
+    for w in why:
+        if str(w.get("source", "")).startswith("stored engine line"):
+            line = w["text"][len("The best line goes "):-1].split()
+    if not line:
+        line = [board.san(chess.Move.from_uci(uci))]
+    frames, b = [], board.copy()
+    for san in line:
+        b.push(b.parse_san(san))
+        frames.append({"san": san, "fen": b.fen()})
+    reasons = [w["text"] for w in why if w.get("text") and not str(w.get("source", "")).startswith("stored engine")]
+    note = " ".join(reasons)
+    if len(line) > 1:
+        note = (note + " " if note else "") + "One way it goes: " + ", ".join(line) + "."
+    gid, mn = cand.get("game_id"), cand.get("move_number")
+    turn = {"id": "ai_lesson_worked", "kind": "moment", "fen": fen,
+            "orientation": "black" if cand.get("color") == "black" else "white",
+            "arrows": [[uci[:2], uci[2:4], "green"]], "note": note,
+            "href": f"/game/{gid}?move={mn}" if gid else None}
+    return {"move_san": line[0], "line": line, "frames": frames, "reasons": reasons,
+            "note": note, "turn": turn}
+
+
+def _fork_targets(board: chess.Board, move: chess.Move) -> List[str]:
+    """Names of the enemy pieces (not pawns) the moved piece attacks after the
+    move, read off the board."""
+    after = board.copy()
+    after.push(move)
+    me = board.turn
+    names = []
+    for sq in after.attacks(move.to_square):
+        pc = after.piece_at(sq)
+        if pc and pc.color != me and pc.piece_type != chess.PAWN:
+            names.append(f"the {chess.piece_name(pc.piece_type)} on {chess.square_name(sq)}"
+                         if pc.piece_type != chess.KING else "the king")
+    return sorted(names, key=lambda n: (n != "the king", n))
 
 
 _MOTIF_WORDS = {
@@ -858,8 +969,12 @@ def why_evidence(cand: Mapping[str, Any]) -> List[Dict[str, str]]:
         ops = opportunities(fen, uci) or {}
         for motif, v in ops.items():
             if v.get("eligible") and uci in (v.get("chances") or []):
-                out.append({"source": f"tactic_opportunity prover ({motif})",
-                            "text": _MOTIF_WORDS[motif].format(san=san)})
+                text = _MOTIF_WORDS[motif].format(san=san)
+                if motif == "fork":
+                    hit = _fork_targets(board, move)
+                    if len(hit) >= 2:
+                        text = f"{san} attacks {' and '.join(hit[:2])}."
+                out.append({"source": f"tactic_opportunity prover ({motif})", "text": text})
     except Exception as e:
         out.append({"source": "tactic_opportunity failed", "error": repr(e)[:200]})
     pv = cand.get("pv_after_best") or []
@@ -933,10 +1048,9 @@ def step_delivery(cand: Mapping[str, Any], tag: Optional[str]) -> Dict[str, Any]
         return {
             "tool": "endgame_lesson",
             "lesson_key": cand["lesson_key"],
-            "url": "/play-with-coach",
-            "note": "Play with Coach teaching mode (teaching_engine, POST /api/coach/play/teaching/start "
-                    "lesson_type=endgame); no deep link for one endgame lesson yet",
-            "graded_by": "teaching_engine: the lesson's own expected moves (exact)",
+            "url": f"/endgames/{cand['lesson_key']}",
+            "note": "VerifiedEndgameLesson page; GET /api/endgames/lesson/{category}/{lesson}",
+            "graded_by": "POST /api/endgames/check-move (endgame_theory_service: the lesson's own correct moves)",
         }
     gid, mn = cand["game_id"], cand["move_number"]
     out = {

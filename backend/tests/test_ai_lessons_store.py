@@ -64,11 +64,14 @@ def _lesson(shown=True):
             {"candidate_id": "G1:m23", "role": "worked_example", "question": "Which check?", "hint": "",
              "fen": "should-not-be-stored", "expected_answer": {"move_san": "Qd8#"},
              "why": ["The best line goes Qd8#."],
-             "delivery": {"tool": "find_better_move", "game_id": "G1", "move_number": 23,
-                          "color": "white", "puzzle_id": "G1_m23", "url": "/game/G1?move=23&find=1"}},
+             "delivery": {"tool": "home_line_board", "game_id": "G1", "move_number": 23,
+                          "color": "white", "url": "/game/G1?move=23"}},
             {"candidate_id": "G2:m30", "role": "practice", "question": "Find the best move.", "hint": "",
              "delivery": {"tool": "find_better_move", "game_id": "G2", "move_number": 30,
                           "color": "black", "puzzle_id": "G2_m30", "url": "/game/G2?move=30&find=1"}},
+            {"candidate_id": "G3:m31", "role": "practice", "question": "Find the best move.", "hint": "",
+             "delivery": {"tool": "find_better_move", "game_id": "G3", "move_number": 31,
+                          "color": "black", "puzzle_id": "G3_m31", "url": "/game/G3?move=31&find=1"}},
         ],
     }
 
@@ -85,7 +88,7 @@ def test_save_keeps_pointers_and_words_only():
     text = repr(stored["ai_lesson"])
     assert "should-not-be-stored" not in text and "Qd8" not in text  # no FEN, no move
     assert stored["ai_lesson"]["concept"] == "When you are winning, look for checks first."
-    assert [s["role"] for s in stored["ai_lesson"]["steps"]] == ["worked_example", "practice"]
+    assert [s["role"] for s in stored["ai_lesson"]["steps"]] == ["worked_example", "practice", "practice"]
     assert asyncio.run(ai_lessons.save_lesson(db, "S", _lesson(shown=False), now=T0)) is None
 
 
@@ -93,27 +96,30 @@ def test_day_card_follows_answers_to_the_next_step_and_finishes():
     db = _DB()
     asyncio.run(ai_lessons.save_lesson(db, "S", _lesson(), now=T0))
     e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-16"))
-    assert e["url"] == "/game/G1?move=23&find=1" and e["finished_at"] is None
-    assert e["text"] == "You often reach a winning game."
+    # opens on the worked example (shown, not answered)
+    assert e["url"] == "/game/G1?move=23" and e["finished_at"] is None
+    assert e["text"] == "You often reach a winning game." and e["steps_total"] == 2
     doc = db["coaching_topics"].docs[0]
     t1 = datetime(2026, 12, 16, 11, tzinfo=timezone.utc)
     doc["events"] = [{"type": "introduced", "answer": "wrong", "at": t1,
-                      "ref": {"kind": "lesson", "id": "convert_won_games:G1:m23"}}]
+                      "ref": {"kind": "lesson", "id": "convert_won_games:G2:m30"}}]
     e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-16"))
-    assert e["url"] == "/game/G2?move=30&find=1" and e["steps_done"] == 1
+    assert e["url"] == "/game/G3?move=31&find=1" and e["steps_done"] == 1
     t2 = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
     doc["events"].append({"type": "practice_completed", "answer": "completed", "at": t2,
-                          "ref": {"kind": "lesson", "id": "convert_won_games:G2:m30"}})
+                          "ref": {"kind": "lesson", "id": "convert_won_games:G3:m31"}})
     e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-16"))
-    assert e["finished_at"] == t2
+    assert e["finished_at"] == t2  # the worked example never holds it open
     assert asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-17")) is None
 
 
 def test_puzzle_id_maps_back_to_the_lesson_step():
     db = _DB()
     asyncio.run(ai_lessons.save_lesson(db, "S", _lesson(), now=T0))
-    got = asyncio.run(ai_lessons.lesson_items_for_puzzle(db, "S", "G1_m23"))
-    assert got == [{"topic_key": "lesson:ai:convert_won_games", "item_id": "convert_won_games:G1:m23"}]
+    got = asyncio.run(ai_lessons.lesson_items_for_puzzle(db, "S", "G2_m30"))
+    assert got == [{"topic_key": "lesson:ai:convert_won_games", "item_id": "convert_won_games:G2:m30"}]
+    # the worked example has no puzzle: nothing to answer
+    assert asyncio.run(ai_lessons.lesson_items_for_puzzle(db, "S", "G1_m23")) == []
     assert asyncio.run(ai_lessons.lesson_items_for_puzzle(db, "S", "G9_m1")) == []
 
 
@@ -126,9 +132,9 @@ def test_finished_today_wins_over_a_newer_open_lesson_and_uses_local_day():
     a_doc = [d for d in db["coaching_topics"].docs if d["topic_key"] == "lesson:ai:convert_won_games"][0]
     # Finished at 20:00 UTC on 16 Dec = 01:30 IST on 17 Dec.
     done = datetime(2026, 12, 16, 20, tzinfo=timezone.utc)
-    a_doc["events"] = [{"answer": "right_alone", "at": done, "ref": {"id": "convert_won_games:G1:m23"}},
+    a_doc["events"] = [{"answer": "right_alone", "at": done, "ref": {"id": "convert_won_games:G2:m30"}},
                        {"answer": "completed", "at": done,
-                        "ref": {"id": "convert_won_games:G2:m30"}}]
+                        "ref": {"id": "convert_won_games:G3:m31"}}]
     e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-17", tz="Asia/Kolkata"))
     assert e["lesson_id"] == "convert_won_games:2026-12-16" and e["finished_at"] == done
     e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-18", tz="Asia/Kolkata"))

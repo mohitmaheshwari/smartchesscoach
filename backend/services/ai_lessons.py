@@ -105,9 +105,14 @@ def day_card_entry(topic_doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     if not steps:
         return None
     answered = _answered_items(topic_doc.get("events") or [])
-    pending = [s for s in steps if s.get("item_id") not in answered]
-    finished_at = None if pending else max(answered[s["item_id"]] for s in steps)
-    nxt = pending[0] if pending else steps[-1]
+    # the worked example is shown, never answered: it opens the lesson but
+    # does not hold it open
+    asked = [s for s in steps if s.get("role") != "worked_example"] or steps
+    pending = [s for s in asked if s.get("item_id") not in answered]
+    finished_at = None if pending else max(answered[s["item_id"]] for s in asked)
+    opened = any(s.get("item_id") in answered for s in asked)
+    nxt = (steps[0] if not opened and steps[0].get("role") == "worked_example"
+           else pending[0] if pending else asked[-1])
     why = str(lesson.get("why") or "")
     first = re.split(r"(?<=[.!?])\s", why, maxsplit=1)[0] if why else ""
     return {
@@ -117,8 +122,8 @@ def day_card_entry(topic_doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         "url": nxt.get("url"),
         "topic_key": topic_doc.get("topic_key"),
         "finished_at": finished_at,
-        "steps_done": len(steps) - len(pending),
-        "steps_total": len(steps),
+        "steps_done": len(asked) - len(pending),
+        "steps_total": len(asked),
     }
 
 

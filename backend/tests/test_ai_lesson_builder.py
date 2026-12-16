@@ -68,22 +68,37 @@ def test_candidates_tags_and_board_facts():
     assert q["facts"]["best_is_pawn_move"] and q["facts"]["best_is_pawn_break"]
 
 
-def test_rook_checkmate_defect_is_caught_and_outside_lines_are_off():
-    """Step 3b: endgames.json rook_checkmate opened 1.Re4+, and Black takes
-    the rook. A non-engine line whose moved piece just hangs is refused, and
-    no outside line is offered until it is validated."""
+def test_endgame_steps_come_only_from_the_validated_theory_tree(tmp_path):
+    """Coordinator 16 Dec: data/endgames.json is broken (its rook_checkmate
+    opened 1.Re4+ Kxe4); steps come only from the theory tree, every start
+    position must be a valid board, and a first move that hangs is refused."""
     assert alb.moved_piece_hangs("8/8/8/4k3/8/8/4R3/4K3 w - - 0 1", "e2e4") is True
-    assert alb.endgame_lesson_candidates() == []
-    assert alb.endgame_lesson_candidates(validated=["rook_checkmate"]) == []
-    ok = alb.endgame_lesson_candidates(validated=["queen_checkmate"])
-    assert [c["lesson_key"] for c in ok] == ["queen_checkmate"]
+    ids = {c["id"] for c in alb.endgame_lesson_candidates()}
+    assert "endgame:basic_mates/rook_mate" in ids
+    assert all(alb.check_step(c) == [] for c in alb.endgame_lesson_candidates())
+    pos = lambda fen, uci, san, side="white": {"fen": fen, "correct_move_uci": uci, "correct_move_san": san,
+                                               "side_to_move": side}
+    tree = {"basic_mates": {"lessons": {
+        "good": {"positions": [pos("7k/8/8/4K3/8/8/8/R7 w - - 0 1", "a1a7", "Ra7")]},
+        "hangs": {"positions": [pos("8/8/8/4k3/8/8/4R3/4K3 w - - 0 1", "e2e4", "Re4+")]},
+        "two_kings_touch": {"positions": [pos("8/8/8/8/8/8/8/Kk6 w - - 0 1", "a1a2", "Ka2")]},
+        "bad_later": {"positions": [pos("7k/8/8/4K3/8/8/8/R7 w - - 0 1", "a1a7", "Ra7"),
+                                    pos("7k/8/8/4K3/8/8/8/R7 w - - 0 1", "a1a9", "Ra9")]},
+        "unpublished": {"positions": [pos("7k/8/8/4K3/8/8/8/R7 w - - 0 1", "a1a7", "Ra7")]},
+    }}}
+    f = tmp_path / "tree.json"
+    f.write_text(json.dumps(tree), encoding="utf-8")
+    got = alb.endgame_lesson_candidates(f, publishable=lambda lid: lid != "basic_mates/unpublished")
+    assert [c["id"] for c in got] == ["endgame:basic_mates/good"]
+    d = alb.step_delivery(got[0], "convert_won_games")
+    assert d["url"] == "/endgames/basic_mates/good" and "check-move" in d["graded_by"]
 
 
 def _draft(steps, why="You {convert_won_games.often} reach a winning game.", worked="G1:m23"):
     return {"need_key": "convert_won_games", "need_title": "Finishing a won game",
             "position_tag": "convert_won_games", "why": why,
             "concept": "When you are winning, look at checks first.",
-            "worked_example": {"candidate_id": worked, "question": "What would you play here?"},
+            "worked_example": {"candidate_id": worked, "intro": "Here is a winning game of yours."},
             "steps": steps}
 
 
@@ -229,3 +244,22 @@ def test_delivery_grades_through_the_verified_grader():
     assert d["url"] == "/game/G1?move=23&find=1"
     assert d["puzzle_id"] == "G1_m23"
     assert "lab/evaluate-move" in d["graded_by"] and "MIN_NAMING_GAP_CP=50" in d["graded_by"]
+
+
+def test_worked_example_shows_and_does_not_ask():
+    """Coordinator 16 Dec: the worked example SHOWS the position, the move,
+    the stored line played out and the tool reasons; practice asks."""
+    games, analyses = _data()
+    cands = alb.candidates_from_games(games, analyses)
+    steps = [{"candidate_id": f"G1:m{n}", "question": "Which check is best?", "hint": "A check."} for n in (24, 25)]
+    lesson = alb.validate_lesson(_draft(steps), cands, "S", ["G1"], alb.evidence_summary(games, cands))
+    w = lesson["worked_example"]
+    assert lesson["shown"] and w["role"] == "worked_example" and "question" not in w
+    assert w["show"]["move_san"] == "Qd8#" and w["show"]["frames"][0]["san"] == "Qd8#"
+    assert chess.Board(w["show"]["frames"][0]["fen"]).is_checkmate()
+    t = w["delivery"]["turn"]
+    assert t["kind"] == "moment" and t["arrows"] == [["d1", "d8", "green"]] and t["note"]
+    assert w["delivery"]["graded_by"] == "shown, not graded"
+    asks = dict(_draft(steps), worked_example={"candidate_id": "G1:m23", "intro": "What would you play?"})
+    bad = alb.validate_lesson(asks, cands, "S", ["G1"], alb.evidence_summary(games, cands))
+    assert not bad["shown"] and any("asks a question" in " ".join(d["reasons"]) for d in bad["dropped"])
