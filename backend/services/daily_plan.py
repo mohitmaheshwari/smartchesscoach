@@ -7,6 +7,8 @@ again on every open (the living plan, `_repicked`); what he touched stays:
               the Lichess ladder (data/daily_themes.json), a trap his own games
               reach, or an opening / endgame lesson at his level
   look_back - one position on an idea he learned a few days ago
+  develop   - once a week: work out a line without moving the pieces
+              (/calculation-test) or say what the opponent will play (/probe)
   play      - games at the clock that suits him, or the lesson's position
 
 The long list is stored; the size he picks (short / normal / long) is how many
@@ -515,11 +517,62 @@ def done_new_ids(history: Sequence[Mapping[str, Any]]) -> set:
     return {t["id"] for doc in history for t in doc.get("tasks") or [] if t.get("slot") == "new" and t.get("done_at")}
 
 
+# --------------------------------------------------------------------------
+# Develop: calculation and looking ahead (Milestone 1, Step 3, part D)
+# --------------------------------------------------------------------------
+# Once a week, the skills no puzzle answer shows: seeing a line through
+# without moving the pieces, and seeing what the opponent will play. Both
+# pages exist and store every answer (calculation_test_attempts,
+# diagnostic_probe_attempts); nothing linked to them (FOUNDATION/m2/A3).
+# The row is done by answers, never by opening the page.
+DEVELOP_KINDS = {
+    "calculation": {"url": "/calculation-test", "count": 3,
+                    "title": "Work out a line in your head.",
+                    "text": "Three positions from your own games. Write the moves you would play, without moving the pieces."},
+    "probe": {"url": "/probe", "count": 5,
+              "title": "What will they play?",
+              "text": "Five positions. Say what your opponent will play next, before you choose your own move."},
+}
+# A STARTING PICK, not a measured number: under this level the first week
+# looks one move ahead (probe) before writing whole lines (calculation).
+DEVELOP_PROBE_FIRST_BELOW = 1000
+DEVELOP_TICKS = "answers"
+
+
+def pick_develop(history: Sequence[Mapping[str, Any]], today: date, level: Optional[int],
+                 stage: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """The week's Develop row, or None when one is already done this week
+    (Monday to Sunday of his own day) or he is still learning the rules.
+    The two kinds take turns, week by week: the one done longest ago (or
+    never) first. Same id all week, so a row not done on Monday is the same
+    row on Tuesday."""
+    if stage in ("rules", "first_game"):
+        return None
+    week = {d.isoformat() for d in week_days(today)}
+    last: Dict[str, str] = {}
+    for doc in history:
+        for t in doc.get("tasks") or []:
+            if t.get("slot") != "develop" or not t.get("done_at"):
+                continue
+            if doc.get("day") in week:
+                return None
+            kind = t.get("develop")
+            if kind in DEVELOP_KINDS:
+                last[kind] = max(last.get(kind, ""), str(doc.get("day") or ""))
+    first = ("probe", "calculation") if (level or 0) < DEVELOP_PROBE_FIRST_BELOW else ("calculation", "probe")
+    kind = sorted(first, key=lambda k: (last.get(k, ""), first.index(k)))[0]
+    spec = DEVELOP_KINDS[kind]
+    monday = week_days(today)[0].isoformat()
+    return {"id": f"develop:{kind}:{monday}", "kind": "develop", "develop": kind, "action": "open",
+            "ticks": DEVELOP_TICKS, "title": spec["title"], "text": spec["text"],
+            "url": spec["url"], "count": spec["count"]}
+
+
 def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: Sequence[Mapping[str, Any]],
                 today: date, game: Optional[Mapping[str, Any]] = None,
                 priority: Sequence[str] = (), plan: Optional[Mapping[str, Any]] = None,
                 due: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
-    """The long list for the day, in order: fix, new, look back, play.
+    """The long list for the day, in order: fix, new, look back, develop, play.
     `plan` / `due`: the curriculum's NEW picks and look back (see `curriculum`);
     `due` is {} when the curriculum is in use and nothing is due."""
     done_ids = done_new_ids(history)
@@ -537,6 +590,9 @@ def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: 
     if look:
         tasks.append({**look, "slot": "look_back"})
     stage = (plan or {}).get("stage")
+    develop = pick_develop(history, today, level, stage)
+    if develop:
+        tasks.append({**develop, "slot": "develop"})
     if stage == "rules":
         # Still learning how the pieces move: no game yet.
         return tasks
@@ -592,14 +648,16 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
                  clocks_today: Mapping[str, int], week_done: Mapping[str, Any], now: datetime,
                  classes_today: Optional[Mapping[Tuple[str, str], int]] = None,
                  games_ended: Optional[Iterable[str]] = None,
-                 found_today: Optional[Iterable[str]] = None) -> bool:
+                 found_today: Optional[Iterable[str]] = None,
+                 develop_today: Optional[Mapping[str, int]] = None) -> bool:
     """Ticks tasks whose proof now exists. Returns True when anything changed.
     `classes_today`: (class id, "class", "recall" or "practice") -> First Steps sessions
     of it finished today; a class task is done when one is, passed or not.
     `games_ended`: Apply task ids whose game, started from that row, has ended
     (applied_games_ended). Opening the row is not doing it.
     `found_today`: puzzle ids he guessed on today (find_attempts). A fix:find
-    row is done by one of those and by nothing else."""
+    row is done by one of those and by nothing else. `develop_today`: develop
+    kind -> answers he gave today on its page (develop_answers)."""
     ended = set(games_ended or ())
     found = set(found_today or ())
     done = (week_done or {}).get("done") or {}
@@ -617,6 +675,8 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
             ok = (classes_today or {}).get((t.get("class_id"), kind), 0) > 0
         elif find_puzzle_id(t):
             ok = find_puzzle_id(t) in found
+        elif t.get("slot") == "develop":
+            ok = (develop_today or {}).get(t.get("develop"), 0) >= int(t.get("count") or 1)
         elif t.get("slot") == "fix" and t.get("step_key"):
             ok = t.get("ref") in ((done.get(t["step_key"]) or {}).get(t.get("plan_action")) or [])
         elif t.get("slot") == "play" and t.get("id") in ended:
@@ -696,6 +756,25 @@ async def find_attempts(db, user_id: str, tasks: Sequence[Mapping[str, Any]], da
         {"user_id": user_id, "puzzle_id": {"$in": ids}, "at": {"$gte": start, "$lt": end}},
         {"_id": 0, "puzzle_id": 1}).to_list(None)
     return {r["puzzle_id"] for r in rows if r.get("puzzle_id")}
+
+
+async def develop_answers(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: date, tz) -> Dict[str, int]:
+    """Develop kind -> answers he gave today on its page. Indexed reads by
+    user_id; the probe stores its time as ISO text, the calculation test as a
+    date, so each is compared in its own form."""
+    kinds = {t.get("develop") for t in tasks if t.get("slot") == "develop" and not t.get("done_at")}
+    if not kinds:
+        return {}
+    start, end = day_bounds_utc(day, tz)
+    out: Dict[str, int] = {}
+    if "calculation" in kinds:
+        out["calculation"] = await db.calculation_test_attempts.count_documents(
+            {"user_id": user_id, "created_at": {"$gte": start, "$lt": end}})
+    if "probe" in kinds:
+        out["probe"] = await db.diagnostic_probe_attempts.count_documents(
+            {"user_id": user_id, "skipped": {"$ne": True},
+             "created_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}})
+    return out
 
 
 def task_game(task: Mapping[str, Any]) -> Optional[str]:
@@ -1177,7 +1256,7 @@ async def applied_games_ended(db, user_id: str, day: str, tasks: Sequence[Mappin
 # done step, the step he is in (session.activity), the steps the session
 # finished, and an Apply row a coach game was started from. A step picked
 # again with the same id keeps its stored copy, so nothing flickers.
-SLOT_ORDER = ("fix", "new", "look_back", "play")
+SLOT_ORDER = ("fix", "new", "look_back", "develop", "play")
 _USE_PREP = object()
 
 
@@ -1364,8 +1443,9 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
     classes = await _class_proofs(db, user_id, doc["tasks"], day, tz)
     ended = await applied_games_ended(db, user_id, doc["day"], doc["tasks"])
     found = await find_attempts(db, user_id, doc["tasks"], day, tz)
+    developed = await develop_answers(db, user_id, doc["tasks"], day, tz)
     waiting = [t for t in doc["tasks"] if find_puzzle_id(t) and not t.get("done_at")]
-    if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes, ended, found) and store:
+    if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes, ended, found, developed) and store:
         await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"]}, {"$set": {"tasks": doc["tasks"]}})
         # A guess made, so the plan's work moves on (pick_fix reads it).
         for t in waiting:
@@ -1410,6 +1490,8 @@ async def tick(db, user_id: str, task_id: str, tz_name: Optional[str], now: Opti
         return False
     if find_puzzle_id(task):
         return False                     # done by a guess on the board (FIND_FIRST)
+    if task.get("ticks") == DEVELOP_TICKS:
+        return False                     # done by his answers on the page (develop_answers)
     if task.get("step_key") and task.get("plan_action"):
         await pcf.record_activity(db, user_id, task["step_key"], task["plan_action"], task.get("ref") or "", now=now)
     if not task.get("done_at"):

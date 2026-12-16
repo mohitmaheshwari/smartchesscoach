@@ -68,7 +68,7 @@ export function withFrom(url) {
 /* The day's order (brief, section 5): reflect, then the new idea and the
    practice, a look back, and Apply last, because Apply uses what came
    before. The talk is Reflect whatever slot it sits in. */
-const DAY_ORDER = ["reflect", "new", "fix", "look_back", "play"];
+const DAY_ORDER = ["reflect", "new", "fix", "look_back", "develop", "play"];
 
 /** Today's steps in the day's order; rows of one slot keep the server's order. */
 export function stepsOf(today) {
@@ -98,7 +98,7 @@ function useWide() {
 
 /* The day's activities by the names the brief gives them (section 46),
    from the row's slot: the server's labels stay what Home 3 shows. */
-const TAB_WORDS = { reflect: "Reflect", fix: "Practice", new: "Learn", look_back: "Look back", play: "Apply" };
+const TAB_WORDS = { reflect: "Reflect", fix: "Practice", new: "Learn", look_back: "Look back", develop: "Develop", play: "Apply" };
 // The talk is always Reflect, whatever slot it sits in ("Reflect and fix").
 export const tabWord = (s) => (s?.anchor ? "Reflect" : TAB_WORDS[s?.slot] || s?.label || "");
 
@@ -285,7 +285,7 @@ export default function MyCoach({ user }) {
     // (piece 6) and "Find the better move" from the guess ("attempt"). For
     // those only where he is gets saved.
     const ticks = Boolean(task?.id) && !task.anchor && TICK_ON_OPEN.includes(task.action)
-      && task.ticks !== "game_end" && task.ticks !== "attempt";
+      && task.ticks !== "game_end" && task.ticks !== "attempt" && task.ticks !== "answers";
     remember(keyOf(task), ticks ? keyOf(task) : undefined);
     if (ticks) post("/home-3/tick", { task_id: task.id });
   };
