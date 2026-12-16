@@ -246,7 +246,11 @@ def standing_from_attempts(attempts: Iterable[Mapping[str, Any]],
     elif rows:
         s.state = StudentState.LEARNING
     games_row = games_row or {}
-    if games_row.get("state") == "knows" and s.state not in (StudentState.RELIABLE,):
+    # Only the games he played on his own may say he knows it (own_games_state,
+    # idea_knowledge): a coach game is assisted practice (Step 6). A row from
+    # an older caller has no own state and keeps its all-games state.
+    if games_row.get("own_games_state", games_row.get("state")) == "knows" and \
+            s.state not in (StudentState.RELIABLE,):
         # His games show he finds it (idea_knowledge: found at least twice and
         # at least as often as missed). Not a rate; a crude "he uses it".
         s.state = StudentState.USED_IN_GAMES
@@ -254,11 +258,25 @@ def standing_from_attempts(attempts: Iterable[Mapping[str, Any]],
     return s
 
 
-def standing_from_skill(learned: bool, seen: int) -> IdeaStanding:
-    """A skill-tree lesson: the tree's own learned rule (coach_memory.is_learned)."""
+def standing_from_skill(learned: bool, seen: int,
+                        started: Optional[Tuple[bool, Optional[datetime]]] = None) -> IdeaStanding:
+    """A skill-tree lesson: the tree's own learned rule (coach_memory.is_learned).
+
+    `started`: skill_lesson_started, (graded, last_seen). "Seen" alone is not
+    a start: playing an opening in a game records "seen" on its lesson
+    (coach_memory, opening exposure), so a lesson he never opened looked
+    begun, with no date, and was never offered again (Step 6). Only a graded
+    answer starts it, dated by its last_seen so `_continue` offers it. Without
+    `started` (older callers) any "seen" still counts as begun."""
     if learned:
         return IdeaStanding(state=StudentState.CAN_DO_ALONE)
-    return IdeaStanding(state=StudentState.LEARNING if seen else StudentState.NEW)
+    if started is None:
+        return IdeaStanding(state=StudentState.LEARNING if seen else StudentState.NEW)
+    graded, last = started
+    if not graded:
+        return IdeaStanding(state=StudentState.NEW)
+    return IdeaStanding(state=StudentState.LEARNING, first_practised=last, last_practised=last,
+                        practice_days=1 if last else 0)
 
 
 def _aware(at: Any) -> Optional[datetime]:
@@ -612,6 +630,20 @@ def _in_window(idea: Idea, rating: int, focus: Iterable[str] = (), needs: Option
     return idea.low <= rating <= idea.high
 
 
+def prerequisites_shown(idea: Idea, standings: Mapping[str, IdeaStanding]) -> bool:
+    """Every prerequisite of a tactic or knowledge idea is established by his
+    own evidence (done alone, or used in his own games), not merely presumed
+    from his rating. Then the idea is his next step whatever his rating: the
+    rating window is only for when there is no evidence (Mohit, Step 6:
+    "new learning by prerequisites rather than rating; prior demonstrated
+    knowledge should count too"). An idea with no prerequisites, and the
+    First Steps classes (their own evidence rule, needed_habits), keep the
+    window."""
+    if idea.family not in ("tactic", "knowledge") or not idea.after:
+        return False
+    return all((st := standings.get(p)) is not None and st.established for p in idea.after)
+
+
 def ready_ideas(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int,
                 family: Optional[str] = None, skip: Iterable[str] = (),
                 new_to_chess: bool = False, focus: Iterable[str] = (),
@@ -633,7 +665,9 @@ def ready_ideas(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding]
         if (family and idea.family != family) or idea.id in skip:
             continue
         st = standings.get(idea.id)
-        if not idea.teachable or (st and st.established) or \
+        if not idea.teachable or (st and st.established):
+            continue
+        if not prerequisites_shown(idea, standings) and \
                 not _in_window(idea, rating, focus, needs, missed, first_steps or new_to_chess):
             continue
         if _presumed(idea, st, rating, new_to_chess, focus, first_steps, needs, missed):
@@ -1039,6 +1073,17 @@ def memory_answer_rows(topics: Iterable[Mapping[str, Any]],
     return out
 
 
+def skill_lesson_started(learning: Mapping[str, Any], skill_id: str) -> Tuple[bool, Optional[datetime]]:
+    """(graded, last_seen) for a skill-tree lesson: graded = at least one right
+    or wrong answer recorded on it (a lesson answer, or an in-game detector's
+    grade), never "seen" alone."""
+    for raw in learning.get("skills") or ():
+        if isinstance(raw, Mapping) and raw.get("skill_id") == skill_id:
+            graded = int(raw.get("correct") or 0) + int(raw.get("wrong") or 0) > 0
+            return graded, _aware(raw.get("last_seen"))
+    return False, None
+
+
 def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, Any]],
                     study_ideas: Mapping[str, str], games_rec: Mapping[str, Mapping[str, Any]],
                     learning: Mapping[str, Any],
@@ -1079,7 +1124,7 @@ def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, A
                     st.state = StudentState.CAN_DO_ALONE
                 out[iid] = st
             elif learned or seen:
-                out[iid] = standing_from_skill(learned, seen)
+                out[iid] = standing_from_skill(learned, seen, skill_lesson_started(learning, iid.split(":", 1)[1]))
     return out
 
 
