@@ -1252,8 +1252,26 @@ def derive_observations_for_game(
         # produced them, so this key is listed in
         # RETROSPECTIVE_OBSERVATION_KEYS below and a test asserts no
         # pre-move consumer reads it.
+        #
+        # 2026-12-16 (Milestone 1, defect 3): the MOMENT is now judged
+        # before the move, so the praise no longer picks its own sample.
+        # `is_critical` read the outcome (an eval swing his own move made).
+        # A moment is critical here only for a reason he could see on the
+        # board before he moved, each one an existing fact of this file:
+        # the opponent's last move was a blunder, or the board holds a
+        # proved tactic (tactic_opportunity, board-only). "The opponent made
+        # a threat" is NOT enough: on the Milestone 1 cohort it is true
+        # before 4,434 of 16,071 moves, so it does not mark a sharp moment.
+        # "Found the best" is still the engine's verdict on his move; that
+        # half is the thing being described, not the slice.
+        tactic_opportunity = _tactic_opportunity_for(mv)
+        critical_before_move = bool(
+            (opponent_previous is not None and opponent_previous["blundered"])
+            or any((v or {}).get("eligible")
+                   for v in (tactic_opportunity or {}).values())
+        )
         found_best_in_critical = (
-            bool(mv.get("is_critical"))
+            critical_before_move
             and mv.get("evaluation") == "best"
         )
 
@@ -1371,7 +1389,7 @@ def derive_observations_for_game(
             # position are in here; fork, pin and skewer walk their payoff
             # along the engine's line and stay out until they have a
             # board-only proof of their own.
-            "tactic_opportunity": _tactic_opportunity_for(mv),
+            "tactic_opportunity": tactic_opportunity,
         }
 
         # v9: time management signals from PGN clocks
