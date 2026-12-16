@@ -2474,6 +2474,11 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine, askNow = 
         <div className="text-sm text-gray-700 dark:text-zinc-300" data-testid="why-better">
           Better was{" "}
           <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">{result.better_move}</span>.
+          {/* Why it stops their reply, proved on the board (routes/coach.py _pair_better).
+              The server sends better_move here only with that proof. */}
+          {result.better_reason && (
+            <span className="block mt-1" data-testid="why-better-reason">{result.better_reason}</span>
+          )}
         </div>
       )}
       {/* The bare SAN list that used to sit here ("Re1 Bd2 Re2") was engine

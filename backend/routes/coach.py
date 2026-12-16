@@ -1572,6 +1572,31 @@ async def get_move_why(
                 "move_number": move_number,
                 "played_san": played_san, "fen_before": fen_before}
 
+    async def _pair_better(answer: dict) -> dict:
+        # "Better was X" sits under a reason about THEIR reply only when the board proves X stops
+        # that reply (Step 3b; GAME_REVIEW_WHY_ISSUES.md item 2: "...forced to move away after b3.
+        # Better was Nd7" never said why Nd7 stops b3). Not proved: X is not shown under it.
+        if answer.get("direction") != "received" or not answer.get("better_move") \
+                or not answer.get("move_san"):
+            return answer
+
+        def _check():
+            from services.why_on_demand import better_stops_reply
+            from stockfish_service import StockfishEngine
+            with StockfishEngine(threads=1) as engine:
+                return better_stops_reply(engine, fen_before, answer["better_move"], answer["move_san"],
+                                          depth=CANDIDATE_DEPTH, mover_is_user=not opponent)
+        try:
+            proof = await asyncio.to_thread(_check)
+        except Exception:                               # noqa: BLE001 - unproved, never a guess
+            logger.exception("why: better-move proof failed for %s move %s", game_id, move_number)
+            proof = None
+        if proof:
+            answer["better_reason"] = proof["text"]
+        else:
+            answer["unproved_better_move"] = answer.pop("better_move")
+        return answer
+
     _proved_why = (card.get("card_reason") or {}).get("why")
     if _proved_why:
         return card_reason.why_answer(
@@ -1642,7 +1667,7 @@ async def get_move_why(
             result["played_san"] = played_san
             result["fen_before"] = fen_before
             await _attach_words(result, result.get("facts"), rating=rating)
-            return await _if_it_agrees(result)
+            return await _if_it_agrees(await _pair_better(result))
         if differential and differential.get("reason") in NO_FALLBACK_REASONS:
             # The differential has a verdict the old path would contradict:
             # the move is the engine's own choice, or the better move allows
@@ -1745,7 +1770,7 @@ async def get_move_why(
         facts = build_resolver_facts(SimpleNamespace(**punishment), played_san,
                                      mover_is_user=not opponent)
         await _attach_words(result, facts, rating=rating)
-    return await _if_it_agrees(result)
+    return await _if_it_agrees(await _pair_better(result))
 
 
 async def _attach_words(result: dict, facts, *, rating) -> None:
