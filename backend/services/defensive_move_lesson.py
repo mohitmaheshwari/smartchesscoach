@@ -91,14 +91,19 @@ WORDS = {
     "show_wrong": "Look again at {last}. Which of your pieces can it take?",
     "show_game": "In your game you played {played}. Then {reply} took your {piece}.",
     "show_best": "The move that keeps the position is {best}.",
+    # When more than one move holds (within ACCEPT_CP of the best, same engine
+    # run), never present the best one as the only answer.
+    "holds_also_one": "{best} keeps the position. {others} works too.",
+    "holds_also_many": "{best} keeps the position. {others} work too.",
     "guided_prompt": "Find the move that deals with the threat.",
     "practice_prompt": "Your move.",
     "hint_1": "Your opponent's last move was {last}.",
     "hint_2": "Your {piece} on {square} can be taken by the {attacker} on {from_square}.",
     "right": "Yes. {move} keeps the position.",
     "right_also": "Yes. {move} keeps the position. {best} does too.",
-    "wrong": "Not this one. After {move}, {reply} takes your {piece}. The move was {best}.",
-    "wrong_other": "Not this one. The move was {best}.",
+    "wrong": "Not this one. After {move}, {reply} takes your {piece}. {holds}",
+    "wrong_other": "Not this one. {holds}",
+    "wrong_holds_one": "The move was {best}.",
     "game_was": "In your game you played {played}.",
 }
 
@@ -271,6 +276,23 @@ def help_state(phase: str, hint_shown: bool) -> str:
     return "none"
 
 
+OTHERS_NAMED = 3
+
+
+def holds_text(item: Mapping[str, Any], single_key: str) -> str:
+    """The sentence naming the move that holds. When the engine run found more
+    than one move within ACCEPT_CP of the best (the moves grade() accepts),
+    name the best one and up to OTHERS_NAMED others, in the engine's order,
+    so one engine suggestion is never shown as the only right answer."""
+    best = item["best_san"]
+    others = [s for s in (item.get("accept_san") or []) if s != best][:OTHERS_NAMED]
+    if not others:
+        return WORDS[single_key].format(best=best)
+    names = others[0] if len(others) == 1 else ", ".join(others[:-1]) + " and " + others[-1]
+    key = "holds_also_one" if len(others) == 1 else "holds_also_many"
+    return WORDS[key].format(best=best, others=names)
+
+
 def grade(item: Mapping[str, Any], move_uci: str) -> Dict[str, Any]:
     board = chess.Board(item["fen"])
     try:
@@ -290,9 +312,9 @@ def grade(item: Mapping[str, Any], move_uci: str) -> Dict[str, Any]:
                        else WORDS["right_also"].format(move=san, best=item["best_san"]))
     elif mv.uci() == item["game"]:
         out["text"] = WORDS["wrong"].format(move=san, reply=item["reply_san"], piece=item["piece"],
-                                            best=item["best_san"])
+                                            holds=holds_text(item, "wrong_holds_one"))
     else:
-        out["text"] = WORDS["wrong_other"].format(best=item["best_san"])
+        out["text"] = WORDS["wrong_other"].format(holds=holds_text(item, "wrong_holds_one"))
     if mv.uci() != item["game"]:
         out["game_was"] = WORDS["game_was"].format(played=item["game_san"])
     out["answer_uci"] = item["best"]
@@ -309,7 +331,7 @@ def show_step(item: Mapping[str, Any]) -> Dict[str, Any]:
                                             square=item["square"]),
         "wrong": WORDS["show_wrong"].format(last=item.get("last_san") or "the last move"),
         "game": WORDS["show_game"].format(played=item["game_san"], reply=item["reply_san"], piece=item["piece"]),
-        "best": WORDS["show_best"].format(best=item["best_san"]),
+        "best": holds_text(item, "show_best"),
         "arrows": [[item["attacker_square"], item["square"]]],
     }
 

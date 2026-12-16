@@ -73,12 +73,40 @@ def test_grade_right_also_right_and_his_own_game_move():
     assert dm.grade(ITEM, "f3g5")["text"] == "Yes. Ng5 keeps the position. Nd4 does too."
     own = dm.grade(ITEM, "a2a3")
     assert own["correct"] is False
-    assert own["text"] == "Not this one. After a3, exf3 takes your knight. The move was Nd4."
+    assert own["text"] == "Not this one. After a3, exf3 takes your knight. Nd4 keeps the position. Ng5 works too."
     assert "game_was" not in own
     other = dm.grade(ITEM, "h2h3")
-    assert other["text"] == "Not this one. The move was Nd4."
+    assert other["text"] == "Not this one. Nd4 keeps the position. Ng5 works too."
     assert other["game_was"] == "In your game you played a3."
     assert dm.grade(ITEM, "e1e5")["legal"] is False
+
+
+def test_when_several_moves_hold_none_is_shown_as_the_only_one():
+    # Coordinator, 16 Dec (Mohit's Step 8 point): never present one engine
+    # suggestion as the only answer when others hold. Every move grade()
+    # accepts is within ACCEPT_CP of the best, from the same engine run.
+    one = {**ITEM, "accept": ["f3d4"], "accept_san": ["Nd4"], "level": "harder"}
+    assert dm.grade(one, "a2a3")["text"] == "Not this one. After a3, exf3 takes your knight. The move was Nd4."
+    assert dm.grade(one, "h2h3")["text"] == "Not this one. The move was Nd4."
+    assert dm.show_step(one)["best"] == "The move that keeps the position is Nd4."
+
+    two = ITEM
+    assert dm.show_step(two)["best"] == "Nd4 keeps the position. Ng5 works too."
+
+    five = {**ITEM, "accept": ["f3d4", "f3g5", "f3h4", "f3e5", "f3g1"],
+            "accept_san": ["Nd4", "Ng5", "Nh4", "Ne5", "Ng1"]}
+    many = "Nd4 keeps the position. Ng5, Nh4 and Ne5 work too."
+    assert dm.show_step(five)["best"] == many
+    assert dm.grade(five, "a2a3")["text"] == "Not this one. After a3, exf3 takes your knight. " + many
+    assert dm.grade(five, "h2h3")["text"] == "Not this one. " + many
+    # Every move named is one the grader accepts, and the student's wrong move
+    # is never among them.
+    for item in (one, two, five):
+        board = chess.Board(item["fen"])
+        named = {board.san(chess.Move.from_uci(u)) for u in item["accept"]}
+        text = dm.show_step(item)["best"]
+        assert all(san in named for san in item["accept_san"][:1 + dm.OTHERS_NAMED] if san in text)
+        assert dm.grade(item, item["accept"][-1])["correct"] is True
 
 
 def test_hints_are_board_facts():
