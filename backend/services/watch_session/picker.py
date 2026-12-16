@@ -39,7 +39,7 @@ import chess.engine
 import chess.pgn
 
 from coach_play.coach_blunder_guard import see_gain
-from services.watch_session.lines import (best, branch, clip, cost_reasons, loss_shows_early, quiet,
+from services.watch_session.lines import (best, branch, clip, cost_reasons, loss_shows_early, named, quiet,
                                           score_move)
 
 SCREEN_DEPTH = 14
@@ -256,17 +256,63 @@ def stop_topic(stop: Dict[str, Any]) -> str:
     return "missed_win" if reasons else "plan"
 
 
-def teach_once(stops: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+# The board's pattern names (lines.PROVERS, the trapped-piece rule) as the curriculum's theme
+# ideas, the keys coach memory files theme answers under ("lesson:theme:<idea>").
+MOTIF_IDEA = {"mate": "mate_in_one", "fork": "fork", "skewer": "skewer", "free piece": "hanging_piece",
+              "trapped piece": "trapped_piece"}
+# Coach memory states (answer_memory.STATES), grouped by what Watch does with them.
+NEEDS_WORK = ("open", "with_help", "struggling", "slipped")   # taught first
+DOES_ALONE = ("solid_alone", "used_in_games")              # shown once a game, last
+
+
+def stop_ideas(stop: Dict[str, Any]) -> List[str]:
+    """The theme ideas a stop's lines prove: patterns the other side gets in the line of the
+    move that costs, and patterns the better move's line gets for its own side."""
+    kind = stop["kinds"][0]
+    if kind not in ("played_vs_stronger", "their_gift", "good_find", "looks_free") or len(stop["branches"]) < 2:
+        return []
+    b0, b1 = stop["branches"][0], stop["branches"][1]
+    bad, better = (b1, b0) if kind in ("good_find", "looks_free") else (b0, b1)
+    names = [m for e in named(bad, by="other") for m in e["motifs"]]
+    names += [m for e in named(better, by="mover") for m in e["motifs"]]
+    return sorted({MOTIF_IDEA[m] for m in names if m in MOTIF_IDEA})
+
+
+def _memory_rank(stop: Dict[str, Any], memory: Dict[str, str]) -> int:
+    """0: an idea the student is still working on; 2: every idea is one he does alone; 1: else."""
+    states = [memory.get(i) for i in stop.get("ideas") or ()]
+    if any(st in NEEDS_WORK for st in states):
+        return 0
+    if states and all(st in DOES_ALONE for st in states):
+        return 2
+    return 1
+
+
+def teach_once(stops: List[Dict[str, Any]], memory: Optional[Dict[str, str]] = None
+               ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Keep at most MAX_PER_TOPIC stops of each topic: the viewer's own moves first, then the
     costliest. Opening and known-trap stops are not limited (one opening slot already).
-    Returns (kept, over the limit), each stop tagged with its topic."""
+
+    memory ({theme idea: learning state}, answer_memory.watch_memory) changes the choice (Step 8,
+    point 5): a stop proving an idea the student is still working on (with help, struggling,
+    slipped) is chosen first; an idea he already does alone (solid alone, used in games) is shown
+    once a game and chosen last. With no memory the choice is exactly the one without it.
+    Returns (kept, over the limit), each stop tagged with its topic and ideas."""
+    memory = memory or {}
     for s in stops:
         s["topic"] = stop_topic(s)
-    order = sorted(stops, key=lambda s: (not s["is_user"], -s.get("weight", 0)))
+        s["ideas"] = stop_ideas(s)
+        s["memory_rank"] = _memory_rank(s, memory)
+    order = sorted(stops, key=lambda s: (s["memory_rank"], not s["is_user"], -s.get("weight", 0)))
     used: Dict[str, int] = {}
+    alone_shown: set = set()
     kept, over = [], []
     for s in order:
         t = s["topic"]
+        if s["memory_rank"] == 2 and t not in ("opening", "known_trap"):
+            if alone_shown & set(s["ideas"]):
+                over.append({**s, "over_why": "an idea the student already finds alone, shown once already"})
+                continue
         if t == "plan" and s["branches"][1]["label"] != "stronger":
             # A quiet better move with no proved reason can only be taught as "stronger players
             # play this here". When players a step above the student do not play it either,
@@ -276,6 +322,8 @@ def teach_once(stops: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[
         if t in ("opening", "known_trap") or used.get(t, 0) < MAX_PER_TOPIC:
             used[t] = used.get(t, 0) + 1
             kept.append(s)
+            if s["memory_rank"] == 2:
+                alone_shown.update(s["ideas"])
         else:
             over.append({**s, "over_why": f"topic {t} already taught {MAX_PER_TOPIC} times"})
     return sorted(kept, key=lambda s: s["ply"]), sorted(over, key=lambda s: s["ply"])
@@ -305,7 +353,7 @@ def their_move(game: Sequence[chess.Move], ply: int) -> Optional[Dict[str, Any]]
 
 
 def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Optional[chess.engine.SimpleEngine],
-               pool=None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+               pool=None, memory: Optional[Dict[str, str]] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Pass 2: every candidate whose verdict survives at line depth becomes a stop.
 
     Candidates are judged independently, so with a pool they run on all engines at once."""
@@ -326,7 +374,7 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Opti
     for k, x in judged:                      # candidates come in priority order: first stop per ply wins
         if k == "stop" and all(s["ply"] != x["ply"] for s in stops):
             stops.append(x)
-    stops, over = teach_once(stops)
+    stops, over = teach_once(stops, memory)
     dropped += [{"ply": s["ply"], "move_number": s["move_number"], "kind": s["kinds"][0], "is_user": s["is_user"],
                  "topic": s["topic"], "why": s["over_why"]}
                 for s in over]

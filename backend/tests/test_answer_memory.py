@@ -1120,3 +1120,21 @@ def test_the_route_accepts_hint_used():
     body = MoveEvaluationRequest(puzzle_id="g_m1", user_move="e2e4", asked_first=True, hint_used=True)
     assert body.hint_used is True
     assert MoveEvaluationRequest(puzzle_id="g_m1", user_move="e2e4").hint_used is False
+
+
+# --- Watch reads the student's theme ideas (Step 8, point 5) ---------------------------------------
+
+@pytest.mark.asyncio
+async def test_watch_memory_reads_each_theme_idea_state_and_nothing_else():
+    db = _DB()
+    await _say(db, "lesson:theme:fork", 3, True)                         # done alone
+    await _say(db, "lesson:theme:skewer", 2, True, help_state="hint")    # right only with help
+    await _say(db, "lesson:theme:pin", 1, False)                         # wrong once, never right
+    await _say(db, SQUARE, 3, False)                                     # not a theme: not read
+    mem = am.watch_memory(db.coaching_topics.docs)
+    assert mem == {"fork": am.SOLID_ALONE, "skewer": am.WITH_HELP, "pin": am.WATCH_OPEN}
+
+
+def test_watch_memory_of_nothing_is_empty_and_never_raises():
+    assert am.watch_memory([]) == {}
+    assert am.watch_memory([{"topic_key": "lesson:theme:fork", "events": "not a list"}]) == {}

@@ -36,7 +36,8 @@ SCHEMA_VERSION = 8      # 2: the opening name, one opening or known-trap stop, a
 def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
                   eng: Optional[chess.engine.SimpleEngine], ask: Ask,
                   on_stage: Optional[Callable[..., None]] = None, pool=None, *,
-                  student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                  student: Optional[Dict[str, Any]] = None,
+                  memory: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """game: a `games` row with game_id, pgn and user_color. Returns the watch_sessions row.
 
     on_stage(stage, **counts) is told when the engine part ends and the writing starts,
@@ -46,13 +47,17 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
     student is what the coach already understands about this player
     (player_coach_file.student_read), read once for the game and given to every stop,
     so the words can put the difficulty he is working on first where a stop shows it.
-    With None, every stop is written exactly as it was before."""
+    With None, every stop is written exactly as it was before.
+
+    memory is the student's coach memory by theme idea (answer_memory.watch_memory), read
+    once for the game: it changes which moments are taught (picker.teach_once). With None
+    the stops are the ones the game alone gives."""
     t0 = time.time()
     user_color = (game.get("user_color") or "white").lower()
     moves = game_moves(game.get("pgn") or "")
     rows = screen_game(moves, viewer_elo, user_color == "white", natural, eng, pool=pool)
     slot_job = pool.submit(lambda e: opening_slot(moves, user_color, e)) if pool else None
-    stops, dropped = pick_stops(rows, moves, eng, pool=pool)
+    stops, dropped = pick_stops(rows, moves, eng, pool=pool, memory=memory)
     # Section 8: one opening-slot stop on top of the game stops. A bigger game stop
     # close to it wins, so it never pushes out a middlegame moment.
     slot = slot_job.result() if slot_job else opening_slot(moves, user_color, eng)
@@ -88,6 +93,7 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
         "status": "ready",
         "stops": written,
         "dropped": dropped,
+        "memory": memory or {},
         "counts": {"positions": len(rows), "silent": count_silent(rows), "stops": len(written),
                    "shown": len(shown), "held": len(written) - len(shown)},
         "cost_usd": round(sum(s["cost_usd"] for s in written), 4),

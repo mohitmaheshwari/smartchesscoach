@@ -74,3 +74,29 @@ def test_a_file_that_is_not_a_session_is_logged_once_and_never_sent(pending_dir,
     assert sent == ["g3"] and not good.exists()
     assert bad.exists()
     assert caplog.text.count("is not a Watch session") == 1
+
+
+def test_the_worker_reads_coach_memory_once_with_dates_from_text(monkeypatch):
+    """Step 8, point 5: the build is given the student's theme states. Prod sends event
+    times as text (json default=str); they are read back as times."""
+    from services import answer_memory as am
+    seen = {}
+
+    def fake_remote(script, payload):
+        seen["payload"] = payload
+        assert "coaching_topics" in script and "lesson:theme:" in script
+        evs = [{"type": "introduced", "answer": "wrong", "surface": "watch_stop",
+                "ref": {"kind": "game_move", "id": "g:1"}, "at": "2026-12-16 10:00:00+00:00"}]
+        return {"docs": [{"topic_key": "lesson:theme:fork", "events": evs}]}
+
+    monkeypatch.setattr(w, "remote", fake_remote)
+    assert w.student_memory("u1") == {"fork": am.WATCH_OPEN}
+    assert seen["payload"] == {"user_id": "u1"}
+    assert w.student_memory(None) is None
+
+
+def test_a_memory_read_that_fails_never_fails_the_build(monkeypatch):
+    def boom(script, payload):
+        raise RuntimeError("ssh down")
+    monkeypatch.setattr(w, "remote", boom)
+    assert w.student_memory("u1") is None

@@ -172,3 +172,54 @@ def test_every_engine_job_starts_with_a_cleared_hash():
     finally:
         pool.close()
     assert calls == [("configure", {"Clear Hash": None}), ("job", 1), ("configure", {"Clear Hash": None}), ("job", 2)]
+
+
+# --- coach memory picks which moments are taught (Step 8, point 5) -------------------------------
+
+def _forky(ply, kind="played_vs_stronger", weight=200, is_user=True, motif="fork", topic_bad=True):
+    """A stop whose better line has `motif` for the mover (so the stop proves that idea)."""
+    better = _br("stronger", "Nd6", net=3, other_lost=["rook"],
+                 events=[{"i": 0, "san": "Nd6", "by": "mover", "motifs": [motif]}],
+                 captures=[{"i": 2, "san": "Nxe8", "by": "mover", "took": "rook"}])
+    return _stop(ply, kind, is_user=is_user, weight=weight, other=better)
+
+
+def test_a_stop_proves_the_theme_ideas_its_lines_name():
+    assert picker.stop_ideas(_forky(30)) == ["fork"]
+    assert picker.stop_ideas(_forky(30, motif="free piece")) == ["hanging_piece"]
+    allowed = _br("played", "Qf5", net=-5, mover_lost=["queen"],
+                  events=[{"i": 1, "san": "Nd6", "by": "other", "motifs": ["fork"]}])
+    assert picker.stop_ideas(_stop(31, played=allowed)) == ["fork"]          # a fork the other side gets
+    assert picker.stop_ideas(_stop(32)) == []                                 # quiet: no idea
+
+
+def test_without_memory_the_choice_is_the_one_the_game_gives():
+    stops = [_forky(20, weight=500), _forky(22, weight=400), _forky(24, weight=100, motif="free piece")]
+    plain, _ = picker.teach_once([dict(s) for s in stops])
+    empty, _ = picker.teach_once([dict(s) for s in stops], {})
+    assert [s["ply"] for s in plain] == [s["ply"] for s in empty] == [20, 22]
+
+
+def test_an_idea_the_student_is_still_working_on_is_taught_first():
+    stops = [_forky(20, weight=500), _forky(22, weight=400), _forky(24, weight=100, motif="free piece")]
+    kept, over = picker.teach_once(stops, {"hanging_piece": "with_help"})
+    assert [s["ply"] for s in kept] == [20, 24]          # the cheaper hanging-piece stop wins a slot
+    assert [s["ply"] for s in over] == [22]
+
+
+def test_an_idea_the_student_does_alone_is_shown_once_and_last():
+    stops = [_forky(20, weight=500), _forky(22, weight=400), _forky(24, weight=100, motif="free piece")]
+    kept, over = picker.teach_once(stops, {"fork": "solid_alone"})
+    assert [s["ply"] for s in kept] == [20, 24]
+    assert over[0]["ply"] == 22 and over[0]["over_why"].startswith("an idea the student already finds alone")
+
+
+def test_an_alone_idea_counts_as_shown_only_when_its_stop_is_kept():
+    # Ply 20 (fork, alone) loses its topic slot to two needs-work stops; ply 30's fork must still show.
+    stops = [_forky(20, weight=900), _forky(22, weight=100, motif="free piece"),
+             _forky(24, weight=100, motif="free piece"), _forky(30, "their_gift", weight=50)]
+    kept, over = picker.teach_once(stops, {"fork": "solid_alone", "hanging_piece": "struggling"})
+    assert [s["ply"] for s in kept] == [22, 24, 30]
+    assert over[0]["over_why"] == "topic missed_win already taught 2 times"
+
+

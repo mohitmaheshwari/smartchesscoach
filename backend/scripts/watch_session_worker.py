@@ -223,6 +223,14 @@ doc = db[PAYLOAD["collection"]].find_one({"user_id": PAYLOAD["user_id"]}, {"_id"
 emit({"doc": doc})
 '''
 
+# The student's theme topics in coach memory, read only, for Watch to pick which moments to
+# teach (Step 8, point 5). Topic key and events only: the learning state is worked out here.
+_REMOTE_MEMORY = _REMOTE_PRELUDE + r'''
+docs = list(db.coaching_topics.find({"user_id": PAYLOAD["user_id"], "topic_key": {"$regex": "^lesson:theme:"}},
+                                    {"_id": 0, "topic_key": 1, "events": 1}))
+emit({"docs": docs})
+'''
+
 _REMOTE_WRITE = _REMOTE_PRELUDE + r'''
 s = PAYLOAD["session"]
 s["written_at"] = now()
@@ -638,6 +646,36 @@ def student_slice(user_id: Optional[str]) -> Optional[Dict[str, Any]]:
         return None
 
 
+def student_memory(user_id: Optional[str]) -> Optional[Dict[str, str]]:
+    """{theme idea: learning state} from the student's coach memory, read ONCE per game.
+
+    Never fails a build: a read that cannot be done is logged, and the stops are then the
+    ones the game alone gives, as before."""
+    if not user_id:
+        return None
+    try:
+        from services.answer_memory import watch_memory
+        out = remote(_REMOTE_MEMORY, {"user_id": user_id})
+        return watch_memory(_dates(out.get("docs") or [])) or None
+    except Exception as exc:  # noqa: BLE001
+        log.warning("no coach memory for %s: %s", user_id, str(exc)[:200])
+        return None
+
+
+def _dates(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Event times come back from prod as text (json default=str): make them datetimes again."""
+    from datetime import datetime as _dt
+    for d in docs:
+        for ev in d.get("events") or ():
+            at = ev.get("at")
+            if isinstance(at, str):
+                try:
+                    ev["at"] = _dt.fromisoformat(at.replace("Z", "+00:00"))
+                except ValueError:
+                    pass
+    return docs
+
+
 def build(game: Dict[str, Any], tools: Tools, on_stage=None,
           fallback_elo: Optional[int] = None) -> Dict[str, Any]:
     """`fallback_elo`: the student's rating, stored on the queue row by the press
@@ -653,8 +691,9 @@ def build(game: Dict[str, Any], tools: Tools, on_stage=None,
     if elo is None:
         raise ValueError("no rating for the player in the PGN")
     student = student_slice(game.get("user_id"))
+    memory = student_memory(game.get("user_id"))
     return build_session(game, elo, tools.natural, None, ask, on_stage=on_stage, pool=tools.fresh_pool(),
-                         student=student)
+                         student=student, memory=memory)
 
 
 # Pending files that are not a session, already logged: never sent again.

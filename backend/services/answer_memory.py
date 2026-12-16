@@ -865,6 +865,35 @@ def idea_state(topic_key: str, topics: Sequence[Mapping[str, Any]], *,
     return out
 
 
+WATCH_THEME_PREFIX = "lesson:theme:"
+WATCH_OPEN = "open"         # answered, only wrong so far (watch_memory only; not one of STATES)
+
+
+def watch_memory(topics: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
+    """{idea: learning state} for every theme idea in this student's coach memory, read
+    only, for Watch to choose which moments of a game to teach (Step 8, point 5, Mohit
+    16 Dec: "Existing coach memory records outcomes and influences subsequent decisions").
+    The idea is the theme key ("fork", "hanging_piece"), the same one watch_answered files
+    Watch answers under. An idea with nothing to read is left out. Never raises."""
+    out: Dict[str, str] = {}
+    try:
+        for doc in topics or ():
+            key = str(doc.get("topic_key") or "")
+            if not key.startswith(WATCH_THEME_PREFIX):
+                continue
+            got = topic_learning_state(key, topics)
+            state = got["state"]
+            if state == NO_EVIDENCE and got["evidence"]["wrong_positions"]:
+                # Wrong so far and never right: too little for learning_state to call it
+                # struggling (STEP_BACK_AFTER_WRONG), but the idea is open, not unknown.
+                state = WATCH_OPEN
+            if state != NO_EVIDENCE:
+                out[key[len(WATCH_THEME_PREFIX):]] = state
+    except Exception:                                          # noqa: BLE001
+        logger.exception("watch memory not read")
+    return out
+
+
 def topic_learning_state(topic_key: str, topics: Sequence[Mapping[str, Any]], *,
                          games: Sequence[Mapping[str, Any]] = (),
                          obs_rows: Sequence[Mapping[str, Any]] = (),
