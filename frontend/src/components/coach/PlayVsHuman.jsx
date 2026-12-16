@@ -287,6 +287,12 @@ export default function PlayVsHuman({ onExit }) {
   // internally, so a promoting move needs the q suffix in the UCI we relay.
   const onBoardMove = (moveData) => {
     if (!moveData || !playing || !game.our_turn) return;
+    // Nothing may be sent from a position the player has stepped back to.
+    // The comment by `shownPly` below used to claim the board itself froze
+    // the pieces while browsing; it does not (LichessBoard treats any
+    // `movableColor` as interactive, whatever `viewOnly` says), so a drag on
+    // move 4 of a live rated game would have been relayed as this move.
+    if (ply !== null) return;
     const { from, to } = moveData;
     const promoting =
       (to[1] === "8" || to[1] === "1") &&
@@ -521,14 +527,21 @@ export default function PlayVsHuman({ onExit }) {
   // chess client, Lichess's own board included, does with the arrow keys. The
   // rule this screen lives under is that nothing may help you CHOOSE a move:
   // no evaluation, no arrow, no hint. Stepping back over your own game is
-  // none of those, and `atLive` below already keeps the pieces frozen while
+  // none of those, and `onBoardMove` above refuses to relay anything while
   // you are not on the live position, so a move can never be sent from a
-  // past one.
+  // past one. (It says so there because the board does NOT freeze the pieces
+  // for us, which this comment used to claim.)
   //
   // Following is the default (ply === null), so a new move always brings the
   // board back to the game on its own.
   const shownPly = ply === null ? livePly : Math.min(ply, livePly);
   const shownFen = fens[shownPly] || game.fen;
+  // Asking for the newest half-move means "show me the game", not "park me
+  // here". On screen the two are the same picture, so a tap on the newest
+  // move looked like nothing happened -- and then the board quietly stopped
+  // following, with no "Back to the game" button to say so, because the
+  // screen still believed it was live. Reported from a real game.
+  const seek = (next) => setPly(next >= livePly ? null : next);
   const atLive = shownPly === livePly;
 
   const taken = capturedFrom(shownFen);
@@ -696,9 +709,9 @@ export default function PlayVsHuman({ onExit }) {
                 </button>
               )}
             </div>
-            <MoveList sans={sans} ply={shownPly} onSeek={setPly} canSeek />
+            <MoveList sans={sans} ply={shownPly} onSeek={seek} canSeek />
             <div className="border-t border-border px-2 pb-2">
-              <MoveNav ply={shownPly} total={livePly} onSeek={setPly} enabled />
+              <MoveNav ply={shownPly} total={livePly} onSeek={seek} enabled />
               {/* Mid-game, stepping back freezes the pieces -- so the way
                   back has to be obvious and one tap away, or the player is
                   stranded looking at move 4 with their clock running. */}

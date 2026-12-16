@@ -519,8 +519,19 @@ const LichessBoard = forwardRef(({
     onSquareClickRef.current = onSquareClick;
   }, [onSquareClick]);
   
-  // Key to force re-creation when interactivity changes
-  const shouldBeInteractive = selectionOnly || planMode || movableColor || (interactive && !viewOnly);
+  // Key to force re-creation when interactivity changes.
+  //
+  // `viewOnly` beats `movableColor`. It used to be the other way round: any
+  // caller that named a movable colour got an interactive board no matter
+  // what it said about viewOnly, because `movableColor` sat in this chain on
+  // its own. Three screens name the colour once and switch only viewOnly --
+  // the live Lichess game (PlayVsHuman), the family class board and the
+  // endgame lesson -- so on those the pieces stayed draggable on the
+  // opponent's turn and while the player was stepping back through the game.
+  // Every other caller already drops movableColor when it sets viewOnly, so
+  // for them nothing changes.
+  const shouldBeInteractive =
+    selectionOnly || planMode || ((movableColor || interactive) && !viewOnly);
   
   // Initialize and recreate chessground when interactivity mode changes
   useEffect(() => {
@@ -717,7 +728,10 @@ const LichessBoard = forwardRef(({
   // Combined effect to avoid race conditions between fen updates and interactivity changes
   useEffect(() => {
     if (groundRef.current) {
-      const shouldBeInteractive = selectionOnly || planMode || movableColor || (interactive && !viewOnly);
+      // The same rule as above, and it has to stay the same rule: this
+      // effect decides what the live board is SET to, the one above decides
+      // what it is BUILT as, and when the two disagreed the build froze the
+      // pieces and the next set un-froze them.
       const fenChanged = prevFenRef.current !== fen;
       const interactivityChanged = prevInteractiveRef.current !== interactive || 
                                    prevViewOnlyRef.current !== viewOnly ||
