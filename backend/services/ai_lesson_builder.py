@@ -34,6 +34,7 @@ import chess.pgn
 
 AI_LESSON_BUILDER_VERSION = "ai_lesson_builder.v1"
 MIN_STEPS = 3
+MIN_PRACTICE = 2
 MAX_STEPS = 5
 
 # Tag thresholds. Scores are centipawns from the student's side.
@@ -83,8 +84,9 @@ _ENDGAME_LESSON_TAGS = {
 
 _PIECE_POINTS = ((chess.KNIGHT, 3), (chess.BISHOP, 3), (chess.ROOK, 5), (chess.QUEEN, 9))
 
-# Chess notation the writer may not use: moves (e4, Nf3, exd5, O-O, e8=Q)
-# and bare squares. Checked case-sensitively; English words do not match.
+# Chess notation: moves (e4, Nf3, exd5, O-O, e8=Q) and bare squares.
+# Allowed in text (Mohit, Step 3b) but every move must be legal there
+# (san_failures). Case-sensitive; English words do not match.
 _NOTATION_RE = re.compile(
     r"(?<![A-Za-z0-9])("
     r"O-O(?:-O)?"
@@ -101,44 +103,25 @@ FACT_KEYS = (
 # Words in a step's question or hint that make a claim about the expected
 # move. Each must match the board facts, or the step is dropped.
 WORD_CLAIMS = (
+    # Concrete claims only (Step 3b: no keyword gates on strategy words).
     (re.compile(r"\bcheck(s|ing)?\b", re.I), lambda f: f.get("best_gives_check")),
     (re.compile(r"\b(capture|captures|capturing|take|takes|taking)\b", re.I), lambda f: f.get("best_is_capture")),
     (re.compile(r"\bpassed pawn|\bpasser\b", re.I), lambda f: f.get("best_pawn_is_passed")),
-    (re.compile(r"\bpawn break", re.I), lambda f: f.get("best_is_pawn_break")),
-    (re.compile(r"\bedge\b", re.I), lambda f: f.get("best_to_file") in ("a", "h")),
-    (re.compile(r"\b(centre|center|central)\b", re.I), lambda f: f.get("best_to_file") in ("d", "e")),
-    (re.compile(r"\bpawn\b", re.I), lambda f: f.get("best_is_pawn_move")),
-    (re.compile(r"\bking\b", re.I), lambda f: f.get("best_is_king_move")),
-    (re.compile(r"\b(quiet|no capture|not a capture)\b", re.I),
-     lambda f: not f.get("best_is_capture") and not f.get("best_gives_check")),
     (re.compile(r"\bmate\b|\bcheckmate", re.I), lambda f: f.get("best_is_mate")),
     (re.compile(r"\btwo ways\b", re.I), lambda f: f.get("best_capturers_on_target") == 2),
-    (re.compile(r"\bno tactics?\b", re.I), lambda f: f.get("no_tactic_chance") is True),
-    (re.compile(r"\bgains? space\b|\bgaining space\b", re.I), lambda f: bool(f.get("best_gains_space"))),
-    (re.compile(r"\bopens? (a|the) (line|file|diagonal)\b|\bopening a line\b", re.I),
-     lambda f: bool(f.get("best_opens_line"))),
     (re.compile(r"\bwinning\b", re.I),
      lambda f: f.get("student_score_cp") is not None and f["student_score_cp"] >= WON_SCORE_CP),
-    (re.compile(r"\b(ending|endgame)\b", re.I),
-     lambda f: f.get("piece_points") is not None and f["piece_points"] <= ENDGAME_MAX_PIECE_POINTS),
-    (re.compile(r"\bcalm\b", re.I),
-     lambda f: f.get("student_score_cp") is not None and abs(f["student_score_cp"]) <= QUIET_MAX_ABS_SCORE),
     (re.compile(r"\blittle time\b|\bshort of time\b|\bseconds left\b", re.I),
      lambda f: f.get("clock_seconds_left") is not None and f["clock_seconds_left"] <= LOW_CLOCK_SECONDS),
-    (re.compile(r"\bwhere you are stronger\b|\byour stronger (side|wing)\b", re.I),
-     lambda f: bool(f.get("best_stronger_on_wing"))),
-    (re.compile(r"\bwhere you want to attack\b", re.I), lambda f: False),
-    (re.compile(r"\bqueen\b", re.I), lambda f: f.get("best_piece") == "queen"),
-    (re.compile(r"\brook\b", re.I), lambda f: f.get("best_piece") == "rook"),
-    (re.compile(r"\bknight\b", re.I), lambda f: f.get("best_piece") == "knight"),
-    (re.compile(r"\bbishop\b", re.I), lambda f: f.get("best_piece") == "bishop"),
+    # The AI may not explain a position (Step 3b, binding): an explanation
+    # word in its own text drops the step. Reasons come only from evidence.
+    (re.compile(r"\bbecause\b|\bso that\b|\bin order to\b|\bwins?\b|\bthreat", re.I), lambda f: False),
 )
 # Mohit's standing rule for anything a player reads: simple English, no
 # numbers, ever (memory feedback_published_text_simple_english; pattern of
 # tests/test_punish_rate_coaching.py::test_words_stay_simple). Counts choose a
 # word ("often"); they are never rendered.
-JARGON = ("material", "initiative", "prophylaxis", "tempo", "zwischenzug",
-          "fianchetto", "outpost", "counterplay", "compensation", "engine", "centipawn")
+JARGON = ("centipawn", "engine")
 MAX_SENTENCE_WORDS = 12
 MAX_WORD_LETTERS = 10
 
@@ -150,15 +133,16 @@ def often_word(share: float) -> str:
 def plain_text_failures(text: Any) -> List[str]:
     text = str(text or "")
     out = []
-    if re.search(r"[0-9%]", text):
+    prose = _SQUARE_RE.sub(" ", _NOTATION_RE.sub(" ", text))
+    if re.search(r"[0-9%]", prose):
         out.append("a number reaches the player")
     low = text.lower()
     out += [f"jargon '{t}'" for t in JARGON if t in low]
-    for sentence in [x for x in re.split(r"[.?!]", text) if x.strip()]:
+    for sentence in [x for x in re.split(r"[.?!]", prose) if x.strip()]:
         if len(sentence.split()) > MAX_SENTENCE_WORDS:
             out.append(f"sentence over {MAX_SENTENCE_WORDS} words")
             break
-    for word in re.findall(r"[A-Za-z'\-]+", text):
+    for word in re.findall(r"[A-Za-z'\-]+", prose):
         if len(word.strip("'-")) > MAX_WORD_LETTERS:
             out.append(f"word over {MAX_WORD_LETTERS} letters: {word}")
             break
@@ -167,10 +151,29 @@ def plain_text_failures(text: Any) -> List[str]:
 
 _PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)(?:\.([a-z0-9_]+))?\}")
 _DIGIT_RE = re.compile(r"\d")
+_SQUARE_RE = re.compile(r"(?<![A-Za-z0-9])[a-h][1-8](?![A-Za-z0-9])")
 _NEED_KEY_RE = re.compile(r"^[a-z][a-z_]{2,39}$")
 
 
 # ---------------------------------------------------------------- helpers
+
+def san_failures(text: Any, fen: str) -> List[str]:
+    """Every move the writer names must be legal in the step position."""
+    out = []
+    try:
+        board = chess.Board(fen)
+    except Exception:
+        return ["position unreadable"]
+    for m in _NOTATION_RE.finditer(str(text or "")):
+        token = m.group(1)
+        if re.fullmatch(r"[a-h][1-8]", token):
+            continue  # a square, not a move
+        try:
+            board.parse_san(token)
+        except Exception:
+            out.append(f"names {token}, which is not a legal move there")
+    return out
+
 
 def has_chess_notation(text: Any) -> bool:
     return bool(_NOTATION_RE.search(str(text or "")))
@@ -409,6 +412,7 @@ def candidates_from_games(
                 "color": col,
                 "fen": fen,
                 "played_san": played,
+                "pv_after_best": [str(x) for x in (m.get("pv_after_best") or [])][:16],
                 "expected": {"move_san": facts["san"], "move_uci": facts["uci"], "source": "engine (stored best move)"},
                 "facts": {
                     "student_score_cp": score,
@@ -440,7 +444,35 @@ def candidates_from_games(
     return out
 
 
-def endgame_lesson_candidates(path: Path = _ENDGAMES_PATH) -> List[Dict[str, Any]]:
+# Step 3b (coordinator): endgames.json / traps.json lines are validated before
+# use; rook_checkmate opened 1.Re4+ Kxe4. Keys listed here have been
+# validated; until then no outside line is offered.
+VALIDATED_OUTSIDE_KEYS: frozenset = frozenset()
+
+
+def moved_piece_hangs(fen: str, move_uci: str) -> bool:
+    """After a move from a non-engine source, can the moved piece simply be
+    taken? (free-material prover on the reply side, or a king capture of an
+    undefended piece.) Catches 1.Re4+ Kxe4."""
+    try:
+        board = chess.Board(fen)
+        move = chess.Move.from_uci(move_uci)
+        board.push(move)
+    except Exception:
+        return True
+    to = move.to_square
+    try:
+        from services.tactic_opportunity import free_material_moves
+        if any(m.to_square == to for m in free_material_moves(board)):
+            return True
+    except Exception:
+        pass
+    defended = board.is_attacked_by(not board.turn, to)
+    return any(m.to_square == to and board.is_capture(m) for m in board.legal_moves) and not defended
+
+
+def endgame_lesson_candidates(path: Path = _ENDGAMES_PATH,
+                              validated: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
     """Verified outside positions: the repo's endgame lessons. The expected
     answer is the lesson's own first solution move, checked legal here."""
     try:
@@ -448,7 +480,10 @@ def endgame_lesson_candidates(path: Path = _ENDGAMES_PATH) -> List[Dict[str, Any
     except Exception:
         return []
     out = []
+    allowed = set(VALIDATED_OUTSIDE_KEYS if validated is None else validated)
     for key, tags in _ENDGAME_LESSON_TAGS.items():
+        if key not in allowed:
+            continue
         lesson = data.get(key) or {}
         fen = lesson.get("setup_fen")
         sol = lesson.get("solution_moves") or []
@@ -460,7 +495,7 @@ def endgame_lesson_candidates(path: Path = _ENDGAMES_PATH) -> List[Dict[str, Any
         except Exception:
             continue
         facts = board_facts(fen, move.uci())
-        if not facts:
+        if not facts or moved_piece_hangs(fen, move.uci()):
             continue
         out.append({
             "id": f"endgame:{key}",
@@ -532,7 +567,8 @@ def fill_numbers(text: Any, summary: Mapping[str, Any]) -> tuple:
     Returns (filled_text, failures)."""
     text = str(text or "")
     fails = []
-    if _DIGIT_RE.search(_PLACEHOLDER_RE.sub("", text)):
+    bare = _SQUARE_RE.sub(" ", _NOTATION_RE.sub(" ", _PLACEHOLDER_RE.sub("", text)))
+    if _DIGIT_RE.search(bare):  # moves and squares are notation, not numbers
         fails.append("contains a number not taken from the evidence")
 
     def sub(m):
@@ -584,9 +620,10 @@ WRITER_SYSTEM = (
     "You are a chess coach planning ONE short lesson (3-5 steps) for one student. "
     "Choose the single most useful thing to teach from the evidence, even if it is "
     "strategy, endgame, converting won games, clock handling or planning. "
-    "You write only plain English for the student. You NEVER write a chess move, a "
-    "square name or a line: the board supplies those. Pick positions only by their id "
-    "from the candidate list. Reply with JSON only."
+    "You choose the objective, the positions and the questions, and you write plain English. "
+    "You NEVER explain why a move works: the board, the provers and the stored engine line "
+    "supply every reason. Any move you name must be legal in that position. Pick positions "
+    "only by their id from the candidate list. Reply with JSON only."
 )
 
 
@@ -609,7 +646,8 @@ def writer_prompt(profile_lines: Sequence[str], summary: Mapping[str, Any],
             "need_title": "short plain-English title",
             "position_tag": "one of " + ", ".join(TAGS),
             "why": "short sentences, simple words, why this student. No numbers ever: say how often with {tag.often} or {tag.<count>_often}",
-            "idea": "the idea in plain words, 2-3 sentences, no moves",
+            "concept": "the general idea in short sentences; no moves, no squares, no claim about a position",
+            "worked_example": {"candidate_id": "id from candidates", "question": "what to ask first"},
             "steps": [{"candidate_id": "id from candidates", "question": "what to ask", "hint": "a nudge, no moves; words like check, capture, pawn, passed pawn, king, quiet, mate are checked against the expected move"}],
         },
     })
@@ -678,18 +716,21 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
         head_fail.append("position_tag is not a known tag")
     summary = summary or {}
     head_text = {}
-    for field in ("need_title", "why", "idea"):
+    for field in ("need_title", "why", "concept"):
         filled, nfails = fill_numbers(draft.get(field), summary)
         head_text[field] = filled
         head_fail += [f"{field}: {f}" for f in nfails]
         head_fail += [f"{field}: {f}" for f in plain_text_failures(filled)]
         if not filled.strip():
             head_fail.append(f"{field} is empty")
-        elif has_chess_notation(filled):
-            head_fail.append(f"{field} contains chess notation")
+        elif field == "concept" and (has_chess_notation(filled) or _SQUARE_RE.search(filled)):
+            head_fail.append("concept names a move or square (it must be general)")
     steps_out = []
     seen = set()
-    for i, st in enumerate((draft.get("steps") or [])[:MAX_STEPS + 3]):
+    worked = draft.get("worked_example") or {}
+    queue = ([dict(worked, role="worked_example")] if worked.get("candidate_id") else []) + \
+        [dict(x, role="practice") for x in (draft.get("steps") or [])[:MAX_STEPS + 3]]
+    for i, st in enumerate(queue):
         cid = st.get("candidate_id")
         why_drop = []
         cand = by_id.get(cid)
@@ -710,14 +751,20 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
             texts[field] = filled.strip()
             why_drop += [f"{field}: {f}" for f in nfails]
             why_drop += [f"{field}: {f}" for f in plain_text_failures(filled)]
-            if has_chess_notation(filled):
-                why_drop.append(f"{field} contains chess notation")
+            if cand is not None:
+                why_drop += [f"{field}: {f}" for f in san_failures(filled, cand["fen"])]
             if cand is not None:
                 why_drop += [f"{field}: {f}" for f in word_claim_failures(filled, cand["facts"], evidence)]
         if not str(st.get("question") or "").strip():
             why_drop.append("question is empty")
         if why_drop:
-            dropped.append({"candidate_id": cid, "reasons": why_drop})
+            dropped.append({"candidate_id": cid, "role": st["role"], "reasons": why_drop})
+            continue
+        why = why_evidence(cand) if st["role"] == "worked_example" else None
+        broken = [w for w in (why or []) if w.get("error")]
+        if broken:  # a verifier crashed: fix it, do not ship a half-proved example
+            dropped.append({"candidate_id": cid, "role": st["role"],
+                            "reasons": [f"{w['source']}: {w['error']}" for w in broken]})
             continue
         seen.add(cid)
         delivery = step_delivery(cand, tag)
@@ -734,23 +781,149 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
             "facts": cand["facts"],
             "claims_checked": evidence,
             "board_checks": "pass",
+            "role": st["role"],
+            "reason_check": reason_check(cand),
         })
+        if why is not None:
+            steps_out[-1]["why"] = why
         if len(steps_out) >= MAX_STEPS:
             break
-    shown = not head_fail and len(steps_out) >= MIN_STEPS
+    has_worked = bool(steps_out) and steps_out[0]["role"] == "worked_example"
+    practice = [x for x in steps_out if x["role"] == "practice"]
+    if not has_worked:
+        head_fail.append("no worked example passed the checks")
+    if len(practice) < MIN_PRACTICE:
+        head_fail.append(f"only {len(practice)} practice positions passed (need {MIN_PRACTICE})")
+    shown = not head_fail
     return {
         "version": AI_LESSON_BUILDER_VERSION,
         "student": student_id,
         "shown": shown,
-        "not_shown_reasons": head_fail + ([] if len(steps_out) >= MIN_STEPS else [f"only {len(steps_out)} steps passed (need {MIN_STEPS})"]),
+        "not_shown_reasons": head_fail,
         "need_key": need_key,
         "need_title": head_text["need_title"],
         "position_tag": tag,
         "why": head_text["why"],
-        "idea": head_text["idea"],
+        "concept": {"text": head_text["concept"],
+                    "source": draft.get("concept_source") or "AI general teaching sentence (no position claims)"},
+        "worked_example": steps_out[0] if has_worked else None,
+        "practice": practice,
         "steps": steps_out,
         "dropped": dropped,
         "memory_topic_key": memory_topic_key(need_key) if need_key else None,
+    }
+
+
+_MOTIF_WORDS = {
+    "mate_in_one": "{san} is checkmate.",
+    "free_material": "{san} takes something for free.",
+    "fork": "{san} attacks two pieces at once.",
+    "skewer": "{san} is a skewer.",
+}
+
+
+def _material_words(cp: Optional[int]) -> Optional[str]:
+    """Settled material (stored_line_verifier is a material count, not an
+    engine score). A forced mate found while settling is not material."""
+    from services.stored_line_verifier import _MATERIAL_MATE_SCORE_CP
+    if cp is None or cp < 100:
+        return None
+    if cp >= _MATERIAL_MATE_SCORE_CP // 2:
+        return "The line goes on to checkmate."
+    for floor, word in ((900, "a queen"), (500, "a rook"), (300, "a piece"), (100, "a pawn")):
+        if cp >= floor:
+            return f"This line wins {word} or more."  # gain over the line, not the lead
+    return None
+
+
+def why_evidence(cand: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """Why the expected move works, from verified evidence only (Step 3b,
+    binding): the board describer, the tactic provers, the stored engine line
+    replayed legally and settled by the material verifier. No AI words. When
+    nothing proves a reason, only the verified line is shown."""
+    out: List[Dict[str, str]] = []
+    fen, uci = cand["fen"], cand["expected"]["move_uci"]
+    board = chess.Board(fen)
+    move = chess.Move.from_uci(uci)
+    san = board.san(move)
+    try:
+        from services.said_on_board import describe
+        line = describe(board.copy(), move)
+        if line and "is possible there." not in line:  # says nothing about why
+            out.append({"source": "said_on_board.describe (board)", "text": line})
+    except Exception as e:  # never silent: the reviewer sees it, the student does not
+        out.append({"source": "said_on_board.describe failed", "error": repr(e)[:200]})
+    try:
+        from services.tactic_opportunity import opportunities
+        ops = opportunities(fen, uci) or {}
+        for motif, v in ops.items():
+            if v.get("eligible") and uci in (v.get("chances") or []):
+                out.append({"source": f"tactic_opportunity prover ({motif})",
+                            "text": _MOTIF_WORDS[motif].format(san=san)})
+    except Exception as e:
+        out.append({"source": "tactic_opportunity failed", "error": repr(e)[:200]})
+    pv = cand.get("pv_after_best") or []
+    if pv:
+        try:
+            from services.stored_line_verifier import replay_stored_line, settled_material_gain_cp
+            rep_ = replay_stored_line(board, uci, pv[:8])
+            shown = list(rep_.replayed_san)[:7]
+            if shown:
+                out.append({"source": "stored engine line (pv_after_best), replayed legally",
+                            "text": "The best line goes " + " ".join(shown) + "."})
+                gain = settled_material_gain_cp(rep_) if rep_.complete else None
+                words = _material_words(gain)
+                if rep_.checkmate and rep_.checkmating_color == board.turn:
+                    out.append({"source": "stored_line_verifier (checkmate in the line)",
+                                "text": "The line ends in checkmate."})
+                elif words:
+                    out.append({"source": "stored_line_verifier.settled_material_gain_cp", "text": words})
+        except Exception as e:
+            out.append({"source": "stored_line_verifier failed", "error": repr(e)[:200]})
+    if not any(o.get("text") for o in out):
+        # nothing proves a reason: show the verified move itself (R129-checked)
+        out.append({"source": "stored engine best move (one-search gap checked)",
+                    "text": f"The best move here is {san}."})
+    return out
+
+
+REASON_OPTIONS = (
+    "It gives check.",
+    "It takes a piece.",
+    "It attacks two pieces at once.",
+    "It sets up checkmate.",
+) + tuple(f"It attacks their {p}." for p in ("pawn", "knight", "bishop", "rook", "queen")) \
+  + tuple(f"It protects my {p}." for p in ("pawn", "knight", "bishop", "rook", "queen"))
+MAX_REASON_OPTIONS = 5
+MAX_TRUE_REASONS = 3
+
+
+def reason_check(cand: Mapping[str, Any]) -> Dict[str, Any]:
+    """Feedback on the student's reasoning, settled on the board by the
+    existing typed-claim checker (said_on_board.claim, used by Home 2's
+    read_said). Options are kept only where the checker gives a verdict; the
+    reply is the checker's own words (home_two_student._said_line)."""
+    from services.said_on_board import claim  # a missing checker must fail loudly
+    from services.home_two_student import _said_line
+    opts = []
+    for text in REASON_OPTIONS:
+        c = claim(cand["fen"], cand["expected"]["move_uci"], text)
+        if c.get("true") is None:
+            continue
+        opts.append({"text": text, "board_says": bool(c["true"]), "code": c.get("code"),
+                     "reply": _said_line(c.get("code") or "", c)})
+    # true ones first (each the checker's own verdict), then false ones
+    # up to MAX_TRUE_REASONS true ones (check/take/fork first, the list order),
+    # then false ones, so the pick is a real choice
+    true_ = [o for o in opts if o["board_says"]][:MAX_TRUE_REASONS]
+    opts = (true_ + [o for o in opts if not o["board_says"]])[:MAX_REASON_OPTIONS]
+    line = [w["text"] for w in why_evidence(cand) if w.get("source", "").startswith("stored engine")]
+    return {
+        "options": opts,
+        # a typed reason the checker cannot read ("unread"): no AI 'because';
+        # show the verified continuation instead (Step 3b binding note)
+        "unread_reply": "The board cannot check that idea. " + (line[0] if line else ""),
+        "typed": "said_on_board.claim(fen, expected_uci, said) -> home_two_student._said_line(code, c)",
     }
 
 

@@ -41,6 +41,7 @@ def stored_lesson(lesson: Mapping[str, Any], built: datetime) -> Dict[str, Any]:
         steps.append({
             "item_id": f"{lesson['need_key']}:{st['candidate_id']}",
             "candidate_id": st["candidate_id"],
+            "role": st.get("role"),
             "tool": d.get("tool"),
             "game_id": d.get("game_id"),
             "move_number": d.get("move_number"),
@@ -58,7 +59,10 @@ def stored_lesson(lesson: Mapping[str, Any], built: datetime) -> Dict[str, Any]:
         "need_key": lesson["need_key"],
         "title": lesson.get("need_title"),
         "why": lesson.get("why"),
-        "idea": lesson.get("idea"),
+        # general words only (validated: no move, no square). The worked
+        # example's verified "why" holds engine moves, so it is not kept here;
+        # it is rebuilt from the game pointer when the step is served.
+        "concept": (lesson.get("concept") or {}).get("text"),
         "built_at": built,
         "steps": steps,
     }

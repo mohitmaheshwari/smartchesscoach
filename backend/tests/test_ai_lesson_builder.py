@@ -54,13 +54,6 @@ def _data():
     return games, analyses
 
 
-def test_notation_detector():
-    for s in ("play Nf3", "e4 is good", "O-O now", "exd5", "Qh6+", "e8=Q"):
-        assert alb.has_chess_notation(s), s
-    for s in ("Look at your checks first.", "Your queen can help.", "Be careful, a plan matters."):
-        assert not alb.has_chess_notation(s), s
-
-
 def test_candidates_tags_and_board_facts():
     games, analyses = _data()
     cands = {c["id"]: c for c in alb.candidates_from_games(games, analyses)}
@@ -75,64 +68,96 @@ def test_candidates_tags_and_board_facts():
     assert q["facts"]["best_is_pawn_move"] and q["facts"]["best_is_pawn_break"]
 
 
-def test_endgame_lessons_are_legal_outside_positions():
-    cands = alb.endgame_lesson_candidates()
-    assert cands, "data/endgames.json should give outside positions"
-    for c in cands:
-        assert alb.board_facts(c["fen"], c["expected"]["move_uci"]) is not None
+def test_rook_checkmate_defect_is_caught_and_outside_lines_are_off():
+    """Step 3b: endgames.json rook_checkmate opened 1.Re4+, and Black takes
+    the rook. A non-engine line whose moved piece just hangs is refused, and
+    no outside line is offered until it is validated."""
+    assert alb.moved_piece_hangs("8/8/8/4k3/8/8/4R3/4K3 w - - 0 1", "e2e4") is True
+    assert alb.endgame_lesson_candidates() == []
+    assert alb.endgame_lesson_candidates(validated=["rook_checkmate"]) == []
+    ok = alb.endgame_lesson_candidates(validated=["queen_checkmate"])
+    assert [c["lesson_key"] for c in ok] == ["queen_checkmate"]
 
 
-def _draft(steps, why="You {convert_won_games.often} reach a winning game."):
+def _draft(steps, why="You {convert_won_games.often} reach a winning game.", worked="G1:m23"):
     return {"need_key": "convert_won_games", "need_title": "Finishing a won game",
             "position_tag": "convert_won_games", "why": why,
-            "idea": "Look at every check and capture first.", "steps": steps}
+            "concept": "When you are winning, look at checks first.",
+            "worked_example": {"candidate_id": worked, "question": "What would you play here?"},
+            "steps": steps}
 
 
-def test_validate_drops_failed_claims_and_never_takes_moves_from_writer():
+def test_ai_never_explains_and_never_supplies_the_answer():
     games, analyses = _data()
     cands = alb.candidates_from_games(games, analyses)
     summary = alb.evidence_summary(games, cands)
     steps = [
-        {"candidate_id": "G1:m23", "question": "Which check keeps the attack?", "hint": "A check.",
-         "expected": "h3"},                                                    # writer move ignored
-        {"candidate_id": "G1:m24", "question": "Which move?", "hint": "Use your king."},   # king: false
-        {"candidate_id": "G1:m25", "question": "Play Qd8 here?", "hint": ""},  # notation: dropped
-        {"candidate_id": "nope", "question": "?", "hint": ""},                  # not verified
+        {"candidate_id": "G1:m24", "question": "Which check here?", "hint": "Try Qd8.", "expected": "h3"},
+        {"candidate_id": "G1:m25", "question": "This works because it is mate.", "hint": ""},  # AI 'because'
+        {"candidate_id": "G1:m25", "question": "Is Qh7 good?", "hint": ""},   # not a legal move there
+        {"candidate_id": "nope", "question": "?", "hint": ""},
     ]
     lesson = alb.validate_lesson(_draft(steps), cands, "S", ["G1", "G2"], summary)
-    assert [s["candidate_id"] for s in lesson["steps"]] == ["G1:m23"]
-    assert lesson["steps"][0]["expected_answer"]["move_san"] == "Qd8#"
-    assert not lesson["shown"]  # fewer than MIN_STEPS
-    assert len(lesson["dropped"]) == 3
-    assert lesson["why"] == "You often reach a winning game."
+    assert lesson["worked_example"]["candidate_id"] == "G1:m23"
+    assert [p["candidate_id"] for p in lesson["practice"]] == ["G1:m24"]
+    assert lesson["practice"][0]["expected_answer"]["move_san"] == "Qd8#"   # never the writer's "h3"
+    reasons = {d["candidate_id"] + str(i): d["reasons"] for i, d in enumerate(lesson["dropped"])}
+    assert any("because" in " ".join(r) for r in reasons.values())
+    assert any("not a legal move" in " ".join(r) for r in reasons.values())
+    assert not lesson["shown"]  # one practice position is not enough
 
 
-def test_numbers_must_come_from_evidence():
+def test_worked_example_reasons_come_only_from_evidence():
+    games, analyses = _data()
+    analyses["G1"]["stockfish_analysis"]["move_evaluations"][0]["pv_after_best"] = []
+    cand = [c for c in alb.candidates_from_games(games, analyses) if c["id"] == "G1:m23"][0]
+    why = alb.why_evidence(cand)
+    assert why, "Qd8# must be explained by the board"
+    assert all(w["source"].split()[0] in ("said_on_board.describe", "tactic_opportunity", "stored",
+                                          "stored_line_verifier") for w in why)
+    assert any("checkmate" in w["text"] for w in why)
+
+
+def test_reasoning_is_checked_by_the_typed_claim_checker():
+    games, analyses = _data()
+    cand = [c for c in alb.candidates_from_games(games, analyses) if c["id"] == "G1:m23"][0]
+    rc = alb.reason_check(cand)
+    by = {o["text"]: o for o in rc["options"]}
+    assert by["It gives check."]["board_says"] is True
+    from services import said_on_board
+    for text, o in by.items():  # every shown verdict is the checker's own
+        said = said_on_board.claim(cand["fen"], cand["expected"]["move_uci"], text)
+        assert said["true"] is o["board_says"] and said["true"] is not None
+        assert o["reply"]
+    assert sum(o["board_says"] for o in rc["options"]) <= alb.MAX_TRUE_REASONS
+    assert any(not o["board_says"] for o in rc["options"])  # a real choice
+    # an option the board cannot rule on is not offered
+    assert all(o["board_says"] is not None for o in rc["options"])
+    assert "said_on_board.claim" in rc["typed"]
+
+
+def test_numbers_stay_out_of_prose_but_moves_are_allowed():
+    assert alb.plain_text_failures("Find Re8+ here.") == []
+    assert alb.plain_text_failures("You won 60% of these.")
+    assert alb.plain_text_failures("Opposition and outpost are fine words.") == []
     games, analyses = _data()
     cands = alb.candidates_from_games(games, analyses)
-    steps = [{"candidate_id": f"G1:m{n}", "question": "Which check is best?", "hint": "A check."}
-             for n in (23, 24, 25)]
+    steps = [{"candidate_id": f"G1:m{n}", "question": "Which check is best?", "hint": "A check."} for n in (24, 25)]
     ok = alb.validate_lesson(_draft(steps), cands, "S", ["G1"], alb.evidence_summary(games, cands))
     assert ok["shown"], ok["not_shown_reasons"]
     for why in ("You lost 13 won games.", "In {convert_won_games.games} games you were winning."):
-        bad = alb.validate_lesson(_draft(steps, why=why), cands, "S", ["G1"],
-                                  alb.evidence_summary(games, cands))
+        bad = alb.validate_lesson(_draft(steps, why=why), cands, "S", ["G1"], alb.evidence_summary(games, cands))
         assert not bad["shown"]
         assert any("number" in r for r in bad["not_shown_reasons"]), bad["not_shown_reasons"]
-
-
-def test_student_text_is_plain_english():
-    assert alb.plain_text_failures("Look at every check first.") == []
-    assert alb.plain_text_failures("You won 60% of these.")
-    assert alb.plain_text_failures("The engine likes this move.")
-    assert alb.plain_text_failures("This is a very long sentence that keeps going and going past twelve words.")
-    assert alb.plain_text_failures("Prophylactic thinking matters.")
+    bad = alb.validate_lesson(dict(_draft(steps), concept="Play Qd8 when you can."), cands, "S", ["G1"],
+                              alb.evidence_summary(games, cands))
+    assert any("concept" in r for r in bad["not_shown_reasons"])
 
 
 def test_other_students_game_is_dropped():
     games, analyses = _data()
     cands = alb.candidates_from_games(games, analyses)
-    steps = [{"candidate_id": f"G1:m{n}", "question": "Which check?", "hint": ""} for n in (23, 24, 25)]
+    steps = [{"candidate_id": f"G1:m{n}", "question": "Which check?", "hint": ""} for n in (24, 25)]
     lesson = alb.validate_lesson(_draft(steps), cands, "S", ["G2"], alb.evidence_summary(games, cands))
     assert not lesson["steps"]
 
@@ -140,11 +165,10 @@ def test_other_students_game_is_dropped():
 def test_memory_key_and_answer_args():
     games, analyses = _data()
     cands = alb.candidates_from_games(games, analyses)
-    steps = [{"candidate_id": f"G1:m{n}", "question": "Which check?", "hint": ""} for n in (23, 24, 25)]
+    steps = [{"candidate_id": f"G1:m{n}", "question": "Which check?", "hint": ""} for n in (24, 25)]
     lesson = alb.validate_lesson(_draft(steps), cands, "S", ["G1"], alb.evidence_summary(games, cands))
     assert lesson["memory_topic_key"] == "lesson:ai:convert_won_games"
     args = alb.answer_record_args(lesson, lesson["steps"][0], True, "none")
-    assert args["topic_key"] == "lesson:ai:convert_won_games"
     assert args["item_id"] == "convert_won_games:G1:m23"
     assert args["surface"] == "ai_lesson" and args["ref_kind"] == "lesson"
 
@@ -152,30 +176,28 @@ def test_memory_key_and_answer_args():
 def test_build_lesson_with_writer_reply():
     games, analyses = _data()
     reply = json.dumps(_draft([{"candidate_id": f"G1:m{n}", "question": "Which check?", "hint": "A check."}
-                               for n in (23, 24, 25)]))
+                               for n in (24, 25)]))
 
     async def writer(system, user):
-        assert "NEVER write a chess move" in system
+        assert "NEVER explain why a move works" in system
         assert "G1:m23" in user
         return "```json\n" + reply + "\n```"
 
     lesson = asyncio.run(alb.build_lesson("S", games, analyses, [], writer=writer, include_outside=False))
-    assert lesson["shown"]
-    assert len(lesson["steps"]) == 3
+    assert lesson["shown"], lesson["not_shown_reasons"]
+    assert lesson["worked_example"] and len(lesson["practice"]) == 2
+    assert lesson["concept"]["source"].startswith("AI general")
 
 
 def test_r129_one_search_gap_rule():
-    """Keep a step only if ONE stored search puts the answer 50 cp or more above
-    the played move; drop it when the stored best is not top of its own search
-    or no search is stored."""
     games = [_game("G1")]
     analyses = {"G1": {"stockfish_analysis": {"move_evaluations": [
-        _mev(FEN_WIN, 23, "Qd8+", "h3", 755, 691),                                  # gap 700: kept
+        _mev(FEN_WIN, 23, "Qd8+", "h3", 755, 691),
         _mev(FEN_WIN, 24, "Qd8+", "h3", 600, 300,
-             [{"move_san": "Qd8#", "eval_cp": 300}, {"move_san": "h3", "eval_cp": 270}]),  # gap 30
+             [{"move_san": "Qd8#", "eval_cp": 300}, {"move_san": "h3", "eval_cp": 270}]),
         _mev(FEN_WIN, 25, "Qd8+", "h3", 500, 200,
-             [{"move_san": "g3", "eval_cp": 400}, {"move_san": "Qd8#", "eval_cp": 390}]),  # not top
-        _mev(FEN_WIN, 26, "Qd8+", "h3", 500, 200, []),                              # no search
+             [{"move_san": "g3", "eval_cp": 400}, {"move_san": "Qd8#", "eval_cp": 390}]),
+        _mev(FEN_WIN, 26, "Qd8+", "h3", 500, 200, []),
     ]}}}
     cands = {c["id"]: c for c in alb.candidates_from_games(games, analyses)}
     assert cands["G1:m23"]["facts"]["one_search_gap_cp"] == 700
@@ -185,30 +207,19 @@ def test_r129_one_search_gap_rule():
     assert any("no one-search" in r for r in alb.check_step(cands["G1:m26"]))
 
 
-def test_wing_two_ways_and_clock_claims_cite_evidence():
-    # Black to move; ...b5 goes to the queenside, where Black has more.
-    fen_wing = "4k3/ppp5/8/8/8/8/P7/4K3 b - - 0 1"
-    # White to move; the e5 knight can be taken by the d4 pawn or the f3 knight.
+def test_concrete_claims_cite_evidence_and_strategy_words_pass():
     fen_two = "4k3/8/8/4n3/3P4/5N2/8/4K3 w - - 0 1"
-    games = [_game("G1", result="1-0", color="black"), _game("G2")]
-    analyses = {
-        "G1": {"stockfish_analysis": {"move_evaluations": [
-            _mev(fen_wing, 30, "b5", "Kd7", -100, 120)]}},
-        "G2": {"stockfish_analysis": {"move_evaluations": [
-            _mev(fen_two, 30, "dxe5", "Kd2", 50, 300)]}},
-    }
-    cands = {c["id"]: c for c in alb.candidates_from_games(games, analyses)}
-    w = cands["G1:m30"]["facts"]
-    assert w["best_stronger_on_wing"] is True
-    assert alb.word_claim_failures("Push where you are stronger.", w) == []
-    assert alb.word_claim_failures("Push on the side where you want to attack.", w)
-    t = cands["G2:m30"]["facts"]
-    assert t["best_capturers_on_target"] == 2
+    games = [_game("G2")]
+    analyses = {"G2": {"stockfish_analysis": {"move_evaluations": [_mev(fen_two, 30, "dxe5", "Kd2", 50, 300)]}}}
+    t = [c for c in alb.candidates_from_games(games, analyses) if c["id"] == "G2:m30"][0]["facts"]
     ev = []
     assert alb.word_claim_failures("There are two ways to capture.", t, ev) == []
     assert {"phrase": "two ways", "fact": "best_capturers_on_target", "value": 2} in ev
     assert alb.word_claim_failures("You had little time left.", dict(t, clock_seconds_left=14.1)) == []
     assert alb.word_claim_failures("You had little time left.", dict(t, clock_seconds_left=300.0))
+    assert alb.word_claim_failures("This gives check.", t)            # concrete and false
+    for strategy in ("It gains space.", "No tactics here.", "Use the outpost.", "Play where you are stronger."):
+        assert alb.word_claim_failures(strategy, t) == [], strategy
 
 
 def test_delivery_grades_through_the_verified_grader():
@@ -218,27 +229,3 @@ def test_delivery_grades_through_the_verified_grader():
     assert d["url"] == "/game/G1?move=23&find=1"
     assert d["puzzle_id"] == "G1_m23"
     assert "lab/evaluate-move" in d["graded_by"] and "MIN_NAMING_GAP_CP=50" in d["graded_by"]
-    assert d["then_play_from"]["practice_position"]["fen"] == FEN_WIN
-
-
-def test_space_line_and_no_tactics_checks():
-    # White to move. e5 goes into Black's half (rank 5) and lets the c1... no:
-    # here the d3 bishop is behind e4; after e5 the bishop sees through e4.
-    b = chess.Board("4k3/8/8/8/4P3/3B4/8/4K3 w - - 0 1")
-    e5 = b.parse_san("e5")
-    assert alb.pawn_gains_space(b, e5) is True
-    assert alb.pawn_opens_line(b, e5) is True
-    # A pawn push with no piece behind it opens nothing; a rank-3 push gains no space.
-    b2 = chess.Board("4k3/8/8/8/8/8/P7/4K3 w - - 0 1")
-    a3 = b2.parse_san("a3")
-    assert alb.pawn_gains_space(b2, a3) is False and alb.pawn_opens_line(b2, a3) is False
-    # Black: ...e5 is rank 5 for Black = not the opponent's half; ...e4 later would be.
-    b3 = chess.Board("4k3/4p3/8/8/8/8/8/4K3 b - - 0 1")
-    assert alb.pawn_gains_space(b3, b3.parse_san("e5")) is False
-    # Free queen on the board: a tactic chance exists, so "no tactics" fails.
-    assert alb.no_tactic_chance("4k3/8/8/8/8/8/3q4/3RK3 w - - 0 1") is False
-    assert alb.no_tactic_chance("4k3/8/8/8/8/8/8/4K3 w - - 0 1") is True
-    f = {"no_tactic_chance": False, "best_gains_space": True, "best_opens_line": False}
-    assert alb.word_claim_failures("No tactics here.", f)
-    assert alb.word_claim_failures("This gains space.", f) == []
-    assert alb.word_claim_failures("It opens a line.", f)
