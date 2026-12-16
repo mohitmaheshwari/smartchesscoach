@@ -15,7 +15,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import asyncio
 
@@ -423,6 +423,8 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
 class TryMove(BaseModel):
     ply: int
     san: str
+    # The help the page showed before the move (answer_memory.WATCH_HELP_ORDER).
+    help: Optional[str] = None
 
 
 TRY_TIMEOUT_S = 25
@@ -470,10 +472,10 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
         logger.warning("watch try timed out for %s ply %s", game_id, body.ply)
         raise HTTPException(status_code=504, detail="The coach took too long to read this move") from exc
     if stop.get("is_user") and owner and owner == user.user_id:
-        # Step 6, F1: the move is kept in coach memory, always as helped (a stop
-        # is a cue). Only the student's own try: an admin viewing as him is not
+        # Step 6 F1, 6b: the move is kept in coach memory with the help the stop gave
+        # (answer_memory.watch_help). Only the student's own try: an admin viewing as him is not
         # his answer. Never raises, and the page's answer is unchanged.
         from services.answer_memory import watch_answered
-        # The page takes a move only before "Show me", so the try is never after it.
-        await watch_answered(db, user.user_id, game_id, body.ply, stop["fen"], judged.get("tier"))
+        await watch_answered(db, user.user_id, game_id, body.ply, stop["fen"], judged.get("tier"),
+                             kinds=stop.get("kinds") or (), shown=body.help)
     return judged

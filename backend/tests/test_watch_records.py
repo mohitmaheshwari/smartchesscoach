@@ -4,8 +4,13 @@ Step 6, F1 and F2 (FOUNDATION/m6/watch_scope.md; coordinator approved, 16 Dec).
 
 F1: a move the student tries at a stop of their own game goes to coach memory
 (coaching_topics) through answer_memory.record_answer, under the idea the
-stored move missed. A stop tells the student something is there, so the help
-state is "stop_cued": right_with_help or wrong, never right_alone.
+stored move missed. A stop tells the student something is there, so a Watch
+answer is right_with_help or wrong, never right_alone.
+
+Step 6b (Mohit: "Ensure the recorded assistance level reflects what the
+student actually received"): each event keeps the help the stop gave before
+the move: stop_cued (only the stop and its question), idea_named ("A known
+trap"), hint ("Why not take?" names a move), answer (a retry after the lines).
 
 F2: the closing card offers one theme drill link per idea the student's own
 stops proved, and none when they proved none.
@@ -70,10 +75,59 @@ def test_a_wrong_move_at_a_stop_is_kept_as_wrong():
     assert {e.get("answer") for e in _events(db, "lesson:theme:fork")} == {am.WRONG}
 
 
-def test_after_show_me_is_help_too():
+def _helps(db):
+    return [e.get("help") for e in _events(db, "lesson:theme:fork")]
+
+
+def test_a_stop_that_names_no_idea_keeps_stop_cued():
+    for kinds in ((), ["played_vs_stronger"], ["opening"]):
+        db = _db()
+        _run(am.watch_answered(db, UID, "g1", 19, FEN, "best", kinds=kinds))
+        assert set(_helps(db)) == {"stop_cued"}, kinds
+
+
+def test_each_stop_keeps_the_help_it_showed():
+    for kinds, level in ((["known_trap"], "idea_named"), (["looks_free"], "hint"),
+                         (["known_trap", "looks_free"], "hint")):
+        db = _db()
+        _run(am.watch_answered(db, UID, "g1", 19, FEN, "good", kinds=kinds))
+        assert set(_helps(db)) == {level}, kinds
+        assert {e.get("answer") for e in _events(db, "lesson:theme:fork")} == {am.RIGHT_WITH_HELP}
+
+
+def test_the_page_can_say_it_showed_more_but_never_less():
     db = _db()
-    _run(am.watch_answered(db, UID, "g1", 19, FEN, "good", showed_first=True))
-    assert {e.get("answer") for e in _events(db, "lesson:theme:fork")} == {am.RIGHT_WITH_HELP}
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "best", kinds=(), shown="idea_named"))
+    assert set(_helps(db)) == {"idea_named"}
+    db = _db()
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "best", kinds=["looks_free"], shown="stop_cued"))
+    assert set(_helps(db)) == {"hint"}
+    db = _db()
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "best", kinds=(), shown="none"))
+    assert set(_helps(db)) == {"stop_cued"}                # "none" is never a Watch level
+
+
+def test_a_retry_at_the_same_stop_keeps_answer():
+    db = _db()
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "mistake"))
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "best"))
+    evs = _events(db, "lesson:theme:fork")
+    assert [(e["type"], e.get("help"), e.get("answer")) for e in evs] == [
+        ("introduced", "stop_cued", am.WRONG),
+        ("practised_with_help", "stop_cued", am.WRONG),
+        ("practised_with_help", "answer", am.RIGHT_WITH_HELP),
+    ]
+    # A reload of the same retry writes nothing more.
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "best"))
+    assert len(_events(db, "lesson:theme:fork")) == 3
+
+
+def test_a_retry_is_never_a_new_first_answer():
+    db = _db()
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "mistake"))
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "best"))
+    doc = next(d for d in db.coaching_topics.docs if d["topic_key"] == "lesson:theme:fork")
+    assert [a["puzzle_id"] for a in am.earlier_answers(doc, am.WATCH_SURFACE)] == ["g1:19"]
 
 
 def test_watch_answers_never_prove_an_idea_known():
@@ -118,7 +172,8 @@ def test_follow_ups_only_for_ideas_the_stops_proved():
 def _route_db():
     db = _db()
     db.watch_sessions.docs.append({"game_id": "g1", "stops": [
-        {"ply": 19, "status": "passed", "fen": FEN, "is_user": True, "lines": {}},
+        {"ply": 19, "status": "passed", "fen": FEN, "is_user": True, "lines": {}, "kinds": []},
+        {"ply": 21, "status": "passed", "fen": FEN, "is_user": True, "lines": {}, "kinds": ["known_trap"]},
         {"ply": 20, "status": "passed", "fen": FEN, "is_user": False, "lines": {}},
     ]})
     return db
@@ -148,6 +203,16 @@ def test_try_writes_one_stop_cued_event(route):
     answers = [e for e in evs if e.get("answer")]
     assert answers and {e["answer"] for e in answers} == {am.RIGHT_WITH_HELP}
     assert {(e.get("ref") or {}).get("id") for e in answers} == {"g1:19"}
+    assert {e.get("help") for e in answers} == {"stop_cued"}
+
+
+def test_try_keeps_the_help_from_the_stop_and_the_page(route):
+    cw, db = route
+    _run(cw.try_move("g1", cw.TryMove(ply=21, san="Nxd5"), SimpleNamespace(user_id=UID)))
+    assert {e.get("help") for e in _events(db, "lesson:theme:fork")} == {"idea_named"}
+    db.coaching_topics.docs.clear()
+    _run(cw.try_move("g1", cw.TryMove(ply=19, san="Nxd5", help="hint"), SimpleNamespace(user_id=UID)))
+    assert {e.get("help") for e in _events(db, "lesson:theme:fork")} == {"hint"}
 
 
 def test_try_at_the_opponents_stop_or_by_another_viewer_keeps_nothing(route):
@@ -155,3 +220,15 @@ def test_try_at_the_opponents_stop_or_by_another_viewer_keeps_nothing(route):
     _run(cw.try_move("g1", cw.TryMove(ply=20, san="Nxd5"), SimpleNamespace(user_id=UID)))
     _run(cw.try_move("g1", cw.TryMove(ply=19, san="Nxd5"), SimpleNamespace(user_id="admin_viewing")))
     assert db.coaching_topics.docs == []
+
+
+def test_every_surface_now_keeps_its_help_code_and_still_one_event_per_item():
+    db = _DB()
+    for help_state in ("none", "hint"):
+        _run(am.record_answer(db, UID, "lesson:theme:fork", item_id="p1", correct=True,
+                              help_state=help_state, surface="game_review_find", ref_kind="solve_attempt"))
+    evs = _events(db, "lesson:theme:fork")
+    assert [e.get("help") for e in evs] == ["none", "none"]     # introduced + its step; the retry is dropped
+    _run(am.record_answer(db, UID, "lesson:theme:pin", item_id="p2", correct=True,
+                          help_state="unknown_thing", surface="game_review_find", ref_kind="solve_attempt"))
+    assert all("help" not in e for e in _events(db, "lesson:theme:pin"))

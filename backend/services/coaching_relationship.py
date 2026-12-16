@@ -192,7 +192,8 @@ def make_event(event_type: str, at: datetime, surface: str, *,
                pick: Optional[str] = None,
                method: Optional[str] = None,
                answer: Optional[str] = None,
-               concepts: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+               concepts: Optional[Sequence[str]] = None,
+               help: Optional[str] = None) -> Dict[str, Any]:
     """One event, built from whitelisted keys only, so no free text, answer
     or score can ride along. Raises ValueError on anything outside the
     vocabulary: a bad event is a bug in the caller, not something to keep."""
@@ -232,6 +233,12 @@ def make_event(event_type: str, at: datetime, surface: str, *,
         ev["answer"] = str(answer)
     if concepts:
         ev["concepts"] = [c for c in concepts if re.match(r"^CG-\d{2}-\d{2}$", str(c))][:20]
+    if help is not None:
+        # The help the student had before answering, as a CODE (answer_memory's
+        # "none" or a HELP_GIVEN name), never words. Step 6b.
+        if not re.match(r"^[a-z_]{1,20}$", str(help)):
+            raise ValueError(f"bad help code: {help!r}")
+        ev["help"] = str(help)
     return ev
 
 
@@ -814,9 +821,12 @@ def _is_duplicate_key(exc: Exception) -> bool:
 
 async def record_once(db, user_id: str, topic_key: str, event_type: str, surface: str, *,
                       ref: Optional[Mapping[str, Any]] = None, now: Optional[datetime] = None,
-                      **fields: Any) -> Optional[Dict[str, Any]]:
+                      help_is_new: bool = False, **fields: Any) -> Optional[Dict[str, Any]]:
     """`record`, unless this topic already holds this event for this same
-    pointer: reloading a page must not present, discuss or advise twice."""
+    pointer: reloading a page must not present, discuss or advise twice.
+    help_is_new: the same pointer answered with other `help` is a new event, so
+    a second try after more help is kept and a reload still is not (Watch,
+    Step 6b). Off by default: other surfaces keep one event per pointer."""
     if not valid_topic(topic_key):
         return None
     if ref is not None:
@@ -826,7 +836,8 @@ async def record_once(db, user_id: str, topic_key: str, event_type: str, surface
         for ev in (doc or {}).get("events") or []:
             r = ev.get("ref") or {}
             if ev.get("type") == event_type and r.get("kind") == ref.get("kind") \
-                    and r.get("id") == str(ref.get("id")):
+                    and r.get("id") == str(ref.get("id")) \
+                    and (not help_is_new or ev.get("help") == fields.get("help")):
                 return None
     return await record(db, user_id, topic_key, event_type, surface, now=now, ref=ref, **fields)
 

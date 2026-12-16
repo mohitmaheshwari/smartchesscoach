@@ -153,6 +153,19 @@ const STOP_KIND = {
   opening: "The opening", known_trap: "A known trap", looks_free: "Why not take?", model: "A master game",
 };
 
+/**
+ * The help this stop showed before the student's move, kept with the answer (Step 6b;
+ * the server's answer_memory.watch_help, which never lets it go lower). The first beat is
+ * only a question, so the labels above are what can help: "Why not take?" names a move
+ * (hint), "A known trap" names the idea, anything else is the stop alone.
+ */
+export function stopHelp(stop) {
+  const kinds = new Set(stop?.kinds || []);
+  if (kinds.has("looks_free")) return "hint";
+  if (kinds.has("known_trap")) return "idea_named";
+  return "stop_cued";
+}
+
 /** "Carlsen vs Dubov, Lindores Abbey 2020" from the model game's facts. */
 const surname = (name) => (name || "").split(",")[0].trim();
 function modelTitle(model) {
@@ -757,7 +770,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
     fetch(`${API}/coach/watch/${session.game_id}/try`, {
       method: "POST", credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ply: stop.ply, san: m.san }),
+      body: JSON.stringify({ ply: stop.ply, san: m.san, help: stopHelp(stop) }),
     })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
       .then((body) => {

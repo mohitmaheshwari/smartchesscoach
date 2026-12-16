@@ -58,6 +58,8 @@ HELP_NONE = "none"
 # evidence; coordinator approved, 16 Dec).
 HELP_STOP_CUED = "stop_cued"
 HELP_GIVEN = ("hint", "answer", "idea_named", "coach_game", HELP_STOP_CUED)
+# Every help code an event may carry (coaching_relationship.make_event `help`).
+HELP_CODES = (HELP_NONE,) + HELP_GIVEN
 
 FIND_SURFACE = "game_review_find"
 
@@ -106,7 +108,8 @@ def earlier_answers(doc: Optional[Mapping[str, Any]], surface: str) -> List[Dict
 async def record_answer(db, user_id: str, topic_key: str, *, item_id: str, correct: Optional[bool],
                         help_state: Any, surface: str, ref_kind: str,
                         now: Optional[datetime] = None,
-                        concepts: Optional[Sequence[str]] = None) -> List[str]:
+                        concepts: Optional[Sequence[str]] = None,
+                        keep_retry_with_more_help: bool = False) -> List[str]:
     """Write what one answer proves to the topic. Returns the event types written.
 
     `item_id` names the position or step answered (it is the event's ref id),
@@ -136,7 +139,9 @@ async def record_answer(db, user_id: str, topic_key: str, *, item_id: str, corre
         written: List[str] = []
         for step in steps:
             ev = await cr.record_once(db, user_id, topic_key, step, surface, ref=ref, now=now,
-                                      answer=code, assisted=helped, concepts=list(concepts or []) or None)
+                                      answer=code, assisted=helped, concepts=list(concepts or []) or None,
+                                      help=help_state if help_state in HELP_CODES else None,
+                                      help_is_new=keep_retry_with_more_help)
             if ev is not None:
                 written.append(step)
         return written
@@ -308,6 +313,35 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
 WATCH_SURFACE = "watch_stop"
 # A /try verdict that counts as finding the move (try_move.judge_try tiers).
 WATCH_RIGHT_TIERS = ("best", "good")
+# The help a Watch stop can give before the move, least first (Step 6b):
+#   stop_cued   the board stopped and asked, naming no idea ("What would you play here?");
+#   idea_named  the stop named the idea: its "A known trap" label;
+#   hint        the stop named a move to think about: "Why not take?" / "Why didn't you play Qxb2?";
+#   answer      a second try at a stop already answered, after its lines were shown.
+WATCH_HELP_ORDER = (HELP_STOP_CUED, "idea_named", "hint", "answer")
+
+
+def watch_stop_help(kinds: Any) -> str:
+    """The least help this stop gave, from what the page shows for its kinds
+    (WatchWithCoach.jsx STOP_KIND labels; the first beat is only a question)."""
+    kinds = set(kinds or ())
+    if "looks_free" in kinds:
+        return "hint"
+    if "known_trap" in kinds:
+        return "idea_named"
+    return HELP_STOP_CUED
+
+
+def watch_help(kinds: Any, shown: Any = None, retry: bool = False) -> str:
+    """The help kept for a Watch try: the more of what the page says it showed
+    and what the stop itself shows (an older page sends nothing), and "answer"
+    for a retry."""
+    if retry:
+        return "answer"
+    floor = watch_stop_help(kinds)
+    if shown in WATCH_HELP_ORDER and WATCH_HELP_ORDER.index(shown) > WATCH_HELP_ORDER.index(floor):
+        return str(shown)
+    return floor
 
 
 def _same_position(a: Any, b: Any) -> bool:
@@ -340,26 +374,34 @@ async def watch_stop_ideas(db, user_id: str, game_id: str, fen: Any) -> List[str
 
 
 async def watch_answered(db, user_id: str, game_id: str, ply: Any, fen: Any, tier: Any,
-                         showed_first: bool = False,
+                         kinds: Any = (), shown: Any = None,
                          now: Optional[datetime] = None) -> Dict[str, List[str]]:
-    """Keep one move a student tried at a Watch stop of their own game.
-    Returns {topic: event types written}. Never raises.
+    """Keep one move a student tried at a Watch stop of their own game, with the
+    help he had before it (watch_help). Returns {topic: event types written}.
+    Never raises.
 
-    Always helped: a stop is a cue (HELP_STOP_CUED), and an answer after
-    "show me" saw the answer. So a Watch answer is right_with_help or wrong,
-    never right_alone, and can never prove the idea is known."""
+    Always helped: a stop is a cue at the least. So a Watch answer is
+    right_with_help or wrong, never right_alone, and can never prove the idea
+    is known. A try at a stop he answered before (a later visit; the page takes
+    one move per stop and then shows the lines) is a retry: help "answer"."""
     try:
+        from services import coaching_relationship as cr
+
         if not game_id or str(game_id).startswith("model:"):
             return {}
         correct = str(tier or "") in WATCH_RIGHT_TIERS
-        help_state = "answer" if showed_first else HELP_STOP_CUED
         item_id = f"{game_id}:{ply}"
         out: Dict[str, List[str]] = {}
         for idea in await watch_stop_ideas(db, user_id, game_id, fen):
             topic = f"lesson:theme:{idea}"
+            doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic},
+                                                   {"_id": 0, "events": 1})
+            retry = any(a["puzzle_id"] == item_id for a in earlier_answers(doc, WATCH_SURFACE))
+            help_state = watch_help(kinds, shown, retry)
             out[topic] = await record_answer(db, user_id, topic, item_id=item_id, correct=correct,
                                              help_state=help_state, surface=WATCH_SURFACE,
-                                             ref_kind="game_move", now=now)
+                                             ref_kind="game_move", now=now,
+                                             keep_retry_with_more_help=True)
         return out
     except Exception:                                          # noqa: BLE001
         logger.exception("watch answer not kept for %s", user_id)

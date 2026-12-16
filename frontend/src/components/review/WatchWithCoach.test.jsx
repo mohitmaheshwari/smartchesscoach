@@ -6,7 +6,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import WatchWithCoach from "./WatchWithCoach";
+import WatchWithCoach, { stopHelp } from "./WatchWithCoach";
 import spokenChess from "./spokenChess";
 import { beatPieces, stepArrows, stepsOfLine } from "./watchSteps";
 import FIXTURE from "./watchSession.fixture.json";
@@ -349,11 +349,21 @@ describe("WatchWithCoach", () => {
     await click("watch-answer-move");
     await act(async () => { global.mockBoardProps.onMove({ san: "Bb3", fen: stop.fen }); });
     await flush();
-    expect(tries).toEqual([{ ply: stop.ply, san: "Bb3" }]);
+    expect(tries).toEqual([{ ply: stop.ply, san: "Bb3", help: stopHelp(stop) }]);
+    expect(tries[0].help).toBe("stop_cued");              // this stop names no idea
     expect(q("watch-try-say").textContent).toBe(reading.say);
     expect(q("watch-next-beat")).toBeNull();               // the coach's lines wait
     await click("watch-try-continue");
     expect(q("watch-stop").textContent).toContain(stop.beats[1].say);
+  });
+
+  it("sends the help each stop showed: the stop alone, a named idea, or a move to consider", () => {
+    expect(stopHelp({ kinds: [] })).toBe("stop_cued");
+    expect(stopHelp({ kinds: ["opening"] })).toBe("stop_cued");
+    expect(stopHelp({ kinds: ["known_trap"] })).toBe("idea_named");
+    expect(stopHelp({ kinds: ["looks_free"] })).toBe("hint");
+    expect(stopHelp({ kinds: ["known_trap", "looks_free"] })).toBe("hint");
+    expect(stopHelp(null)).toBe("stop_cued");
   });
 
   it("falls back to the coach's lines when the move cannot be read", async () => {
