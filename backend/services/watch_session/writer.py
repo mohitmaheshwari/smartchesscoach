@@ -711,7 +711,211 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     problems += framing_problems(ans, stop)
     problems += name_problems(ans, stop)
     problems += mistake_problems(ans, stop)
+    problems += claim_problems(ans, stop)
+    problems += who_problems(ans, stop)
+    problems += board_word_problems(ans, stop)
+    problems += tense_problems(ans, stop)
     return problems
+
+
+# --- Checks built from what the Sonnet checker caught (WATCH\\sonnet_catches.md, 16 Dec) ------------
+# Mohit, 2026-12-16: "please track all these checks that sonnet is grabbing, we would have to
+# fix them, sonnet would not stay for long". Each check reads only the stop's own lines.
+
+_SENT = re.compile(r"[^.!?]+[.!?]?")
+# A move whose line ends level or better for its side may still be called a mistake when it threw
+# away this much against the better line: the picker's "winning big" bar (picker._candidates, 500).
+# Measured on the 10 verdict catches: the moves Sonnet rejected lost 190-456; the one it let pass
+# (a win thrown away to a level line) lost 651.
+WON_AWAY = 500
+_PUNISH = re.compile(r"\bpunish\w*\b", re.I)
+# "When they make a mistake, look for Bc4": a rule for later games, not a word about this move.
+_GENERAL_RULE = re.compile(r"^\s*(?:when|whenever|if)\b|\bmakes? (?:a )?(?:mistake|blunder)", re.I)
+_STRONGER = re.compile(r"\bstronger\b|\b(?:better|best) (?:move|choice)\b", re.I)
+_NOT_STRONGEST = re.compile(r"\bnot (?:the )?(?:strongest|stronger|best)\b", re.I)
+_SUBJECT_MOVE = re.compile(
+    r"\b(you|they|your opponent)\b(?:\s+(?:would|could|can|will|then|also|might|had|have|later|just|really|"
+    r"instead|now))*\s+(?:play|plays|played|answer|answers|answered|reply|replies|replied|take|takes|took|"
+    r"push|pushes|pushed|move|moves|moved|give|gives|gave|respond|responds|responded)"
+    r"(?:\s+(?:back|it|check|up|that|this))*(?:\s+with)?\s+(" + SAN_RE.pattern + r")", re.I)
+_WITH_MOVE = re.compile(r"^\s+with\s+(" + SAN_RE.pattern + r")")
+_OWNED = re.compile(r"\b(your|their)\s+(pawn|knight|bishop|rook|queen|king)\s+on\s+([a-h][1-8])\b", re.I)
+_TAKES_ON = re.compile(r"(" + SAN_RE.pattern + r")(?:,)?(?:\s+(?:would|could|will|then))*(?:\s+have)?\s+"
+                       r"(?:take|takes|took|taken|taking|capture|captures|captured|capturing)\s+"
+                       r"(?:your|their)\s+(?:pawn|knight|bishop|rook|queen|king)\s+on\s+([a-h][1-8])\b", re.I)
+_WOULD_AFTER = re.compile(r"^\s+(?:would|could)(?:\s+have)?\s+(?:take|taken|took|capture|captured|attack|"
+                          r"attacked|win|won|fork|forked|trap|trapped|check|checked)\b", re.I)
+_PIECE = {"pawn": chess.PAWN, "knight": chess.KNIGHT, "bishop": chess.BISHOP, "rook": chess.ROOK,
+          "queen": chess.QUEEN, "king": chess.KING}
+
+
+def _bare(san: str) -> str:
+    return san.rstrip("+#")
+
+
+def _texts(ans: Dict[str, Any]) -> List[Tuple[Any, str]]:
+    return [(i, b.get("say", "")) for i, b in enumerate(ans.get("beats", []))] + [("remember", ans.get("remember", ""))]
+
+
+def _all_lines(stop: Dict[str, Any]) -> List[Tuple[List[str], bool]]:
+    """Every line from the stop position, with whether it really happened in the game."""
+    out = []
+    for b in stop.get("branches") or []:
+        out.append((list(b.get("line_san") or []), bool(b.get("happened")) and not b.get("missed")))
+        if b.get("game_line_san"):
+            out.append((list(b["game_line_san"]), True))
+        elif b.get("missed") and b.get("game_reply_san"):
+            out.append(([b["san"], b["game_reply_san"]], True))      # the move, then the game's real reply
+    if stop.get("trap"):
+        out.append((list(stop["trap"].get("line_san") or []), False))
+    return out
+
+
+def _viewer_moves_first(stop: Dict[str, Any]) -> bool:
+    return bool(stop["is_user"])
+
+
+def claim_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """A move called a mistake (or "punished") whose own line does not end worse for the side
+    that played it; a move called stronger or best whose line ends worse than the game's.
+    Caught by Sonnet 10 times in 240 stops (checker_verdict)."""
+    out: List[Dict[str, Any]] = []
+    first = {_bare(b["san"]): b for b in stop.get("branches") or []}
+    played = next((b for b in stop.get("branches") or [] if b["label"] == "played"), None)
+    bad, _ = _bad_and_better(stop)
+    mover = "you" if stop["is_user"] else "opponent"
+    for where, text in _texts(ans):
+        for sent in _SENT.findall(text):
+            named = [_bare(m.group(0)) for m in SAN_RE.finditer(sent)]
+            targets = [first[n] for n in named if n in first]
+            called = [m for m in _MISTAKE.finditer(sent) if not _NOT_ONE.search(sent[:m.start()])]
+            if (called or _PUNISH.search(sent)) and not _GENERAL_RULE.search(sent):
+                line = targets[0] if targets else bad
+                other = next((b for b in stop.get("branches") or [] if b is not line), None)
+                gave_away = (other is not None and line is not None
+                             and other["cp_at_end_for_mover"] - line["cp_at_end_for_mover"] >= WON_AWAY)
+                if line is not None and line.get("label") not in ("your_level", "looks_free") and not gave_away:
+                    truth = _verdict(line, stop["is_user"])
+                    if not truth.startswith("opponent" if mover == "you" else "you"):
+                        out.append({"beat": where, "check": "mistake_but_line_not_worse",
+                                    "detail": f"{line['san']} is called a mistake, but its line ends "
+                                              f"{VERDICT_WORDS[truth]}: say only that another move was stronger"})
+            if _STRONGER.search(sent) and not _NOT_STRONGEST.search(sent) and played is not None:
+                t = _stronger_target(sent, first)
+                if t is not None and t is not played:
+                    if t["cp_at_end_for_mover"] < played["cp_at_end_for_mover"] - LEVEL:
+                        out.append({"beat": where, "check": "stronger_but_line_worse",
+                                    "detail": f"{t['san']} is called stronger, but its line ends "
+                                              f"{VERDICT_WORDS[_verdict(t, stop['is_user'])]}, worse than the game's"})
+    return out
+
+
+_IS_STRONGER = re.compile(r"^\s*(?:was|is|would be|would have been|will be)(?:\s+(?:much|a little|even))?\s+$", re.I)
+
+
+def _stronger_target(sent: str, first: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The line a "stronger" word is about: "X was stronger" -> X; "the stronger move was X",
+    "the stronger X" -> the first line move after the word."""
+    w = _STRONGER.search(sent)
+    before = [m for m in SAN_RE.finditer(sent[:w.start()]) if _bare(m.group(0)) in first]
+    if before and _IS_STRONGER.match(sent[before[-1].end():w.start()]):
+        return first[_bare(before[-1].group(0))]
+    after = [m for m in SAN_RE.finditer(sent[w.end():]) if _bare(m.group(0)) in first]
+    return first[_bare(after[0].group(0))] if after else None
+
+
+def who_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """"You played X" / "they answer X": X is that side's move in the lines (the side to move
+    plays every line's first move). Caught by Sonnet 5 times (checker_who)."""
+    out: List[Dict[str, Any]] = []
+    lines = _all_lines(stop)
+    for where, text in _texts(ans):
+        for m in _SUBJECT_MOVE.finditer(text):
+            subject = "you" if m.group(1).lower() == "you" else "opponent"
+            san = _bare(m.group(2))
+            reply = _WITH_MOVE.match(text[m.end():])
+            if reply:                       # "you answer h5 with gxh5": the subject plays gxh5
+                san = _bare(reply.group(1))
+            sides = set()
+            for line, _ in lines:
+                for i, mv in enumerate(line):
+                    if _bare(mv) == san:
+                        mover_side = (i % 2 == 0) == _viewer_moves_first(stop)
+                        sides.add("you" if mover_side else "opponent")
+            if sides and subject not in sides:
+                out.append({"beat": where, "check": "wrong_side_for_move",
+                            "detail": f"{m.group(0)!r}: {m.group(2)} is played by "
+                                      f"{'you' if 'you' in sides else 'your opponent'} in these lines"})
+    return out
+
+
+def _positions(stop: Dict[str, Any], named: Optional[set] = None) -> List[chess.Board]:
+    """The stop position and every position along every line (only the lines that hold a move
+    in `named`, when it names any line move)."""
+    out = [chess.Board(stop["fen"])]
+    lines = _all_lines(stop)
+    if named:
+        some = [(line, h) for line, h in lines if named & {_bare(x) for x in line}]
+        lines = some or lines
+    for line, _ in lines:
+        b = chess.Board(stop["fen"])
+        for san in line:
+            try:
+                b.push_san(san)
+            except ValueError:
+                break
+            out.append(b.copy(stack=False))
+    return out
+
+
+def board_word_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """"your/their <piece> on <square>" is a piece of that side there at some point of the lines the
+    sentence names; "X takes your <piece> on <square>" lands on that square. Sonnet caught 3 of these."""
+    out: List[Dict[str, Any]] = []
+    if not stop.get("fen"):
+        return out
+    start = chess.Board(stop["fen"])
+    viewer = start.turn if stop["is_user"] else not start.turn
+    for where, text in _texts(ans):
+        for sent in _SENT.findall(text):
+            boards = _positions(stop, {_bare(m.group(0)) for m in SAN_RE.finditer(sent)})
+            for m in _OWNED.finditer(sent):
+                color = viewer if m.group(1).lower() == "your" else (not viewer)
+                sq, kind = chess.parse_square(m.group(3).lower()), _PIECE[m.group(2).lower()]
+                if not any((p := bd.piece_at(sq)) and p.piece_type == kind and p.color == color for bd in boards):
+                    out.append({"beat": where, "check": "piece_not_theirs",
+                                "detail": f"{m.group(0)!r}: no {m.group(1).lower()} {m.group(2).lower()} "
+                                          f"is ever on {m.group(3)} in that line"})
+            for m in _TAKES_ON.finditer(sent):
+                lands = re.search(r"([a-h][1-8])(?:=[QRBN])?[+#]?$", m.group(1))
+                if lands and lands.group(1) != m.group(2).lower():
+                    out.append({"beat": where, "check": "takes_on_wrong_square",
+                                "detail": f"{m.group(0)!r}: {m.group(1)} lands on {lands.group(1)}, not {m.group(2)}"})
+    return out
+
+
+def tense_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The move really played at the stop, told with "would" or "could (have)", as if it did not
+    happen. A move name that also starts a line that did not happen is left alone (the words may
+    mean that line). Sonnet caught 1 of these (checker_happened)."""
+    out: List[Dict[str, Any]] = []
+    played = next((b for b in stop.get("branches") or [] if b["label"] == "played"), None)
+    if played is None:
+        return out
+    real = _bare(played["san"])
+    # A move name a line that did not happen also holds may mean that line ("Then exd4 would
+    # attack your rook" inside the better line): left alone.
+    others = [b.get("line_san") or [] for b in stop["branches"] if b is not played]
+    if played.get("missed"):
+        others.append(played.get("line_san") or [])       # the punishment that did not happen
+    if any(real in {_bare(x) for x in line} for line in others):
+        return out
+    for where, text in _texts(ans):
+        for m in SAN_RE.finditer(text):
+            if _bare(m.group(0)) == real and _WOULD_AFTER.search(text[m.end():]):
+                out.append({"beat": where, "check": "game_move_told_as_if",
+                            "detail": f"{m.group(0)} was played in the game: tell it as what happened"})
+    return out
 
 
 def model_check(ans: Dict[str, Any], facts: Dict[str, Any], ask: Ask, model: str = CHECKER_MODEL
