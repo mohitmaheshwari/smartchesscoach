@@ -1038,6 +1038,19 @@ async def landing_check_endpoint(
     hint = bool(request.get("hint"))
     answer = request.get("answer")
     result = check_landing(puzzle.get("fen"), played_uci, answer=answer, hint=hint)
+    if hint:
+        # The server handed over a hint, so it is the server that knows this
+        # answer was not unaided. Progress cannot tell "with help" from "on
+        # your own" unless the help is written down where it is given
+        # (services/practice_assistance.py reads this back).
+        try:
+            await db.landing_checks.insert_one({
+                "user_id": user.user_id, "puzzle_id": puzzle_id, "played_uci": played_uci,
+                "hint_shown": True, "eligible": bool(result.get("eligible")),
+                "created_at": datetime.now(timezone.utc),
+            })
+        except Exception as log_err:
+            logger.warning(f"hint not logged (non-fatal): {log_err}")
     if result.get("eligible") and not hint:
         try:
             await db.landing_checks.insert_one({
