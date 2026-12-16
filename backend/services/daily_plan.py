@@ -380,7 +380,7 @@ def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any]) -> Optional[
             if item.get("ref") not in (step_done.get("play") or []):
                 return {"id": f"fix:play:{item['ref']}", "kind": "fix", "action": "play_position",
                         "title": "Play a position from your games.",
-                        "text": f"Play it against your coach until the better move comes easily. This week's step: "
+                        "text": f"Practise it with your coach until the better move comes easily. This week's step: "
                                 f"{topic[:1].lower() + topic[1:]}.",
                         "position": {k: item.get(k) for k in ("fen", "user_color", "source_game_id")},
                         "step_key": step.get("key"), "plan_action": "play", "ref": item.get("ref")}
@@ -526,7 +526,14 @@ def pick_look_back(history: Sequence[Mapping[str, Any]], today: date,
     url = t.get("practice_url") or t.get("url")
     return {"id": f"look:{t['id']}:{today.isoformat()}", "of": t["id"], "kind": "trap", "action": "open",
             "title": f"Look back: {t['title'][:1].lower() + t['title'][1:]}.",
-            "text": f"You learned it on {when}. Play it against your coach.", "url": url}
+            "text": f"You learned it on {when}. Practise it with your coach.", "url": url}
+
+
+# A game with the coach is practice WITH help (the coach guides it), never "a
+# real game": independent use is the student's next rated games (Milestone 1,
+# Step 3). The words say so.
+APPLY_TITLE = "A practice game with your coach."
+APPLY_TEXT = "Use what you worked on today. Your next rated games show if it stuck."
 
 
 def pick_play(file: Mapping[str, Any], new: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
@@ -538,16 +545,16 @@ def pick_play(file: Mapping[str, Any], new: Optional[Mapping[str, Any]]) -> Dict
                 "text": f"Your {clock} games go better than your {', '.join(advice.get('clocks') or [])} games."}
     if new and new.get("kind") == "trap" and new.get("practice_url"):
         return {"id": f"play:{new['id']}", "kind": "play", "action": "open", "url": new["practice_url"],
-                "title": "Play today's trap against your coach.", "text": "Set it up and see it work on the board."}
+                "title": "Practise today's trap with your coach.", "text": "Set it up and see it work on the board."}
     return {"id": "play:coach", "kind": "play", "action": "open", "url": "/play-with-coach",
-            "title": "Play a game against your coach.", "text": "Use what you worked on today."}
+            "title": APPLY_TITLE, "text": APPLY_TEXT}
 
 
 # After the rules classes, for a student who has never finished a game here:
 # the day's step is that first game (coordinator, 14 Dec).
 FIRST_GAME = {"id": "play:first", "kind": "play", "action": "open", "url": "/play-with-coach",
               "title": "Play your first game.",
-              "text": "You know how the pieces move now. Try it in a real game against your coach."}
+              "text": "You know how the pieces move now. Try it in a practice game with your coach."}
 
 
 def practice_offered(history: Sequence[Mapping[str, Any]]) -> set:

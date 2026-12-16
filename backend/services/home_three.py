@@ -143,8 +143,8 @@ def _step_play(file: Mapping[str, Any], skip_ref: Optional[str]) -> Optional[Dic
         for item in ((step.get("work") or {}).get("play") or []):
             if item.get("fen") and item.get("ref") != skip_ref:
                 return {"kind": "play_position", "action": "play_position",
-                        "title": "Play on from a position in one of your games.",
-                        "text": "Use what you are working on this week.",
+                        "title": "Practise from a position in one of your games, with your coach.",
+                        "text": "Use what you are working on this week. Your next rated games show if it stuck.",
                         "position": {k: item.get(k) for k in ("fen", "user_color", "source_game_id")},
                         "step_key": step.get("key"), "ref": item.get("ref")}
     return None

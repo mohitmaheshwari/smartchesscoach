@@ -538,7 +538,7 @@ def test_rules_passed_makes_the_first_game_the_days_step_until_one_is_played():
     plan, tasks = _day(_DB(users=_users("learning_moves"), academy_class_sessions=_checkmate_passed(),
                            coach_sessions=played))
     assert plan["stage"] is None
-    assert next(t for t in tasks if t["slot"] == "play")["title"] == "Play a game against your coach."
+    assert next(t for t in tasks if t["slot"] == "play")["title"] == dp.APPLY_TITLE
 
 
 def test_a_rated_beginner_keeps_the_game_on_the_card():
