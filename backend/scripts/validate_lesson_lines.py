@@ -23,6 +23,8 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from services.lesson_line_validation import (  # noqa: E402
     EVIDENCE_PATH,
+    OPENING_PHASE_LAST_MOVE,
+    OPENING_REPLY_MAX_CP,
     REVIEW_PATH,
     all_lines,
     evidence_record,
@@ -91,10 +93,14 @@ def main() -> int:
         EVIDENCE_PATH.write_text(json.dumps(evidence, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         review = {
             "about": ("Lesson moves a person should read: student moves losing 51-149 cp, "
-                      "bait moves in trap lines, explained opponent deviations. "
+                      "bait moves in trap lines, explained opponent deviations, "
+                      f"opponent setup moves up to move {OPENING_PHASE_LAST_MOVE} within "
+                      f"{OPENING_REPLY_MAX_CP} cp of the engine's best. "
                       "Served; not failures. Written by scripts/validate_lesson_lines.py."),
             "engine": engine_name,
             "depth": args.depth,
+            "thresholds": {"student_hard_loss_cp": 150, "opening_reply_max_cp": OPENING_REPLY_MAX_CP,
+                           "opening_phase_last_move": OPENING_PHASE_LAST_MOVE},
             "items": [item for name in names for item in report["lines"][name]["review"]],
         }
         REVIEW_PATH.write_text(json.dumps(review, indent=1) + "\n", encoding="utf-8")

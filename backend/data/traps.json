@@ -3388,7 +3388,9 @@
       "difficulty": "intermediate",
       "training_weakness": "tactical_oversight",
       "trap_color": "white",
-      "practice_key": "tennison_gambit_trap"
+      "practice_key": "tennison_gambit_trap",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the student's own 2.Nf3 gives away the advantage (best 2.exd5), over the 150 cp line. Gambit: Mohit's call whether to bring it back."
     }
   ],
   "bogo-indian": [

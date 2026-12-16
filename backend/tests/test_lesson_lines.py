@@ -15,7 +15,8 @@ and the endgame theory tree):
 
 Hard failures (the test fails): an illegal start or move; a student move that
 loses 150 cp or more, allows mate, or gives away an endgame result; an
-opponent move off the engine's choice that is neither explained nor bait.
+opponent move off the engine's choice that is neither explained nor bait,
+except an opponent setup move up to move 12 within 100 cp (opening theory).
 Everything softer is written to data/lesson_lines_review.json and printed by
 test_review_items_are_shown, never hidden.
 """
@@ -116,7 +117,17 @@ def test_review_items_are_shown():
     print("\n".join(lines))
     if lines:
         warnings.warn(f"{len(lines)} lesson moves need a person's review: see data/lesson_lines_review.json")
-    assert all(i["problem"] in {"student_move_inexact", "bait", "explained_deviation"} for i in items)
+    assert all(i["problem"] in {"student_move_inexact", "bait", "explained_deviation", "opening_reply"}
+               for i in items)
+
+
+def test_thresholds_are_the_agreed_ones():
+    from services import lesson_line_validation as v
+
+    assert (v.HARD_LOSS_CP, v.OPENING_REPLY_MAX_CP, v.OPENING_PHASE_LAST_MOVE) == (150, 100, 12)
+    review = json.loads(REVIEW_PATH.read_text(encoding="utf-8"))
+    assert review["thresholds"] == {"student_hard_loss_cp": 150, "opening_reply_max_cp": 100,
+                                    "opening_phase_last_move": 12}
 
 
 @pytest.mark.skipif(not os.environ.get("STOCKFISH_PATH"), reason="STOCKFISH_PATH not set")

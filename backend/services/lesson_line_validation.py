@@ -17,12 +17,14 @@ Rules (Milestone 1, Step 3b, thresholds set by the coordinator 16 Dec):
   * a student move that loses 150 cp or more, or allows mate, or in an
     endgame gives away the result (win to draw, draw to loss);
   * an opponent move off the engine's choice (more than 50 cp) that the
-    lesson neither explains nor uses as bait.
+    lesson neither explains nor uses as bait, unless it is a setup move up to
+    move 12 within 100 cp of the engine's best (real opening theory).
   REVIEW (written to data/lesson_lines_review.json, printed by the test):
   * a student move losing more than 50 and less than 150 cp;
   * bait: in an execution line, a victim move before the trap line that the
     trap line then wins with (line ends at +300 cp, or mate, for the student);
-  * an explained opponent deviation, so a person reads the text against the board.
+  * an explained opponent deviation, so a person reads the text against the board;
+  * an opening reply: an opponent setup move up to move 12, 51-100 cp off.
 
 The engine is the judge; prose is never read for chess truth.  An
 "explained" opponent deviation is not a pass on its own: it is listed so a
@@ -54,6 +56,11 @@ START_FEN = chess.STARTING_FEN
 MAX_STUDENT_LOSS_CP = 50
 MAX_REPLY_LOSS_CP = 50
 HARD_LOSS_CP = 150   # a student move losing this much (or allowing mate) fails
+# An opening plan or trap setup shows the moves real opponents play, not only
+# the engine's first choice (coordinator, 16 Dec: 2...Nf6 against the Marshall
+# is normal theory).  An OPPONENT setup move up to move 12 is fine within this.
+OPENING_REPLY_MAX_CP = 100
+OPENING_PHASE_LAST_MOVE = 12
 MATE_SCORE = 100_000
 WIN_CP = 300     # at or above: the engine calls it won
 DRAW_CP = 100    # at or below in size: the engine calls it level
@@ -335,6 +342,11 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
         # line then wins with it.  Only execution-style lines have bait.
         if row["phase"] == "setup" and line.graded_from == 0 and line_end["cp"] >= WIN_CP:
             review.append({**row, "problem": "bait", "line_end": line_end["text"]})
+        elif (row["phase"] == "setup" and row["move_number"] <= OPENING_PHASE_LAST_MOVE
+              and row["loss_cp"] <= OPENING_REPLY_MAX_CP):
+            review.append({**row, "problem": "opening_reply",
+                           "detail": f"opponent setup move within {OPENING_REPLY_MAX_CP} cp "
+                                     f"by move {OPENING_PHASE_LAST_MOVE}"})
         else:
             failures.append({**row, "problem": "unexplained_reply", "line_end": line_end["text"]})
     return {"failures": failures, "review": review, "line_end": line_end}

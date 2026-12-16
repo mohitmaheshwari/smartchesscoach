@@ -544,7 +544,7 @@
    "failures": 0,
    "line_hash": "224df01490463070",
    "passed": true,
-   "review": 1
+   "review": 2
   },
   "traps:blackmar-diemer-gambit/halosar_trap:avoidance": {
    "depth": 18,
@@ -608,7 +608,7 @@
    "failures": 0,
    "line_hash": "66bc5ddfb16c9bea",
    "passed": true,
-   "review": 2
+   "review": 1
   },
   "traps:caro-kann/Caro-Kann Classical Pin:execution": {
    "depth": 18,
@@ -640,7 +640,7 @@
    "failures": 0,
    "line_hash": "9dc4c85ad52d42a8",
    "passed": true,
-   "review": 1
+   "review": 0
   },
   "traps:dutch-defense/dutch_defense_mate:execution": {
    "depth": 18,
@@ -648,7 +648,7 @@
    "failures": 0,
    "line_hash": "879799bc1ec44334",
    "passed": true,
-   "review": 3
+   "review": 4
   },
   "traps:englund-gambit/englund_gambit_mate_trap:avoidance": {
    "depth": 18,
@@ -717,10 +717,10 @@
   "traps:italian-game/Lolli Variation:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
+   "failures": 0,
    "line_hash": "5779582845700e9b",
-   "passed": false,
-   "review": 1
+   "passed": true,
+   "review": 2
   },
   "traps:italian-game/Traxler Counterattack:execution": {
    "depth": 18,
@@ -744,7 +744,7 @@
    "failures": 0,
    "line_hash": "5799755959b74e3b",
    "passed": true,
-   "review": 4
+   "review": 5
   },
   "traps:italian-game/fried_liver_defense:avoidance": {
    "depth": 18,
@@ -792,7 +792,7 @@
    "failures": 0,
    "line_hash": "01b8c6ba8129f5ed",
    "passed": true,
-   "review": 1
+   "review": 2
   },
   "traps:italian-game/scholars_mate_defense_trap:avoidance": {
    "depth": 18,
@@ -808,7 +808,7 @@
    "failures": 1,
    "line_hash": "a4f38fd4d63adaf6",
    "passed": false,
-   "review": 3
+   "review": 4
   },
   "traps:kings-gambit/Kieseritzky Gambit Attack:execution": {
    "depth": 18,
@@ -888,7 +888,7 @@
    "failures": 0,
    "line_hash": "b0c5dfc3d4f18305",
    "passed": true,
-   "review": 5
+   "review": 4
   },
   "traps:petrov-defense/petroff_marshall_trap:avoidance": {
    "depth": 18,
@@ -920,7 +920,7 @@
    "failures": 0,
    "line_hash": "7c6b1ae961f56e59",
    "passed": true,
-   "review": 1
+   "review": 2
   },
   "traps:petrov-defense/stafford_castling_trap:avoidance": {
    "depth": 18,
@@ -936,7 +936,7 @@
    "failures": 0,
    "line_hash": "39b9bd78cc429025",
    "passed": true,
-   "review": 5
+   "review": 4
   },
   "traps:petrov-defense/stafford_gambit_trap:avoidance": {
    "depth": 18,
@@ -1000,7 +1000,7 @@
    "failures": 0,
    "line_hash": "8d88d97690b70290",
    "passed": true,
-   "review": 2
+   "review": 3
   },
   "traps:queens-gambit/Marshall Defense Center Lesson:avoidance": {
    "depth": 18,
@@ -1013,10 +1013,10 @@
   "traps:queens-gambit/Marshall Defense Center Lesson:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
+   "failures": 0,
    "line_hash": "a67dafab33aeb7fe",
-   "passed": false,
-   "review": 0
+   "passed": true,
+   "review": 1
   },
   "traps:queens-gambit/cambridge_springs_trap:avoidance": {
    "depth": 18,
@@ -1072,7 +1072,7 @@
    "failures": 0,
    "line_hash": "030d23f42b30a337",
    "passed": true,
-   "review": 0
+   "review": 1
   },
   "traps:queens-gambit/qga_greedy_b5_trap_qf3:execution": {
    "depth": 18,
@@ -1120,7 +1120,7 @@
    "failures": 0,
    "line_hash": "1e8a0b91fb126a41",
    "passed": true,
-   "review": 3
+   "review": 4
   },
   "traps:ruy-lopez/mortimer_trap:avoidance": {
    "depth": 18,
@@ -1253,10 +1253,10 @@
   "traps:tennison-gambit/tennison_gambit_trap:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 2,
+   "failures": 1,
    "line_hash": "09b046e871e79ca2",
    "passed": false,
-   "review": 2
+   "review": 4
   },
   "traps:vienna-game/frankenstein_dracula_variation:avoidance": {
    "depth": 18,
@@ -1269,10 +1269,10 @@
   "traps:vienna-game/frankenstein_dracula_variation:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
+   "failures": 0,
    "line_hash": "ca0a586dca7ef077",
-   "passed": false,
-   "review": 0
+   "passed": true,
+   "review": 2
   }
  }
 }

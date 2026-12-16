@@ -27,7 +27,9 @@ PRIVATE_FIELDS = {
 def test_public_trap_catalog_preserves_every_lesson_without_answers():
     traps = get_public_traps()
 
-    assert len(traps) == 36
+    # 36 until 16 Dec 2026: six traps were quarantined for teaching a losing
+    # move (tests/test_lesson_lines.py, data/traps.json quarantine_reason).
+    assert len(traps) == 30
     assert all(trap["answer_hidden"] is True for trap in traps)
     assert all(PRIVATE_FIELDS.isdisjoint(trap) for trap in traps)
     assert all(trap["practice_href"].startswith("/training?") for trap in traps)

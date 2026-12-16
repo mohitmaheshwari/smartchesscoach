@@ -168,20 +168,26 @@ def test_no_trap_is_silently_quarantined_out_of_the_catalog():
     """
     from services.curriculum_content_validator import validate_all_content
 
+    # A trap may leave the catalog only by an EXPLICIT, reasoned quarantine
+    # (publication_status "quarantined" + quarantine_reason). Since 16 Dec 2026
+    # the engine check (tests/test_lesson_lines.py) quarantines lessons that
+    # teach a losing move. Any other drop is still the silent loss this guards.
     traps = validate_all_content()["subjects"]["traps"]
-    assert traps["quarantined"] == 0, (
-        "quarantined traps: "
-        + ", ".join(
-            cid for cid, rec in traps["records"].items() if not rec["publishable"]
-        )
-    )
-    assert traps["publishable"] == traps["total"]
+    silent = [
+        cid for cid, rec in traps["records"].items()
+        if not rec["publishable"]
+        and not any(issue["code"] == "content.quarantined" for issue in rec["issues"])
+    ]
+    assert silent == [], "traps dropped without an explicit quarantine: " + ", ".join(silent)
+    explicit = [t for _, t in ALL if t.get("publication_status") == "quarantined"]
+    assert all(str(t.get("quarantine_reason") or "").strip() for t in explicit)
 
 
 def test_the_served_catalog_still_contains_every_forced_trap():
     import trick_library_service as tls
 
-    forced = [t for _, t in ALL if (t.get("lesson_kind") or "forced_trap") == "forced_trap"]
+    forced = [t for _, t in ALL if (t.get("lesson_kind") or "forced_trap") == "forced_trap"
+              and t.get("publication_status") != "quarantined"]
     assert len(tls.TRAPS_DATABASE) == len(forced)
     assert "mortimer_trap" in tls.TRAPS_DATABASE
 
