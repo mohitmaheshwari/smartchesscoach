@@ -22,6 +22,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
 from services.lesson_line_validation import (  # noqa: E402
+    CAUTIONARY_NOTE,
+    DEFENDER_CLEAR_CP,
     EVIDENCE_PATH,
     GAMBIT_NOTE,
     OPENING_PHASE_LAST_MOVE,
@@ -108,6 +110,12 @@ def main() -> int:
                 (f"gambit_trick: a trap move that loses engine score is served when the side that springs "
                  f"the trap ends the line at +{WIN_CP} cp or better, or mates. {GAMBIT_NOTE}. "
                  f"The +{WIN_CP}-or-mate bar is a method choice, for the reviewer."),
+                (f"cautionary: the other half of the same rule. A gambit the lesson teaches as unsound, with "
+                 f"the defender's refutation shown, is served when the data says \"cautionary\": true AND the "
+                 f"line ends with the defender at +{DEFENDER_CLEAR_CP} cp or better AND the defender never "
+                 f"drops below 0 from the gambit move on AND no forced mate appears. {CAUTIONARY_NOTE}. "
+                 f"The flag is an authored human decision, never read from the lesson's prose; each item "
+                 f"carries who decided. For the reviewer."),
             ],
             "items": [item for name in names for item in report["lines"][name]["review"]],
         }

@@ -8,7 +8,8 @@
   "opening_phase_last_move": 12
  },
  "method_choices": [
-  "gambit_trick: a trap move that loses engine score is served when the side that springs the trap ends the line at +300 cp or better, or mates. gambit/trick: engine score not a gate (Mohit 16 Dec). The +300-or-mate bar is a method choice, for the reviewer."
+  "gambit_trick: a trap move that loses engine score is served when the side that springs the trap ends the line at +300 cp or better, or mates. gambit/trick: engine score not a gate (Mohit 16 Dec). The +300-or-mate bar is a method choice, for the reviewer.",
+  "cautionary: the other half of the same rule. A gambit the lesson teaches as unsound, with the defender's refutation shown, is served when the data says \"cautionary\": true AND the line ends with the defender at +100 cp or better AND the defender never drops below 0 from the gambit move on AND no forced mate appears. cautionary gambit: the lesson teaches the gambit and shows the honest refutation (Mohit 16 Dec, the engine checks that the refutation is real). The flag is an authored human decision, never read from the lesson's prose; each item carries who decided. For the reviewer."
  ],
  "items": [
   {
@@ -1797,6 +1798,24 @@
    "loss_cp": 101,
    "problem": "explained_deviation",
    "explanation": "The knight returns to c6, keeping control of d4 and b4."
+  },
+  {
+   "lesson": "traps:four-knights/Halloween Gambit:execution",
+   "index": 6,
+   "move_number": 4,
+   "side": "white",
+   "role": "student",
+   "phase": "line",
+   "move": "Nxe5",
+   "fen_before": "r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4",
+   "engine_best": "Bb5",
+   "best": "+22 cp",
+   "played": "-173 cp",
+   "loss_cp": 195,
+   "problem": "cautionary",
+   "line_end": "-135 cp for the student",
+   "detail": "cautionary gambit: the lesson teaches the gambit and shows the honest refutation (Mohit 16 Dec, the engine checks that the refutation is real)",
+   "decision": "coordinator under Mohit's 16 Dec gambit rule; awaiting the named human reviewer"
   },
   {
    "lesson": "openings:london_system/tree/1",

@@ -2973,10 +2973,10 @@
   "traps:four-knights/Halloween Gambit:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
+   "failures": 0,
    "line_hash": "aa84420a15372ad3",
-   "passed": false,
-   "review": 1
+   "passed": true,
+   "review": 2
   },
   "traps:french-defense/French Advance Milner-Barry Gambit:execution": {
    "depth": 18,

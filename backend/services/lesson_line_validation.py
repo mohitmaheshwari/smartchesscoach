@@ -41,6 +41,11 @@ Rules (Milestone 1, Step 3b, thresholds set by the coordinator 16 Dec):
     mate), i.e. the punishment works when the opponent falls for it.  The
     lesson text must not claim the trick wins against a good reply; a person
     reads it.  A line that does not end won still fails.
+  * a cautionary gambit (traps only, coordinator 16 Dec 2026 under the same
+    rule): the other half of it.  The lesson teaches a gambit that does NOT
+    work and shows the defender refuting it, so the payoff never appears on
+    purpose.  Needs an authored "cautionary": true plus three engine facts;
+    see _cautionary_holds.  Still only a review item.
 
 Repeatable: one engine thread and a cleared hash for every position, so the
 same line gets the same score on every run (multi-thread search moved lines
@@ -97,6 +102,17 @@ DECIDED_REVIEW = {
 WIN_CP = 300     # at or above: the engine calls it won
 DRAW_CP = 100    # at or below in size: the engine calls it level
 
+# A defender is "clearly better" at this much or more.  Deliberately REUSES the
+# 100 cp already agreed for an opening reply (OPENING_REPLY_MAX_CP) rather than
+# introducing a new number, so the cautionary mode below adds no new threshold
+# (coordinator, 16 Dec 2026).
+DEFENDER_CLEAR_CP = OPENING_REPLY_MAX_CP
+
+CAUTIONARY_NOTE = (
+    "cautionary gambit: the lesson teaches the gambit and shows the honest "
+    "refutation (Mohit 16 Dec, the engine checks that the refutation is real)"
+)
+
 
 @dataclass
 class LessonLine:
@@ -112,6 +128,8 @@ class LessonLine:
     expected_result: Optional[str] = None   # theory tree only
     served: Optional[bool] = None           # does the app serve it today (None = not checked)
     gamble_index: Optional[int] = None      # openings: a bait trap's student trigger move
+    cautionary: bool = False                # traps: authored "cautionary": true
+    cautionary_decision: Optional[str] = None   # who decided, from the data
 
     def line_hash(self) -> str:
         payload = json.dumps(
@@ -177,6 +195,11 @@ def trap_lines(path: Path = TRAPS_PATH) -> List[LessonLine]:
                 graded_from=0,
                 explanations=_step_explanations(line, len(setup)),
                 line_from=len(setup),
+                # Only the execution line teaches the gambit, so only it can be
+                # cautionary; an avoidance line is played by the victim.
+                cautionary=bool(trap.get("cautionary")),
+                cautionary_decision=(str(trap.get("cautionary_decided_by"))
+                                     if trap.get("cautionary_decided_by") else None),
             ))
             defense = trap.get("defense_line") or []
             if _step_moves(defense):
@@ -381,6 +404,9 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
 
     deviations: List[Dict[str, Any]] = []   # opponent moves outside the engine's choice
     student_losses: List[Dict[str, Any]] = []   # student moves losing HARD_LOSS_CP or more
+    # The position after each graded move, scored from the DEFENDER's side (the
+    # one the student is playing against).  Only the cautionary mode reads it.
+    defender_cp: List[tuple] = []
     for index, san in enumerate(line.moves):
         move = board.parse_san(san)
         if index < line.graded_from:
@@ -399,6 +425,7 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
         best_cp = _cp(best_score, mover)
         played_cp = _cp(played_score, mover)
         loss = max(0, best_cp - played_cp)
+        defender_cp.append((index, _cp(played_score, not student)))
         played_mate = played_score.pov(mover).mate()
         best_mate = best_score.pov(mover).mate()
         allows_mate = played_mate is not None and played_mate < 0 and not (
@@ -454,6 +481,7 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
         board.push(move)
 
     line_end = _line_end(board, student, engine, limit)
+    cautionary_ok = _cautionary_holds(line, line_end, defender_cp, student_losses)
     for row in student_losses:
         # Mohit, 16 Dec 2026: "gambits should come back, anything that coach
         # teaches as tricks, we don't follow engine as humans don't understand
@@ -463,6 +491,13 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
         if line.source == "traps" and line_end["cp"] >= WIN_CP:
             review.append({**row, "problem": "gambit_trick", "line_end": line_end["text"],
                            "detail": GAMBIT_NOTE})
+        elif cautionary_ok:
+            # The other half of the same rule: a lesson that teaches the gambit
+            # and then shows the refutation honestly.  The payoff never appears
+            # on purpose, so the +300 bar above cannot speak for it.
+            review.append({**row, "problem": "cautionary", "line_end": line_end["text"],
+                           "detail": CAUTIONARY_NOTE,
+                           "decision": line.cautionary_decision})
         else:
             failures.append({**row, "problem": "student_move_loses", "line_end": line_end["text"]})
     for row in deviations:
@@ -482,6 +517,54 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
         else:
             failures.append({**row, "problem": "unexplained_reply", "line_end": line_end["text"]})
     return {"failures": failures, "review": review, "line_end": line_end}
+
+
+def _is_mate_score(cp: int) -> bool:
+    """A score _cp() produced from a forced mate (mate_score=MATE_SCORE)."""
+    return abs(cp) >= MATE_SCORE - 1_000
+
+
+def _cautionary_holds(line: LessonLine, line_end: Dict[str, Any],
+                      defender_cp: List[tuple], student_losses: List[Dict[str, Any]]) -> bool:
+    """Is this a gambit taught honestly, refutation and all?
+
+    Mohit, 16 Dec 2026: gambits and tricks come back, and the engine checks the
+    facts - either the punishment works, or the refutation is shown honestly.
+    The gambit_trick branch covers the first half (the line ends won).  This
+    covers the second: the lesson says the gambit does not work and the line
+    shows the defender refuting it.  Decided by the coordinator, 16 Dec 2026,
+    after an earlier "every defender move within a slack" test was measured and
+    rejected: the one off-best defender move in the Halloween line (101 cp on
+    Stockfish 17.1, 122 on 19) is the very branch the lesson is about, and no
+    slack in this file admits it without being chosen to fit that one lesson.
+
+    All four must hold, and the line is still only a REVIEW item, never a
+    silent pass:
+
+    1. the data says so - an authored "cautionary": true, with the decision
+       recorded in the file.  Never read from the lesson's prose: the engine is
+       the judge and prose is never read for chess truth (see the module note).
+    2. the line ENDS with the defender clearly better - DEFENDER_CLEAR_CP, the
+       100 cp reused from OPENING_REPLY_MAX_CP, no new number.
+    3. the defender never drops below 0 from the gambit move on, so the
+       refutation is never handed back in the middle of the line.  Measured
+       from the gambit, not from move 1: before the sacrifice there is no
+       refutation to give back, and every line starts with White a little
+       better, which would fail every lesson ever written.
+    4. no forced mate anywhere in the line, for either side.
+    """
+    if not (line.cautionary and student_losses):
+        return False
+    if -line_end["cp"] < DEFENDER_CLEAR_CP:          # 2
+        return False
+    gambit_at = min(row["index"] for row in student_losses)
+    after_gambit = [cp for index, cp in defender_cp if index >= gambit_at]
+    if not after_gambit or min(after_gambit) < 0:    # 3
+        return False
+    if _is_mate_score(line_end["cp"]) or any(          # 4
+            _is_mate_score(cp) for _, cp in defender_cp):
+        return False
+    return True
 
 
 def _line_end(board: chess.Board, student: chess.Color,

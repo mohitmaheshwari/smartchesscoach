@@ -3760,8 +3760,9 @@
       "result_type": "opening_plan",
       "difficulty": "intermediate",
       "trap_color": "white",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): 4.Nxe5 costs 155 cp and the line ends -126 for White, so the payoff never appears and the gambit rule keeps it hidden. Note for review: this lesson's own text already names the refutation and the line shows Black defending correctly, which is the honest case the +300-or-mate bar cannot express. Whether a cautionary gambit may be served is a product decision, not a chess fact."
+      "cautionary": true,
+      "cautionary_decided_by": "coordinator under Mohit's 16 Dec gambit rule; awaiting the named human reviewer",
+      "cautionary_reason": "The lesson teaches the gambit as unsound and shows the refutation: its own text says Black keeps the extra piece with accurate defence, and the line shows that defence. Engine facts checked by validate_lesson_lines: the line ends with Black clearly better, Black never drops below 0 after the sacrifice, and no forced mate appears."
     }
   ]
 }

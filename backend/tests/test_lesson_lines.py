@@ -121,8 +121,11 @@ def test_review_items_are_shown():
     if lines:
         warnings.warn(f"{len(lines)} lesson moves need a person's review: see data/lesson_lines_review.json")
     assert all(i["problem"] in {"student_move_inexact", "bait", "explained_deviation", "opening_reply",
-                                "student_gamble", "decided_review", "gambit_trick"}
+                                "student_gamble", "decided_review", "gambit_trick", "cautionary"}
                for i in items)
+    # A cautionary item must carry the authored decision, so the reviewer can
+    # see who let an unsound gambit through and under which rule.
+    assert all(i.get("decision") for i in items if i["problem"] == "cautionary")
 
 
 def test_thresholds_are_the_agreed_ones():
@@ -192,6 +195,62 @@ def test_quarantined_opening_variations_are_out_of_both_opening_files():
         assert var_key not in ((tree.get(key) or {}).get("variations") or {}), (key, var_key)
     served = {line.key for line in all_lines() if line.source == "openings"}
     assert not any(f"{key}/variation/{var_key}" in served for key, var_key in off)
+
+
+def test_the_cautionary_flag_alone_is_not_enough():
+    """Each of the four cautionary conditions must be able to reject on its own.
+
+    No engine: _cautionary_holds is a pure function over scores already taken.
+    The flag is an authored human decision, so the engine facts around it are
+    the only thing stopping a flag from waving any losing line through.
+    """
+    from services.lesson_line_validation import (
+        DEFENDER_CLEAR_CP, MATE_SCORE, LessonLine, _cautionary_holds)
+
+    def line(flag=True):
+        return LessonLine(source="traps", key="probe", start_fen=chess.STARTING_FEN,
+                          moves=["e4"], student_color="white", graded_from=0,
+                          cautionary=flag, cautionary_decision="a person, some day")
+
+    gambit_at = 6
+    losses = [{"index": gambit_at}]
+    # A healthy line: defender below zero BEFORE the gambit (every game starts
+    # with White a little better), never below zero after it, clear at the end.
+    good = [(0, -30), (3, -20), (gambit_at, 170), (8, 120), (10, 95)]
+    end_clear = {"cp": -(DEFENDER_CLEAR_CP + 35), "text": "clear"}
+
+    assert _cautionary_holds(line(), end_clear, good, losses)
+    # 1. no flag
+    assert not _cautionary_holds(line(flag=False), end_clear, good, losses)
+    # 2. the line does not end with the defender clearly better
+    assert not _cautionary_holds(line(), {"cp": -(DEFENDER_CLEAR_CP - 1), "text": "thin"},
+                                 good, losses)
+    # 3. the refutation is handed back mid-line, after the gambit
+    given_back = [(0, -30), (gambit_at, 170), (8, -5), (10, 120)]
+    assert not _cautionary_holds(line(), end_clear, given_back, losses)
+    # 4. a forced mate appears in the line
+    with_mate = [(0, -30), (gambit_at, 170), (8, MATE_SCORE - 6), (10, 120)]
+    assert not _cautionary_holds(line(), end_clear, with_mate, losses)
+    # and a mate at the end is rejected too
+    assert not _cautionary_holds(line(), {"cp": -(MATE_SCORE - 6), "text": "mate"},
+                                 good, losses)
+    # no failing student move at all: nothing to excuse
+    assert not _cautionary_holds(line(), end_clear, good, [])
+
+
+def test_only_halloween_is_flagged_cautionary():
+    """The coordinator flagged exactly one lesson on 16 Dec 2026."""
+    flagged = {f"{family}/{trap.get('name')}"
+               for family, traps in json.loads(TRAPS_PATH.read_text(encoding="utf-8")).items()
+               if isinstance(traps, list)
+               for trap in traps if isinstance(trap, dict) and trap.get("cautionary")}
+    assert flagged == {"four-knights/Halloween Gambit"}, flagged
+    for family, traps in json.loads(TRAPS_PATH.read_text(encoding="utf-8")).items():
+        if not isinstance(traps, list):
+            continue
+        for trap in traps:
+            if isinstance(trap, dict) and trap.get("cautionary"):
+                assert trap.get("cautionary_decided_by"), trap.get("name")
 
 
 def test_the_siberian_trap_line_really_mates():
