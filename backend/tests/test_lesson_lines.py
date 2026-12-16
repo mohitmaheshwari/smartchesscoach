@@ -185,13 +185,40 @@ def test_quarantined_opening_variations_are_out_of_both_opening_files():
     tree = json.loads(tree_path.read_text(encoding="utf-8"))
     off = {(key, var_key): var for key, op in curriculum.items() if isinstance(op, dict)
            for var_key, var in (op.get("quarantined_variations") or {}).items()}
-    assert off, "16 Dec 2026: three variations were quarantined"
+    assert off, "16 Dec 2026: czech_benoni is quarantined (9.f4 is 108 cp off, over the 100 cp bar)"
     for (key, var_key), var in off.items():
         assert var.get("publication_status") == "quarantined" and var.get("quarantine_reason")
         assert var_key not in (curriculum[key].get("variations") or {})
         assert var_key not in ((tree.get(key) or {}).get("variations") or {}), (key, var_key)
     served = {line.key for line in all_lines() if line.source == "openings"}
     assert not any(f"{key}/variation/{var_key}" in served for key, var_key in off)
+
+
+def test_the_siberian_trap_line_really_mates():
+    """Board-only guard on the 16 Dec 2026 re-authoring (no engine needed).
+
+    The old entry promised "Black wins White's queen" but played a queen trade
+    and ended level.  The line now served is the real Siberian Trap from the
+    Smith-Morra, and it ends in checkmate.  The mate depends on White's own rook
+    standing on f1, so that is checked too.
+    """
+    line = next(l for l in all_lines()
+                if l.key == "sicilian-defense/siberian_trap:execution")
+    board = chess.Board(line.start_fen)
+    for san in line.moves:
+        board.push_san(san)
+    assert board.is_checkmate(), board.fen()
+    assert board.turn == chess.WHITE, "Black is the side giving mate"
+
+    before = chess.Board(line.start_fen)
+    for san in line.moves[:-1]:
+        before.push_san(san)
+    rook = before.piece_at(chess.F1)
+    assert rook is not None and rook.piece_type == chess.ROOK and rook.color == chess.WHITE
+    escaped = before.copy()
+    escaped.remove_piece_at(chess.F1)
+    escaped.push_san("Qh2+")
+    assert not escaped.is_checkmate(), "with f1 empty the king must have a square"
 
 
 def test_public_opening_pages_hide_withheld_traps():
@@ -201,11 +228,23 @@ def test_public_opening_pages_hide_withheld_traps():
     from services.curriculum_content_validator import trap_content_id
 
     withheld = public_seo._withheld_trap_ids()
+    assert withheld, "the content validator still withholds something; otherwise this test proves nothing"
     curriculum = json.loads(OPENINGS_PATH.read_text(encoding="utf-8"))
+
+    # The filter itself, proved against a real withheld id rather than against
+    # whichever traps happen to be quarantined today.  On 16 Dec 2026 the
+    # Siberian and Englund twins both came back, so the live list can be empty.
+    probe_name = "Rubinstein Trap"
+    assert trap_content_id("queens-gambit", probe_name) in withheld, sorted(withheld)
+    entry = {"traps": [{"name": probe_name}, {"name": "A trap with no traps.json twin"}]}
+    kept_names = {t["name"] for t in public_seo._public_traps("queens_gambit", entry)}
+    assert kept_names == {"A trap with no traps.json twin"}
+
+    # And the live pages: any curriculum twin that is withheld must not show,
+    # and the listed count must match what the page actually serves.
     twins = [(key, trap["name"]) for key, op in curriculum.items() if isinstance(op, dict)
              for trap in op.get("traps") or []
              if trap_content_id(key.replace("_", "-"), trap.get("name", "")) in withheld]
-    assert twins, "the Englund and Siberian traps have quarantined traps.json twins"
     listed = {o["key"]: o for o in asyncio.run(public_seo.list_openings_public())["openings"]}
     for key, name in twins:
         page = asyncio.run(public_seo.get_opening_public(key.replace("_", "-")))

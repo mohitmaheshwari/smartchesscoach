@@ -1170,6 +1170,22 @@
    "passed": true,
    "review": 0
   },
+  "openings:nimzowitsch_defense/variation/nimzo_main": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "90c9b8d5fb8d373e",
+   "passed": true,
+   "review": 0
+  },
+  "openings:nimzowitsch_defense/variation/nimzo_nf3": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "6861bd521e8f92f4",
+   "passed": true,
+   "review": 1
+  },
   "openings:petrov_defense/critical/after_Nf6/Nxe5": {
    "depth": 18,
    "engine": "Stockfish 17.1",
@@ -1554,6 +1570,14 @@
    "passed": true,
    "review": 0
   },
+  "openings:queens_indian/variation/qi_fianchetto": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "a4ebec3ebe7b72af",
+   "passed": true,
+   "review": 0
+  },
   "openings:queens_indian/variation/qi_petrosian": {
    "depth": 18,
    "engine": "Stockfish 17.1",
@@ -1841,6 +1865,14 @@
    "line_hash": "85f8574eeb866749",
    "passed": true,
    "review": 1
+  },
+  "openings:scotch_game/variation/scotch_gambit": {
+   "depth": 18,
+   "engine": "Stockfish 17.1",
+   "failures": 0,
+   "line_hash": "eee4bd69ba09a651",
+   "passed": true,
+   "review": 0
   },
   "openings:sicilian_defense/critical/after_c5/Nf3": {
    "depth": 18,
@@ -3117,10 +3149,10 @@
   "traps:nimzo-indian/Nimzo-Indian Huebner Attack Plan:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
-   "line_hash": "276add0548437d46",
-   "passed": false,
-   "review": 1
+   "failures": 0,
+   "line_hash": "d3a2287e886710cf",
+   "passed": true,
+   "review": 0
   },
   "traps:opera-game/opera_game_finale:avoidance": {
    "depth": 18,
@@ -3197,9 +3229,9 @@
   "traps:petrov-defense/stafford_castling_trap:avoidance": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
-   "line_hash": "440292ecfaf27b93",
-   "passed": false,
+   "failures": 0,
+   "line_hash": "e14f28b221431748",
+   "passed": true,
    "review": 0
   },
   "traps:petrov-defense/stafford_castling_trap:execution": {
@@ -3445,18 +3477,18 @@
   "traps:scandinavian-defense/Main-Line Scandinavian Bishop-Pin Plan:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
-   "line_hash": "276a4b33fe21186b",
-   "passed": false,
-   "review": 1
+   "failures": 0,
+   "line_hash": "be95d0c0f515b7e8",
+   "passed": true,
+   "review": 0
   },
   "traps:scandinavian-defense/Scandinavian Queen Danger:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
-   "line_hash": "2ecfb693aca7f0a2",
-   "passed": false,
-   "review": 0
+   "failures": 0,
+   "line_hash": "17a683e0a5840b84",
+   "passed": true,
+   "review": 1
   },
   "traps:scotch/Mieses Variation:execution": {
    "depth": 18,
@@ -3469,9 +3501,9 @@
   "traps:sicilian-defense/Magnus Smith Attack Plan:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
-   "line_hash": "de7eaced97cde731",
-   "passed": false,
+   "failures": 0,
+   "line_hash": "f0797a6b4b463be9",
+   "passed": true,
    "review": 2
   },
   "traps:sicilian-defense/Wing Gambit:execution": {
@@ -3486,17 +3518,17 @@
    "depth": 18,
    "engine": "Stockfish 17.1",
    "failures": 0,
-   "line_hash": "68fc8dbefc85ab16",
+   "line_hash": "db285ae8337f595c",
    "passed": true,
    "review": 0
   },
   "traps:sicilian-defense/siberian_trap:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
-   "line_hash": "e557723b6ffd3726",
-   "passed": false,
-   "review": 2
+   "failures": 0,
+   "line_hash": "2789269745aaa224",
+   "passed": true,
+   "review": 3
   },
   "traps:slav-defense/slav_center_pawn_combination:avoidance": {
    "depth": 18,

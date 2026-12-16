@@ -45,7 +45,19 @@ def test_elephant_trap_still_available_for_qgd_line():
     assert trap.name == 'Elephant Trap'
 
 
-def test_quarantined_siberian_trap_is_not_found_by_name():
+def test_a_quarantined_trap_is_not_found_by_name():
+    """A quarantined traps.json entry must not resolve by name.
+
+    This used to use the Siberian Trap.  On 16 Dec 2026 that line was
+    re-authored from the real Smith-Morra version and came back, so the guard
+    now uses the Rubinstein Trap, which is still quarantined (the h7 tactic its
+    text claims does not exist).
+    """
+    assert get_verified_trap_by_name('queens_gambit', 'Rubinstein Trap') is None
+
+
+def test_the_restored_siberian_trap_is_found_by_name():
     trap = get_verified_trap_by_name('sicilian_defense', 'Siberian Trap')
 
-    assert trap is None
+    assert trap is not None
+    assert trap.name == 'Siberian Trap'

@@ -4546,9 +4546,7 @@
             }
           }
         }
-      }
-    },
-    "quarantined_variations": {
+      },
       "scotch_gambit": {
         "name": "Scotch Gambit",
         "moves_from_parent": [
@@ -4563,12 +4561,7 @@
           "Ne4",
           "Nxd4",
           "Bc5",
-          "Be3",
-          "Bd6",
-          "f4",
-          "O-O",
-          "O-O",
-          "f5"
+          "Be3"
         ],
         "white_plan": "Sacrifice the d4 pawn for rapid development and attacking chances",
         "black_plan": "Accept the pawn, develop quickly with Nf6, challenge with d5",
@@ -4583,8 +4576,7 @@
             }
           }
         },
-        "publication_status": "quarantined",
-        "quarantine_reason": "Stockfish 17.1, depth 16 (16 Dec 2026): the student's 9.f4 is 348 cp worse than the engine's move, and 10.O-O is 212 cp worse. A lesson must not teach a losing move. Fix the line, re-check it, then move it back."
+        "line_note": "Line ends at 8.Be3. Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the next authored move 8...Bd6 cost 763 cp and 9.f4 cost 618 cp, so the tail was cut rather than taught."
       }
     },
     "critical_positions": {
@@ -8264,8 +8256,7 @@
     },
     "white_plan": "Maintain the center with d4, develop naturally, punish the unusual move order",
     "black_plan": "Let White build the center, then attack those pawns with d5, f5, or e5",
-    "variations": {},
-    "quarantined_variations": {
+    "variations": {
       "nimzo_main": {
         "name": "Nimzowitsch Main Line",
         "moves_from_parent": [
@@ -8284,9 +8275,7 @@
           "Nxe5",
           "Nxe5",
           "dxe5",
-          "Bg4",
-          "c3",
-          "Bd6"
+          "Ne7"
         ],
         "white_plan": "Push e5 for space, develop Nf3-Be2-O-O, maintain the center",
         "black_plan": "Challenge e5 with f6, develop Bf5 (before e6!), castle and counterattack",
@@ -8308,8 +8297,7 @@
             }
           }
         },
-        "publication_status": "quarantined",
-        "quarantine_reason": "Stockfish 17.1, depth 16 (16 Dec 2026): the student's 8...Bg4 is 561 cp worse than the engine's move, and 9...Bd6 is 525 cp worse. A lesson must not teach a losing move. Fix the line, re-check it, then move it back."
+        "line_note": "Line ends at 8...Ne7, the engine's move. Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the authored 8...Bg4 cost 790 cp and 9...Bd6 cost 764 cp, so the tail was replaced with the sound move."
       },
       "nimzo_nf3": {
         "name": "Nimzowitsch vs Nf3",
@@ -8323,15 +8311,7 @@
           "Nc3",
           "Qa5",
           "d4",
-          "Nf6",
-          "Bc4",
-          "Bf5",
-          "Bd2",
-          "e6",
-          "Qe2",
-          "O-O-O",
-          "O-O-O",
-          "Bd6"
+          "Nf6"
         ],
         "white_plan": "Develop while gaining time against the queen, build a solid center",
         "black_plan": "Transpose to Scandinavian-like positions, develop actively",
@@ -8346,8 +8326,7 @@
             }
           }
         },
-        "publication_status": "quarantined",
-        "quarantine_reason": "Stockfish 17.1, depth 16 (16 Dec 2026): the student's 7...e6 is 213 cp worse than the engine's move. A lesson must not teach a losing move. Fix the line, re-check it, then move it back."
+        "line_note": "Line ends at 5...Nf6. Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the authored 6.Bc4 is 113 cp off with no text explaining it, and 7...e6 cost 475 cp, so the tail was cut."
       }
     },
     "critical_positions": {
@@ -10396,9 +10375,7 @@
             }
           }
         }
-      }
-    },
-    "quarantined_variations": {
+      },
       "qi_fianchetto": {
         "name": "Bishop on g2 Variation",
         "moves_from_parent": [
@@ -10415,10 +10392,7 @@
           "Ne5",
           "c6",
           "e4",
-          "Nbd7",
-          "Bf4",
-          "Nxe5",
-          "Bxe5"
+          "Nbd7"
         ],
         "white_plan": "Bg2 controls the long diagonal, Nc3 and e4 for a strong center",
         "black_plan": "Bb7 controls the light squares, play d5 for central control, develop harmoniously",
@@ -10437,8 +10411,7 @@
             }
           }
         },
-        "publication_status": "quarantined",
-        "quarantine_reason": "Stockfish 17.1, depth 18, one thread (16 Dec 2026): the opponent's 10.Bf4 is 114 cp worse than the engine's move, over the agreed 100 cp limit for an opponent setup move, and no text explains it. Kept out under the agreed rule until someone decides."
+        "line_note": "Line ends at 9...Nbd7. Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the authored 10.Bf4 is 116 cp off the engine's move with no text explaining it, over the agreed 100 cp bar, so the tail was cut."
       }
     },
     "common_learnings": [
@@ -11031,6 +11004,13 @@
         }
       }
     },
+    "common_learnings": [
+      "The Benoni creates an asymmetric pawn structure - White has space, Black has dynamics",
+      "In the Modern Benoni, the d5 pawn is both White's strength and a target",
+      "Black's dark-square bishop on g7 is crucial - don't trade it",
+      "f5 is the key break for Black in most Benoni structures",
+      "The Czech Benoni (e5) leads to a slower, more maneuvering game"
+    ],
     "quarantined_variations": {
       "czech_benoni": {
         "name": "Czech Benoni",
@@ -11065,16 +11045,9 @@
           }
         },
         "publication_status": "quarantined",
-        "quarantine_reason": "Stockfish 17.1, depth 18, one thread (16 Dec 2026): the opponent's 9.f4 is 116 cp worse than the engine's move, over the agreed 100 cp limit for an opponent setup move, and no text explains it. Kept out under the agreed rule until someone decides; scand_nf6 (102 cp) was kept by a coordinator decision."
+        "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread, graded as the validator grades: one game id per position, so the hash is not cleared between the best move and the played move): the opponent's 9.f4 is 108 cp off the engine's move, over the agreed 100 cp bar for an opponent setup move, and no text explains it. It measured 116 cp on Stockfish 17.1. f4 is the main plan of this variation, so the bar, not the move, is what needs a decision."
       }
-    },
-    "common_learnings": [
-      "The Benoni creates an asymmetric pawn structure - White has space, Black has dynamics",
-      "In the Modern Benoni, the d5 pawn is both White's strength and a target",
-      "Black's dark-square bishop on g7 is crucial - don't trade it",
-      "f5 is the key break for Black in most Benoni structures",
-      "The Czech Benoni (e5) leads to a slower, more maneuvering game"
-    ]
+    }
   },
   "budapest_gambit": {
     "name": "Budapest Gambit",

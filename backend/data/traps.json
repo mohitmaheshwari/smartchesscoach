@@ -429,91 +429,87 @@
   "sicilian-defense": [
     {
       "name": "Siberian Trap",
-      "danger": "After Black checks on c3, blocking with Bd2 leaves White's queen exposed to the exchange on d2.",
-      "how_to_avoid": "Capture the checking bishop with the b-pawn. Do not place the bishop on d2 in front of the queen.",
+      "danger": "With a black knight on g4 and queen on c7, both pieces aim at h2, and the knight on f3 is the only guard.",
+      "how_to_avoid": "Do not kick the knight with h3. Move the f1 rook instead, so the king keeps an escape square.",
       "defense_setup_moves": [
         "e4",
         "c5",
-        "Nf3",
-        "e6",
         "d4",
         "cxd4",
-        "Nxd4",
+        "c3",
+        "dxc3",
+        "Nxc3",
+        "Nc6",
+        "Nf3",
+        "e6",
+        "Bc4",
+        "Qc7",
+        "O-O",
         "Nf6",
-        "Nc3",
-        "Bb4",
-        "e5",
-        "Qa5",
-        "exf6",
-        "Bxc3+"
+        "Qe2",
+        "Ng4"
       ],
       "defense_line": [
         {
-          "move": "bxc3",
-          "explanation": "The b-pawn removes the checking bishop. White's queen stays safe on d1."
+          "move": "Rd1",
+          "explanation": "The rook leaves f1, so the king has a square there. Now ...Nd4 Nxd4 Qh2+ is only a check, not mate."
         }
       ],
       "safe_moves": [],
-      "variation_name": "Open Sicilian ...Bb4 line",
-      "description": "A deadly trap where Black wins White's queen with a series of checks!",
+      "variation_name": "Smith-Morra Gambit, Siberian Variation",
+      "description": "Black's queen and knight aim at h2. If White kicks the knight with h3, it jumps to d4 and the queen mates.",
       "trap_color": "black",
       "setup_moves": [
         "e4",
         "c5",
-        "Nf3",
-        "e6",
         "d4",
         "cxd4",
-        "Nxd4",
-        "Nf6",
-        "Nc3",
-        "Bb4"
+        "c3",
+        "dxc3",
+        "Nxc3",
+        "Nc6",
+        "Nf3",
+        "e6",
+        "Bc4",
+        "Qc7",
+        "O-O",
+        "Nf6"
       ],
       "trap_line": [
         {
-          "move": "e5",
-          "explanation": "White attacks the knight - a common but losing move!"
+          "move": "Qe2",
+          "explanation": "White develops the queen to e2. The knight on f3 is now the only guard of h2."
         },
         {
-          "move": "Qa5",
-          "explanation": "Black threatens Bxc3+ winning the queen."
+          "move": "Ng4",
+          "explanation": "The knight comes to g4, so Black's queen and knight both aim at h2."
         },
         {
-          "move": "exf6",
-          "explanation": "White captures, but falls into the trap..."
+          "move": "h3",
+          "explanation": "White kicks the knight. This is the losing move."
         },
         {
-          "move": "Bxc3+",
-          "explanation": "Check! The bishop takes the knight with check."
+          "move": "Nd4",
+          "explanation": "The knight hops to d4, where it attacks the queen on e2."
         },
         {
-          "move": "Bd2",
-          "explanation": "White blocks the check."
+          "move": "Nxd4",
+          "explanation": "White takes the knight, and the last guard leaves h2."
         },
         {
-          "move": "Bxd2+",
-          "explanation": "Take the bishop with another check!"
-        },
-        {
-          "move": "Qxd2",
-          "explanation": "White must take with the queen."
-        },
-        {
-          "move": "Qxd2+",
-          "explanation": "The Siberian Trap! Black wins White's queen."
+          "move": "Qh2#",
+          "explanation": "Checkmate. White's own rook on f1 takes the king's escape square."
         }
       ],
-      "success_message": "The Siberian Trap! Black wins White's queen for just a knight.",
-      "result_type": "wins_queen",
+      "success_message": "The Siberian Trap: after h3 the knight goes to d4, and the queen mates on h2.",
+      "result_type": "checkmate",
       "difficulty": "intermediate",
-      "practice_key": "siberian_trap",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: Black springs it (attack mode). 6...Qa5 loses material and the promised queen win never comes: even after White's 8.Bd2 mistake the line ends in a queen trade, about level. The payoff never appears. Defence mode (White) passes."
+      "practice_key": "siberian_trap"
     },
     {
       "name": "Magnus Smith Attack Plan",
       "lesson_kind": "opening_plan",
-      "learning_goal": "Use e5-e6 to open the diagonal toward f7 after Black's queenside pawns are damaged.",
+      "learning_goal": "Use e5-e6 to open lines toward f7, and punish ...fxe6 by taking the loose knight on g4.",
       "description": "A sharp Dragon idea: exchange on c6, then use e5-e6 to open lines toward Black's king.",
       "trap_color": "white",
       "setup_moves": [
@@ -553,18 +549,16 @@
         },
         {
           "move": "fxe6",
-          "explanation": "Black chooses to capture the advanced pawn."
+          "explanation": "Black takes the advanced pawn, but this leaves the knight on g4 undefended."
         },
         {
-          "move": "Bxe6",
-          "explanation": "White recaptures and restores material equality. The bishop becomes active while Black's queenside pawns remain split."
+          "move": "Qxg4",
+          "explanation": "White takes the knight on g4. Nothing defends it, so White wins a piece."
         }
       ],
-      "success_message": "The e-pawn clears lines toward f7 while Black's queenside pawns remain split.",
+      "success_message": "The e6 push opens lines, and when Black answers ...fxe6 the knight on g4 drops.",
       "result_type": "opening_plan",
-      "difficulty": "intermediate",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: White (attack mode). After 9.e6 fxe6 the plan's own 10.Bxe6 gives the piece away and the line ends lost for White. A wrong move, not a gambit."
+      "difficulty": "intermediate"
     },
     {
       "name": "Wing Gambit",
@@ -831,7 +825,7 @@
       "trap_color": "white",
       "practice_key": "rubinstein_trap",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: White (attack mode). The lesson's 11.Nxd5 hangs the knight because 7...c6 already guards d5, so the line ends lost for White; the lesson's claim (wins a pawn) is false. Defence mode (Black) passes."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the h7 tactic the text claims does not exist. 11.Nxd5 scores -619 here, and -619 again after adding the Bd3/Qc2 battery the text describes, because 11...Nxd5 12.Bxh7+ Kxh7 13.Qxd5 gives up bishop and knight for knight and two pawns. Needs re-authoring from a real Rubinstein Trap position, not a move swap."
     },
     {
       "name": "Cambridge Springs Trap",
@@ -1283,8 +1277,8 @@
     {
       "name": "Main-Line Scandinavian Bishop-Pin Plan",
       "lesson_kind": "opening_plan",
-      "learning_goal": "After the queen recaptures on d5, use ...Bg4 to pin the f3 knight and develop while White spends pawn moves chasing the bishop.",
-      "description": "This is a main-line Scandinavian plan after 2...Qxd5, not the Portuguese Gambit. Black uses ...Qa5, ...Nf6, and ...Bg4 for active development.",
+      "learning_goal": "After ...Bg4 pins the f3 knight, trade it off when White kicks with h3, instead of retreating to h5 and g6, where the g4 push and Ne5 cost Black a piece.",
+      "description": "A main-line Scandinavian plan after 2...Qxd5. Black pins the f3 knight with ...Bg4 and trades it when challenged, reaching a sound position a pawn-storm cannot break open.",
       "setup_moves": [
         "e4",
         "d5",
@@ -1303,50 +1297,36 @@
           "explanation": "White kicks the bishop."
         },
         {
-          "move": "Bh5",
-          "explanation": "The bishop retreats but maintains the pin."
+          "move": "Bxf3",
+          "explanation": "Black trades the pinned knight instead of retreating. Retreating to h5 runs into g4 and Ne5."
         },
         {
-          "move": "g4",
-          "explanation": "White attacks aggressively, but..."
+          "move": "Qxf3",
+          "explanation": "White recaptures with the queen."
         },
         {
-          "move": "Bg6",
-          "explanation": "The bishop retreats again."
+          "move": "c6",
+          "explanation": "Black supports d5 and gives the queen a retreat square."
         },
         {
-          "move": "Ne5",
-          "explanation": "White centralizes."
+          "move": "Bd2",
+          "explanation": "White develops the bishop toward Black's queen on a5."
         },
         {
-          "move": "e6",
-          "explanation": "Solid development."
-        },
-        {
-          "move": "Nc4",
-          "explanation": "Attacking the queen."
-        },
-        {
-          "move": "Qb6",
-          "explanation": "The queen retreats."
-        },
-        {
-          "move": "Bf4",
-          "explanation": "White develops. Black has active pieces and can create threats of their own."
+          "move": "Nbd7",
+          "explanation": "Black develops the last knight and keeps a solid position."
         }
       ],
-      "success_message": "The Scandinavian bishop-pin plan gives Black active pieces while White spends time chasing the bishop.",
+      "success_message": "Trading the pinned knight leaves Black solid, with no pawn storm to run from.",
       "result_type": "opening_plan",
       "difficulty": "intermediate",
-      "trap_color": "black",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: Black (attack mode). 9...Qb6 hangs material; the line only recovers because White's 10.Bf4 gives it back, and it ends about level. The payoff never appears."
+      "trap_color": "black"
     },
     {
       "name": "Scandinavian Queen Danger",
       "lesson_kind": "opening_plan",
-      "learning_goal": "Develop with Bd2, then move the c3-knight so the bishop's diagonal reaches Black's queen on a5.",
-      "description": "A Scandinavian model plan: Bd2 points toward a5, and Nd5 clears c3 so the bishop—not the knight—attacks Black's queen. The knight also adds pressure to c7 and f6.",
+      "learning_goal": "Develop with Bd2, then move the c3-knight to b5 so the bishop's diagonal reaches Black's queen on a5 and the knight stays untouchable.",
+      "description": "A Scandinavian model plan: Bd2 points at a5, and moving the c3-knight uncovers the bishop's attack on the queen. On b5 the knight cannot be taken, because ...cxb5 drops the queen to Bxa5.",
       "setup_moves": [
         "e4",
         "d5",
@@ -1369,16 +1349,14 @@
           "explanation": "Black gives the queen a retreat square and supports d5."
         },
         {
-          "move": "Nd5",
-          "explanation": "Moving the knight clears c3, so the bishop on d2 now attacks the queen on a5 along d2-c3-b4-a5. The knight itself attacks c7 and f6."
+          "move": "Nb5",
+          "explanation": "The knight leaves c3, so the bishop on d2 attacks the queen on a5 along d2-c3-b4-a5. Taking the knight loses the queen: ...cxb5 Bxa5. The knight also hits c7."
         }
       ],
-      "success_message": "White uses a discovered bishop attack to make Black move the queen while the knight reaches an active square.",
+      "success_message": "The knight steps off c3 with a discovered attack on the queen, and cannot be captured.",
       "result_type": "opening_plan",
       "difficulty": "intermediate",
-      "trap_color": "white",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: White (attack mode). 7.Nd5 hangs the knight to 7...Qxd5 once 6...c6 is played, so the line ends lost for White. The punchline does not work."
+      "trap_color": "white"
     }
   ],
   "ruy-lopez": [
@@ -2213,8 +2191,8 @@
     },
     {
       "name": "Stafford Castling Trap",
-      "danger": "After White castles with the bishop on c4, ...Ng4 and ...Qh4 aim at f2 and h2. The natural h3 lets the knight enter f2 with check threats.",
-      "how_to_avoid": "Challenge the c5 bishop with d4 instead of playing h3. Closing that diagonal removes a key attacker from f2.",
+      "danger": "After Bc4 and castling, ...Ng4 and ...Qh4 build a mating net on f2 and h2 that cannot be held.",
+      "how_to_avoid": "Play h3 before Bc4, so the knight never reaches g4. Once ...Ng4 and ...Qh4 arrive, it is too late.",
       "defense_setup_moves": [
         "e4",
         "e5",
@@ -2225,16 +2203,12 @@
         "Nxc6",
         "dxc6",
         "Nc3",
-        "Bc5",
-        "Bc4",
-        "Ng4",
-        "O-O",
-        "Qh4"
+        "Bc5"
       ],
       "defense_line": [
         {
-          "move": "d4",
-          "explanation": "White attacks the c5 bishop and closes its diagonal to f2 before chasing the knight."
+          "move": "h3",
+          "explanation": "The pawn covers g4, so the knight cannot jump there. Develop the bishop and castle afterwards."
         }
       ],
       "safe_moves": [],
@@ -2293,9 +2267,7 @@
       "result_type": "checkmate",
       "difficulty": "intermediate",
       "trap_color": "black",
-      "practice_key": "stafford_castling_trap",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Attack mode (Black) passes as a gambit: it ends in mate. Defence mode (White) fails: the taught 8.d4 allows 8...Qxh2 mate. Fix the defence move, then it can come back."
+      "practice_key": "stafford_castling_trap"
     }
   ],
   "budapest-gambit": [
@@ -2883,7 +2855,7 @@
     {
       "name": "Nimzo-Indian Huebner Attack Plan",
       "lesson_kind": "opening_plan",
-      "learning_goal": "Use e4-e5, d5, and Nh4 to gain space, then recognise when ...g6 has stopped the immediate attack.",
+      "learning_goal": "Use e4-e5, d5 and Nh4 to gain space, then keep gaining it with f4 rather than playing a queen sortie the position does not support.",
       "description": "A Hübner-structure plan where White closes the center and brings pieces toward Black's king, without treating every kingside contact as a sound sacrifice.",
       "setup_moves": [
         "d4",
@@ -2927,24 +2899,14 @@
           "explanation": "Black tries to prevent Ng6."
         },
         {
-          "move": "Qh5",
-          "explanation": "Threatening Qxf7+ and Ng6."
-        },
-        {
-          "move": "g6",
-          "explanation": "Black defends."
-        },
-        {
-          "move": "Qe2",
-          "explanation": "The immediate attack is over, so White saves the queen and keeps the extra space. Nxg6? Nxg6 Qxg6+ fails to ...fxg6, when Black's f-pawn takes the queen."
+          "move": "f4",
+          "explanation": "f4 keeps gaining space. The tempting Qh5? loses the queen at once to ...Nxh5, so White pushes a pawn instead."
         }
       ],
-      "success_message": "You gained space and then stopped when Black had defended. A good attacking plan includes knowing when not to sacrifice.",
+      "success_message": "You gained space with e4-e5, d5 and Nh4, then added f4 instead of a sacrifice that just hangs the queen.",
       "result_type": "opening_plan",
       "difficulty": "advanced",
-      "trap_color": "white",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: White (attack mode). 11.Qh5 hangs material; it recovers only because Black's 11...g6 gives it back, and the line ends about level. The payoff never appears."
+      "trap_color": "white"
     }
   ],
   "vienna-game": [
@@ -3151,7 +3113,7 @@
       "difficulty": "advanced",
       "trap_color": "white",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: White (attack mode). A plan, not a trick: the taught 14.d5 is a wrong move (the engine's best keeps White better; after d5 Black is better)."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the taught 14.d5 costs 182 cp (best Bg5 +114, d5 -68). At depth 24 the engine reaches d5 only eight plies later, after Black has committed ...e5. There is no sound line that plays the break here, so the lesson needs re-authoring rather than a move swap."
     }
   ],
   "benoni-defense": [
@@ -3799,7 +3761,7 @@
       "difficulty": "intermediate",
       "trap_color": "white",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Fix the line: the payoff never appears. Side: White (attack mode). The 4.Nxe5 sacrifice is allowed as a gambit, but the line stops at 9.d6 with White still worse. Not judged a bad trap."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): 4.Nxe5 costs 155 cp and the line ends -126 for White, so the payoff never appears and the gambit rule keeps it hidden. Note for review: this lesson's own text already names the refutation and the line shows Black defending correctly, which is the honest case the +300-or-mate bar cannot express. Whether a cautionary gambit may be served is a product decision, not a chess fact."
     }
   ]
 }

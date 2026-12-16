@@ -30,9 +30,12 @@ def test_public_trap_catalog_preserves_every_lesson_without_answers():
     # 36 until 16 Dec 2026, when traps whose line does not work were
     # quarantined (data/traps.json quarantine_reason). Gambits and tricks whose
     # punishment works came back the same day (Mohit: the engine score of a
-    # trick is not a gate). Three traps stay out: Siberian, Rubinstein and
-    # Stafford Castling (the other hidden lessons are plans, not in this list).
-    assert len(traps) == 33
+    # trick is not a gate), leaving 33. Later the same day the Siberian Trap was
+    # re-authored from the real Smith-Morra line (it now mates) and the Stafford
+    # Castling defence was moved to h3 before Bc4 (the old 8.d4 allowed mate in
+    # one), so both came back: 35. Only the Rubinstein Trap stays out of this
+    # list; the other hidden lessons are plans, which this catalog never served.
+    assert len(traps) == 35
     assert all(trap["answer_hidden"] is True for trap in traps)
     assert all(PRIVATE_FIELDS.isdisjoint(trap) for trap in traps)
     assert all(trap["practice_href"].startswith("/training?") for trap in traps)
