@@ -351,6 +351,104 @@ def _build_opponent_previous(prev_mv: Optional[Dict[str, Any]]) -> Optional[Dict
     }
 
 
+def _threat_kinds(threats: List[Dict[str, Any]]) -> set:
+    """detect_threats output as kinds; a plain check is its own kind."""
+    kinds = set()
+    for t in threats or ():
+        if t.get("type") == "check":
+            continue
+        if t.get("is_fork_component"):
+            kinds.add("fork")
+        elif t.get("type") == "free_piece":
+            kinds.add("free_pawn" if t.get("piece") == "P" else "free_piece")
+        else:
+            kinds.add("undervalue_attack")
+    if any(t.get("type") == "check" for t in threats or ()):
+        kinds.add("check_with_attack" if len(threats) > 1 else "check")
+    return kinds
+
+
+def _threat_met(prev_mv: Optional[Dict[str, Any]],
+                mv: Dict[str, Any]) -> Optional[bool]:
+    """Is every threat the opponent's last move made gone after his move?
+
+    Milestone 1, defect 8 (2026-12-16), ported from 1C's board check
+    (FOUNDATION/m1/queries/1C_patterns.py `defend`). responded_to_threat /
+    ignored_opponent_threat used to grade the MOVE (_is_good_enough), not the
+    threat: 3.Nc3 defending e4 after 2...Nf6 read "ignored" because the move
+    was an inaccuracy. On the cohort the pair agreed with the board on 2,222
+    of 3,437 moves; 808 said "ignored" with the threat gone.
+
+    Gone = the opponent's same move, played into the position he left,
+    threatens nothing of that kind any more (detect_threats re-run), or he
+    took the piece that made it. A mate threat is gone when the opponent has
+    no mate in one after his move. A plain check is met by any legal move.
+    None = cannot judge (no previous move, the rows do not join up, castling
+    or en passant, or the square is now taken): not measured, never "no".
+    """
+    if not prev_mv or not prev_mv.get("fen_before") or not prev_mv.get("move_uci"):
+        return None
+    if not mv.get("fen_before") or not mv.get("move_uci"):
+        return None
+    try:
+        import chess
+        from services.opponent_threat_detector import detect_threats
+        from services.tactic_opportunity import mate_in_one_moves
+        before_opp = chess.Board(prev_mv["fen_before"])
+        opp = chess.Move.from_uci(str(prev_mv["move_uci"]))
+        board = chess.Board(mv["fen_before"])
+        move = chess.Move.from_uci(str(mv["move_uci"]))
+        if opp not in before_opp.legal_moves or move not in board.legal_moves:
+            return None
+        joined = before_opp.copy(stack=False)
+        joined.push(opp)
+        if joined.board_fen() != board.board_fen():
+            return None
+        threats = detect_threats(before_opp.fen(), opp.uci())
+        kinds = _threat_kinds(threats)
+        after = board.copy(stack=False)
+        after.push(move)
+        if not board.is_check():
+            passed = board.copy(stack=False)
+            passed.push(chess.Move.null())
+            if mate_in_one_moves(passed):
+                kinds.add("mate_threat")
+        if not kinds:
+            return None
+        left_kinds = None
+        if kinds - {"mate_threat", "check"}:
+            if before_opp.is_castling(opp) or before_opp.is_en_passant(opp):
+                return None
+            piece = before_opp.piece_at(opp.from_square)
+            landed = chess.Piece(opp.promotion, piece.color) if opp.promotion else piece
+            if after.piece_at(opp.to_square) != landed:
+                left_kinds = set()           # he took the piece that made the threat
+            elif after.piece_at(opp.from_square) is not None:
+                return None
+            else:
+                replay = after.copy(stack=False)
+                replay.remove_piece_at(opp.to_square)
+                replay.set_piece_at(opp.from_square, piece)
+                replay.turn = piece.color
+                replay.ep_square = None
+                left_kinds = _threat_kinds(detect_threats(replay.fen(), opp.uci()))
+        for kind in kinds:
+            if kind == "mate_threat":
+                if mate_in_one_moves(after):
+                    return False
+            elif kind == "check":
+                continue
+            elif kind == "check_with_attack":
+                if left_kinds - {"check"}:
+                    return False
+            elif kind in left_kinds:
+                return False
+        return True
+    except Exception:                                              # noqa: BLE001
+        # One position may never take the deriver down; unjudged, not "no".
+        return None
+
+
 def _tactic_opportunity_for(mv: Optional[Dict[str, Any]],
                             prev_mv: Optional[Dict[str, Any]] = None
                             ) -> Optional[Dict[str, Any]]:
@@ -1226,16 +1324,13 @@ def derive_observations_for_game(
             except Exception:
                 subtype, severity = (None, None)
 
-        responded_to_threat = (
-            opponent_previous is not None
-            and opponent_previous["created_threat"]
-            and _is_good_enough(mv)
-        )
-        ignored_opponent_threat = (
-            opponent_previous is not None
-            and opponent_previous["created_threat"]
-            and not _is_good_enough(mv)
-        )
+        # Milestone 1, defect 8: judged on the board, not by the move's
+        # grade. Unjudgeable (None) sets neither flag.
+        _met = (_threat_met(prev, mv)
+                if opponent_previous is not None and opponent_previous["created_threat"]
+                else None)
+        responded_to_threat = _met is True
+        ignored_opponent_threat = _met is False
         # Judged by the same bar as responded_to_threat above: _is_good_enough,
         # which accepts "good" and requires the move to have cost under 50cp.
         # These two used to demand best/excellent/brilliant, so a good move that
