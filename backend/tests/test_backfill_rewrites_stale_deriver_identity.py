@@ -88,3 +88,38 @@ def test_rebuild_check_counts_and_flags_leftovers():
     _, problems = compare(before, before)
     assert any("older deriver" in p for p in problems)
     assert any("enum" in p for p in problems)
+
+
+def test_a_game_the_running_deriver_already_made_is_skipped_before_the_derive(monkeypatch):
+    import asyncio
+    import scripts.backfill_move_observations as bf
+    from services.move_observation_deriver import current_deriver_identity
+
+    sha = current_deriver_identity()["manifest_sha256"]
+
+    class _Cursor:
+        def __init__(self, rows):
+            self.rows = rows
+
+        async def to_list(self, length=None):
+            return self.rows
+
+    class _Coll:
+        def find(self, *a, **k):
+            return _Cursor([{"deriver_identity": {"manifest_sha256": sha}}] * 3)
+
+    class _Db(dict):
+        def __getitem__(self, name):
+            return _Coll()
+
+    def _no_derive(**kwargs):
+        raise AssertionError("derived a game that was already current")
+
+    monkeypatch.setattr(bf, "derive_observations_for_game", _no_derive)
+    out = asyncio.run(bf.backfill_one_game(
+        _Db(), {"game_id": "g", "user_id": "u", "user_color": "white"},
+        {"stockfish_analysis": {"move_evaluations": [{"move": "e4"}]}},
+        apply=True, rewrite_stale_identity=True,
+    ))
+    assert out["game_status"] == "already_current"
+    assert out["writes"] == 0 and out["storage"]["already_current"] == 3

@@ -43,6 +43,7 @@ from pymongo import UpdateOne
 from services.move_observation_deriver import (
     derive_observations_for_game,
     aggregate_user_signals,
+    current_deriver_identity,
     SCHEMA_VERSION,
 )
 from services.destination_safety_detector import FACT_VERSION, QUALITY_ID
@@ -167,6 +168,20 @@ async def backfill_one_game(db, game_doc, analysis_doc, apply: bool,
     sf = analysis_doc.get("stockfish_analysis") or {}
     if not sf.get("move_evaluations"):
         return result
+
+    if rewrite_stale_identity:
+        # Resumable: a game whose every stored row the running deriver already
+        # made is skipped BEFORE the derive, which is the expensive part
+        # (about 6 s a game). A stopped batch can simply be started again.
+        current_sha = current_deriver_identity()["manifest_sha256"]
+        stored = await db[COLLECTION].find(
+            {"game_id": game_id},
+            {"_id": 0, "deriver_identity.manifest_sha256": 1},
+        ).to_list(length=None)
+        if stored and all(_identity_sha(row) == current_sha for row in stored):
+            result["storage"]["already_current"] += len(stored)
+            result["game_status"] = "already_current"
+            return result
 
     v5 = analysis_doc.get("decryption_v5_data") or None
 
