@@ -263,3 +263,38 @@ def test_worked_example_shows_and_does_not_ask():
     asks = dict(_draft(steps), worked_example={"candidate_id": "G1:m23", "intro": "What would you play?"})
     bad = alb.validate_lesson(asks, cands, "S", ["G1"], alb.evidence_summary(games, cands))
     assert not bad["shown"] and any("asks a question" in " ".join(d["reasons"]) for d in bad["dropped"])
+
+
+def test_needs_are_closed_ids_with_checked_citations_and_rule_set_confidence():
+    """Direction 16 Dec: the AI names needs as canonical catalogue ids with
+    citations; the code checks every citation and sets the confidence."""
+    games, analyses = _data()
+    cands = alb.candidates_from_games(games, analyses)
+    assert len(alb.catalogue()) == 523
+    draft = [
+        {"need_id": "CG-16-18", "evidence": ["G1:m23", "G1:m24", "G1:m25", "G2:m17", "nope"],
+         "confidence": "observed"},                       # the AI may not set this
+        {"need_id": "CG-99-99", "evidence": ["G1:m23", "G1:m24"]},   # not canonical
+        {"need_id": "CG-01-01", "evidence": ["G1:m23", "G1:m24"]},   # canonical, no evidence rule here
+        {"need_id": "CG-17-09", "evidence": ["G2:m17"]},             # one position is not enough
+    ]
+    out = alb.validate_needs(draft, cands, "S", ["G1", "G2"])
+    assert [n["need_id"] for n in out["needs"]] == ["CG-16-18"]
+    need = out["needs"][0]
+    assert need["name"] == "Winning-position judgment"
+    assert need["confidence"] == "tentative"   # one game only, whatever the draft said
+    assert [e["candidate_id"] for e in need["evidence"]] == ["G1:m23", "G1:m24", "G1:m25"]
+    assert {r["candidate_id"] for r in need["rejected_citations"]} == {"G2:m17", "nope"}
+    why = {d["need_id"]: " ".join(d["reasons"]) for d in out["dropped"]}
+    assert "canonical" in why["CG-99-99"] and "closed map" in why["CG-01-01"] and "fewer" in why["CG-17-09"]
+    with_refs = alb.validate_needs([{"need_id": "CG-16-18", "evidence": ["G1:m23", "G1:m24"],
+                                     "profile_refs": ["1b-real", "made-up"]}], cands, "S", ["G1"],
+                                   profile_text='<a id="1b-real"></a>[observed] text')
+    assert with_refs["needs"][0]["profile_refs"] == ["1b-real"]
+    other = alb.validate_needs([{"need_id": "CG-16-18", "evidence": ["G1:m23", "G1:m24"]}], cands, "S", ["G2"])
+    assert other["needs"] == []   # another student's game never counts
+
+
+def test_every_need_rule_points_at_a_canonical_id():
+    cat = alb.catalogue()
+    assert set(alb.NEED_EVIDENCE) <= set(cat)

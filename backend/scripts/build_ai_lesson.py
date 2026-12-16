@@ -44,6 +44,8 @@ def main() -> int:
     ap.add_argument("--profile", help="text file of profile lines for the writer")
     ap.add_argument("--dump-candidates")
     ap.add_argument("--draft")
+    ap.add_argument("--needs-draft", help="JSON list of {need_id, evidence:[candidate ids], profile_refs} to check")
+    ap.add_argument("--profile-md", help="the student's Step 1 profile (.md), to check profile_refs anchors")
     ap.add_argument("--llm", action="store_true")
     ap.add_argument("--out")
     ap.add_argument("--save-db", help="also keep the shown lesson on its coach-memory topic in this db "
@@ -61,6 +63,17 @@ def main() -> int:
         Path(a.dump_candidates).write_text(json.dumps({
             "summary": alb.evidence_summary(games, cands), "candidates": cands}, indent=1), encoding="utf-8")
         print(json.dumps(alb.evidence_summary(games, cands)["by_tag"]))
+        return 0
+    if a.needs_draft:
+        cands = alb.candidates_from_games(games, analyses)
+        out = alb.validate_needs(json.loads(Path(a.needs_draft).read_text(encoding="utf-8")), cands, a.user,
+                                 [g["game_id"] for g in games],
+                                 Path(a.profile_md).read_text(encoding="utf-8") if a.profile_md else "")
+        text = json.dumps(out, indent=1, default=str)
+        if a.out:
+            Path(a.out).write_text(text, encoding="utf-8")
+        print(a.user, [(n["need_id"], n["confidence"], len(n["evidence"])) for n in out["needs"]],
+              "dropped", [(d["need_id"], d["reasons"]) for d in out["dropped"]])
         return 0
     if a.draft:
         draft_text = Path(a.draft).read_text(encoding="utf-8")

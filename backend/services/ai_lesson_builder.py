@@ -1115,3 +1115,115 @@ async def build_lesson(student_id: str, games: Sequence[Mapping[str, Any]],
     lesson = validate_lesson(draft, cands, student_id, [g.get("game_id") for g in games], summary)
     lesson["evidence"] = summary
     return lesson
+
+
+# ------------------------------------------------------------------ needs
+# Direction change (Mohit via coordinator, 16 Dec): the AI's part is student
+# intelligence. It names learning NEEDS as ids from the closed canonical list
+# (data/detector_catalogue_v1.csv, 523 rows) and cites the student's own
+# verified positions. The code checks every citation and sets the confidence
+# by a fixed rule; lesson content comes from the deterministic mapping.
+
+CATALOGUE_PATH = Path(__file__).resolve().parent.parent / "data" / "detector_catalogue_v1.csv"
+
+
+def catalogue() -> Dict[str, Dict[str, str]]:
+    import csv
+    with CATALOGUE_PATH.open(encoding="utf-8-sig", newline="") as fh:
+        return {r["detector_id"]: r for r in csv.DictReader(fh)}
+
+
+# Which catalogue ids this builder's evidence can stand behind, and the test
+# a cited position must pass. comparison=True: the catalogue row asks for a
+# comparison (e.g. with adequate-clock decisions) this builder does not
+# compute, so the need never rises above tentative.
+NEED_EVIDENCE: Dict[str, Dict[str, Any]] = {
+    "CG-16-18": {"test": lambda c: "convert_won_games" in c["tags"], "comparison": False,
+                 "shows": "a winning score (+3 or more) in a game not won, and a costly move"},
+    "CG-14-40": {"test": lambda c: {"convert_won_games", "endgame_technique"} <= set(c["tags"]),
+                 "comparison": False, "shows": "a winning endgame not converted, and a costly move"},
+    "CG-12-06": {"test": lambda c: "endgame_technique" in c["tags"] and bool(c["facts"].get("best_is_pawn_move"))
+                 and bool(c["facts"].get("best_pawn_is_passed")), "comparison": False,
+                 "shows": "in an endgame, the best move pushed a passed pawn and another move was played"},
+    "CG-17-09": {"test": lambda c: "quiet_plan" in c["tags"], "comparison": False,
+                 "shows": "a balanced middlegame, the best move quiet, a costly other move played"},
+    "CG-12-11": {"test": lambda c: "quiet_plan" in c["tags"] and bool(c["facts"].get("best_is_pawn_break")),
+                 "comparison": False, "shows": "a quiet position where the best move was a pawn break"},
+    "CG-03-01": {"test": lambda c: "clock_pressure" in c["tags"], "comparison": True,
+                 "shows": "a costly move with under a minute left (no adequate-clock comparison computed)"},
+}
+OBSERVED_MIN_POSITIONS = 3
+OBSERVED_MIN_GAMES = 3
+MIN_NEED_POSITIONS = 2
+
+
+def _citation(c: Mapping[str, Any]) -> Dict[str, Any]:
+    f = c["facts"]
+    return {"candidate_id": c["id"], "game_id": c.get("game_id"), "move_number": c.get("move_number"),
+            "color": c.get("color"), "played_san": c.get("played_san"),
+            "best_san": c["expected"]["move_san"], "student_score_cp": f.get("student_score_cp"),
+            "cp_loss": f.get("cp_loss"), "one_search_gap_cp": f.get("one_search_gap_cp"),
+            "clock_seconds_left": f.get("clock_seconds_left")}
+
+
+def validate_needs(draft_needs: Sequence[Mapping[str, Any]], cands: Sequence[Mapping[str, Any]],
+                   student_id: str, own_game_ids: Iterable[str],
+                   profile_text: str = "") -> Dict[str, Any]:
+    """Check the AI's needs. Each draft need: {"need_id", "evidence": [candidate ids]}.
+    Kept only if the id is canonical, has an evidence rule here, and at least
+    MIN_NEED_POSITIONS cited positions are the student's own, show the need,
+    and pass the board checks (incl. the R129 one-search gap). Confidence:
+    observed = OBSERVED_MIN_POSITIONS+ positions in OBSERVED_MIN_GAMES+ games
+    and no comparison needed; else tentative. The AI never sets it."""
+    cat = catalogue()
+    own = set(own_game_ids)
+    by_id = {c["id"]: c for c in cands}
+    kept, dropped = [], []
+    for n in draft_needs or []:
+        nid = str(n.get("need_id") or "")
+        reasons, bad, cited = [], [], []
+        rule = NEED_EVIDENCE.get(nid)
+        if nid not in cat:
+            reasons.append("not an id in the canonical catalogue")
+        elif rule is None:
+            reasons.append("no evidence rule for this id in the builder (closed map)")
+        else:
+            for cid in n.get("evidence") or []:
+                c = by_id.get(cid)
+                if c is None or c["source"] != "own_game" or c.get("game_id") not in own:
+                    bad.append({"candidate_id": cid, "reason": "not one of the student's verified positions"})
+                elif not rule["test"](c):
+                    bad.append({"candidate_id": cid, "reason": "does not show this need"})
+                elif check_step(c):
+                    bad.append({"candidate_id": cid, "reason": "; ".join(check_step(c))})
+                elif all(x["id"] != cid for x in cited):
+                    cited.append(c)
+            if len(cited) < MIN_NEED_POSITIONS:
+                reasons.append(f"fewer than {MIN_NEED_POSITIONS} verified positions cited")
+        if reasons:
+            dropped.append({"need_id": nid, "reasons": reasons, "rejected_citations": bad})
+            continue
+        refs = [r for r in n.get("profile_refs") or [] if f'id="{r}"' in (profile_text or "")]
+        games = {c["game_id"] for c in cited}
+        pool = [c for c in cands if c["source"] == "own_game" and c.get("game_id") in own
+                and rule["test"](c) and not check_step(c)]
+        observed = (len(cited) >= OBSERVED_MIN_POSITIONS and len(games) >= OBSERVED_MIN_GAMES
+                    and not rule["comparison"])
+        kept.append({
+            "need_id": nid,
+            "name": cat[nid]["detector"],
+            "category": cat[nid]["category"],
+            "confidence": "observed" if observed else "tentative",
+            "confidence_rule": (f"observed = {OBSERVED_MIN_POSITIONS}+ verified positions in "
+                                f"{OBSERVED_MIN_GAMES}+ games, and no comparison the catalogue asks for"
+                                + ("; this row asks for a comparison not computed" if rule["comparison"] else "")),
+            "a_position_shows": rule["shows"],
+            "evidence": [_citation(c) for c in cited],
+            "evidence_available": {"positions": len(pool), "games": len({c["game_id"] for c in pool})},
+            "rejected_citations": bad,
+            # Step 1 profile lines the AI read for this need; kept only if the
+            # anchor exists in that profile. Support only: never sets confidence.
+            "profile_refs": refs,
+        })
+    return {"version": AI_LESSON_BUILDER_VERSION, "student": student_id,
+            "catalogue": "backend/data/detector_catalogue_v1.csv", "needs": kept, "dropped": dropped}
