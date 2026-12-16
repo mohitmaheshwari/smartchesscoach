@@ -52,7 +52,14 @@ ANSWER_CODES = (RIGHT_ALONE, RIGHT_WITH_HELP, RIGHT_UNMEASURED, WRONG, COMPLETED
 HELP_NONE = "none"
 # "coach_game": Play with Coach is assisted practice by rule (Milestone 1
 # Step 3): the coach is there, so a right move in it never proves "alone".
-HELP_GIVEN = ("hint", "answer", "idea_named", "coach_game")
+# "stop_cued": a Watch with Coach stop. The board stops there, which tells the
+# student something is about to happen, so a right move at a stop is prompted:
+# with help, never alone (Mohit, Step 6: prompted answers are not independent
+# evidence; coordinator approved, 16 Dec).
+HELP_STOP_CUED = "stop_cued"
+HELP_GIVEN = ("hint", "answer", "idea_named", "coach_game", HELP_STOP_CUED)
+# Every help code an event may carry (coaching_relationship.make_event `help`).
+HELP_CODES = (HELP_NONE,) + HELP_GIVEN
 
 FIND_SURFACE = "game_review_find"
 
@@ -101,7 +108,8 @@ def earlier_answers(doc: Optional[Mapping[str, Any]], surface: str) -> List[Dict
 async def record_answer(db, user_id: str, topic_key: str, *, item_id: str, correct: Optional[bool],
                         help_state: Any, surface: str, ref_kind: str,
                         now: Optional[datetime] = None,
-                        concepts: Optional[Sequence[str]] = None) -> List[str]:
+                        concepts: Optional[Sequence[str]] = None,
+                        keep_retry_with_more_help: bool = False) -> List[str]:
     """Write what one answer proves to the topic. Returns the event types written.
 
     `item_id` names the position or step answered (it is the event's ref id),
@@ -131,7 +139,9 @@ async def record_answer(db, user_id: str, topic_key: str, *, item_id: str, corre
         written: List[str] = []
         for step in steps:
             ev = await cr.record_once(db, user_id, topic_key, step, surface, ref=ref, now=now,
-                                      answer=code, assisted=helped, concepts=list(concepts or []) or None)
+                                      answer=code, assisted=helped, concepts=list(concepts or []) or None,
+                                      help=help_state if help_state in HELP_CODES else None,
+                                      help_is_new=keep_retry_with_more_help)
             if ev is not None:
                 written.append(step)
         return written
@@ -294,6 +304,162 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
     except Exception:                                          # noqa: BLE001
         logger.exception("find answer not kept for %s", user_id)
         return {}
+
+
+# --------------------------------------------------------------------------
+# Watch with Coach: the student's own move at a stop of their own game
+# --------------------------------------------------------------------------
+
+WATCH_SURFACE = "watch_stop"
+# A /try verdict that counts as finding the move (try_move.judge_try tiers).
+WATCH_RIGHT_TIERS = ("best", "good")
+# The help a Watch stop can give before the move, least first (Step 6b):
+#   stop_cued   the board stopped and asked, naming no idea ("What would you play here?");
+#   idea_named  the stop named the idea: its "A known trap" label;
+#   hint        the stop named a move to think about: "Why not take?" / "Why didn't you play Qxb2?";
+#   answer      a second try at a stop already answered, after its lines were shown.
+WATCH_HELP_ORDER = (HELP_STOP_CUED, "idea_named", "hint", "answer")
+
+
+def watch_stop_help(kinds: Any) -> str:
+    """The least help this stop gave, from what the page shows for its kinds
+    (WatchWithCoach.jsx STOP_KIND labels; the first beat is only a question)."""
+    kinds = set(kinds or ())
+    if "looks_free" in kinds:
+        return "hint"
+    if "known_trap" in kinds:
+        return "idea_named"
+    return HELP_STOP_CUED
+
+
+def watch_help(kinds: Any, shown: Any = None, retry: bool = False) -> str:
+    """The help kept for a Watch try: the more of what the page says it showed
+    and what the stop itself shows (an older page sends nothing), and "answer"
+    for a retry."""
+    if retry:
+        return "answer"
+    floor = watch_stop_help(kinds)
+    if shown in WATCH_HELP_ORDER and WATCH_HELP_ORDER.index(shown) > WATCH_HELP_ORDER.index(floor):
+        return str(shown)
+    return floor
+
+
+def _same_position(a: Any, b: Any) -> bool:
+    """Same pieces, side to move, castling and en passant; move counters ignored,
+    since a stop's FEN and the stored analysis's need not agree on them."""
+    return str(a or "").split()[:4] == str(b or "").split()[:4] and bool(str(a or "").strip())
+
+
+async def watch_stop_ideas(db, user_id: str, game_id: str, fen: Any) -> List[str]:
+    """The curriculum ideas the student's stored move at this position missed.
+
+    Found by position in the game's own move_observations, never by ply (the
+    stored ply is swapped). Only ideas the curriculum teaches as a theme, so
+    the topic is the one the theme drill writes to ("lesson:theme:<idea>").
+    A stop whose move missed no proved idea gives nothing: never a guess, and
+    never the unverified calculation_depth default."""
+    from services.curriculum_map import curriculum_map
+
+    if not user_id or not game_id or not fen:
+        return []
+    rows = await db.move_observations.find(
+        {"user_id": user_id, "game_id": game_id},
+        {"_id": 0, "fen_before": 1, "tactic_tags": 1},
+    ).to_list(length=400)
+    row = next((r for r in rows if _same_position(r.get("fen_before"), fen)), None)
+    if row is None:
+        return []
+    ideas = curriculum_map()
+    return [k for k in missed_ideas(row.get("tactic_tags") or []) if f"theme:{k}" in ideas]
+
+
+def _line_was_shown(doc: Optional[Mapping[str, Any]], item_id: str) -> bool:
+    return any(ev.get("type") == "line_shown" and ev.get("surface") == WATCH_SURFACE
+               and (ev.get("ref") or {}).get("id") == item_id
+               for ev in (doc or {}).get("events") or [])
+
+
+async def watch_line_shown(db, user_id: str, game_id: str, ply: Any, fen: Any,
+                           now: Optional[datetime] = None) -> Dict[str, bool]:
+    """"Show me" at a stop of the student's own game, before any try: keep that
+    the lines were shown, under each idea the stop proved, so a later first try
+    there is kept as help "answer". No answer code and no lifecycle state.
+    Returns {topic: written}. Never raises."""
+    try:
+        from services import coaching_relationship as cr
+
+        if not game_id or str(game_id).startswith("model:"):
+            return {}
+        now = _aware(now) or datetime.now(timezone.utc)
+        ref = {"kind": "game_move", "id": f"{game_id}:{ply}"}
+        out: Dict[str, bool] = {}
+        for idea in await watch_stop_ideas(db, user_id, game_id, fen):
+            topic = f"lesson:theme:{idea}"
+            out[topic] = await cr.record_once(db, user_id, topic, "line_shown", WATCH_SURFACE,
+                                              ref=ref, now=now) is not None
+        return out
+    except Exception:                                          # noqa: BLE001
+        logger.exception("watch line shown not kept for %s", user_id)
+        return {}
+
+
+async def watch_answered(db, user_id: str, game_id: str, ply: Any, fen: Any, tier: Any,
+                         kinds: Any = (), shown: Any = None,
+                         now: Optional[datetime] = None) -> Dict[str, List[str]]:
+    """Keep one move a student tried at a Watch stop of their own game, with the
+    help he had before it (watch_help). Returns {topic: event types written}.
+    Never raises.
+
+    Always helped: a stop is a cue at the least. So a Watch answer is
+    right_with_help or wrong, never right_alone, and can never prove the idea
+    is known. A try at a stop he answered before (a later visit; the page takes
+    one move per stop and then shows the lines) is a retry, and so is a try after "Show me" showed the lines (watch_line_shown): help "answer"."""
+    try:
+        from services import coaching_relationship as cr
+
+        if not game_id or str(game_id).startswith("model:"):
+            return {}
+        correct = str(tier or "") in WATCH_RIGHT_TIERS
+        item_id = f"{game_id}:{ply}"
+        out: Dict[str, List[str]] = {}
+        for idea in await watch_stop_ideas(db, user_id, game_id, fen):
+            topic = f"lesson:theme:{idea}"
+            doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic},
+                                                   {"_id": 0, "events": 1})
+            retry = (any(a["puzzle_id"] == item_id for a in earlier_answers(doc, WATCH_SURFACE))
+                     or _line_was_shown(doc, item_id))
+            help_state = watch_help(kinds, shown, retry)
+            out[topic] = await record_answer(db, user_id, topic, item_id=item_id, correct=correct,
+                                             help_state=help_state, surface=WATCH_SURFACE,
+                                             ref_kind="game_move", now=now,
+                                             keep_retry_with_more_help=True)
+        return out
+    except Exception:                                          # noqa: BLE001
+        logger.exception("watch answer not kept for %s", user_id)
+        return {}
+
+
+async def watch_follow_ups(db, user_id: str, game_id: str,
+                           stops: Sequence[Mapping[str, Any]]) -> List[Dict[str, str]]:
+    """"Try one like it" at the end of a Watch session: one theme drill link per
+    idea the student's own stops proved, the same ideas watch_answered files
+    answers under. A session that proved none gets none. Never raises."""
+    try:
+        from services.curriculum_map import curriculum_map
+
+        ideas = curriculum_map()
+        seen: List[str] = []
+        for stop in stops or ():
+            if not stop.get("is_user"):
+                continue
+            for idea in await watch_stop_ideas(db, user_id, game_id, stop.get("fen")):
+                if idea not in seen:
+                    seen.append(idea)
+        return [{"idea": k, "title": ideas[f"theme:{k}"].title,
+                 "url": f"/training/theme/theme-{k}?count=1"} for k in seen]
+    except Exception:                                          # noqa: BLE001
+        logger.exception("watch follow-ups not built for %s", user_id)
+        return []
 
 
 # --------------------------------------------------------------------------

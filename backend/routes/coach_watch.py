@@ -15,7 +15,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import asyncio
 
@@ -370,12 +370,23 @@ async def get_model(fen: str, color: str, move: str | None = None, user: User = 
     return {"state": "ready", "session": session}
 
 
+async def _with_follow_up(state: Dict[str, Any], game: Dict[str, Any], game_id: str) -> Dict[str, Any]:
+    """"Try one like it" on the closing card: only ideas the student's own stops
+    proved (answer_memory.watch_follow_ups). Step 6, F2. On GET and POST alike:
+    the page opens a session with the POST (WatchWithCoach.jsx WatchOverlay)."""
+    if state.get("state") == "ready":
+        from services.answer_memory import watch_follow_ups
+        state["follow_up"] = await watch_follow_ups(
+            db, game.get("user_id"), game_id, state["session"].get("stops") or [])
+    return state
+
+
 @router.get("/{game_id}")
 async def get_watch(game_id: str, user: User = Depends(get_current_user)):
     if not await _enabled(user):
         raise HTTPException(status_code=404, detail="Not available")
-    await _owned_game(game_id, user)
-    return await _state(game_id)
+    game = await _owned_game(game_id, user)
+    return await _with_follow_up(await _state(game_id), game, game_id)
 
 
 @router.post("/{game_id}")
@@ -383,6 +394,11 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
     if not await _enabled(user):
         raise HTTPException(status_code=404, detail="Not available")
     game = await _owned_game(game_id, user)
+    return await _with_follow_up(await _request(game_id, game), game, game_id)
+
+
+async def _request(game_id: str, game: Dict[str, Any]) -> Dict[str, Any]:
+    """The press: queue the game unless its session is ready or on its way."""
     now = datetime.now(timezone.utc).isoformat()
     current = await _state(game_id)
     if current["state"] in ("ready", "no_moment", "no_lesson", "unsupported") and not current.get("old_rules"):
@@ -416,6 +432,8 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
 class TryMove(BaseModel):
     ply: int
     san: str
+    # The help the page showed before the move (answer_memory.WATCH_HELP_ORDER).
+    help: Optional[str] = None
 
 
 TRY_TIMEOUT_S = 25
@@ -431,9 +449,33 @@ def _judge_try_sync(fen: str, san: str, mover_is_user: bool, lines: Dict[str, An
         return judge_try(eng, fen, san, mover_is_user, lines)
 
 
+class LineShown(BaseModel):
+    ply: int
+
+
+@router.post("/{game_id}/line-shown")
+async def line_shown(game_id: str, body: LineShown, user: User = Depends(get_current_user)):
+    """The student pressed "Show me" at a stop of his own game before trying a move.
+    Kept so a later try there is recorded as having seen the answer (Step 6b)."""
+    if game_id.startswith("model:") or not await _enabled(user):
+        return {"kept": False}
+    owner = (await _owned_game(game_id, user)).get("user_id")
+    doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
+    stop = next((s for s in (doc or {}).get("stops") or []
+                 if s.get("ply") == body.ply and s.get("status") == "passed"), None)
+    if not stop:
+        raise HTTPException(status_code=404, detail="No stop at this move")
+    if not (stop.get("is_user") and owner and owner == user.user_id):
+        return {"kept": False}
+    from services.answer_memory import watch_line_shown
+    kept = await watch_line_shown(db, user.user_id, game_id, body.ply, stop["fen"])
+    return {"kept": any(kept.values())}
+
+
 @router.post("/{game_id}/try")
 async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current_user)):
     """The viewer moved a piece at a stop: how good the move is, and the line after it."""
+    owner = None
     if game_id.startswith("model:"):
         # A model game's stops are already public-shaped, and open to every student (section 16).
         doc = await db.watch_model_sessions.find_one({"game_id": game_id, "status": "ready"}, {"_id": 0, "session": 1})
@@ -444,7 +486,7 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
     else:
         if not await _enabled(user):
             raise HTTPException(status_code=404, detail="Not available")
-        await _owned_game(game_id, user)
+        owner = (await _owned_game(game_id, user)).get("user_id")
         doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
         stop = next((s for s in (doc or {}).get("stops") or []
                      if s.get("ply") == body.ply and s.get("status") == "passed"), None)
@@ -453,7 +495,7 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
         from services.watch_session.view import public_stop
         lines = public_stop(stop)["lines"]
     try:
-        return await asyncio.wait_for(
+        judged = await asyncio.wait_for(
             asyncio.to_thread(_judge_try_sync, stop["fen"], body.san[:12], bool(stop.get("is_user")), lines),
             timeout=TRY_TIMEOUT_S)
     except ValueError as exc:
@@ -461,3 +503,11 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
     except asyncio.TimeoutError as exc:
         logger.warning("watch try timed out for %s ply %s", game_id, body.ply)
         raise HTTPException(status_code=504, detail="The coach took too long to read this move") from exc
+    if stop.get("is_user") and owner and owner == user.user_id:
+        # Step 6 F1, 6b: the move is kept in coach memory with the help the stop gave
+        # (answer_memory.watch_help). Only the student's own try: an admin viewing as him is not
+        # his answer. Never raises, and the page's answer is unchanged.
+        from services.answer_memory import watch_answered
+        await watch_answered(db, user.user_id, game_id, body.ply, stop["fen"], judged.get("tier"),
+                             kinds=stop.get("kinds") or (), shown=body.help)
+    return judged

@@ -28,6 +28,7 @@ CURRICULUM_SURFACE_SCHEMA_VERSION = "personal_curriculum.surface.v1"
 HOME_DIAGNOSTIC_SCHEMA_VERSION = "home_replay_diagnostic.result.v1"
 HOME_DIAGNOSTIC_FEATURE_FLAG = "HOME_REPLAY_DIAGNOSTIC_ENABLED"
 ROLLOUT_ROLES_ENV = "PERSONAL_CURRICULUM_ROLES"
+DEFAULT_ROLE = "user"   # routes/auth.py User.role default
 PIC_SKILL_ID = "piece_safety_simple_hang"
 
 PIC_CONTENT_KIND = "concept"
@@ -1442,7 +1443,10 @@ async def build_player_curriculum(
         {"user_id": user_id},
         {"_id": 0, "role": 1, "feature_flags": 1},
     )
-    role = (user_doc or {}).get("role")
+    # A plain student's row has no role; the auth model reads that as "user"
+    # (routes/auth.py User.role), and so must this gate, or one student passes
+    # the lesson gate (routes/training.py) and fails this one.
+    role = (user_doc or {}).get("role") or DEFAULT_ROLE
     from services.complete_coaching_access import get_complete_coaching_access
 
     complete_access = await get_complete_coaching_access(

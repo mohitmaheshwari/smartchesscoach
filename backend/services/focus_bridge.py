@@ -1447,15 +1447,18 @@ def _days_between(a, b) -> Optional[int]:
 
 
 def _to_dt(x):
+    """An aware datetime. A stored time with no zone is UTC, whether it is a
+    datetime or ISO text: a naive one, subtracted from an aware time, threw
+    and took down Home's coach conversation (gated-pages test, 16 Dec)."""
     if x is None:
         return None
-    if isinstance(x, datetime):
-        return x if x.tzinfo else x.replace(tzinfo=timezone.utc)
     if isinstance(x, str):
         try:
-            return datetime.fromisoformat(x.replace("Z", "+00:00"))
+            x = datetime.fromisoformat(x.replace("Z", "+00:00"))
         except Exception:
             return None
+    if isinstance(x, datetime):
+        return x if x.tzinfo else x.replace(tzinfo=timezone.utc)
     return None
 
 

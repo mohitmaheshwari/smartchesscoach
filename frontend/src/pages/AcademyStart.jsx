@@ -296,7 +296,7 @@ export default function AcademyStart() {
   // rather than making them type it. Best-effort: a failure costs a prefill.
   useEffect(() => {
     let alive = true;
-    fetch(`${API}/api/auth/me`, { credentials: "include" })
+    fetch(`${API}/auth/me`, { credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((u) => {
         if (alive && u && u.name) setBatch((b) => (b.coach_name ? b : { ...b, coach_name: u.name }));
@@ -315,7 +315,7 @@ export default function AcademyStart() {
   // called?" at somebody who already has one is its own small lie.
   useEffect(() => {
     let alive = true;
-    fetch(`${API}/api/academy/me`, { credentials: "include" })
+    fetch(`${API}/academy/me`, { credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!alive) return;
