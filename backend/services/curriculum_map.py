@@ -824,7 +824,12 @@ def look_back_due_date(standing: IdeaStanding, done: Sequence[date]) -> Optional
                    and never sooner than the planned gap after the last one done
       A missed date stays owed: it is counted in look backs done, not days.
     Ideas he has not practised, or knows only from his games, are not owed one."""
-    if standing.state not in LOOKABLE or standing.from_games:
+    taught_then_used = (standing.state == StudentState.USED_IN_GAMES
+                        and standing.first_practised is not None)
+    if not taught_then_used and (standing.state not in LOOKABLE or standing.from_games):
+        # An idea known only from his games was never taught here: no look
+        # back. One he practised here and then used in games keeps its
+        # retention checks (coordinator, 16 Dec).
         return None
     done = sorted(done or ())
     if standing.needs_reinforcement:
@@ -996,11 +1001,57 @@ def skill_learned(learning: Mapping[str, Any], skill_id: str) -> Tuple[bool, int
     return False, 0
 
 
+# The answers services/answer_memory.py keeps in coach memory (coaching_topics):
+# each event carries its evidence level as `answer`. A "completed" walk-through
+# grades nothing and is not an answer here.
+MEMORY_ANSWERS = ("right_alone", "right_with_help", "right_unmeasured", "wrong")
+MEMORY_HELPED = ("right_with_help", "right_unmeasured")
+
+
+def memory_answer_rows(topics: Iterable[Mapping[str, Any]],
+                       keys: Optional[Iterable[str]] = None) -> Dict[str, List[Dict[str, Any]]]:
+    """Coach-memory answers as attempt rows ({puzzle_id, correct, at, assisted,
+    surface}), by topic key: the same shape standing_from_attempts reads, so
+    the day card (load_standings) and the coach's state (answer_memory.
+    learning_state) judge one idea by one rule. One row per item and surface:
+    one answer writes one or two events (introduced + what it proved), and a
+    later answer to the same item is a retry. `keys`: only these topics."""
+    wanted = set(keys) if keys is not None else None
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for doc in topics or ():
+        key = str(doc.get("topic_key") or "")
+        if wanted is not None and key not in wanted:
+            continue
+        seen: set = set()
+        for ev in doc.get("events") or ():
+            code = ev.get("answer")
+            item = str((ev.get("ref") or {}).get("id") or "")
+            at = _aware(ev.get("at"))
+            if code not in MEMORY_ANSWERS or not item or at is None:
+                continue
+            pid = f"{ev.get('surface') or ''}:{item}"
+            if pid in seen:
+                continue
+            seen.add(pid)
+            out.setdefault(key, []).append({"puzzle_id": pid, "correct": code.startswith("right"),
+                                            "at": at, "assisted": code in MEMORY_HELPED,
+                                            "surface": ev.get("surface"), "item": item})
+    return out
+
+
 def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, Any]],
                     study_ideas: Mapping[str, str], games_rec: Mapping[str, Mapping[str, Any]],
                     learning: Mapping[str, Any],
-                    class_sessions: Iterable[Mapping[str, Any]] = ()) -> Dict[str, IdeaStanding]:
+                    class_sessions: Iterable[Mapping[str, Any]] = (),
+                    memory_topics: Iterable[Mapping[str, Any]] = ()) -> Dict[str, IdeaStanding]:
+    """`memory_topics`: his coach-memory "lesson:..." topics. Their answers
+    (find the better move, the endgame lesson, Play with Coach from his own
+    position...) count toward the idea's standing with the drill's answers."""
     by_idea: Dict[str, List[Mapping[str, Any]]] = {}
+    for key, rows in memory_answer_rows(memory_topics).items():
+        iid = key[len("lesson:"):] if key.startswith("lesson:") else ""
+        if iid in ideas and ideas[iid].family != "basics":
+            by_idea.setdefault(iid, []).extend(rows)
     for a in attempts:
         iid = idea_for_topic(a.get("topic"), study_ideas)
         if iid in ideas:
@@ -1021,7 +1072,13 @@ def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, A
                 out[iid] = standing_from_attempts(by_idea.get(iid, ()), games_rec.get(key))
         else:
             learned, seen = skill_learned(learning, iid.split(":", 1)[1])
-            if learned or seen:
+            if iid in by_idea:
+                # His answers decide; the tree's own "learned" still counts.
+                st = standing_from_attempts(by_idea[iid])
+                if learned and not st.established:
+                    st.state = StudentState.CAN_DO_ALONE
+                out[iid] = st
+            elif learned or seen:
                 out[iid] = standing_from_skill(learned, seen)
     return out
 
@@ -1045,7 +1102,24 @@ async def load_standings(db, user_id: str, games_rec: Mapping[str, Mapping[str, 
 
             a["at"] = a["at"].replace(tzinfo=timezone.utc)
     return build_standings(curriculum_map(), attempts, study_ideas, games_rec, mem.get("learning") or {},
-                           await class_sessions(db, user_id))
+                           await class_sessions(db, user_id), await memory_topics(db, user_id))
+
+
+MEMORY_TOPICS_READ = 500
+
+
+async def memory_topics(db, user_id: str) -> List[Dict[str, Any]]:
+    """His coach-memory lesson topics (unique index user_id + topic_key).
+    Never fails the day card: no memory read means the old evidence alone."""
+    import logging
+
+    try:
+        return await db.coaching_topics.find(
+            {"user_id": user_id, "topic_key": {"$regex": "^lesson:"}},
+            {"_id": 0, "topic_key": 1, "events": 1}).limit(MEMORY_TOPICS_READ).to_list(None)
+    except Exception:                                          # noqa: BLE001
+        logging.getLogger(__name__).warning("coach memory not read for standings", exc_info=True)
+        return []
 
 
 CLASS_SESSIONS_READ = 500

@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -453,3 +453,144 @@ async def lesson_answered(db, user_id: str, session: Mapping[str, Any], item: Ma
     except Exception:                                          # noqa: BLE001
         logger.exception("lesson answer not kept for %s", user_id)
         return []
+
+
+# --------------------------------------------------------------------------
+# Where he stands on one idea: six states, six coaching decisions
+# --------------------------------------------------------------------------
+# Mohit, 16 Dec: the same student and objective with six different answer
+# histories must get six different decisions. This is the STATE only, from
+# evidence; which activity and which position is the AI step's choice
+# (services/ai_lessons, smartchesscoach-86).
+NO_EVIDENCE = "no_evidence"          # nothing, or too little to say
+SOLID_ALONE = "solid_alone"          # done alone (the curriculum's rule)
+WITH_HELP = "with_help"              # right only with help so far
+STRUGGLING = "struggling"            # wrong on STEP_BACK_AFTER_WRONG positions
+SLIPPED = "slipped"                  # done alone, then the latest fresh answer wrong
+USED_IN_GAMES = "used_in_games"      # found in his own rated games after learning it
+STATES = (NO_EVIDENCE, SOLID_ALONE, WITH_HELP, STRUGGLING, SLIPPED, USED_IN_GAMES)
+DECISIONS = {
+    NO_EVIDENCE: "establish_understanding",
+    SOLID_ALONE: "harder_unseen_position",
+    WITH_HELP: "same_idea_less_help",
+    STRUGGLING: "worked_example",
+    SLIPPED: "revisit_idea",
+    USED_IN_GAMES: "move_on_check_later",
+}
+# Found at least this often in his rated games after learning it, and at least
+# as often as missed (idea_knowledge's own bar for "he uses it").
+USED_IN_GAMES_MIN = 2
+
+
+def learning_state(standing: Any, rows: Sequence[Mapping[str, Any]], *,
+                   games_found: int = 0, games_missed: int = 0,
+                   looks_done: Sequence[Any] = ()) -> Dict[str, Any]:
+    """Pure: which of the six states, from evidence.
+
+    `standing`: curriculum_map.standing_from_attempts over the same answers,
+    so the coach and the day card (load_standings) never tell two stories.
+    `rows`: the answers (curriculum_map.memory_answer_rows shape), for the
+    evidence. `games_found` / `games_missed`: found_in_games.
+
+    Order: slipped first (recency beats the rest, even after he used it in
+    games); then used in games; then struggling; then done alone; then with
+    help; else no evidence. "Done alone" is the curriculum's rule
+    (ALONE_MIN_CORRECT fresh unaided right answers), and "slipped" its
+    needs_reinforcement (the latest fresh unaided answer, wrong, after that)."""
+    from services.coaching_relationship import STEP_BACK_AFTER_WRONG
+    from services.curriculum_map import RECALL_AFTER, look_back_due_date
+
+    rows = sorted((r for r in rows if r.get("at") is not None), key=lambda r: r["at"])
+    first: Dict[str, Mapping[str, Any]] = {}
+    for r in rows:
+        first.setdefault(str(r.get("puzzle_id")), r)
+    firsts = list(first.values())
+    wrong = [r for r in firsts if not r.get("correct")]
+    alone = [r for r in firsts if r.get("correct") and not r.get("assisted")]
+    helped = [r for r in firsts if r.get("correct") and r.get("assisted")]
+    established = getattr(standing, "established_at", None)
+    used = games_found >= USED_IN_GAMES_MIN and games_found >= games_missed
+    if established is not None and getattr(standing, "needs_reinforcement", False):
+        state = SLIPPED
+    elif used:
+        state = USED_IN_GAMES
+    elif established is None and len(wrong) >= STEP_BACK_AFTER_WRONG:
+        state = STRUGGLING
+    elif established is not None:
+        state = SOLID_ALONE
+    elif helped:
+        state = WITH_HELP
+    else:
+        state = NO_EVIDENCE
+    due = None
+    if state in (USED_IN_GAMES, SOLID_ALONE, SLIPPED) and standing is not None:
+        when = look_back_due_date(standing, list(looks_done))
+        due = when.isoformat() if when else None
+        if due is None and state == USED_IN_GAMES:
+            # Used in games and no planned look back left (or none planned):
+            # check again RECALL_AFTER after the last answer.
+            due = (rows[-1]["at"] + RECALL_AFTER).date().isoformat() if rows else None
+    last_alone = alone[-1] if alone else None
+    last_helped = helped[-1] if helped else None
+    return {
+        "state": state,
+        "decision": DECISIONS[state],
+        "evidence": {
+            "seen_items": [str(r.get("item") or r.get("puzzle_id")) for r in firsts],
+            "right_alone": len(alone),
+            "right_with_help": len(helped),
+            "wrong_positions": len(wrong),
+            "last_answer_at": rows[-1]["at"].isoformat() if rows else None,
+            "last_right_alone_item": (str(last_alone.get("item") or last_alone.get("puzzle_id"))
+                                      if last_alone else None),
+            "last_help_surface": (last_helped.get("surface") if last_helped else None),
+            "established_at": established.isoformat() if established else None,
+            "games_found": int(games_found or 0),
+            "games_missed": int(games_missed or 0),
+            "look_back_due": due,
+        },
+    }
+
+
+def found_in_games(topic_key: str, games: Sequence[Mapping[str, Any]],
+                   obs_rows: Sequence[Mapping[str, Any]], since: Any) -> Tuple[int, int]:
+    """(found, missed) chances for the topic in his rated imported games
+    played after `since` (his first learning event). Coach games and games
+    the platform marks unrated never count (coaching_relationship.
+    independent_game); only the chance fields the coach already reads
+    (chance_outcome) decide."""
+    from services import coaching_relationship as cr
+
+    since = _aware(since)
+    if since is None:
+        return 0, 0
+    after = [g for g in games or () if cr.independent_game(g)
+             and (cr._when(g.get("played_at_utc") or g.get("played_at")) or since) > since]
+    found = missed = 0
+    for c in cr.chances(topic_key, after, obs_rows):
+        if not c.get("independent"):
+            continue
+        if c.get("outcome") == "handled":
+            found += 1
+        elif c.get("outcome") == "missed":
+            missed += 1
+    return found, missed
+
+
+def topic_learning_state(topic_key: str, topics: Sequence[Mapping[str, Any]], *,
+                         games: Sequence[Mapping[str, Any]] = (),
+                         obs_rows: Sequence[Mapping[str, Any]] = (),
+                         game_topic: Optional[str] = None,
+                         looks_done: Sequence[Any] = ()) -> Dict[str, Any]:
+    """learning_state for one coach-memory topic, from the topics alone (the
+    same rows load_standings reads for a curriculum idea). `game_topic`: the
+    game topic whose chances count as using it (e.g. missed_tactic for
+    lesson:theme:fork); none, no game evidence."""
+    from services.curriculum_map import memory_answer_rows, standing_from_attempts
+
+    rows = memory_answer_rows(topics, [topic_key]).get(topic_key, [])
+    standing = standing_from_attempts(rows)
+    found = missed = 0
+    if game_topic and rows:
+        found, missed = found_in_games(game_topic, games, obs_rows, standing.first_practised)
+    return learning_state(standing, rows, games_found=found, games_missed=missed, looks_done=looks_done)

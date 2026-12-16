@@ -731,3 +731,247 @@ def test_two_wrong_answers_are_not_yet_a_step_back():
         {"type": "practised_with_help", "answer": "wrong", "ref": {"kind": "solve_attempt", "id": "b_m2"}}]}]
     assert cr.wrong_answers("missed_tactic", topics) == 2
     assert cr._method_for("missed_tactic", topics, game_missed=2) == "explain_idea"
+
+
+# ---------------------------------------------------------------------------
+# Six answer histories, six states (Mohit, 16 Dec). Real answer events through
+# record_answer; a non-fork topic (the rule of the square) and one fork topic.
+# ---------------------------------------------------------------------------
+SQUARE = "lesson:skill:endgame_rule_of_square"
+
+
+async def _say(db, topic, n, correct, help_state="none", start=0, at=T0, surface=am.FIND_SURFACE):
+    for i in range(start, start + n):
+        await am.record_answer(db, UID, topic, item_id=f"pos{i}", correct=correct, help_state=help_state,
+                               surface=surface, ref_kind="solve_attempt", now=at + timedelta(hours=i))
+
+
+def _state(db, topic=SQUARE, **kw):
+    return am.topic_learning_state(topic, db.coaching_topics.docs, **kw)
+
+
+@pytest.mark.asyncio
+async def test_row1_no_answers_establish_understanding():
+    out = _state(_DB())
+    assert out["state"] == am.NO_EVIDENCE and out["decision"] == "establish_understanding"
+
+
+@pytest.mark.asyncio
+async def test_row2_right_alone_three_times_a_harder_unseen_position():
+    db = _DB()
+    await _say(db, SQUARE, 3, True)
+    out = _state(db)
+    assert out["state"] == am.SOLID_ALONE and out["decision"] == "harder_unseen_position"
+    ev = out["evidence"]
+    assert ev["seen_items"] == ["pos0", "pos1", "pos2"]       # the AI step never serves these
+    assert ev["last_right_alone_item"] == "pos2" and ev["look_back_due"]
+
+
+@pytest.mark.asyncio
+async def test_row3_right_with_help_the_same_idea_with_less_help():
+    db = _DB()
+    await _say(db, SQUARE, 2, True, help_state="idea_named", surface=am.LESSON_SURFACE)
+    out = _state(db)
+    assert out["state"] == am.WITH_HELP and out["decision"] == "same_idea_less_help"
+    assert out["evidence"]["last_help_surface"] == am.LESSON_SURFACE
+
+
+@pytest.mark.asyncio
+async def test_row4_wrong_repeatedly_a_worked_example():
+    db = _DB()
+    await _say(db, SQUARE, 3, False)
+    out = _state(db)
+    assert out["state"] == am.STRUGGLING and out["decision"] == "worked_example"
+    assert out["evidence"]["wrong_positions"] == 3
+
+
+@pytest.mark.asyncio
+async def test_row5_right_alone_then_wrong_revisit_the_idea():
+    db = _DB()
+    await _say(db, SQUARE, 3, True)
+    await _say(db, SQUARE, 1, False, start=3, at=T0 + timedelta(days=2))
+    out = _state(db)
+    assert out["state"] == am.SLIPPED and out["decision"] == "revisit_idea"
+    assert out["evidence"]["look_back_due"]                    # the curriculum's slip look back
+
+
+def _fork_games(found, after=T0 + timedelta(days=1), rated=True, platform="lichess"):
+    games, rows = [], []
+    for i in range(found):
+        gid = f"rg{i}"
+        games.append({"user_id": UID, "game_id": gid, "platform": platform, "rated": rated,
+                      "user_color": "white", "played_at_utc": after + timedelta(hours=i)})
+        rows.append({"user_id": UID, "game_id": gid, "ply": 21, "color": "white",
+                     "tactic_opportunity": {"fork": {"eligible": True, "fires": False}}})
+    return games, rows
+
+
+@pytest.mark.asyncio
+async def test_row6_found_in_rated_games_move_on_and_check_later():
+    db = _DB()
+    await _say(db, "lesson:theme:fork", 3, True)
+    games, rows = _fork_games(2)
+    out = _state(db, "lesson:theme:fork", games=games, obs_rows=rows, game_topic="fork")
+    assert out["state"] == am.USED_IN_GAMES and out["decision"] == "move_on_check_later"
+    assert out["evidence"]["games_found"] == 2 and out["evidence"]["look_back_due"]
+
+
+@pytest.mark.asyncio
+async def test_row6_counts_only_rated_imported_games_after_learning():
+    db = _DB()
+    await _say(db, "lesson:theme:fork", 3, True)
+    for games, rows in (_fork_games(2, platform="coach"), _fork_games(2, rated=False),
+                        _fork_games(2, after=T0 - timedelta(days=1))):
+        out = _state(db, "lesson:theme:fork", games=games, obs_rows=rows, game_topic="fork")
+        assert out["state"] == am.SOLID_ALONE and out["evidence"]["games_found"] == 0
+
+
+@pytest.mark.asyncio
+async def test_recency_wrong_after_use_in_games_is_a_slip():
+    db = _DB()
+    await _say(db, "lesson:theme:fork", 3, True)
+    await _say(db, "lesson:theme:fork", 1, False, start=3, at=T0 + timedelta(days=3))
+    games, rows = _fork_games(2)
+    out = _state(db, "lesson:theme:fork", games=games, obs_rows=rows, game_topic="fork")
+    assert out["state"] == am.SLIPPED
+
+
+@pytest.mark.asyncio
+async def test_the_six_histories_give_six_different_decisions():
+    decisions = set()
+    for history in range(6):
+        db = _DB()
+        kw = {}
+        topic = SQUARE if history < 5 else "lesson:theme:fork"
+        if history == 1:
+            await _say(db, topic, 3, True)
+        elif history == 2:
+            await _say(db, topic, 2, True, help_state="hint")
+        elif history == 3:
+            await _say(db, topic, 3, False)
+        elif history == 4:
+            await _say(db, topic, 3, True)
+            await _say(db, topic, 1, False, start=3, at=T0 + timedelta(days=2))
+        elif history == 5:
+            await _say(db, topic, 3, True)
+            games, rows = _fork_games(2)
+            kw = dict(games=games, obs_rows=rows, game_topic="fork")
+        decisions.add(_state(db, topic, **kw)["decision"])
+    assert len(decisions) == 6
+
+
+@pytest.mark.asyncio
+async def test_the_day_card_and_the_coach_tell_one_story():
+    """The same answer events give the same standing on both paths:
+    curriculum_map.build_standings (what load_standings feeds the day card)
+    and topic_learning_state (the coach)."""
+    from services import curriculum_map as cm
+
+    for build in ("alone", "slip", "wrong", "helped"):
+        db = _DB()
+        if build in ("alone", "slip"):
+            await _say(db, SQUARE, 3, True)
+        if build == "slip":
+            await _say(db, SQUARE, 1, False, start=3, at=T0 + timedelta(days=2))
+        if build == "wrong":
+            await _say(db, SQUARE, 3, False)
+        if build == "helped":
+            await _say(db, SQUARE, 2, True, help_state="hint")
+        day = cm.build_standings(cm.curriculum_map(), [], {}, {}, {}, (), db.coaching_topics.docs)
+        st = day["skill:endgame_rule_of_square"]
+        rows = cm.memory_answer_rows(db.coaching_topics.docs, [SQUARE])[SQUARE]
+        assert am.learning_state(st, rows) == _state(db), build
+        assert (st.state, st.needs_reinforcement) == \
+            (cm.standing_from_attempts(rows).state, cm.standing_from_attempts(rows).needs_reinforcement)
+
+
+@pytest.mark.asyncio
+async def test_load_standings_reads_coach_memory_answers():
+    from services import curriculum_map as cm
+
+    class _Cursor:
+        def __init__(self, docs): self.docs = docs
+        def sort(self, *a, **k): return self
+        def limit(self, *a, **k): return self
+        async def to_list(self, n=None): return list(self.docs)
+
+    class _Find:
+        def __init__(self, docs=()): self.docs = list(docs)
+        def find(self, *a, **k): return _Cursor(self.docs)
+        async def find_one(self, *a, **k): return None
+
+    db = _DB()
+    await _say(db, SQUARE, 3, True)
+
+    class _StandingsDB:
+        puzzle_attempts = _Find()
+        teaching_games = _Find()
+        coach_memory = _Find()
+        coaching_topics = _Find(db.coaching_topics.docs)
+
+        def __getitem__(self, name):
+            return _Find()
+
+    st = (await cm.load_standings(_StandingsDB(), UID, {}))["skill:endgame_rule_of_square"]
+    assert st.established and st.state == cm.StudentState.CAN_DO_ALONE
+
+
+def test_a_game_used_idea_taught_here_keeps_its_look_back():
+    from services import curriculum_map as cm
+
+    taught = cm.IdeaStanding(state=cm.StudentState.USED_IN_GAMES, from_games=True,
+                             first_practised=T0)
+    only_games = cm.IdeaStanding(state=cm.StudentState.USED_IN_GAMES, from_games=True)
+    assert cm.look_back_due_date(taught, []) == (T0 + timedelta(days=3)).date()
+    assert cm.look_back_due_date(only_games, []) is None
+
+
+# ---------------------------------------------------------------------------
+# Each of the five answer surfaces feeds the state
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_find_answers_feed_the_state():
+    db = _db_with_moves(3)
+    for i in range(3):
+        await _answer(db, i, False)
+    assert _state(db, "lesson:theme:fork")["state"] == am.STRUGGLING
+
+
+@pytest.mark.asyncio
+async def test_calculation_test_answers_feed_the_state():
+    db = _DB()
+    for i in range(3):
+        await am.calc_answered(db, UID, {"position_id": f"g1:{10 + i}", "found_the_idea": True,
+                                         "sound_through": True, "created_at": T0 + timedelta(minutes=i)})
+    assert _state(db, am.CALC_TOPIC)["state"] == am.SOLID_ALONE
+
+
+@pytest.mark.asyncio
+async def test_probe_answers_feed_the_state():
+    db = _DB()
+    for i in range(2):
+        await am.probe_answered(db, UID, {"item_id": f"r{i}", "task": "opponent_reply", "verdict": "correct",
+                                          "hint_shown": True, "retry_index": 0}, now=T0 + timedelta(minutes=i))
+    assert _state(db, "opponent_threats")["state"] == am.WITH_HELP
+
+
+@pytest.mark.asyncio
+async def test_play_from_own_position_feeds_the_state(engine):
+    db = _pwc_db()
+    await am.position_answered(db, UID, _session(), "e5e4", now=T0)
+    out = _state(db, "lesson:theme:fork")
+    assert out["state"] == am.WITH_HELP and out["evidence"]["last_help_surface"] == am.POSITION_SURFACE
+
+
+@pytest.mark.asyncio
+async def test_the_endgame_lesson_feeds_the_state_and_the_day_card():
+    from services import curriculum_map as cm
+
+    db = _DB()
+    await _lesson(db, 0)
+    await _lesson(db, 1, correct=False)
+    await _lesson(db, 2, correct=False)
+    await _lesson(db, 3, correct=False)
+    assert _state(db)["state"] == am.STRUGGLING
+    day = cm.build_standings(cm.curriculum_map(), [], {}, {}, {}, (), db.coaching_topics.docs)
+    assert day["skill:endgame_rule_of_square"].state == cm.StudentState.CAN_DO_WITH_HELP
