@@ -1183,7 +1183,7 @@ def reason_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str,
                 # "They lose a pawn and get nothing back": true in material.
                 true = [b for b in cands if _lost(b, viewer, stop["is_user"]) and not _lost(b, not viewer, stop["is_user"])]
                 # "You lose a pawn, and your opponent gets nothing back": Luna's usual wording for the same
-                # fact (Sonnet passed it 13 times in 227 scripts); the meaning is clear, so it is allowed.
+                # fact (Sonnet passed it in 17 of 227 scripts); the meaning is clear, so it is allowed.
                 usual = [b for b in cands if _lost(b, not viewer, stop["is_user"]) and not _lost(b, viewer, stop["is_user"])]
                 if not true and not usual:
                     out.append({"beat": where, "check": "nothing_back_not_proved",
