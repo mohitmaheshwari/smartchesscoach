@@ -9375,6 +9375,13 @@ async def make_coach_play_move(
                 if k not in {"current_fen", "move_history"}
             },
         )
+        if _committed and move_number == 1:
+            # Played on from the student's own position: the first move is the
+            # answer, kept in the coach's memory as assisted practice
+            # (Milestone 1 Step 3, part M). Never raises.
+            from services.answer_memory import position_answered
+
+            await position_answered(db, user.user_id, session_doc, chess_move.uci())
         if not _committed:
             logger.info(
                 "[move-cas] player move %s already recorded for %s; not duplicating",

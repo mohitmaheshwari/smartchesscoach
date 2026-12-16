@@ -271,3 +271,61 @@ def test_the_probe_route_keeps_the_answer(monkeypatch):
     asyncio.run(route.answer_probe_item(request, types.SimpleNamespace(user_id=UID)))
     assert len(db.diagnostic_probe_attempts.docs) == 1
     assert _topic(db, "opponent_threats")["events"][-1]["answer"] == "right_alone"
+
+
+# ---------------------------------------------------------------- piece 3: play from a position
+START = "r1bqr1k1/ppp2ppp/2nb1n2/3Np3/2PP4/P2BPN2/1P1B1PPP/R2Q1RK1 b - - 0 10"
+
+
+def _pwc_db(i=0):
+    db = _DB()
+    gid = f"src{i}"
+    db.game_analyses.docs.append({"game_id": gid, "stockfish_analysis": {"move_evaluations": [
+        {"move_number": 9, "fen_before": "other", "is_opponent_move": False, "best_move_uci": "a7a6"},
+        {"move_number": 10, "fen_before": f"{START}#{i}", "is_opponent_move": True, "best_move_uci": "x"},
+        {"move_number": 10, "fen_before": f"{START}#{i}", "is_opponent_move": False,
+         "best_move_uci": "e5e4", "cognitive_gap": "missed_tactic"}]}})
+    db.move_observations.docs.append({"user_id": UID, "game_id": gid, "move_number": 10,
+                                      "fen_before": f"{START}#{i}",
+                                      "tactic_tags": [{"kind": "missed", "motif": "fork"}]})
+    return db
+
+
+def _session(i=0, **over):
+    s = {"practice_mode": True, "source_game_id": f"src{i}", "fen_history": [f"{START}#{i}"]}
+    s.update(over)
+    return s
+
+
+@pytest.mark.asyncio
+async def test_the_first_move_from_an_own_position_is_kept_as_assisted():
+    right, wrong = _pwc_db(), _pwc_db()
+    assert await am.position_answered(right, UID, _session(), "e5e4", now=T0) == \
+        {"lesson:theme:fork": ["introduced", "practised_with_help"]}
+    await am.position_answered(wrong, UID, _session(), "d6c5", now=T0)
+    r, w = _topic(right, "lesson:theme:fork"), _topic(wrong, "lesson:theme:fork")
+    assert {e["answer"] for e in r["events"]} == {"right_with_help"}
+    assert all(e["assisted"] is True for e in r["events"])
+    assert {e["answer"] for e in w["events"]} == {"wrong"}
+    assert {e["ref"]["kind"] for e in r["events"]} == {"pwc_session"}
+
+
+@pytest.mark.asyncio
+async def test_play_with_coach_never_makes_an_idea_known():
+    db = _DB()
+    for i in range(3):
+        src = _pwc_db(i)
+        db.game_analyses.docs += src.game_analyses.docs
+        db.move_observations.docs += src.move_observations.docs
+        await am.position_answered(db, UID, _session(i), "e5e4", now=T0 + timedelta(minutes=i))
+    doc = _topic(db, "lesson:theme:fork")
+    assert not any(e["type"] in cr.KNOWS_EVENTS for e in doc["events"])
+
+
+@pytest.mark.asyncio
+async def test_not_an_own_position_says_nothing():
+    db = _pwc_db()
+    assert await am.position_answered(db, UID, _session(practice_mode=False), "e5e4") == {}
+    assert await am.position_answered(db, UID, _session(opening_practice={"key": "x"}), "e5e4") == {}
+    assert await am.position_answered(db, UID, _session(fen_history=["not in the game"]), "e5e4") == {}
+    assert db.coaching_topics.docs == []

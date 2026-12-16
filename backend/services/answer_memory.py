@@ -47,7 +47,9 @@ ANSWER_CODES = (RIGHT_ALONE, RIGHT_WITH_HELP, RIGHT_UNMEASURED, WRONG, COMPLETED
 # The help state as practice_assistance names it (branch puzzle-help-recorded).
 # "none" is the only value that lets a right answer count as alone.
 HELP_NONE = "none"
-HELP_GIVEN = ("hint", "answer", "idea_named")
+# "coach_game": Play with Coach is assisted practice by rule (Milestone 1
+# Step 3): the coach is there, so a right move in it never proves "alone".
+HELP_GIVEN = ("hint", "answer", "idea_named", "coach_game")
 
 FIND_SURFACE = "game_review_find"
 
@@ -270,3 +272,44 @@ async def probe_answered(db, user_id: str, doc: Mapping[str, Any],
                                correct=verdict == "correct", help_state=help_state,
                                surface=PROBE_SURFACE, ref_kind="diagnostic_attempt",
                                now=now, concepts=doc.get("row_ids") or None)
+
+
+# --------------------------------------------------------------------------
+# Play with Coach from a position of the student's own game
+# --------------------------------------------------------------------------
+POSITION_SURFACE = "pwc_position"
+
+
+async def position_answered(db, user_id: str, session: Mapping[str, Any], first_uci: str,
+                            now: Optional[datetime] = None) -> Dict[str, List[str]]:
+    """Keep the FIRST move of a game played on from one of the student's own
+    positions (PWC with practice_mode and source_game_id). The position was
+    chosen for the better move at that point of that game: the stored
+    best_move_uci at the same fen_before. The first move is right when it is
+    that move. Always assisted (help state "coach_game"): Play with Coach is
+    practice with the coach, never proof of "alone". Opening practice is not
+    this (it has its own line) and is left out. Never raises."""
+    try:
+        if not session.get("practice_mode") or session.get("opening_practice"):
+            return {}
+        game_id = str(session.get("source_game_id") or "")
+        start = (session.get("fen_history") or [None])[0]
+        if not game_id or not start or not first_uci:
+            return {}
+        doc = await db.game_analyses.find_one({"game_id": game_id},
+                                              {"_id": 0, "stockfish_analysis.move_evaluations": 1})
+        evals = ((doc or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []
+        row = next((m for m in evals if m.get("fen_before") == start and not m.get("is_opponent_move")), None)
+        best = (row or {}).get("best_move_uci")
+        if not row or not best or row.get("move_number") is None:
+            return {}
+        item = f"{game_id}_m{row['move_number']}"
+        out: Dict[str, List[str]] = {}
+        for topic in await find_topics(db, user_id, item, start, row.get("cognitive_gap")):
+            out[topic] = await record_answer(db, user_id, topic, item_id=item,
+                                             correct=str(first_uci) == str(best), help_state="coach_game",
+                                             surface=POSITION_SURFACE, ref_kind="pwc_session", now=now)
+        return out
+    except Exception:                                          # noqa: BLE001
+        logger.exception("position answer not kept for %s", user_id)
+        return {}
