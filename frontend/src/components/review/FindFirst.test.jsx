@@ -55,6 +55,8 @@ test("the board asks first, then his guess goes to the verified grader", async (
   expect(body.puzzle_id).toBe("g1_m2");
   expect(body.user_move).toBe("g1f3");
   expect(body.submission_id).toBeTruthy();
+  // The guess is asked for before anything names the answer (services/answer_memory).
+  expect(body.asked_first).toBe(true);
   expect(onGuessed).toHaveBeenCalledWith({ kind: "wrong", san: "Nf3", best: "Nf3", played: "Qh5" });
 });
 

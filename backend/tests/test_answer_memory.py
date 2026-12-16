@@ -29,13 +29,14 @@ def _db_with_moves(n, motif="fork"):
     return db
 
 
-async def _answer(db, i, correct, assistance="none", tries=1, at=None):
+async def _answer(db, i, correct, assistance="not_measured", tries=1, at=None, asked_first=True):
     pid = f"g{i}_m{10 + i}"
     for _ in range(tries):
         db.puzzle_attempts.docs.append({"user_id": UID, "puzzle_id": pid})
     attempt = {"puzzle_id": pid, "correct": correct, "at": at or T0 + timedelta(minutes=i),
                "measurement": {"assistance": assistance}}
-    return await am.find_answered(db, UID, attempt, {"fen": f"{FEN}#{i}", "pattern_type": "missed_tactic"})
+    return await am.find_answered(db, UID, attempt, {"fen": f"{FEN}#{i}", "pattern_type": "missed_tactic"},
+                                  asked_first=asked_first)
 
 
 def _topic(db, key):
@@ -73,10 +74,12 @@ async def test_one_right_answer_is_practice_three_fresh_ones_make_it_known():
 
 
 @pytest.mark.asyncio
-async def test_unmeasured_help_never_makes_an_idea_known():
+async def test_review_practice_answers_never_make_an_idea_known():
+    """The review's own practice sends no asked_first and shows the answer
+    card: its answers keep the stored help state, not measured."""
     db = _db_with_moves(3)
     for i in range(3):
-        await _answer(db, i, True, assistance="not_measured")
+        await _answer(db, i, True, asked_first=False)
     doc = _topic(db, "lesson:theme:fork")
     assert {e["answer"] for e in doc["events"]} == {"right_unmeasured"}
     assert not any(e["type"] in cr.KNOWS_EVENTS for e in doc["events"])
@@ -123,20 +126,36 @@ def test_game_review_answers_reach_the_writer_once(monkeypatch):
 
     calls = []
 
-    async def spy(db, user_id, attempt, puzzle):
-        calls.append((user_id, attempt["puzzle_id"], attempt["correct"]))
+    async def spy(db, user_id, attempt, puzzle, asked_first=False):
+        calls.append((user_id, attempt["puzzle_id"], attempt["correct"], asked_first))
         return {}
 
     monkeypatch.setattr(attempt_service, "_rating_snapshot", _fixed_rating)
     monkeypatch.setattr(am, "find_answered", spy)
     db, puzzle = _Db(), _specific_puzzle()
 
-    def send(context, submission):
+    def send(context, submission, asked_first=False):
         return asyncio.run(attempt_service.record_verified_puzzle_attempt(
             db, user_id="user-1", puzzle_id="game-1_m1", puzzle=puzzle, played_uci="e2e4",
-            attempt_context=context, submission_id=submission))
+            attempt_context=context, submission_id=submission, asked_first=asked_first))
 
-    send("game_review", "11111111-1111-4111-8111-111111111111")
+    send("game_review", "11111111-1111-4111-8111-111111111111", asked_first=True)
     send("game_review", "11111111-1111-4111-8111-111111111111")      # the same submission again
     send("training", "22222222-2222-4222-8222-222222222222")
-    assert calls == [("user-1", "game-1_m1", True)]
+    assert calls == [("user-1", "game-1_m1", True, True)]
+
+
+@pytest.mark.asyncio
+async def test_the_find_panel_first_guess_is_alone_by_construction():
+    """FindFirst shows no answer before the guess, so its first guess is
+    right_alone (or wrong) even though the stored help state says not measured."""
+    db = _db_with_moves(1)
+    await _answer(db, 0, True, assistance="not_measured", asked_first=True)
+    assert {e["answer"] for e in _topic(db, "lesson:theme:fork")["events"]} == {"right_alone"}
+
+
+def test_the_route_accepts_asked_first():
+    from routes.lab import MoveEvaluationRequest
+
+    assert MoveEvaluationRequest(puzzle_id="g_m1", user_move="e2e4").asked_first is False
+    assert MoveEvaluationRequest(puzzle_id="g_m1", user_move="e2e4", asked_first=True).asked_first is True

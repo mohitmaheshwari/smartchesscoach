@@ -1217,6 +1217,10 @@ class MoveEvaluationRequest(BaseModel):
     puzzle_id: str
     user_move: str  # UCI
     submission_id: Optional[str] = None
+    # Sent by "Find the better move" (components/review/FindFirst.jsx): the
+    # guess was asked for before the review showed anything. Page-reported,
+    # like the probe's hint_shown.
+    asked_first: bool = False
 
 
 class MoveEvaluationResponse(BaseModel):
@@ -1263,6 +1267,7 @@ async def evaluate_practice_move(
         played_uci=played_uci,
         attempt_context="game_review",
         submission_id=request.submission_id,
+        asked_first=bool(request.asked_first),
     )
     if grade.get("quality") == "invalid":
         raise HTTPException(status_code=400, detail=grade.get("feedback"))

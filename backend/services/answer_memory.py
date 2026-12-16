@@ -182,10 +182,19 @@ async def find_topics(db, user_id: str, puzzle_id: str, fen: Any, pattern: Any) 
 
 
 async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
-                        puzzle: Mapping[str, Any]) -> Dict[str, List[str]]:
-    """Keep one Game Review "find the better move" answer. Only the student's
-    FIRST answer to a position is evidence; later tries are retries.
-    Returns {topic: event types written}. Never raises."""
+                        puzzle: Mapping[str, Any], asked_first: bool = False) -> Dict[str, List[str]]:
+    """Keep one Game Review "find the better move" answer. Returns {topic:
+    event types written}. Never raises.
+
+    Help by construction (coordinator, 16 Dec): "Find the better move" shows
+    only the position, the move played and a board with no arrows before the
+    guess (components/review/FindFirst.jsx; LabV2 hides the coach's words and
+    the review while finding first). So the FIRST answer to a position sent
+    with `asked_first` had no help: right_alone or wrong. Any later answer to
+    the same position comes after the review showed the better move: helped.
+    The review's own practice sends no `asked_first`, and its answer card is
+    on screen, so its answers keep the stored help state (not measured).
+    Not known here: whether the student had opened this game's review before."""
     try:
         puzzle_id = str(attempt.get("puzzle_id") or "")
         if not is_find_puzzle(puzzle_id):
@@ -195,8 +204,10 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         help_state = measurement.get("assistance")
         correct = bool(attempt.get("correct"))
         if tries > 1:
-            # A retry: practice on a position whose answer may have been shown.
+            # A retry: the review showed the better move after the first guess.
             help_state = "answer"
+        elif asked_first:
+            help_state = HELP_NONE
         out: Dict[str, List[str]] = {}
         for topic in await find_topics(db, user_id, puzzle_id, puzzle.get("fen"), puzzle.get("pattern_type")):
             out[topic] = await record_answer(db, user_id, topic, item_id=puzzle_id, correct=correct,
