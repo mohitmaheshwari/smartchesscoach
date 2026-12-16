@@ -215,3 +215,61 @@ def test_reason_checks_run_inside_code_checks(monkeypatch):
     stop = _rstop(START, _br("played", ["e4", "e5"], 30, happened=True), _br("stronger", ["d4", "d5"], 60))
     ans = _say("What would you play here?", "d4 is stronger because it gives check.")
     assert "reason_not_proved" in _checks(w.code_checks(ans, stop, "white"))
+
+
+# --- checker_who and checker_happened: the rest (when_problems) -------------------------------
+
+def _on(say, board):
+    ans = _say(say)
+    ans["beats"][0]["board"] = board
+    return ans
+
+
+def test_a_move_really_played_is_not_told_as_here_would_have():
+    # Shape of "here Nxc5 would have taken their bishop" (Nxc5 was the game's real reply).
+    played = _br("played", ["e5", "Nf3"], 0, happened=True)
+    played.update(missed=True, game_reply_san="d4")
+    stop = _rstop(START, played, _br("best", ["c5"], 0), is_user=False)
+    assert _checks(w.when_problems(_say("Here d4 would have taken their pawn."), stop)) == ["game_move_told_as_if"]
+    assert w.when_problems(_say("Here Nf3 would have attacked their pawn."), stop) == []   # the chance missed
+    assert w.when_problems(_say("Here d4 could have let them play c5."), stop) == []        # a result, not a move
+
+
+def test_advice_to_look_for_a_move_names_a_move_the_student_plays():
+    # Shape of "look for a king move that keeps things level: here Ke3" (Ke3 is the opponent's).
+    stop = _rstop(START, _br("played", ["Nf3"], 0, happened=True), _br("best", ["Ke2", "Ke7"], 0), is_user=False)
+    assert _checks(w.when_problems(_say("Good.", remember="When they give check, look for a king move that keeps it "
+                                                          "level: here Ke2 would have kept it level."), stop)) == [
+        "advice_names_their_move"]
+    assert w.when_problems(_say("Good.", remember="Look for a king move that attacks your rook: here Ke2."), stop) == []
+
+
+def test_a_free_piece_is_left_by_the_side_the_lines_show():
+    # Shape of "When they leave a free piece, look for the capture: here Bxc1 would have taken your rook".
+    best = _br("best", ["Bxc1", "Ke7"], 500)
+    best["events"] = [{"i": 0, "san": "Bxc1", "by": "mover", "motifs": ["free piece"]}]
+    stop = _rstop(START, _br("played", ["Nf3"], 0, happened=True), best, is_user=False)
+    assert _checks(w.when_problems(_say("When they leave a free piece, look for the capture."), stop)) == [
+        "wrong_side_for_move"]
+    assert w.when_problems(_say("When you leave a free piece, they take it."), stop) == []
+
+
+def test_after_your_king_moves_means_your_king_moved_just_before():
+    # Shape of "After your king moves, you would give check with Rc4+" (it was their king).
+    line = ["Ke3", "Rc6", "Nf3", "Rc3+", "Kf4", "Rc4+"]
+    stop = _rstop(START, _br("played", ["Nd2"], 0, happened=True), _br("best", line, 0), is_user=False)
+    assert _checks(w.when_problems(_say("After your king moves, you would give check with Rc4+."), stop)) == [
+        "wrong_side_for_move"]
+    assert w.when_problems(_say("After their king moves, you would give check with Rc4+."), stop) == []
+
+
+def test_moves_told_as_back_to_back_leave_out_no_move_of_that_side():
+    # Shape of "Suppose your opponent plays Ke4 instead of Nd2. You would play Rc6" (you play h4 first).
+    stop = _rstop(START, _br("played", ["Nd2"], 0, happened=True), _br("stronger", ["Ke4", "h4", "Kf3", "Rc6"], 0),
+                  is_user=False)
+    assert _checks(w.when_problems(_on("Suppose your opponent plays Ke4 instead of Nd2. You would play Rc6.",
+                                       "stronger"), stop)) == ["skips_moves"]
+    assert w.when_problems(_on("Suppose your opponent plays Ke4. Later you would play Rc6.", "stronger"), stop) == []
+    # Leaving out the other side's quiet reply is fine: "Suppose you play Nb3. Then Rd1 ..."
+    stop = _rstop(START, _br("played", ["a3"], 0, happened=True), _br("stronger", ["Nb3", "h6", "Rd1"], 0))
+    assert w.when_problems(_on("Suppose you play Nb3. Then Rd1 would bring your rook in.", "stronger"), stop) == []

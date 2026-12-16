@@ -716,6 +716,7 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     problems += board_word_problems(ans, stop)
     problems += tense_problems(ans, stop)
     problems += reason_problems(ans, stop)
+    problems += when_problems(ans, stop)
     return problems
 
 
@@ -916,6 +917,112 @@ def tense_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, 
             if _bare(m.group(0)) == real and _WOULD_AFTER.search(text[m.end():]):
                 out.append({"beat": where, "check": "game_move_told_as_if",
                             "detail": f"{m.group(0)} was played in the game: tell it as what happened"})
+    return out
+
+
+# --- Whose move, and when (the rest of checker_who and checker_happened) ---------------------------
+# "here Nxc5 would have taken ..." (an action that did not happen); "could have let you ..." is fine.
+_HERE_WOULD_HAVE = re.compile(r"\bhere\s+(" + SAN_RE.pattern + r")\s+(?:would|could)\s+have\s+(taken|attacked|won|"
+                              r"forked|trapped|checked|captured|pinned|given check|kept)\b", re.I)
+# "look for a king move that keeps it level: here Ke3": that piece's move, played by the student.
+_LOOK_FOR_MOVE = re.compile(r"\blook for an? (pawn|knight|bishop|rook|queen|king) move\b([^.:;]*?)[:;,]?\s*here\s+("
+                            + SAN_RE.pattern + r")", re.I)
+# "When they leave a free piece": the side the facts show leaving it.
+_LEAVES_FREE = re.compile(r"\b(they|your opponent|you)\s+(?:leave|leaves|left)\s+(?:a|an)?\s*(?:free|loose|hanging|"
+                          r"unprotected)\s+piece", re.I)
+_AFTER_MOVES = re.compile(r"\bafter (your|their) (pawn|knight|bishop|rook|queen|king) moves?\b[^.]*?("
+                          + SAN_RE.pattern + r")", re.I)
+_NEXT_WORDS = re.compile(r"\b(?:answers?|repl(?:y|ies)|would play|then|you would|they would|your opponent would)\b",
+                         re.I)
+_GAP_WORDS = re.compile(r"\b(?:later|after|eventually|soon|few|couple|next moves|in the end|finally)\b", re.I)
+_INSTEAD_OF = re.compile(r"\b(?:instead of|rather than)\s+$", re.I)
+
+
+def _side_at(stop: Dict[str, Any], i: int) -> str:
+    """Who plays move i of a line from the stop position: the side to move plays move 0."""
+    return "you" if (i % 2 == 0) == bool(stop["is_user"]) else "opponent"
+
+
+def _sides_of(stop: Dict[str, Any], san: str) -> set:
+    return {_side_at(stop, i) for line, _ in _all_lines(stop) for i, mv in enumerate(line) if _bare(mv) == san}
+
+
+def when_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The four cases code had missed (WATCH\\sonnet_catches.md): a move the game really played
+    told with "here X would have"; advice to look for a move that is the opponent's; "after your
+    king moves" before a move the other side's king made way for; two moves told as back to back
+    with moves between them left out."""
+    out: List[Dict[str, Any]] = []
+    branches = stop.get("branches") or []
+    played = next((b for b in branches if b["label"] == "played"), None)
+    real, choices = set(), {_bare(b["san"]) for b in branches if b is not played}
+    if played is not None:
+        real.add(_bare(played["san"]))
+        if played.get("game_reply_san"):
+            real.add(_bare(played["game_reply_san"]))
+        if played.get("missed") and len(played.get("line_san") or []) > 1:
+            choices.add(_bare(played["line_san"][1]))       # the punishment the viewer could have played
+    by_board = lines_by_board(stop)
+    beats = ans.get("beats", [])
+    for where, text in _texts(ans):
+        # 1. "here Nxc5 would have taken their bishop", when Nxc5 is what was really played.
+        for m in _HERE_WOULD_HAVE.finditer(text):
+            san = _bare(m.group(1))
+            if san in real and san not in choices:
+                out.append({"beat": where, "check": "game_move_told_as_if",
+                            "detail": f"{m.group(1)} was really played in the game: 'here {m.group(1)} would have' "
+                                      f"tells it as if it did not happen"})
+        # 2. "look for a king move ...: here Ke3": a king move the student plays. Words like "your rook"
+        #    in between mean the opponent's move is meant ("a knight move that attacks your rook").
+        for m in _LOOK_FOR_MOVE.finditer(text):
+            letter = _LETTER.get(m.group(1).lower())
+            san = _bare(m.group(3))
+            is_kind = san[0].islower() if letter is None else san.startswith(letter)
+            if is_kind and not re.search(r"\b(?:your|their|they)\b", m.group(2), re.I) \
+                    and _sides_of(stop, san) == {"opponent"}:
+                out.append({"beat": where, "check": "advice_names_their_move",
+                            "detail": f"the advice tells the student to look for a {m.group(1)} move, but "
+                                      f"{m.group(3)} is your opponent's move"})
+        # "When they leave a free piece": in the lines, the free piece is taken by the other side.
+        for m in _LEAVES_FREE.finditer(text):
+            leaver = "you" if m.group(1).lower() == "you" else "opponent"
+            takers = {("you" if (e["by"] == "mover") == bool(stop["is_user"]) else "opponent")
+                      for b in branches for e in b.get("events") or [] if "free piece" in e["motifs"]}
+            if takers and leaver in takers and len(takers) == 1:
+                out.append({"beat": where, "check": "wrong_side_for_move",
+                            "detail": f"in the lines the free piece is left by "
+                                      f"{'your opponent' if leaver == 'you' else 'you'}, not {m.group(1).lower()}"})
+        # 3. "After your king moves, you would give check with Rc4+": the move before is that king's.
+        for m in _AFTER_MOVES.finditer(text):
+            owner = "you" if m.group(1).lower() == "your" else "opponent"
+            piece, san = m.group(2).lower(), _bare(m.group(3))
+            spots = [(line, i) for line, _ in _all_lines(stop) for i, mv in enumerate(line) if _bare(mv) == san and i]
+            ok = any((line[i - 1][0].islower() if piece == "pawn" else line[i - 1].startswith(_LETTER.get(piece, "?")))
+                     and _side_at(stop, i - 1) == owner for line, i in spots)
+            if spots and not ok:
+                out.append({"beat": where, "check": "wrong_side_for_move",
+                            "detail": f"the move before {m.group(3)} is not a move of {m.group(1).lower()} {piece}"})
+        # 4. "Suppose they play Ke4. You would play Rc6": back to back in the line, or say moves come between.
+        beat = beats[where] if isinstance(where, int) else None
+        line = by_board.get((beat or {}).get("board"))
+        if line is None or (beat or {}).get("board") == "position":
+            continue
+        # Leaving out the other side's quiet reply is how a coach talks ("Suppose you play Nb3.
+        # Then Rd1 ..."); leaving out a move of the same side makes "you would play Rc6" false.
+        moves = [_bare(x) for x in line.get("line_san") or []]
+        said = [m for m in SAN_RE.finditer(text) if not _INSTEAD_OF.search(text[:m.start()])]
+        for a, b in zip(said, said[1:]):
+            between = text[a.end():b.start()]
+            if not _NEXT_WORDS.search(between) or _GAP_WORDS.search(between) or len(re.findall(r"[.!?]", between)) > 1:
+                continue                          # not told as next, or a sentence of other talk between
+            pairs = [(ia, ib) for ia, x in enumerate(moves) if x == _bare(a.group(0))
+                     for ib, y in enumerate(moves) if y == _bare(b.group(0)) and ib > ia]
+            if pairs and not any(all(_side_at(stop, k) != _side_at(stop, ib) for k in range(ia + 1, ib))
+                                 for ia, ib in pairs):
+                ia, ib = pairs[0]
+                out.append({"beat": where, "check": "skips_moves",
+                            "detail": f"{a.group(0)} and {b.group(0)} are told as back to back, but "
+                                      f"{' '.join(line['line_san'][ia + 1:ib])} come between"})
     return out
 
 
