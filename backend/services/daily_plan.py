@@ -293,14 +293,16 @@ def practice_task(pick: Mapping[str, Any], cls: Mapping[str, Any]) -> Optional[D
 AI_LESSON_TICKS = "finished"
 
 
-async def ai_lesson(db, user_id: str, day: str) -> Optional[Dict[str, Any]]:
-    """The student's AI lesson for `day`, or None. Never raises."""
+async def ai_lesson(db, user_id: str, day: str, tz: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """The student's AI lesson for `day` (his local day), or None. Never
+    raises. `tz`: his time zone, so "finished today" is his today; without
+    it the builder uses DEFAULT_TZ."""
     try:
         from services.ai_lessons import lesson_for_today
     except ImportError:
         return None
     try:
-        lesson = await lesson_for_today(db, user_id, day)
+        lesson = await (lesson_for_today(db, user_id, day, tz=tz) if tz else lesson_for_today(db, user_id, day))
     except Exception:                                          # noqa: BLE001
         logger.exception("ai lesson unread for %s", user_id)
         return None
@@ -959,13 +961,14 @@ async def develop_answers(db, user_id: str, tasks: Sequence[Mapping[str, Any]], 
     return out
 
 
-async def lessons_finished(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: str) -> set:
+async def lessons_finished(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: str,
+                           tz: Optional[str] = None) -> set:
     """The AI lesson ids on the card that the builder marks finished. One
     read, only while such a row is not done."""
     waiting = {t.get("lesson_id") for t in tasks if t.get("kind") == "ai_lesson" and not t.get("done_at")}
     if not waiting:
         return set()
-    lesson = await ai_lesson(db, user_id, day)
+    lesson = await ai_lesson(db, user_id, day, tz)
     lid = str((lesson or {}).get("lesson_id") or "")
     return {lid} if lid in waiting and (lesson or {}).get("finished_at") else set()
 
@@ -1640,7 +1643,7 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
     ended = await applied_games_ended(db, user_id, doc["day"], doc["tasks"])
     found = await find_attempts(db, user_id, doc["tasks"], day, tz)
     developed = await develop_answers(db, user_id, doc["tasks"], day, tz)
-    finished = await lessons_finished(db, user_id, doc["tasks"], doc["day"])
+    finished = await lessons_finished(db, user_id, doc["tasks"], doc["day"], tz_name or doc.get("tz"))
     waiting = [t for t in doc["tasks"] if find_puzzle_id(t) and not t.get("done_at")]
     if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes, ended, found, developed,
                     finished) and store:

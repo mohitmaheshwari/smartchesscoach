@@ -26,8 +26,8 @@ def stub(monkeypatch, lesson):
     """services.ai_lessons as part L will ship it, returning `lesson`."""
     calls = []
 
-    async def lesson_for_today(db, user_id, day):
-        calls.append((user_id, day))
+    async def lesson_for_today(db, user_id, day, tz=None):
+        calls.append((user_id, day, tz))
         return copy.deepcopy(lesson)
 
     monkeypatch.setitem(sys.modules, "services.ai_lessons", types.SimpleNamespace(lesson_for_today=lesson_for_today))
@@ -95,3 +95,20 @@ def test_the_lesson_reaches_the_day_through_build_tasks():
     tasks = dp.build_tasks({"rating": 1300}, {}, [], WED, plan={"level": 1300, "ai_lesson": LESSON}, due={})
     new = next(t for t in tasks if t["slot"] == "new")
     assert new["id"] == "ai_lesson:L7"
+
+
+def test_his_time_zone_reaches_the_builder_when_the_day_card_has_it(monkeypatch):
+    calls = stub(monkeypatch, {**LESSON, "finished_at": NOW})
+    row = {**dp.ai_lesson_task(LESSON), "slot": "new"}
+    assert asyncio.run(dp.lessons_finished(None, "u", [row], "2026-12-16", "America/New_York")) == {"L7"}
+    assert calls[-1] == ("u", "2026-12-16", "America/New_York")
+    asyncio.run(dp.ai_lesson(None, "u", "2026-12-16"))
+    assert calls[-1] == ("u", "2026-12-16", None)
+
+
+def test_a_builder_without_the_tz_argument_still_answers(monkeypatch):
+    async def old(db, user_id, day):
+        return copy.deepcopy(LESSON)
+
+    monkeypatch.setitem(sys.modules, "services.ai_lessons", types.SimpleNamespace(lesson_for_today=old))
+    assert asyncio.run(dp.ai_lesson(None, "u", "2026-12-16"))["lesson_id"] == "L7"
