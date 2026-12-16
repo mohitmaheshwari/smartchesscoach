@@ -414,3 +414,42 @@ def test_the_endgame_lesson_answer_reaches_the_writer(monkeypatch):
     # The same answer sent again is a duplicate: not kept twice.
     asyncio.run(process_lesson_move(db, "sq", "g6f5", interaction_id="sq-move"))
     assert len(calls) == 1
+
+
+# ---------------------------------------------------------------------------
+# A find answer that is also an AI-lesson step (part L, lesson:ai:<need>)
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_a_find_answer_on_an_ai_lesson_step_is_kept_on_the_lesson_too(monkeypatch):
+    import sys
+    import types
+
+    asked = []
+
+    async def items(db, user_id, puzzle_id):
+        asked.append(puzzle_id)
+        if puzzle_id == "g0_m10":
+            return [{"topic_key": "lesson:ai:convert_won_games", "item_id": "convert_won_games:g0:m10"}]
+        return []
+
+    monkeypatch.setitem(sys.modules, "services.ai_lessons",
+                        types.SimpleNamespace(lesson_items_for_puzzle=items))
+    db = _db_with_moves(2)
+    out = await _answer(db, 0, True)
+    assert "lesson:theme:fork" in out and "lesson:ai:convert_won_games" in out
+    ev = _topic(db, "lesson:ai:convert_won_games")["events"][-1]
+    assert ev["ref"] == {"kind": "lesson", "id": "convert_won_games:g0:m10"}
+    assert ev["answer"] == am.RIGHT_ALONE and ev["surface"] == am.AI_LESSON_SURFACE
+    # A position that is no lesson step touches no lesson.
+    await _answer(db, 1, False)
+    assert asked == ["g0_m10", "g1_m11"]
+    assert [d["topic_key"] for d in db.coaching_topics.docs].count("lesson:ai:convert_won_games") == 1
+
+
+@pytest.mark.asyncio
+async def test_without_ai_lessons_in_the_build_find_answers_still_work(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "services.ai_lessons", None)   # import fails
+    db = _db_with_moves(1)
+    assert list(await _answer(db, 0, True)) == ["lesson:theme:fork"]

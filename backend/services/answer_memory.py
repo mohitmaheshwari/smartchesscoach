@@ -187,6 +187,20 @@ async def find_topics(db, user_id: str, puzzle_id: str, fen: Any, pattern: Any) 
     return [fallback] if fallback and cr.valid_topic(fallback) else []
 
 
+AI_LESSON_SURFACE = "ai_lesson"
+
+
+async def _ai_lesson_steps(db, user_id: str, puzzle_id: str) -> List[Dict[str, str]]:
+    """The open AI-lesson steps this find puzzle belongs to, [{topic_key,
+    item_id}]. Empty when the AI lessons are not in this build."""
+    try:
+        from services.ai_lessons import lesson_items_for_puzzle
+    except ImportError:
+        return []
+    return [s for s in await lesson_items_for_puzzle(db, user_id, puzzle_id) or []
+            if s.get("topic_key") and s.get("item_id")]
+
+
 async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
                         puzzle: Mapping[str, Any], asked_first: bool = False) -> Dict[str, List[str]]:
     """Keep one Game Review "find the better move" answer. Returns {topic:
@@ -219,6 +233,14 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
             out[topic] = await record_answer(db, user_id, topic, item_id=puzzle_id, correct=correct,
                                              help_state=help_state, surface=FIND_SURFACE,
                                              ref_kind="solve_attempt", now=attempt.get("at"))
+        # The same position may be a step of an AI lesson (lesson:ai:<need>,
+        # services/ai_lessons.py, part L): the answer is kept there too, under
+        # the step's item id, so the lesson sees the step done.
+        for step in await _ai_lesson_steps(db, user_id, puzzle_id):
+            out[step["topic_key"]] = await record_answer(
+                db, user_id, step["topic_key"], item_id=step["item_id"], correct=correct,
+                help_state=help_state, surface=AI_LESSON_SURFACE, ref_kind="lesson",
+                now=attempt.get("at"))
         return out
     except Exception:                                          # noqa: BLE001
         logger.exception("find answer not kept for %s", user_id)
