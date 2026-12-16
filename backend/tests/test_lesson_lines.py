@@ -142,3 +142,29 @@ def test_engine_regrades_every_served_line():
     finally:
         engine.quit()
     assert failures == []
+
+
+def test_quarantined_traps_leave_trap_school_and_the_coach_file():
+    """trap_school.json is a 13 Nov copy of traps.json; a quarantine must reach it."""
+    from services import trap_school
+    from services import player_coach_file as pcf
+
+    quarantined = set()
+    for family, traps in json.loads(TRAPS_PATH.read_text(encoding="utf-8")).items():
+        if str(family).startswith("_") or not isinstance(traps, list):
+            continue
+        quarantined |= {t.get("name") for t in traps
+                        if isinstance(t, dict) and t.get("publication_status") == "quarantined"}
+
+    school_names = {card["name"] for card in trap_school.school()["all"]}
+    assert school_names and not (school_names & quarantined)
+
+    roles = pcf.trap_roles()
+    q_role = next(t for t in roles.values() if t.get("name") in quarantined)
+    ok_role = next(t for t in roles.values() if t.get("name") in school_names)
+    fires = [{"game_id": "g1", "user_color": q_role["setter"],
+              "fire": {"trap_name": q_role["name"], "full_sprung": True}},
+             {"game_id": "g2", "user_color": ok_role["setter"],
+              "fire": {"trap_name": ok_role["name"], "full_sprung": True}}]
+    shown = {row["name"] for rows in pcf.trap_record(fires, {}).values() for row in rows}
+    assert shown == {ok_role["name"]}

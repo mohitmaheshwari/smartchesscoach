@@ -34,14 +34,29 @@ CASE_TITLES = {
 _CACHE: Optional[List[Dict[str, Any]]] = None
 
 
+def is_publishable(family: str, name: str) -> bool:
+    """Does the content validator still publish this traps.json entry?
+
+    trap_school.json is a copy built on 2026-11-13. A trap quarantined later in
+    traps.json (16 Dec 2026: lessons that teach a losing move) must leave the
+    school too, or the copy keeps teaching it.
+    """
+    from services.curriculum_content_validator import (
+        get_publishable_content_ids,
+        trap_content_id,
+    )
+    return trap_content_id(family, name) in get_publishable_content_ids("traps")
+
+
 def traps() -> List[Dict[str, Any]]:
     global _CACHE
     if _CACHE is None:
         try:
-            _CACHE = json.loads(PATH.read_text(encoding="utf-8")).get("traps") or []
+            raw = json.loads(PATH.read_text(encoding="utf-8")).get("traps") or []
         except (OSError, ValueError):
             logger.warning("trap school file missing: %s", PATH)
-            _CACHE = []
+            raw = []
+        _CACHE = [t for t in raw if is_publishable(t.get("family", ""), t.get("name", ""))]
     return _CACHE
 
 

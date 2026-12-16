@@ -523,8 +523,8 @@ def _school_keys() -> set:
     global _TRAP_SCHOOL_KEYS
     if _TRAP_SCHOOL_KEYS is None:
         try:
-            raw = json.loads(TRAP_SCHOOL_PATH.read_text(encoding="utf-8"))
-            _TRAP_SCHOOL_KEYS = {t["key"] for t in raw.get("traps") or []}
+            from services.trap_school import traps as school_traps
+            _TRAP_SCHOOL_KEYS = {t["key"] for t in school_traps()}
         except (OSError, ValueError):
             _TRAP_SCHOOL_KEYS = set()
     return _TRAP_SCHOOL_KEYS
@@ -551,6 +551,11 @@ def trap_record(fires: Iterable[Mapping[str, Any]], practice_keys: Mapping[str, 
         if not hit or colour not in ("white", "black"):
             continue
         key, trap = hit
+        # Every case shows the trap's line with "Learn the line": a trap
+        # quarantined in traps.json (it teaches a losing move) is not shown.
+        from services.trap_school import is_publishable
+        if not is_publishable(key.split("#")[0], trap.get("name") or ""):
+            continue
         full = bool(fire.get("full_sprung"))
         if trap["setter"] == colour:
             case = "sprang" if full else "could_set"
