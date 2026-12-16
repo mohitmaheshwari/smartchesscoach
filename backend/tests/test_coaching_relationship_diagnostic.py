@@ -147,14 +147,41 @@ async def test_fork_alone_then_two_missed_forks_asks_why_not_teaches(stubs):
     """Coordinator's case 1: forks done alone (as the curriculum writes it),
     then forks missed in 2 later games -> own-game positions, no new lesson."""
     db = _DB()
-    for step in ("introduced", "practised_with_help", "shown_independently"):
-        await cr.record(db, UID, "lesson:theme:fork", step, "curriculum",
-                        ref={"kind": "solve_attempt", "id": f"a_{step}"}, now=T0 - timedelta(days=1))
+    # Three forks found first in his own games (Game Review), right alone.
+    for i, step in enumerate(("introduced", "practised_with_help", "shown_independently")):
+        await cr.record(db, UID, "lesson:theme:fork", step, "game_review_find",
+                        ref={"kind": "solve_attempt", "id": f"g{i}_m12"}, now=T0 - timedelta(days=1),
+                        answer="right_alone", assisted=False)
     out = await _two_games_with_missed_forks(db, stubs)
     assert out["pick"] == "teaching_moment" and out["topic"]["key"] == "missed_tactic"
     assert out["method"] == "own_game_positions"
     sel = [e for e in db["coaching_topics"].docs if e["topic_key"] == "missed_tactic"][0]["events"]
     assert [e.get("method") for e in sel if e["type"] == "selected"] == ["own_game_positions"]
+
+
+@pytest.mark.asyncio
+async def test_forks_done_alone_only_in_the_theme_drill_are_taught_not_asked_why(stubs):
+    """Step 6: the drill page names the theme, so its old "done alone" is
+    help: two missed forks later get the idea explained, not "why not"."""
+    db = _DB()
+    for step in ("introduced", "practised_with_help", "shown_independently"):
+        await cr.record(db, UID, "lesson:theme:fork", step, "curriculum",
+                        ref={"kind": "solve_attempt", "id": f"a_{step}"}, now=T0 - timedelta(days=1))
+    out = await _two_games_with_missed_forks(db, stubs)
+    assert out["topic"]["key"] == "missed_tactic" and out["method"] == "explain_idea"
+
+
+@pytest.mark.asyncio
+async def test_three_right_diagnostic_answers_write_no_done_alone():
+    """Step 6: the diagnostic heads each puzzle with the idea it tests, so
+    even three right answers are help, each with its answer code."""
+    db = _DB()
+    s = {"started_at": STARTED, "attempts": []}
+    for i in range(1, 4):
+        await _answer(db, s, _attempt(i, "fork", "UNDERSTOOD"))
+    events = [e for d in db["coaching_topics"].docs if d["topic_key"] == "lesson:theme:fork" for e in d["events"]]
+    assert not any(e["type"] in cr.KNOWS_EVENTS for e in events)
+    assert {e.get("answer") for e in events} == {"right_with_help"}
 
 
 @pytest.mark.asyncio

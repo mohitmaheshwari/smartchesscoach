@@ -17,8 +17,19 @@ def at(days_ago):
 
 
 def fork_alone(days_ago):
+    """Three right theme-drill answers. Since Step 6 the drill names the idea,
+    so these are practice with help, never "alone"."""
     return [{"puzzle_id": f"lichess_puzzles:f{i}", "correct": True, "at": at(days_ago), "topic": "theme-fork"}
             for i in range(3)]
+
+
+def found_alone(idea, days_ago, n=3, tag="a", correct=True):
+    """A coach-memory topic with `n` "find the better move" answers asked
+    for first (right alone): what can still make a tactic idea his own."""
+    return {"user_id": "u1", "topic_key": f"lesson:theme:{idea}", "events": [
+        {"type": "practised_with_help", "at": at(days_ago), "surface": "game_review_find",
+         "answer": "right_alone" if correct else "wrong", "ref": {"kind": "solve_attempt", "id": f"g{tag}{i}_m1"}}
+        for i in range(n)]}
 
 
 # --------------------------------------------------------------------------
@@ -152,13 +163,22 @@ def test_demo_49_a_student_with_no_games_gets_a_new_idea_and_an_honest_reason():
 # Demo §54: progression to advanced knowledge
 # --------------------------------------------------------------------------
 def test_demo_54_free_pieces_established_brings_fork_with_no_new_mistake():
-    rows = [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:h{i}", "correct": True, "at": at(5),
-             "topic": "theme-hanging_piece"} for i in range(3)]
-    plan, _ = day_plan(_DB(puzzle_attempts=_Coll(rows)), 1300)
+    plan, _ = day_plan(_DB(coaching_topics=_Coll([found_alone("hanging_piece", 5)])), 1300)
     pick = plan["tactic"]
     assert pick["reason_code"] == "next_step"
     assert "theme:hanging_piece" in cm.curriculum_map()[pick["id"]].after
     assert "free pieces" in pick["reason_text"]
+
+
+def test_three_right_theme_drill_answers_do_not_make_free_pieces_his_own():
+    """Step 6: the drill page is headed with the theme, so three right
+    answers there are practice with help: no "You solve it on your own now"."""
+    rows = [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:h{i}", "correct": True, "at": at(5),
+             "topic": "theme-hanging_piece"} for i in range(3)]
+    plan, _ = day_plan(_DB(puzzle_attempts=_Coll(rows)), 1300)
+    st = cm.build_standings(cm.curriculum_map(), rows, {}, {}, {})
+    assert st["theme:hanging_piece"].state == StudentState.CAN_DO_WITH_HELP
+    assert plan["tactic"]["reason_code"] != "next_step"
 
 
 def test_six_wrong_answers_keep_the_same_idea_instead_of_moving_on():
@@ -184,18 +204,25 @@ def test_demo_52_day_three_brings_fork_back_as_one_unseen_position():
 
 
 def test_demo_52_solved_alone_later_makes_it_reliable_and_nothing_is_due():
-    rows = fork_alone(4) + [{"puzzle_id": "lichess_puzzles:new", "correct": True, "at": at(0), "topic": "theme-fork"}]
-    st = cm.build_standings(cm.curriculum_map(), rows, {}, {}, {})
+    doc = found_alone("fork", 4)
+    doc["events"] += found_alone("fork", 0, n=1, tag="new")["events"]
+    st = cm.build_standings(cm.curriculum_map(), [], {}, {}, {}, memory_topics=[doc])
     assert st["theme:fork"].state == StudentState.RELIABLE
+    # A right theme-drill answer later is not recall: the page named the idea.
+    drill = cm.build_standings(cm.curriculum_map(), [{"puzzle_id": "lichess_puzzles:new", "correct": True,
+                                                       "at": at(0), "topic": "theme-fork"}], {}, {}, {},
+                               memory_topics=[found_alone("fork", 4)])
+    assert drill["theme:fork"].state == StudentState.CAN_DO_ALONE
     history = [{"day": TODAY.isoformat(), "tasks": [{"slot": "look_back", "of": "theme:fork", "done_at": NOW}]}]
     assert cm.due_look_back(cm.curriculum_map(), st, dp.look_back_days(history), TODAY + timedelta(days=1)) is None
 
 
 def test_demo_52_right_only_after_the_answer_was_shown_is_not_recall():
-    rows = fork_alone(4) + [
-        {"puzzle_id": "lichess_puzzles:new", "correct": False, "at": at(0), "topic": "theme-fork"},
-        {"puzzle_id": "lichess_puzzles:new", "correct": True, "at": at(0), "topic": "theme-fork"}]
-    st = cm.build_standings(cm.curriculum_map(), rows, {}, {}, {})
+    doc = found_alone("fork", 4)
+    # Wrong on a new position, then right on the same one once the review showed it.
+    doc["events"] += found_alone("fork", 0, n=1, tag="new", correct=False)["events"]
+    doc["events"] += [{**found_alone("fork", 0, n=1, tag="new")["events"][0], "answer": "right_with_help"}]
+    st = cm.build_standings(cm.curriculum_map(), [], {}, {}, {}, memory_topics=[doc])
     assert st["theme:fork"].state == StudentState.CAN_DO_ALONE and st["theme:fork"].needs_reinforcement
     due = cm.due_look_back(cm.curriculum_map(), st, {}, TODAY + timedelta(days=1))
     assert due["reason_code"] == "slipped"
@@ -304,7 +331,7 @@ def test_record_learning_step_writes_to_coach_memory_with_the_attempt_as_proof(m
     calls = []
 
     async def fake_record_once(db, user_id, topic_key, event_type, surface, *, ref=None, now=None, **kw):
-        calls.append((user_id, topic_key, event_type, surface, ref))
+        calls.append((user_id, topic_key, event_type, surface, ref, kw.get("answer")))
         return {"type": event_type}
 
     monkeypatch.setattr(cr, "record_once", fake_record_once)
@@ -313,7 +340,10 @@ def test_record_learning_step_writes_to_coach_memory_with_the_attempt_as_proof(m
          "topic": "theme-fork"}]))
     steps = run(cm.record_learning_step(db, "u1", "theme-fork", "lichess_puzzles:a", True, "x1", now=at(0)))
     assert steps == ["introduced", "practised_with_help"]          # one right answer is not yet his own
-    assert calls[0] == ("u1", "lesson:theme:fork", "introduced", "curriculum", {"kind": "solve_attempt", "id": "x1"})
+    # The puzzle is the item; the answer's code rides along: right, with the
+    # theme named on the page (Step 6).
+    assert calls[0] == ("u1", "lesson:theme:fork", "introduced", "curriculum",
+                        {"kind": "puzzle", "id": "lichess_puzzles:a"}, "right_with_help")
     assert all(cr.valid_topic(c[1]) and c[2] in cr.CLIENT_EVENTS for c in calls)
 
 
@@ -406,9 +436,8 @@ def test_away_twelve_days_new_still_moves_on_but_says_level_after_two_weeks():
 def _stuck_on_skewer():
     rows = [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:{c}", "correct": ok, "at": at(d), "topic": "theme-skewer"}
             for c, ok, d in (("a", False, 3), ("b", False, 2), ("c", True, 1))]
-    rows += [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:q{i}", "correct": True, "at": at(20), "topic": "theme-pin"}
-             for i in range(3)]
-    return _DB(puzzle_attempts=_Coll(rows))
+    # Pin, the step before, done alone (found first in his own games).
+    return _DB(puzzle_attempts=_Coll(rows), coaching_topics=_Coll([found_alone("pin", 20)]))
 
 
 def test_stuck_with_a_game_for_that_idea_gets_the_real_game():

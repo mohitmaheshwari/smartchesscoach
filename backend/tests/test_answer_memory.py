@@ -1083,12 +1083,41 @@ async def test_a_slip_is_taught_again_not_treated_as_known():
 
 @pytest.mark.asyncio
 async def test_a_done_alone_event_with_no_answers_still_counts_and_can_slip():
+    """A checkpoint game against the coach, all chances kept with no help:
+    done alone with no answer rows behind it. A fresh miss later slips."""
     db = _DB()
-    await cr.record(db, UID, "lesson:theme:fork", "shown_independently", "curriculum",
-                    ref={"kind": "solve_attempt", "id": "drill1"}, now=T0)
+    await cr.record(db, UID, "lesson:theme:fork", "shown_independently", "pwc",
+                    ref={"kind": "pwc_session", "id": "s1"}, now=T0)
     assert am.idea_state("missed_tactic", db.coaching_topics.docs)["state"] == am.SOLID_ALONE
     await _say(db, "lesson:theme:fork", 1, False, at=T0 + timedelta(days=1))
     assert am.idea_state("missed_tactic", db.coaching_topics.docs)["state"] == am.SLIPPED
+
+
+# ---------------------------------------------------------------------------
+# Step 6 (Mohit, 16 Dec): a page that names the idea first never proves "alone"
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+@pytest.mark.parametrize("surface,ref", [
+    ("curriculum", {"kind": "solve_attempt", "id": "drill1"}),               # the theme drill, before Step 6
+    ("diagnostic", {"kind": "diagnostic_attempt", "id": "s#1"}),             # the placement diagnostic
+    ("first_steps", {"kind": "learning_session", "id": "cls1"}),             # a class pass, same sitting
+])
+async def test_an_old_done_alone_event_from_a_page_that_named_the_idea_is_read_as_help(surface, ref):
+    db = _DB()
+    await cr.record(db, UID, "lesson:theme:fork", "shown_independently", surface, ref=ref, now=T0)
+    assert am.idea_state("missed_tactic", db.coaching_topics.docs)["state"] == am.NO_EVIDENCE
+    assert not cr.knows_idea("missed_tactic", db.coaching_topics.docs)
+
+
+@pytest.mark.asyncio
+async def test_a_skill_lesson_and_a_later_class_recall_still_prove_alone():
+    db = _DB()
+    await cr.record(db, UID, "lesson:skill:mate_kq_vs_k", "shown_independently", "curriculum",
+                    ref={"kind": "lesson", "id": "q1"}, now=T0)
+    await cr.record(db, UID, "lesson:steps:captures", "shown_independently", "first_steps",
+                    ref={"kind": "learning_session", "id": "rec1"}, now=T0, answer="right_alone")
+    assert cr.knows_idea("lesson:skill:mate_kq_vs_k", db.coaching_topics.docs)
+    assert cr.knows_idea("lesson:steps:captures", db.coaching_topics.docs)
 
 
 # ---------------------------------------------------------------------------
