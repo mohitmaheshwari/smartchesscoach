@@ -434,19 +434,22 @@ class TryMove(BaseModel):
     san: str
     # The help the page showed before the move (answer_memory.WATCH_HELP_ORDER).
     help: Optional[str] = None
+    # 2: the second try at this stop in the same visit, after the coach's hint.
+    attempt: int = 1
 
 
 TRY_TIMEOUT_S = 25
 
 
-def _judge_try_sync(fen: str, san: str, mover_is_user: bool, lines: Dict[str, Any]) -> Dict[str, Any]:
+def _judge_try_sync(fen: str, san: str, mover_is_user: bool, lines: Dict[str, Any],
+                    best_san: Optional[str] = None) -> Dict[str, Any]:
     import chess.engine
 
     from config import STOCKFISH_PATH
     from services.watch_session.try_move import judge_try
     with chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH) as eng:
         eng.configure({"Threads": 1, "Hash": 64})
-        return judge_try(eng, fen, san, mover_is_user, lines)
+        return judge_try(eng, fen, san, mover_is_user, lines, best_move_san=best_san)
 
 
 class LineShown(BaseModel):
@@ -496,7 +499,8 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
         lines = public_stop(stop)["lines"]
     try:
         judged = await asyncio.wait_for(
-            asyncio.to_thread(_judge_try_sync, stop["fen"], body.san[:12], bool(stop.get("is_user")), lines),
+            asyncio.to_thread(_judge_try_sync, stop["fen"], body.san[:12], bool(stop.get("is_user")), lines,
+                              stop.get("best_san")),
             timeout=TRY_TIMEOUT_S)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -509,5 +513,6 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
         # his answer. Never raises, and the page's answer is unchanged.
         from services.answer_memory import watch_answered
         await watch_answered(db, user.user_id, game_id, body.ply, stop["fen"], judged.get("tier"),
-                             kinds=stop.get("kinds") or (), shown=body.help)
+                             kinds=stop.get("kinds") or (), shown=body.help,
+                             hinted_retry=body.attempt >= 2 and body.help == "hint")
     return judged

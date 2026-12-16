@@ -72,6 +72,8 @@ const LINE_STYLE = {
   best: line("Best move", "green"),
   // The viewer's own move at a stop, read by Stockfish (scope section 12).
   yours: line("Your move", "blue"),
+  // At the opponent's stop the viewer guesses their move: it is not "your move" (Step 7).
+  guess: line("Your guess", "blue"),
   // Your move was played, but the line after it did not happen: the punishment
   // the opponent missed (2026-12-08). Never labelled "In the game".
   missed: line("What they could have played", "red"),
@@ -140,6 +142,7 @@ function useLiveEval(fen) {
 /** The style for a beat's board: the played line that did not happen is "missed". */
 function styleFor(stop, board, isModel = false) {
   if (board === "position") return null;
+  if (board === "yours" && stop?.is_user === false) return LINE_STYLE.guess;
   if (isModel && board === "played") return LINE_STYLE.master;
   // The part of a missed punishment that was really played: your move and their reply.
   if (board === "game") return LINE_STYLE.played;
@@ -569,6 +572,10 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   const [answer, setAnswer] = useState(null); // {san, key}
   // The coach's reading of the viewer's own move: {loading} | {say, line, tier, ...} | {failed}.
   const [tried, setTried] = useState(null);
+  // Step 7, a hint before the answer: the first wrong try gets a hint and one more try.
+  const [attempt, setAttempt] = useState(1);
+  const [hint, setHint] = useState(null);
+  const answerRef = useRef(null);
   const [paused, setPaused] = useState(false);
   const [voice, setVoice] = useState(false);
   // How far the beat on screen has got: which piece of its words is out, and how many
@@ -635,6 +642,8 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
         setBeatIdx(0);
         setAnswer(null);
         setTried(null);
+        setAttempt(1);
+        setHint(null);
         setAnswering(false);
         if (!reached.current.has(stopIdx)) {
           reached.current.add(stopIdx);
@@ -770,7 +779,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
     fetch(`${API}/coach/watch/${session.game_id}/try`, {
       method: "POST", credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ply: stop.ply, san: m.san, help: stopHelp(stop) }),
+      body: JSON.stringify({ ply: stop.ply, san: m.san, help: attempt > 1 ? "hint" : stopHelp(stop), attempt }),
     })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
       .then((body) => {
@@ -788,6 +797,23 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
           setBeatIdx(1);
         }, 900);
       });
+  };
+
+  // The coach's reply sits under the pinned board on a phone: bring it into view.
+  useEffect(() => {
+    if (tried?.say) answerRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [tried]);
+
+  const canRetry = attempt === 1 && Boolean(tried?.hint) && tried?.tier !== "best";
+
+  const tryAgain = () => {
+    track(ANALYTICS_EVENTS.WATCH_STOP_ANSWERED, { stop_index: stopIdx + 1, action: "try_again" });
+    setAttempt(2);
+    setHint(tried?.hint || null);
+    setTried(null);
+    setAnswer(null);
+    setAnswerFen(null);
+    setAnswering(true);
   };
 
   const showMe = () => {
@@ -857,6 +883,18 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   } else if (phase === "stop" && stop) {
     if (beatIdx === 0 && tried?.loading) {
       actions = null;
+    } else if (beatIdx === 0 && tried?.say && canRetry) {
+      actions = (
+        <>
+          <Button onClick={tryAgain} className={`${PILL} flex-1 lg:flex-none`} data-testid="watch-try-again">
+            <RotateCcw className="w-4 h-4" /> Try again
+          </Button>
+          <Button variant="outline" onClick={() => setBeatIdx(1)} className={`${PILL} flex-1 lg:flex-none`}
+                  data-testid="watch-try-continue">
+            Show me <ArrowRight className="w-4 h-4" />
+          </Button>
+        </>
+      );
     } else if (beatIdx === 0 && tried?.say) {
       actions = (
         <Button onClick={() => setBeatIdx(1)} className={`${PILL} flex-1 lg:flex-none`}
@@ -1022,14 +1060,28 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                 <Reveal className="font-serif text-title" text={beats[0]?.say} delay={1.0} />
 
                 {answering && !answer && (
-                  <p className="rounded-card bg-muted px-4 py-3 text-note text-muted-foreground">
-                    Move a piece on the board.
-                  </p>
+                  <div className="rounded-card bg-muted px-4 py-3">
+                    {hint && (
+                      <p className="mb-1 flex items-start gap-2 text-body font-medium" data-testid="watch-hint-held">
+                        <Lightbulb className="mt-1 h-4 w-4 shrink-0 text-primary" />
+                        <span>{hint}</span>
+                      </p>
+                    )}
+                    <p className="text-note text-muted-foreground">
+                      {hint ? "Try another move on the board." : "Move a piece on the board."}
+                    </p>
+                  </div>
                 )}
                 {answer && tried?.say && (
-                  <div className="rounded-card bg-muted px-4 py-3" data-testid="watch-answer">
-                    <Chip className={`${LINE_STYLE.yours.chip} mb-2`}>{LINE_STYLE.yours.label}</Chip>
+                  <div ref={answerRef} className="scroll-mb-28 rounded-card bg-muted px-4 py-3 lg:scroll-mb-8" data-testid="watch-answer">
+                    <Chip className={`${styleFor(stop, "yours").chip} mb-2`}>{styleFor(stop, "yours").label}</Chip>
                     <p className="text-body leading-relaxed" data-testid="watch-try-say">{tried.say}</p>
+                    {canRetry && beatIdx === 0 && (
+                      <p className="mt-2 flex items-start gap-2 text-body font-medium" data-testid="watch-try-hint">
+                        <Lightbulb className="mt-1 h-4 w-4 shrink-0 text-primary" />
+                        <span>{tried.hint}</span>
+                      </p>
+                    )}
                   </div>
                 )}
                 {answer && !tried?.say && (

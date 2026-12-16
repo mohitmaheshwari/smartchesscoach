@@ -332,10 +332,13 @@ def watch_stop_help(kinds: Any) -> str:
     return HELP_STOP_CUED
 
 
-def watch_help(kinds: Any, shown: Any = None, retry: bool = False) -> str:
+def watch_help(kinds: Any, shown: Any = None, retry: bool = False, hinted_retry: bool = False) -> str:
     """The help kept for a Watch try: the more of what the page says it showed
     and what the stop itself shows (an older page sends nothing), and "answer"
-    for a retry."""
+    for a retry. A second try in the same visit after the coach's hint, with no
+    lines shown, is "hint" (Step 7: a hint before the answer)."""
+    if hinted_retry:
+        return "hint"
     if retry:
         return "answer"
     floor = watch_stop_help(kinds)
@@ -405,7 +408,8 @@ async def watch_line_shown(db, user_id: str, game_id: str, ply: Any, fen: Any,
 
 async def watch_answered(db, user_id: str, game_id: str, ply: Any, fen: Any, tier: Any,
                          kinds: Any = (), shown: Any = None,
-                         now: Optional[datetime] = None) -> Dict[str, List[str]]:
+                         now: Optional[datetime] = None,
+                         hinted_retry: bool = False) -> Dict[str, List[str]]:
     """Keep one move a student tried at a Watch stop of their own game, with the
     help he had before it (watch_help). Returns {topic: event types written}.
     Never raises.
@@ -426,9 +430,12 @@ async def watch_answered(db, user_id: str, game_id: str, ply: Any, fen: Any, tie
             topic = f"lesson:theme:{idea}"
             doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic},
                                                    {"_id": 0, "events": 1})
-            retry = (any(a["puzzle_id"] == item_id for a in earlier_answers(doc, WATCH_SURFACE))
-                     or _line_was_shown(doc, item_id))
-            help_state = watch_help(kinds, shown, retry)
+            shown_lines = _line_was_shown(doc, item_id)
+            before = sum(1 for a in earlier_answers(doc, WATCH_SURFACE) if a["puzzle_id"] == item_id)
+            retry = bool(before) or shown_lines
+            # Only this visit's first try came before: the hint is all the help there was.
+            hinted = hinted_retry and not shown_lines and before <= 1
+            help_state = watch_help(kinds, shown, retry, hinted_retry=hinted)
             out[topic] = await record_answer(db, user_id, topic, item_id=item_id, correct=correct,
                                              help_state=help_state, surface=WATCH_SURFACE,
                                              ref_kind="game_move", now=now,

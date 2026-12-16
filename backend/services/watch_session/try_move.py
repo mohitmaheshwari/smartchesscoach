@@ -5,8 +5,13 @@ give me anything on that, that should be the starting point." (scope section 12)
 
 Stockfish reads the move and plays its line; the board walker (lines.walk) names what
 happens in it; the words are built here from those facts only, with no model, so every
-sentence is checked by construction. The line's moves are each named once, in order, so
-the voice can land each move as it says it (scope section 11).
+sentence is checked by construction.
+
+Mohit, 2026-12-16 (Step 7): "Watch becomes the teacher. Keep replies to one or two
+sentences. Praise the best move properly. Give a hint before the answer." So the reply
+is at most two sentences, never the line read out move by move; the best move is praised;
+any other move gets what goes wrong with it and a hint, and the page lets the student
+try once more before the coach's lines show the answer.
 """
 from __future__ import annotations
 
@@ -15,8 +20,7 @@ from typing import Any, Dict, List, Optional
 import chess
 import chess.engine
 
-from services.watch_session.lines import (HYPO_PLAIN, LINE_PLIES, best, clip, end_cp, san_line, score_move,
-                                          walk)
+from services.watch_session.lines import HYPO_PLAIN, LINE_PLIES, NAME, best, clip, san_line, score_move, walk
 from services.watch_session.purpose import line_purposes
 
 TRY_DEPTH = 16
@@ -24,62 +28,75 @@ BEST_LOSS = 20         # within this of the best move, it is the best move in wo
 GOOD = 60              # the picker's "good" (picker.GOOD)
 FAIL = 150             # the picker's "fails" (picker.FAIL)
 CLEARLY_BETTER = 150   # the picker's "still clearly better"
-LEVEL = 50             # the writer's "about level" band (writer.LEVEL)
-BETTER = 150           # the writer's "a little better" band (writer.BETTER)
-
-
-def _verdict(cp_for_mover: int, mover_is_user: bool) -> str:
-    if abs(cp_for_mover) <= LEVEL:
-        return "you are about level"
-    you = (cp_for_mover > 0) == mover_is_user
-    if abs(cp_for_mover) <= BETTER:
-        return "you are a little better" if you else "your opponent is a little better"
-    return "you are better" if you else "your opponent is better"
 
 
 def _a(piece: str) -> str:
     return f"an {piece}" if piece[0] in "aeiou" else f"a {piece}"
 
 
-def _sentences(w: Dict[str, Any], sans: List[str], mover_is_user: bool,
-               why: Optional[List[Optional[Dict[str, Any]]]] = None) -> List[str]:
-    """One sentence per move of the shown line: who plays it, what the board names, and
-    why it is played when the board proves a reason (scope section 15)."""
-    caps = {c["i"]: c for c in w.get("captures") or []}
+def _parse(board: chess.Board, san: Optional[str]) -> Optional[chess.Move]:
+    try:
+        return board.parse_san(san) if san else None
+    except ValueError:
+        return None
+
+
+def _hint(board: chess.Board, best_mv: Optional[chess.Move], mover_is_user: bool) -> Optional[str]:
+    """A hint toward the best move that does not give it away: a check, else the piece to move."""
+    if best_mv is None or best_mv not in board.legal_moves:
+        return None
+    if board.gives_check(best_mv):
+        return "Hint: look for a check."
+    piece = board.piece_at(best_mv.from_square)
+    whose = "your" if mover_is_user else "their"
+    return f"Hint: look at what {whose} {NAME[piece.piece_type]} on {chess.square_name(best_mv.from_square)} can do."
+
+
+def _first_reason(w: Dict[str, Any], why: List[Optional[Dict[str, Any]]], mover_is_user: bool) -> Optional[str]:
+    """What the move itself does, said after its name: what it takes, a mate, a fork, or its purpose."""
     events = {e["i"]: e for e in w.get("events") or []}
-    out = []
-    for i, san in enumerate(sans):
-        by_mover = i % 2 == 0
-        by_user = by_mover == mover_is_user
-        who = "you" if by_user else "your opponent"
-        if i == 0:
-            s = f"{'You' if by_user else 'Your opponent'} {'play' if by_user else 'plays'} {san}"
-        elif not by_mover and i == 1:
-            s = f"{'You' if by_user else 'Your opponent'} {'answer' if by_user else 'answers'} {san}"
-        else:
-            s = f"Then {who} {'play' if by_user else 'plays'} {san}"
-        c = caps.get(i)
-        if c:
-            s += f", taking {'their' if by_user else 'your'} {c['took']}"
-        e = events.get(i)
-        motifs = []
-        if e:
-            motifs = [m for m in e["motifs"] if m not in ("trapped piece", "free piece")]
-            if "mate" in motifs:
-                s += ", and it is checkmate"
-            elif motifs:
-                s += f", {_a(motifs[0])}"
-            for t in e.get("trapped") or []:
-                s += f", and {'their' if by_user else 'your'} {t['piece']} is trapped"
-        reason = why[i] if why and i < len(why) else None
-        if reason and not motifs:
-            s += f", {reason['text']}"
-        out.append(s + ".")
-    return out
+    motifs = [m for m in (events.get(0) or {}).get("motifs", []) if m not in ("trapped piece", "free piece")]
+    if "mate" in motifs:
+        return "and it is checkmate"
+    took = next((c["took"] for c in w.get("captures") or [] if c["i"] == 0), None)
+    theirs = "their" if mover_is_user else "your"
+    if took and motifs:
+        return f"taking {theirs} {took}, and it is {_a(motifs[0])}"
+    if took:
+        return f"taking {theirs} {took}"
+    if motifs:
+        return f"{_a(motifs[0])}"
+    return (why[0] or {}).get("text") if why else None
+
+
+def _what_goes_wrong(w: Dict[str, Any], sans: List[str], mover_is_user: bool) -> Optional[str]:
+    """One sentence on the reply that punishes the move, when the board names one."""
+    if len(sans) < 2:
+        return None
+    reply = sans[1]
+    events = {e["i"]: e for e in w.get("events") or []}
+    motifs = [m for m in (events.get(1) or {}).get("motifs", []) if m not in ("trapped piece", "free piece")]
+    took = next((c["took"] for c in w.get("captures") or [] if c["i"] == 1), None)
+    if mover_is_user:
+        if "mate" in motifs:
+            return f"After {sans[0]}, they have {reply}, and it is checkmate."
+        if took:
+            return f"After {sans[0]}, they can take your {took} with {reply}."
+        if motifs:
+            return f"After {sans[0]}, they have {reply}, {_a(motifs[0])}."
+        return None
+    if "mate" in motifs:
+        return f"After {sans[0]}, you would have {reply}, and it is checkmate."
+    if took:
+        return f"After {sans[0]}, you could take their {took} with {reply}."
+    if motifs:
+        return f"After {sans[0]}, you would have {reply}, {_a(motifs[0])}."
+    return None
 
 
 def judge_try(eng: chess.engine.SimpleEngine, fen: str, san: str, mover_is_user: bool,
-              lines: Optional[Dict[str, Dict[str, Any]]] = None, depth: int = TRY_DEPTH) -> Dict[str, Any]:
+              lines: Optional[Dict[str, Dict[str, Any]]] = None, depth: int = TRY_DEPTH,
+              best_move_san: Optional[str] = None) -> Dict[str, Any]:
     """The words and the line for the viewer's move `san` in the stop position `fen`.
 
     mover_is_user: the side to move is the viewer's (else the viewer is guessing the
@@ -97,21 +114,8 @@ def judge_try(eng: chess.engine.SimpleEngine, fen: str, san: str, mover_is_user:
     loss = max(0, clip(best_cp) - clip(cp))
     w = walk(board, list(pv)[:LINE_PLIES], board.turn, max_plain=HYPO_PLAIN)
     sans = san_line(board, list(pv))[:w["shown_plies"]] or [board.san(mv)]
-    after_cp = end_cp(eng, w, board.turn)
     move_san = board.san(mv)
     best_san = board.san(B) if B else None
-    them = "" if mover_is_user else " for them"
-
-    if B == mv or loss <= BEST_LOSS:
-        tier, head = "best", f"{move_san} is the best move{them} here."
-    elif loss <= GOOD:
-        tier, head = "good", f"{move_san} is a good move{them}."
-    elif loss < FAIL:
-        tier, head = "playable", f"{move_san} is playable{them}, but {best_san} is better."
-    elif clip(cp) > CLEARLY_BETTER:
-        tier, head = "playable", f"{move_san} still keeps {'you' if mover_is_user else 'them'} better, but {best_san} is much stronger."
-    else:
-        tier, head = "mistake", f"{move_san} is a mistake{them}. {best_san} is much better."
 
     key = None
     for k, ln in (lines or {}).items():
@@ -120,17 +124,39 @@ def judge_try(eng: chess.engine.SimpleEngine, fen: str, san: str, mover_is_user:
         if (ln.get("san") or "").rstrip("+#") == move_san.rstrip("+#"):
             key = k
             break
-    note = {"played": "It is what was played in the game.",
-            "stronger": "Stronger players look at it too.",
-            "your_level": "It is a natural move at your level.",
-            "your_level_2": "It is a natural move at your level.",
-            "book": "It is a main move of the opening.",
-            "looks_free": "It is the capture the coach stops on here.",
-            "best": None}.get(key) if key else None
+    # The stop's own best move is the best move, whatever a fresh shallower search says:
+    # G-S10-11 move 12, Nb5 was the stop's best and the page called it "a good move".
+    stored_best = (best_move_san or "").rstrip("+#")
+    is_best = B == mv or loss <= BEST_LOSS or (stored_best and stored_best == move_san.rstrip("+#"))
 
     user = board.turn if mover_is_user else not board.turn
     why = line_purposes(board, list(pv)[:len(sans)], user)
-    say = [head] + ([note] if note else []) + _sentences(w, sans, mover_is_user, why)
-    say.append(f"At the end of this line, {_verdict(after_cp, mover_is_user)}.")
+    them = "" if mover_is_user else " for them"
+    target = _parse(board, stored_best) or B
+    best_san = board.san(target) if target else best_san
+    hint = _hint(board, target, mover_is_user)
+
+    if is_best:
+        tier = "best"
+        reason = _first_reason(w, why, mover_is_user)
+        say = f"Well found! {move_san} is the best move{them} here" + (f", {reason}." if reason else ".")
+        return {"san": move_san, "tier": tier, "best_san": best_san, "key": key,
+                "line": sans[:1], "say": say, "hint": None}
+    if loss <= GOOD:
+        tier = "good"
+        say = f"{move_san} is a good move{them}. One move is a little stronger."
+        return {"san": move_san, "tier": tier, "best_san": best_san, "key": key,
+                "line": sans[:1], "say": say, "hint": hint}
+    tier = "playable" if loss < FAIL or clip(cp) > CLEARLY_BETTER else "mistake"
+    after = _what_goes_wrong(w, sans, mover_is_user)
+    if after:
+        say = after
+        shown = sans[:2]
+    elif tier == "mistake":
+        say = f"There is a much stronger move{them} than {move_san} here."
+        shown = sans[:1]
+    else:
+        say = f"{move_san} is playable{them}, but there is a stronger move."
+        shown = sans[:1]
     return {"san": move_san, "tier": tier, "best_san": best_san, "key": key,
-            "line": sans, "say": " ".join(say)}
+            "line": shown, "say": say, "hint": hint}

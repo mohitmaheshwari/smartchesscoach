@@ -349,12 +349,73 @@ describe("WatchWithCoach", () => {
     await click("watch-answer-move");
     await act(async () => { global.mockBoardProps.onMove({ san: "Bb3", fen: stop.fen }); });
     await flush();
-    expect(tries).toEqual([{ ply: stop.ply, san: "Bb3", help: stopHelp(stop) }]);
+    expect(tries).toEqual([{ ply: stop.ply, san: "Bb3", help: stopHelp(stop), attempt: 1 }]);
     expect(tries[0].help).toBe("stop_cued");              // this stop names no idea
     expect(q("watch-try-say").textContent).toBe(reading.say);
     expect(q("watch-next-beat")).toBeNull();               // the coach's lines wait
     await click("watch-try-continue");
     expect(q("watch-stop").textContent).toContain(stop.beats[1].say);
+  });
+
+  // Mohit, 2026-12-16 (Step 7): "Give a hint before the answer."
+  it("after a wrong try gives a hint and one more try, then the coach's lines", async () => {
+    const stop = FIXTURE.session.stops[0];
+    const first = { san: "Bb3", tier: "mistake", best_san: "d4", key: null, line: ["Bb3", "Nxe4"],
+                    say: "After Bb3, they can take your pawn with Nxe4.",
+                    hint: "Hint: look at what your pawn on d2 can do." };
+    const second = { san: "d4", tier: "best", best_san: "d4", key: null, line: ["d4"],
+                     say: "Well found! d4 is the best move here.", hint: null };
+    const tries = [];
+    global.fetch = jest.fn((url, opts) => {
+      let body = FIXTURE;
+      if (url.endsWith("/availability")) body = { available: true };
+      if (url.endsWith("/try")) { tries.push(JSON.parse(opts.body)); body = tries.length === 1 ? first : second; }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    await click("watch-answer-move");
+    await act(async () => { global.mockBoardProps.onMove({ san: "Bb3", fen: stop.fen }); });
+    await flush();
+    expect(q("watch-try-say").textContent).toBe(first.say);
+    expect(q("watch-try-hint").textContent).toBe(first.hint);
+    expect(q("watch-stop").textContent).not.toContain("d4 is");          // the answer is not given
+    await click("watch-try-again");
+    expect(q("board").getAttribute("data-interactive")).toBe("true");
+    expect(q("watch-hint-held").textContent).toBe(first.hint);            // the hint stays while he tries
+    await act(async () => { global.mockBoardProps.onMove({ san: "d4", fen: stop.fen }); });
+    await flush();
+    expect(tries[1]).toEqual({ ply: stop.ply, san: "d4", help: "hint", attempt: 2 });
+    expect(q("watch-try-say").textContent).toBe(second.say);
+    expect(q("watch-try-again")).toBeNull();                              // one hint, one more try
+    await click("watch-try-continue");
+    expect(q("watch-stop").textContent).toContain(stop.beats[1].say);
+  });
+
+  it("labels a guess at the opponent's move as a guess, not your move", async () => {
+    const opp = { ...FIXTURE.session.stops[0], is_user: false };
+    const fixture = { ...FIXTURE, session: { ...FIXTURE.session, stops: [opp] } };
+    const reading = { san: "Bb3", tier: "best", best_san: "Bb3", key: null, line: ["Bb3"],
+                      say: "Well found! Bb3 is the best move for them here.", hint: null };
+    global.fetch = jest.fn((url) => {
+      let body = fixture;
+      if (url.endsWith("/availability")) body = { available: true };
+      if (url.endsWith("/try")) body = reading;
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    await click("watch-answer-move");
+    await act(async () => { global.mockBoardProps.onMove({ san: "Bb3", fen: opp.fen }); });
+    await flush();
+    expect(q("watch-answer").textContent).toContain("Your guess");
+    expect(q("watch-answer").textContent).not.toContain("Your move");
   });
 
   it("tells the server when Show me shows the lines of the student's own stop", async () => {
