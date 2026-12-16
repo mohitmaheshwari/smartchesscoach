@@ -139,7 +139,7 @@ def test_game_review_answers_reach_the_writer_once(monkeypatch):
 
     calls = []
 
-    async def spy(db, user_id, attempt, puzzle, asked_first=False):
+    async def spy(db, user_id, attempt, puzzle, asked_first=False, hint_used=False):
         calls.append((user_id, attempt["puzzle_id"], attempt["correct"], asked_first))
         return {}
 
@@ -1008,3 +1008,34 @@ async def test_a_done_alone_event_with_no_answers_still_counts_and_can_slip():
     assert am.idea_state("missed_tactic", db.coaching_topics.docs)["state"] == am.SOLID_ALONE
     await _say(db, "lesson:theme:fork", 1, False, at=T0 + timedelta(days=1))
     assert am.idea_state("missed_tactic", db.coaching_topics.docs)["state"] == am.SLIPPED
+
+
+# ---------------------------------------------------------------------------
+# A hint opened before the guess is help (FindFirst, ai-lesson-builder)
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_a_guess_after_the_hint_is_right_with_help_never_alone(monkeypatch):
+    import sys
+    import types
+
+    async def items(db, user_id, puzzle_id):
+        return [{"topic_key": "lesson:ai:cg-12-06", "item_id": "cg-12-06:g0:m10"}]
+
+    monkeypatch.setitem(sys.modules, "services.ai_lessons",
+                        types.SimpleNamespace(lesson_items_for_puzzle=items))
+    db = _db_with_moves(1)
+    db.puzzle_attempts.docs.append({"user_id": UID, "puzzle_id": "g0_m10"})
+    await am.find_answered(db, UID, {"puzzle_id": "g0_m10", "correct": True, "at": T0,
+                                     "measurement": {"assistance": "not_measured"}},
+                           {"fen": f"{FEN}#0", "pattern_type": "missed_tactic"},
+                           asked_first=True, hint_used=True)
+    for key in ("lesson:theme:fork", "lesson:ai:cg-12-06"):
+        assert {e["answer"] for e in _topic(db, key)["events"]} == {am.RIGHT_WITH_HELP}, key
+
+
+def test_the_route_accepts_hint_used():
+    from routes.lab import MoveEvaluationRequest
+
+    body = MoveEvaluationRequest(puzzle_id="g_m1", user_move="e2e4", asked_first=True, hint_used=True)
+    assert body.hint_used is True
+    assert MoveEvaluationRequest(puzzle_id="g_m1", user_move="e2e4").hint_used is False

@@ -262,6 +262,7 @@ async def record_verified_puzzle_attempt(
     attempt_context: str = "training",
     submission_id: Optional[str] = None,
     asked_first: bool = False,
+    hint_used: bool = False,
 ) -> Dict:
     """Grade once on the server, log each logical try once, credit once."""
     if not str(user_id or "").strip() or not str(puzzle_id or "").strip():
@@ -407,7 +408,8 @@ async def record_verified_puzzle_attempt(
         # missed (Milestone 1 Step 3, part M). Never raises.
         from services.answer_memory import find_answered
 
-        await find_answered(db, user_id, stored, puzzle, asked_first=asked_first)
+        await find_answered(db, user_id, stored, puzzle, asked_first=asked_first,
+                            hint_used=hint_used)
 
     event_emitted = False
     if idempotency_proven and identity is not None:

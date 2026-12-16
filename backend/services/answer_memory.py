@@ -202,7 +202,8 @@ async def _ai_lesson_steps(db, user_id: str, puzzle_id: str) -> List[Dict[str, s
 
 
 async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
-                        puzzle: Mapping[str, Any], asked_first: bool = False) -> Dict[str, List[str]]:
+                        puzzle: Mapping[str, Any], asked_first: bool = False,
+                        hint_used: bool = False) -> Dict[str, List[str]]:
     """Keep one Game Review "find the better move" answer. Returns {topic:
     event types written}. Never raises.
 
@@ -231,6 +232,10 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         if tries > 1:
             # A retry: the review showed the better move after the first guess.
             help_state = "answer"
+        elif hint_used:
+            # The page reported the hint was opened before the guess: help,
+            # even on a first guess asked for first (ai-lesson-builder).
+            help_state = "hint"
         elif asked_first:
             help_state = HELP_NONE
         out: Dict[str, List[str]] = {}

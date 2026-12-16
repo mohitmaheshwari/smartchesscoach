@@ -1221,6 +1221,9 @@ class MoveEvaluationRequest(BaseModel):
     # guess was asked for before the review showed anything. Page-reported,
     # like the probe's hint_shown.
     asked_first: bool = False
+    # The student opened an AI lesson step's hint before guessing (FindFirst,
+    # ai-lesson-builder). The answer then had help, even when asked first.
+    hint_used: bool = False
 
 
 class MoveEvaluationResponse(BaseModel):
@@ -1268,6 +1271,7 @@ async def evaluate_practice_move(
         attempt_context="game_review",
         submission_id=request.submission_id,
         asked_first=bool(request.asked_first),
+        hint_used=bool(request.hint_used),
     )
     if grade.get("quality") == "invalid":
         raise HTTPException(status_code=400, detail=grade.get("feedback"))
