@@ -3770,7 +3770,9 @@
             }
           }
         }
-      },
+      }
+    },
+    "quarantined_variations": {
       "scotch_gambit": {
         "name": "Scotch Gambit",
         "moves_from_parent": [
@@ -3804,7 +3806,9 @@
               }
             }
           }
-        }
+        },
+        "publication_status": "quarantined",
+        "quarantine_reason": "Stockfish 17.1, depth 16 (16 Dec 2026): the student's 9.f4 is 348 cp worse than the engine's move, and 10.O-O is 212 cp worse. A lesson must not teach a losing move. Fix the line, re-check it, then move it back."
       }
     },
     "common_learnings": [
@@ -5390,6 +5394,44 @@
       }
     },
     "variations": {
+      "qi_petrosian": {
+        "name": "Petrosian System",
+        "moves_from_parent": [
+          "a3",
+          "Bb7",
+          "Nc3"
+        ],
+        "continuation": [
+          "d5",
+          "cxd5",
+          "Nxd5",
+          "e3",
+          "Be7",
+          "Bd3",
+          "O-O",
+          "O-O",
+          "c5",
+          "Qe2",
+          "Nd7",
+          "Nxd5",
+          "exd5"
+        ],
+        "white_plan": "Prevent Bb4, develop with Nc3 and e3, build a solid position",
+        "black_plan": "Develop Bb7, play d5 for equality, challenge with c5",
+        "critical_positions": {
+          "after_a3": {
+            "key_decision": "The Petrosian system prevents Bb4 ideas",
+            "best_moves": {
+              "Bb7": {
+                "idea": "Continue the fianchetto plan",
+                "why_good": "The bishop is powerful on b7 regardless of White's setup"
+              }
+            }
+          }
+        }
+      }
+    },
+    "quarantined_variations": {
       "qi_fianchetto": {
         "name": "Fianchetto Variation",
         "moves_from_parent": [
@@ -5427,43 +5469,9 @@
               }
             }
           }
-        }
-      },
-      "qi_petrosian": {
-        "name": "Petrosian System",
-        "moves_from_parent": [
-          "a3",
-          "Bb7",
-          "Nc3"
-        ],
-        "continuation": [
-          "d5",
-          "cxd5",
-          "Nxd5",
-          "e3",
-          "Be7",
-          "Bd3",
-          "O-O",
-          "O-O",
-          "c5",
-          "Qe2",
-          "Nd7",
-          "Nxd5",
-          "exd5"
-        ],
-        "white_plan": "Prevent Bb4, develop with Nc3 and e3, build a solid position",
-        "black_plan": "Develop Bb7, play d5 for equality, challenge with c5",
-        "critical_positions": {
-          "after_a3": {
-            "key_decision": "The Petrosian system prevents Bb4 ideas",
-            "best_moves": {
-              "Bb7": {
-                "idea": "Continue the fianchetto plan",
-                "why_good": "The bishop is powerful on b7 regardless of White's setup"
-              }
-            }
-          }
-        }
+        },
+        "publication_status": "quarantined",
+        "quarantine_reason": "Stockfish 17.1, depth 18, one thread (16 Dec 2026): the opponent's 10.Bf4 is 114 cp worse than the engine's move, over the agreed 100 cp limit for an opponent setup move, and no text explains it. Kept out under the agreed rule until someone decides."
       }
     },
     "common_learnings": [
@@ -6277,7 +6285,9 @@
             }
           }
         }
-      },
+      }
+    },
+    "quarantined_variations": {
       "czech_benoni": {
         "name": "Czech Benoni",
         "moves_from_parent": [
@@ -6309,7 +6319,9 @@
               }
             }
           }
-        }
+        },
+        "publication_status": "quarantined",
+        "quarantine_reason": "Stockfish 17.1, depth 18, one thread (16 Dec 2026): the opponent's 9.f4 is 116 cp worse than the engine's move, over the agreed 100 cp limit for an opponent setup move, and no text explains it. Kept out under the agreed rule until someone decides; scand_nf6 (102 cp) was kept by a coordinator decision."
       }
     },
     "common_learnings": [
@@ -6825,7 +6837,8 @@
         }
       }
     },
-    "variations": {
+    "variations": {},
+    "quarantined_variations": {
       "nimzo_main": {
         "name": "Nimzowitsch Main Line",
         "moves_from_parent": [
@@ -6867,7 +6880,9 @@
               }
             }
           }
-        }
+        },
+        "publication_status": "quarantined",
+        "quarantine_reason": "Stockfish 17.1, depth 16 (16 Dec 2026): the student's 8...Bg4 is 561 cp worse than the engine's move, and 9...Bd6 is 525 cp worse. A lesson must not teach a losing move. Fix the line, re-check it, then move it back."
       },
       "nimzo_nf3": {
         "name": "Nimzowitsch vs Nf3",
@@ -6903,7 +6918,9 @@
               }
             }
           }
-        }
+        },
+        "publication_status": "quarantined",
+        "quarantine_reason": "Stockfish 17.1, depth 16 (16 Dec 2026): the student's 7...e6 is 213 cp worse than the engine's move. A lesson must not teach a losing move. Fix the line, re-check it, then move it back."
       }
     },
     "common_learnings": [

@@ -1,6 +1,6 @@
 """Check every authored lesson line against the board and the engine.
 
-Two sources of authored lines (the two the app serves):
+Three sources of authored lines (the ones the app serves):
 
   data/traps.json                       trap lines, served two ways by
                                         trick_library_service: "execution" (the
@@ -9,6 +9,12 @@ Two sources of authored lines (the two the app serves):
                                         victim after the defense setup)
   data/coaching/endgame_theory_tree.json   the endgame lessons Play with Coach
                                         serves: one authored move per position
+  data/opening_curriculum.json          opening lessons: each variation (main
+                                        line + its moves), each path of the move
+                                        tree, each opening trap, each critical
+                                        position's best moves.  Variations under
+                                        "quarantined_variations" are not served
+                                        (nothing reads that key) and not graded.
 
 Rules (Milestone 1, Step 3b, thresholds set by the coordinator 16 Dec):
 
@@ -24,7 +30,16 @@ Rules (Milestone 1, Step 3b, thresholds set by the coordinator 16 Dec):
   * bait: in an execution line, a victim move before the trap line that the
     trap line then wins with (line ends at +300 cp, or mate, for the student);
   * an explained opponent deviation, so a person reads the text against the board;
-  * an opening reply: an opponent setup move up to move 12, 51-100 cp off.
+  * an opening reply: an opponent setup move up to move 12, 51-100 cp off;
+  * a student gamble: an opening trap the data marks trap_type "bait" (the
+    student's trigger move is a deliberate gamble the lesson names, e.g.
+    Legal's Mate).  Listed with its loss, never a pass on its own;
+  * a decided review: a line in DECIDED_REVIEW, kept by a named person's
+    decision although one opponent move is just over a limit.
+
+Repeatable: one engine thread and a cleared hash for every position, so the
+same line gets the same score on every run (multi-thread search moved lines
+near the 100 cp limit across the limit between runs, 16 Dec 2026).
 
 The engine is the judge; prose is never read for chess truth.  An
 "explained" opponent deviation is not a pass on its own: it is listed so a
@@ -49,6 +64,7 @@ import chess.engine
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 TRAPS_PATH = BACKEND_DIR / "data" / "traps.json"
 THEORY_TREE_PATH = BACKEND_DIR / "data" / "coaching" / "endgame_theory_tree.json"
+OPENINGS_PATH = BACKEND_DIR / "data" / "opening_curriculum.json"
 EVIDENCE_PATH = BACKEND_DIR / "data" / "lesson_line_evidence.json"
 REVIEW_PATH = BACKEND_DIR / "data" / "lesson_lines_review.json"
 
@@ -62,13 +78,22 @@ HARD_LOSS_CP = 150   # a student move losing this much (or allowing mate) fails
 OPENING_REPLY_MAX_CP = 100
 OPENING_PHASE_LAST_MOVE = 12
 MATE_SCORE = 100_000
+
+# Lines a named person decided to keep although one opponent move is just over
+# a hard limit.  Each is still listed for review ("decided_review"), with the
+# decision; never a student move, and never more than HARD_LOSS_CP off.
+DECIDED_REVIEW = {
+    "openings:scandinavian_defense/variation/scand_nf6": (
+        "Coordinator, 16 Dec 2026: the opponent's 9.O-O is just over 100 cp; "
+        "keep the line served and list it for review."),
+}
 WIN_CP = 300     # at or above: the engine calls it won
 DRAW_CP = 100    # at or below in size: the engine calls it level
 
 
 @dataclass
 class LessonLine:
-    source: str                 # traps | theory_tree
+    source: str                 # traps | theory_tree | openings
     key: str                    # lesson id, plus ":execution" / ":avoidance" for traps
     start_fen: str
     moves: List[str]            # SAN, in order
@@ -79,6 +104,7 @@ class LessonLine:
     endgame: bool = False       # grade by result, not only by cp
     expected_result: Optional[str] = None   # theory tree only
     served: Optional[bool] = None           # does the app serve it today (None = not checked)
+    gamble_index: Optional[int] = None      # openings: a bait trap's student trigger move
 
     def line_hash(self) -> str:
         payload = json.dumps(
@@ -186,8 +212,86 @@ def theory_tree_lines(path: Path = THEORY_TREE_PATH) -> List[LessonLine]:
     return lines
 
 
+def _full_fen(pattern: str) -> Optional[str]:
+    parts = str(pattern or "").split()
+    if len(parts) < 4:
+        return None
+    if len(parts) < 6:
+        parts = parts + ["0", "1"][len(parts) - 4:]
+    try:
+        chess.Board(" ".join(parts))
+    except ValueError:
+        return None
+    return " ".join(parts)
+
+
+def _tree_paths(node: Any, color: str, path: List[str], notes: Dict[int, str]):
+    """Every root-to-leaf path of an opening move tree, with its opponent notes.
+
+    Tree shape: {move: {next?, idea_opponent?, responses?}}.  A White opening's
+    root keys are the student's first moves, and their "next" repeats the
+    child's, so it is skipped.  A Black opening's root keys are White's first
+    moves and "next" is the student's reply.  "idea_opponent" on a node
+    explains the move that leads to it.
+    """
+    for move, child in (node or {}).items():
+        here = path + [str(move)]
+        here_notes = dict(notes)
+        if isinstance(child, dict) and child.get("idea_opponent"):
+            here_notes[len(path)] = str(child["idea_opponent"])
+        skip_next = not path and color == "white"
+        if isinstance(child, dict) and child.get("next") and not skip_next:
+            here = here + [str(child["next"])]
+        sub = child.get("responses") if isinstance(child, dict) else None
+        if sub:
+            yield from _tree_paths(sub, color, here, here_notes)
+        else:
+            yield here, here_notes
+
+
+def opening_lines(path: Path = OPENINGS_PATH) -> List[LessonLine]:
+    lines = []
+    for key, opening in _load(path).items():
+        if str(key).startswith("_") or not isinstance(opening, dict):
+            continue
+        color = str(opening.get("color") or "white")
+        main = [str(m) for m in opening.get("main_line") or []]
+        for var_key, var in (opening.get("variations") or {}).items():
+            moves = main + [str(m) for m in var.get("moves_from_parent") or []] \
+                + [str(m) for m in var.get("continuation") or []]
+            if moves:
+                lines.append(LessonLine("openings", f"{key}/variation/{var_key}", START_FEN,
+                                        moves, color, 0, line_from=len(moves)))
+        for i, (moves, notes) in enumerate(_tree_paths(opening.get("tree") or {}, color, [], {})):
+            lines.append(LessonLine("openings", f"{key}/tree/{i}", START_FEN, moves, color, 0,
+                                    explanations=notes, line_from=len(moves)))
+        for trap in opening.get("traps") or []:
+            after = [str(m) for m in trap.get("trigger_after") or []]
+            trigger = trap.get("trigger_move")
+            name = f"{key}/trap/{trap.get('name')}"
+            if trap.get("trap_type") == "bait" and trigger:
+                # The trigger is the student's own bait; the opponent's
+                # acceptance is not named in the entry, so the line stops here.
+                moves = after + [str(trigger)]
+                lines.append(LessonLine("openings", name, START_FEN, moves, color, len(moves) - 1,
+                                        line_from=len(moves), gamble_index=len(moves) - 1))
+            elif trigger and trap.get("our_reply"):
+                moves = after + [str(trigger), str(trap["our_reply"])]
+                lines.append(LessonLine("openings", name, START_FEN, moves, color, len(moves) - 1,
+                                        line_from=len(moves)))
+        for crit_key, crit in (opening.get("critical_positions") or {}).items():
+            fen = _full_fen(crit.get("fen_pattern"))
+            if not fen:
+                continue
+            side = "white" if chess.Board(fen).turn == chess.WHITE else "black"
+            for move in crit.get("best_moves") or {}:
+                lines.append(LessonLine("openings", f"{key}/critical/{crit_key}/{move}", fen,
+                                        [str(move)], side, 0))
+    return lines
+
+
 def all_lines() -> List[LessonLine]:
-    return trap_lines() + theory_tree_lines()
+    return trap_lines() + theory_tree_lines() + opening_lines()
 
 
 # --------------------------------------------------------------------------
@@ -276,13 +380,14 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
             continue
         mover = board.turn
         fen = board.fen()
-        best_info = engine.analyse(board, limit)
+        game = f"{line.source}:{line.key}#{index}"   # new id = ucinewgame = cleared hash
+        best_info = engine.analyse(board, limit, game=game)
         best_move = best_info["pv"][0]
         best_score = best_info["score"]
         if move == best_move:
             played_score = best_score
         else:
-            played_score = engine.analyse(board, limit, root_moves=[move])["score"]
+            played_score = engine.analyse(board, limit, root_moves=[move], game=game)["score"]
         best_cp = _cp(best_score, mover)
         played_cp = _cp(played_score, mover)
         loss = max(0, best_cp - played_cp)
@@ -324,7 +429,9 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
             off_engine = loss > MAX_REPLY_LOSS_CP
 
         if mover == student:
-            if hard:
+            if hard and index == line.gamble_index:
+                review.append({**row, "problem": "student_gamble"})
+            elif hard:
                 failures.append({**row, "problem": "mate_allowed" if allows_mate else "student_move_loses"})
             elif soft:
                 review.append({**row, "problem": "student_move_inexact"})
@@ -347,6 +454,10 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
             review.append({**row, "problem": "opening_reply",
                            "detail": f"opponent setup move within {OPENING_REPLY_MAX_CP} cp "
                                      f"by move {OPENING_PHASE_LAST_MOVE}"})
+        elif (f"{line.source}:{line.key}" in DECIDED_REVIEW
+              and row["loss_cp"] < HARD_LOSS_CP):
+            review.append({**row, "problem": "decided_review",
+                           "decision": DECIDED_REVIEW[f"{line.source}:{line.key}"]})
         else:
             failures.append({**row, "problem": "unexplained_reply", "line_end": line_end["text"]})
     return {"failures": failures, "review": review, "line_end": line_end}
@@ -360,11 +471,11 @@ def _line_end(board: chess.Board, student: chess.Color,
                 "text": "student mates" if won else "student is mated"}
     if board.is_game_over():
         return {"cp": 0, "text": "game over: " + board.result()}
-    score = engine.analyse(board, limit)["score"]
+    score = engine.analyse(board, limit, game=object())["score"]
     return {"cp": _cp(score, student), "text": _describe(score, student) + " for the student"}
 
 
-def open_engine(command: List[str], threads: int = 4, hash_mb: int = 256) -> chess.engine.SimpleEngine:
+def open_engine(command: List[str], threads: int = 1, hash_mb: int = 256) -> chess.engine.SimpleEngine:
     engine = chess.engine.SimpleEngine.popen_uci(command)
     engine.configure({"Threads": threads, "Hash": hash_mb})
     return engine

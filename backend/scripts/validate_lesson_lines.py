@@ -56,7 +56,8 @@ def main() -> int:
     parser.add_argument("--engine", required=True, help="engine command line")
     parser.add_argument("--depth", type=int, default=18)
     parser.add_argument("--jobs", type=int, default=1)
-    parser.add_argument("--threads", type=int, default=2, help="engine threads per job")
+    parser.add_argument("--threads", type=int, default=1,
+                        help="engine threads per job; 1 keeps the scores repeatable")
     parser.add_argument("--only", default="", help="substring filter on source:key")
     parser.add_argument("--out", default="", help="write the full report as JSON")
     parser.add_argument("--write-evidence", action="store_true")

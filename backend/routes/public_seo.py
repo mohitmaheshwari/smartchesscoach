@@ -47,6 +47,37 @@ def _load_curriculum() -> Dict:
     return _CURRICULUM
 
 
+def _withheld_trap_ids() -> set:
+    """traps.json entries the content validator will not publish.
+
+    The curriculum keeps its own copy of some traps (same opening, same name).
+    When the traps.json entry is quarantined (16 Dec 2026: lessons that teach
+    a losing move), the public page must stop showing the copy too, the same
+    check Trap School uses (services/trap_school.is_publishable).
+    """
+    from services.curriculum_content_validator import validate_all_content
+
+    subjects = validate_all_content()["subjects"]
+    return {
+        content_id
+        for subject in ("traps", "opening_ideas")
+        for content_id, record in subjects.get(subject, {}).get("records", {}).items()
+        if not record.get("publishable")
+    }
+
+
+def _public_traps(key: str, entry: Dict) -> list:
+    """The opening's traps minus any whose traps.json twin is withheld."""
+    from services.curriculum_content_validator import trap_content_id
+
+    withheld = _withheld_trap_ids()
+    family = key.replace("_", "-")
+    return [
+        trap for trap in entry.get("traps", []) or []
+        if trap_content_id(family, trap.get("name", "")) not in withheld
+    ]
+
+
 def _slug_to_key(slug: str) -> Optional[str]:
     """Map URL slug ('italian-game') to curriculum key ('italian_game').
 
@@ -76,7 +107,7 @@ async def list_openings_public():
                 "color": entry.get("color", ""),
                 "summary": entry.get("summary", ""),
                 "difficulty": entry.get("difficulty", ""),
-                "trap_count": len(entry.get("traps", []) or []),
+                "trap_count": len(_public_traps(key, entry)),
             }
         )
     # Stable sort: white openings first, then alphabetical by name
@@ -106,7 +137,7 @@ async def get_opening_public(slug: str):
         "difficulty": entry.get("difficulty", ""),
         "setup_order": entry.get("setup_order", []),
         "golden_rules": entry.get("golden_rules", []),
-        "traps": entry.get("traps", []),
+        "traps": _public_traps(key, entry),
         "middlegame_plans": entry.get("middlegame_plans", {}),
         "endgame_tips": entry.get("endgame_tips", []),
         # tree omitted from public response — too large for SEO page

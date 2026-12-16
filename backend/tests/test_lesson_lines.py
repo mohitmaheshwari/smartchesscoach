@@ -1,7 +1,8 @@
 """A bad lesson line must not come back (Milestone 1, Step 3b).
 
 Three guards over the lines the app serves (traps.json, both practice modes,
-and the endgame theory tree):
+the endgame theory tree, and opening_curriculum.json: variations, tree paths,
+opening traps, critical positions):
 
 1. Board, always: every start position is legal (board.is_valid(): the side
    not to move is not in check, both kings are present) and every move is legal.
@@ -10,7 +11,8 @@ and the endgame theory tree):
    line without re-running scripts/validate_lesson_lines.py --write-evidence
    fails here.  A trap that cannot pass is switched off with
    publication_status "quarantined" (curriculum_content_validator stops
-   serving it) and needs no record.
+   serving it) and needs no record.  An opening variation that cannot pass is
+   moved under "quarantined_variations" with a reason (nothing reads that key).
 3. Engine, when STOCKFISH_PATH is set: re-grade every served line now.
 
 Hard failures (the test fails): an illegal start or move; a student move that
@@ -37,6 +39,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from services.lesson_line_validation import (  # noqa: E402
     EVIDENCE_PATH,
+    OPENINGS_PATH,
     REVIEW_PATH,
     TRAPS_PATH,
     all_lines,
@@ -67,7 +70,7 @@ def _served_lines():
 
 def test_there_are_lines_to_check():
     sources = {line.source for line in _served_lines()}
-    assert sources == {"traps", "theory_tree"}
+    assert sources == {"traps", "theory_tree", "openings"}
 
 
 def test_every_start_position_is_legal():
@@ -117,7 +120,8 @@ def test_review_items_are_shown():
     print("\n".join(lines))
     if lines:
         warnings.warn(f"{len(lines)} lesson moves need a person's review: see data/lesson_lines_review.json")
-    assert all(i["problem"] in {"student_move_inexact", "bait", "explained_deviation", "opening_reply"}
+    assert all(i["problem"] in {"student_move_inexact", "bait", "explained_deviation", "opening_reply",
+                                "student_gamble", "decided_review"}
                for i in items)
 
 
@@ -168,3 +172,44 @@ def test_quarantined_traps_leave_trap_school_and_the_coach_file():
               "fire": {"trap_name": ok_role["name"], "full_sprung": True}}]
     shown = {row["name"] for rows in pcf.trap_record(fires, {}).values() for row in rows}
     assert shown == {ok_role["name"]}
+
+
+def test_quarantined_opening_variations_are_out_of_both_opening_files():
+    """A variation that teaches a losing move leaves every reader of "variations".
+
+    opening_curriculum.json feeds the lessons; coaching/opening_theory_tree.json
+    feeds the opening lookup that calls a move "book".  Both copies must drop it.
+    """
+    tree_path = OPENINGS_PATH.parent / "coaching" / "opening_theory_tree.json"
+    curriculum = json.loads(OPENINGS_PATH.read_text(encoding="utf-8"))
+    tree = json.loads(tree_path.read_text(encoding="utf-8"))
+    off = {(key, var_key): var for key, op in curriculum.items() if isinstance(op, dict)
+           for var_key, var in (op.get("quarantined_variations") or {}).items()}
+    assert off, "16 Dec 2026: three variations were quarantined"
+    for (key, var_key), var in off.items():
+        assert var.get("publication_status") == "quarantined" and var.get("quarantine_reason")
+        assert var_key not in (curriculum[key].get("variations") or {})
+        assert var_key not in ((tree.get(key) or {}).get("variations") or {}), (key, var_key)
+    served = {line.key for line in all_lines() if line.source == "openings"}
+    assert not any(f"{key}/variation/{var_key}" in served for key, var_key in off)
+
+
+def test_public_opening_pages_hide_withheld_traps():
+    """/learn/openings shows the curriculum's traps; a quarantined twin must not show."""
+    import asyncio
+    from routes import public_seo
+    from services.curriculum_content_validator import trap_content_id
+
+    withheld = public_seo._withheld_trap_ids()
+    curriculum = json.loads(OPENINGS_PATH.read_text(encoding="utf-8"))
+    twins = [(key, trap["name"]) for key, op in curriculum.items() if isinstance(op, dict)
+             for trap in op.get("traps") or []
+             if trap_content_id(key.replace("_", "-"), trap.get("name", "")) in withheld]
+    assert twins, "the Englund and Siberian traps have quarantined traps.json twins"
+    listed = {o["key"]: o for o in asyncio.run(public_seo.list_openings_public())["openings"]}
+    for key, name in twins:
+        page = asyncio.run(public_seo.get_opening_public(key.replace("_", "-")))
+        assert name not in {t.get("name") for t in page["traps"]}
+        assert listed[key]["trap_count"] == len(page["traps"])
+    kept = asyncio.run(public_seo.get_opening_public("london-system"))["traps"]
+    assert kept, "traps without a withheld twin stay on the page"

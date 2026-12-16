@@ -2053,7 +2053,9 @@
       "result_type": "checkmate",
       "difficulty": "advanced",
       "trap_color": "black",
-      "practice_key": "stafford_gambit_trap"
+      "practice_key": "stafford_gambit_trap",
+      "publication_status": "quarantined",
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, depth 18, one thread, scripts/validate_lesson_lines.py): in execution mode the student's own 3...Nc6 is 153 cp worse than the engine's move (best 3...d6), just over the 150 cp line. The avoidance lesson passes, but a quarantine stops both. Gambit: Mohit's call whether to bring it back."
     },
     {
       "name": "Petroff Marshall Trap",
