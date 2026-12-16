@@ -178,6 +178,13 @@ class _Board:
             on = {w: k for w, k in ways.items() if list(w[:len(path)]) == path}
             if len(on) == 1 and path:
                 ways = on
+        if path and len(ways) > 1:
+            # "Suppose you play e4" with Rb1 g6 on the board means e4 instead of g6: the line
+            # that shares the most of what is on the board, when only one does (G-S04-07 ply 28).
+            most = max(_shared(list(w), path) for w in ways)
+            near = {w: k for w, k in ways.items() if _shared(list(w), path) == most}
+            if most and len(near) == 1:
+                ways = near
         if not ways:
             raise Unplayable(f"{san} is in none of the lines")
         if len(ways) > 1:
@@ -198,6 +205,19 @@ class _Board:
         return out
 
 
+# The picker stores the better move as "stronger" or as "best" (picker.py: "stronger" when a
+# human move is close to the engine's), and the writer may name either. writer.py reads one as
+# the other when the stop has only the other; so does the board. G-S10-11 ply 21 was dropped for
+# this: its beat said "stronger", the stop had only "best", and Nh6 was in two lines.
+_SAME_LINE = {"stronger": "best", "best": "stronger"}
+
+
+def _same_line(wanted: Optional[str], names: Dict[str, List[str]]) -> Optional[str]:
+    if wanted in names or _SAME_LINE.get(wanted) not in names:
+        return wanted
+    return _SAME_LINE[wanted]
+
+
 def board_steps(fen: str, lines: Dict[str, Dict[str, Any]], beats: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The beats with `steps`: what the board does while each is said.
 
@@ -211,7 +231,7 @@ def board_steps(fen: str, lines: Dict[str, Dict[str, Any]], beats: List[Dict[str
     everything = {s for names in L.names.values() for s in names}
     out: List[Dict[str, Any]] = []
     for n, beat in enumerate(beats):
-        say, wanted = beat.get("say") or "", beat.get("board")
+        say, wanted = beat.get("say") or "", _same_line(beat.get("board"), L.names)
         hint = wanted if wanted in L.names and int(beat.get("upto") or 0) > 0 else None
         rows: List[Dict[str, Any]] = []
         for m in named[n]:

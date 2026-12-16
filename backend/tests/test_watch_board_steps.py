@@ -169,3 +169,39 @@ def test_new_words_the_board_cannot_play_go_back_to_the_writer():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+# 2026-12-16, Step 7 review: two passed stops were dropped with no word to the student.
+SICILIAN = "r2qk1nr/pp2ppb1/2n3p1/4P2p/3P2bP/2N2N2/PP2BPP1/R1BQK2R b KQkq - 2 11"
+SICILIAN_LINES = {"played": {"moves": ["e6", "Ne4", "Nh6", "Nd6+", "Kf8", "Nxb7"], "happened": False},
+                  "best": {"moves": ["Nh6", "Bxh6", "Bxh6", "O-O", "O-O", "Re1"], "happened": False},
+                  "game": {"moves": ["e6", "Be3"], "happened": True}}
+
+
+def test_a_beat_that_says_stronger_plays_the_best_line_when_that_is_the_only_one():
+    beats = board_steps(SICILIAN, SICILIAN_LINES, [
+        {"say": "What would you play here?", "board": "position", "upto": 0},
+        {"say": "You played e6. Suppose your opponent could have played Ne4 after e6.", "board": "played", "upto": 2},
+        {"say": "Then you would play Nh6, and your opponent would answer Nd6+.", "board": "played", "upto": 4},
+        {"say": "Suppose you play Nh6 instead. Your opponent would answer Bxh6, and you would reply Bxh6.",
+         "board": "stronger", "upto": 3}])
+    last = beats[-1]
+    assert [s["line"] for s in last["steps"] if s.get("move")] == ["best", "best", "best"]
+    assert chess.Board(last["steps"][-1]["fen"]).board_fen() == chess.Board(
+        "r2qk2r/pp2pp2/2n3pb/4P2p/3P2bP/2N2N2/PP2BPP1/R2QK2R w KQkq - 0 13").board_fen()
+
+
+ENDGAME = "2kr1b1r/Bp3pp1/2p2n2/4pP1p/8/2PB3P/P1P2P2/R2K3R w - - 0 15"
+
+
+def test_suppose_you_play_takes_the_line_that_shares_what_is_on_the_board():
+    """Rb1 g6 is on the board; "Suppose you play e4" means e4 instead of g6, the line that
+    begins with Rb1, not the one where e4 comes five moves later."""
+    lines = {"played": {"moves": ["Rb1", "e4", "Bb6", "Rd7", "c4", "exd3"], "happened": False},
+             "best": {"moves": ["Ke1", "Nd5", "a4", "Nxc3", "Rg1", "e4"], "happened": False},
+             "game": {"moves": ["Rb1", "g6"], "happened": True}}
+    beats = board_steps(ENDGAME, lines, [
+        {"say": "What would you expect your opponent to play?", "board": "position", "upto": 0},
+        {"say": "Your opponent played Rb1, and you played g6.", "board": "played", "upto": 1},
+        {"say": "Suppose you play e4, attacking their bishop.", "board": "your_level", "upto": 2}])
+    assert beats[-1]["board"] == "played" and beats[-1]["upto"] == 2
