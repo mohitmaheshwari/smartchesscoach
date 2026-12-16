@@ -242,7 +242,16 @@ async def _ai_lesson_steps(db, user_id: str, puzzle_id: str) -> List[Dict[str, s
         from services.ai_lessons import lesson_items_for_puzzle
     except ImportError:
         return []
-    return [s for s in await lesson_items_for_puzzle(db, user_id, puzzle_id) or []
+    try:
+        found = await lesson_items_for_puzzle(db, user_id, puzzle_id)
+    except Exception:                                          # noqa: BLE001
+        # This read now runs BEFORE the answer is written, because it also
+        # decides the help state. So its failure must not take the answer with
+        # it: before, it ran last and a failure cost only the lesson's copy.
+        # Losing the whole answer would be a worse bug than missing a step.
+        logger.exception("AI lesson steps not read for %s", user_id)
+        return []
+    return [s for s in found or []
             if s.get("topic_key") and s.get("item_id")]
 
 
@@ -260,7 +269,14 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
     the same position comes after the review showed the better move: helped.
     The review's own practice sends no `asked_first`, and its answer card is
     on screen, so its answers keep the stored help state (not measured).
-    Not known here: whether the student had opened this game's review before."""
+    Not known here: whether the student had opened this game's review before.
+
+    One exception to "asked_first means alone": when the position is a step of
+    an AI lesson, that page shows the lesson's own question under the need's
+    title, so the idea IS named and the answer is `idea_named`. The page still
+    sends asked_first; the server decides. Precedence, strongest first: a retry
+    (answer), the hint opened (hint), a lesson step on screen (idea_named),
+    then asked_first (none)."""
     try:
         puzzle_id = str(attempt.get("puzzle_id") or "")
         if not is_find_puzzle(puzzle_id):
@@ -278,6 +294,10 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         tries = await db.puzzle_attempts.count_documents({"user_id": user_id, "puzzle_id": puzzle_id})
         measurement = attempt.get("measurement") or {}
         help_state = measurement.get("assistance")
+        # Read once: the steps decide the help state AND take the second write
+        # at the end of this function. Two reads would be the same answer asked
+        # for twice.
+        lesson_steps = await _ai_lesson_steps(db, user_id, puzzle_id)
         if tries > 1:
             # A retry: the review showed the better move after the first guess.
             help_state = "answer"
@@ -285,6 +305,17 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
             # The page reported the hint was opened before the guess: help,
             # even on a first guess asked for first (ai-lesson-builder).
             help_state = "hint"
+        elif lesson_steps:
+            # An AI lesson step is on screen, and the lesson names the idea in
+            # its title (ai_lessons.py: "title" is the need_title, carried into
+            # the step payload). 565dc4884's rule is that a page naming the
+            # idea is help, never alone -- that commit predates this path, so
+            # it did not cover it, and the page sent asked_first regardless.
+            # Decided by the coordinator, 16 Dec, on Mohit's Step 6b: the
+            # recorded assistance level reflects what the student actually
+            # received. So the idea was named, whether or not the hint was
+            # opened.
+            help_state = "idea_named"
         elif asked_first:
             help_state = HELP_NONE
         out: Dict[str, List[str]] = {}
@@ -295,7 +326,7 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         # The same position may be a step of an AI lesson (lesson:ai:<need>,
         # services/ai_lessons.py, part L): the answer is kept there too, under
         # the step's item id, so the lesson sees the step done.
-        for step in await _ai_lesson_steps(db, user_id, puzzle_id):
+        for step in lesson_steps:
             out[step["topic_key"]] = await record_answer(
                 db, user_id, step["topic_key"], item_id=step["item_id"], correct=correct,
                 help_state=help_state, surface=AI_LESSON_SURFACE, ref_kind="lesson",
