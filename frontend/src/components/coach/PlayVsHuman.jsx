@@ -32,7 +32,11 @@ import {
   replay,
 } from "./LiveGameSurfaces";
 
-const API = process.env.REACT_APP_BACKEND_URL || "";
+// The API base ends in /api, the same as App.js's `API`, so a call is
+// `${API}/coach/...`. This file used to keep the bare backend URL and add
+// /api in every call; next to the shared base, that is how a doubled /api spread.
+// Not imported from App.js: that pulls the whole router into this file's tests.
+const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
 const POLL_MS = 1500;
 // How long we keep asking for the rating after a rated game ends.
 // 8 x 2s = 16s, which is comfortably past the 15s timeout on the server's
@@ -57,7 +61,7 @@ function describeTimeControl(tc) {
 }
 
 async function call(path, options = {}) {
-  const response = await fetch(`${API}/api/coach/play/live${path}`, {
+  const response = await fetch(`${API}/coach/play/live${path}`, {
     credentials: "include",
     headers: { "Content-Type": "application/json" },
     ...options,
@@ -309,7 +313,7 @@ export default function PlayVsHuman({ onExit }) {
           <p className="font-medium mb-2">One-time Lichess permission needed</p>
           <p className="text-muted-foreground mb-4">{reconnect}</p>
           <a
-            href={`${API}/api/oauth/lichess/connect`}
+            href={`${API}/oauth/lichess/connect`}
             className="inline-flex items-center rounded-md bg-amber-500 px-4 py-2 font-medium text-black"
           >
             Reconnect Lichess
@@ -810,7 +814,7 @@ function NeedsLichess({ blocker }) {
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <a
-          href={`${API}/api/oauth/lichess/connect`}
+          href={`${API}/oauth/lichess/connect`}
           data-testid="live-connect-lichess"
           className="rounded-lg bg-amber-500 px-3.5 py-2 text-sm font-semibold text-black"
         >

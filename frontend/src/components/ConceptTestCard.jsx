@@ -19,7 +19,11 @@ import LichessBoard from "@/components/LichessBoard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
-const API = process.env.REACT_APP_BACKEND_URL || "";
+// The API base ends in /api, the same as App.js's `API`, so a call is
+// `${API}/coach/...`. This file used to keep the bare backend URL and add
+// /api in every call; next to the shared base, that is how a doubled /api spread.
+// Not imported from App.js: that pulls the whole router into this file's tests.
+const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
 
 const STATE_IDLE = "idle";
 const STATE_LOADING = "loading";
@@ -46,7 +50,7 @@ export default function ConceptTestCard({ conceptId, conceptText }) {
     (async () => {
       try {
         const res = await fetch(
-          `${API}/api/coach/concept-test/${encodeURIComponent(conceptId)}/offer`,
+          `${API}/coach/concept-test/${encodeURIComponent(conceptId)}/offer`,
           { credentials: "include" },
         );
         if (!res.ok) return;
@@ -64,7 +68,7 @@ export default function ConceptTestCard({ conceptId, conceptText }) {
     setError(null);
     try {
       const res = await fetch(
-        `${API}/api/coach/concept-test/${encodeURIComponent(conceptId)}`,
+        `${API}/coach/concept-test/${encodeURIComponent(conceptId)}`,
         { credentials: "include" },
       );
       if (!res.ok) {
@@ -87,7 +91,7 @@ export default function ConceptTestCard({ conceptId, conceptText }) {
     setPhase(STATE_DISMISSED);
     try {
       await fetch(
-        `${API}/api/coach/concept-test/${encodeURIComponent(conceptId)}/decline`,
+        `${API}/coach/concept-test/${encodeURIComponent(conceptId)}/decline`,
         { method: "POST", credentials: "include" },
       );
     } catch {
@@ -99,7 +103,7 @@ export default function ConceptTestCard({ conceptId, conceptText }) {
     setPhase(STATE_SUBMITTING);
     try {
       const res = await fetch(
-        `${API}/api/coach/concept-test/${encodeURIComponent(test.test_id)}/submit`,
+        `${API}/coach/concept-test/${encodeURIComponent(test.test_id)}/submit`,
         {
           method: "POST",
           credentials: "include",
