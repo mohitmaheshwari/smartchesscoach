@@ -4,8 +4,14 @@ from that second list, so every coach game had no opponent_previous and its
 threat and punish flags were all false (Milestone 1, 1A defect 4).
 
 The fixture is one made-up game. The same game in coach shape must give the same
-observations as in import shape: 28 rows with opponent context, 5 threats
+observations as in import shape: 28 rows with opponent context, 6 threats
 answered, 2 opponent blunders punished. Before the fix, coach shape gave 0 / 0 / 0.
+
+6, not 5: this test was written before defect 8 judged a threat on the board.
+Checked on the board: moves 28 (Rxd4) and 29 (Rd5) take the attacked rook away
+(the threats Bxd8 and Bxd4 are gone), so they now count as answered; move 24
+(Rxd7) leaves the g2 pawn that Nf4 attacks, so it now counts as ignored, though
+the engine grades it best. Under the old rule it was the other way round.
 """
 import copy
 import json
@@ -48,7 +54,7 @@ def test_coach_shape_gets_opponent_context():
     obs = _derive(_coach_shape())
     assert len(obs) == 29
     c = _counts(obs)
-    assert (c["opponent_previous"], c["responded_to_threat"], c["punished_opponent_blunder"]) == (28, 5, 2)
+    assert (c["opponent_previous"], c["responded_to_threat"], c["punished_opponent_blunder"]) == (28, 6, 2)
 
 
 def test_coach_shape_matches_import_shape_move_by_move():
