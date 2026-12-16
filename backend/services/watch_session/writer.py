@@ -715,6 +715,7 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     problems += who_problems(ans, stop)
     problems += board_word_problems(ans, stop)
     problems += tense_problems(ans, stop)
+    problems += reason_problems(ans, stop)
     return problems
 
 
@@ -915,6 +916,194 @@ def tense_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, 
             if _bare(m.group(0)) == real and _WOULD_AFTER.search(text[m.end():]):
                 out.append({"beat": where, "check": "game_move_told_as_if",
                             "detail": f"{m.group(0)} was played in the game: tell it as what happened"})
+    return out
+
+
+# --- A reason must be one the facts prove (Step 3b: "the AI never invents why a move works") ------
+# Sonnet caught 8 made-up reasons in 240 stops (checker_invented). The facts already hold the closed
+# list: cost_reasons (why one move costs more than another), each move's proved purpose (_why_rows,
+# from purpose.line_purposes_san), the named patterns (lines.named) and each line's lost pieces.
+# A sentence that gives a reason outside that list fails here.
+_BECAUSE = re.compile(r"\b(?:because|since)\b(.*)", re.I)
+_COMPARES = re.compile(r"\b(?:stronger|better|best|worse)\b", re.I)
+# What a because-clause says a move does -> the purpose words that prove it (purpose.py texts).
+_CLAUSE_KIND = [(r"\bcheck\b", ("giving check",)), (r"out of attack|\baway\b", ("out of attack", "away")),
+                (r"\bblock", ("blocking",)), (r"protect|defend|guard|\bsafe\b", ("protecting", "safe again", "blocking")),
+                (r"attack|\bhit", ("attacking",)), (r"\bpin", ("pinning",)),
+                (r"into the game|develop", ("into the game",)), (r"king safe|castl", ("king safe",)),
+                (r"open file|-file", ("open",))]
+_NOT_ACTION = re.compile(r"(?:out of|from|under)\s+$", re.I)
+# An action word, and what the facts must say about that move for it to be true.
+_ACTION = {
+    "block": ("blocking",), "protect": ("protecting", "safe again", "blocking"),
+    "defend": ("protecting", "safe again", "blocking"), "guard": ("protecting", "safe again", "blocking"),
+    "attack": ("attacking",), "hit": ("attacking",), "pin": ("pinning",), "escape": ("out of attack",),
+    "fork": ("fork",), "skewer": ("skewer",), "trap": ("trapped piece", "traps"),
+}
+_ACT = r"(block|protect|defend|guard|attack|hit|pin|escape|fork|skewer|trap)(?:s|es|ed|d|ing|ping|ting|ning|ped|ted|ned)?"
+_MOVE_ACTS = re.compile(r"(" + SAN_RE.pattern + r")(?:,|(?:\s+(?:would|will|could|can|then|also|have|now|just))+)\s+"
+                        + _ACT + r"\b", re.I)
+_ACTS_WITH = re.compile(r"\b" + _ACT + r"\b([^,.;]*?)\bwith\s+(" + SAN_RE.pattern + r")", re.I)
+_COUNT = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "both": 2}
+_ITEM = r"(?:(?:a|an|one|two|three|both|your|their)\s+)?(?:pawn|knight|bishop|rook|queen)s?"
+_LIST = r"(nothing|" + _ITEM + r"(?:(?:,\s*(?:and\s+)?|\s+and\s+)" + _ITEM + r")*)"
+_SIDE = r"\b(you|they|your opponent)\b"
+_NOT_SIDE = r"(?:(?!\b(?:you|they|your opponent)\b)[^.])*?"
+_BALANCE = re.compile(_SIDE + _NOT_SIDE + r"\b(?:give|gives|gave|lose|loses|lost)(?:\s+up)?\s+" + _LIST
+                      + r"[^.]*?\b(?:get|gets|got)\s+(?:back\s+)?" + _LIST, re.I)
+_NOTHING_BACK = re.compile(_SIDE + _NOT_SIDE + r"\b(?:get|gets|got)\s+nothing"
+                           r"\s+(?:back|in return)\b", re.I)
+_THAT_PIECE = re.compile(r"\b(?:take|takes|took|taking|capture|captures|captured)\s+that\s+"
+                         r"(pawn|knight|bishop|rook|queen)\s+with\s+(" + SAN_RE.pattern + r")", re.I)
+_PIECE_AT = re.compile(r"\b(pawn|knight|bishop|rook|queen|king)\s+on\s+([a-h][1-8])\b", re.I)
+_MOVE_THEN_TAKE = re.compile(r"\bmoves?\s+the\s+(knight|bishop|rook|queen|king)\b[^.]*?\btakes?\s+it\b", re.I)
+_LETTER = {"knight": "N", "bishop": "B", "rook": "R", "queen": "Q", "king": "K"}
+
+
+def _pieces(text: str) -> Dict[str, int]:
+    """"a queen and two knights" -> {"queen": 1, "knight": 2}; "nothing" -> {}."""
+    out: Dict[str, int] = {}
+    for m in re.finditer(r"(?:\b(a|an|one|two|three|both)\s+)?(?:(?:your|their)\s+)?(pawn|knight|bishop|rook|queen)(s?)\b",
+                         text, re.I):
+        n = _COUNT[m.group(1).lower()] if m.group(1) else (2 if m.group(3) else 1)
+        out[m.group(2).lower()] = out.get(m.group(2).lower(), 0) + n
+    return out
+
+
+def _lost(line: Dict[str, Any], viewer: bool, is_user: bool) -> Dict[str, int]:
+    """What the viewer (viewer=True) or the opponent loses in a line, counted by piece."""
+    names = line["mover_lost"] if viewer == is_user else line["other_lost"]
+    out: Dict[str, int] = {}
+    for n in names:
+        out[n] = out.get(n, 0) + 1
+    return out
+
+
+def _line_for(stop: Dict[str, Any], beat: Optional[Dict[str, Any]], sent: str) -> List[Dict[str, Any]]:
+    """The lines a sentence can be about: the ones holding a move it names, else its beat's board,
+    else every line."""
+    lines = list(stop.get("branches") or []) + ([stop["trap"]] if stop.get("trap") else [])
+    named = {_bare(m.group(0)) for m in SAN_RE.finditer(sent)}
+    some = [b for b in lines if named & {_bare(x) for x in b.get("line_san") or []}]
+    if some:
+        return some
+    board = (beat or {}).get("board")
+    if board and board != "position" and board in lines_by_board(stop):
+        return [lines_by_board(stop)[board]]
+    return lines
+
+
+def _does(stop: Dict[str, Any]) -> Dict[str, List[str]]:
+    """Every move in the lines -> what the facts say it does (its purpose rows, its patterns)."""
+    out: Dict[str, List[str]] = {}
+    for b in list(stop.get("branches") or []) + ([stop["trap"]] if stop.get("trap") else []):
+        if not b.get("line_san"):
+            continue
+        for row in _why_rows(stop.get("fen"), b, stop["is_user"]):
+            san, _, text = row.partition(" by ")
+            out.setdefault(_bare(san), []).append(text)
+        for e in b.get("events") or []:
+            out.setdefault(_bare(e["san"]), []).extend(e["motifs"])
+    return out
+
+
+def _purpose_differs(stop: Dict[str, Any], does: Dict[str, List[str]], sent: str, clause: str) -> bool:
+    """"Qg3+ is stronger because it gives check" is proved only when the facts give Qg3+ that purpose
+    and the move played does not have it too (Qxe5+ also gave check: then it is no reason)."""
+    firsts = {_bare(b["san"]) for b in stop.get("branches") or []}
+    played = next((_bare(b["san"]) for b in stop.get("branches") or [] if b["label"] == "played"), None)
+    movers = [_bare(m.group(0)) for m in SAN_RE.finditer(sent) if _bare(m.group(0)) in firsts and _bare(m.group(0)) != played]
+    if not movers:
+        return False
+    for rx, need in _CLAUSE_KIND:
+        if re.search(rx, clause, re.I):
+            has = lambda san: any(n in t for t in does.get(san, []) for n in need)  # noqa: E731
+            return has(movers[0]) and not (played and has(played))
+    return False
+
+
+def reason_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """A reason the facts do not prove: a "because" with no proved reason in it, an action a move
+    does not do, a count of pieces that is not the line's, and "that piece" taken on another square."""
+    out: List[Dict[str, Any]] = []
+    if not stop.get("fen"):
+        return out
+    reasons = _reasons(stop)
+    r_moves = {m for r in reasons for m in r["moves"]}
+    r_words = re.compile(r"\b(?:" + "|".join(re.escape(w) for r in reasons for w in r["words"]) + r")s?\b", re.I
+                         ) if any(r["words"] for r in reasons) else None
+    does = _does(stop)
+    lines_san = [[_bare(x) for x in line] for line, _ in _all_lines(stop)]
+    beats = ans.get("beats", [])
+    for where, text in _texts(ans):
+        beat = beats[where] if isinstance(where, int) else None
+        for sent in _SENT.findall(text):
+            # 1. "X is stronger because ...": the reason must be one cost_reasons proves.
+            why = _BECAUSE.search(sent)
+            if why and (_COMPARES.search(sent) or _MISTAKE.search(sent)):
+                clause = why.group(1)
+                said = {_bare(m.group(0)) for m in SAN_RE.finditer(clause)} & r_moves
+                if not said and not (r_words and r_words.search(clause)) and not _purpose_differs(stop, does, sent, clause):
+                    out.append({"beat": where, "check": "reason_not_proved",
+                                "detail": f"'because{clause}' is not a proved reason: "
+                                          + ("; ".join(r["why"] for r in reasons) or "no reason is proved here, "
+                                             "so say only which move was stronger")})
+            # 2. "f3 would block the attack" / "attack their queen with Qd3": that move does it.
+            acts = [(m.group(1), m.group(2)) for m in _MOVE_ACTS.finditer(sent)]
+            acts += [(m.group(3), m.group(1)) for m in _ACTS_WITH.finditer(sent)
+                     if not SAN_RE.search(m.group(2)) and not _NOT_ACTION.search(sent[:m.start()])]
+            for san, verb in acts:
+                key = _bare(san)
+                if key not in does and not any(key in line for line in lines_san):
+                    continue                      # not a move of the lines: move_not_in_facts says so
+                need = _ACTION[verb.lower()]
+                if not any(n in t for t in does.get(key, []) for n in need):
+                    out.append({"beat": where, "check": "action_not_this_move",
+                                "detail": f"the facts do not say {san} does '{verb}': "
+                                          + ("; ".join(does.get(key, [])) or f"nothing is proved for {san}")})
+            # 3. "You give a queen and two knights, and get a pawn and a bishop back": the line's count.
+            for m in _BALANCE.finditer(sent):
+                viewer = m.group(1).lower() == "you"
+                gave, got = _pieces(m.group(2)), _pieces(m.group(3))
+                if not any(_lost(b, viewer, stop["is_user"]) == gave and _lost(b, not viewer, stop["is_user"]) == got
+                           for b in _line_for(stop, beat, sent) if "mover_lost" in b):
+                    out.append({"beat": where, "check": "pieces_not_the_lines",
+                                "detail": f"'{m.group(0)}' does not match the pieces lost in the line"})
+            # 4. "They get nothing back": they lost something, got nothing, and are not better at the end.
+            for m in _NOTHING_BACK.finditer(sent):
+                viewer = m.group(1).lower() == "you"
+                cands = [b for b in _line_for(stop, beat, sent) if "mover_lost" in b and "cp_at_end_for_mover" in b]
+                # "They lose a pawn and get nothing back": true in material.
+                true = [b for b in cands if _lost(b, viewer, stop["is_user"]) and not _lost(b, not viewer, stop["is_user"])]
+                # "You lose a pawn, and your opponent gets nothing back": Luna's usual wording for the same
+                # fact (Sonnet passed it 13 times in 227 scripts); the meaning is clear, so it is allowed.
+                usual = [b for b in cands if _lost(b, not viewer, stop["is_user"]) and not _lost(b, viewer, stop["is_user"])]
+                if not true and not usual:
+                    out.append({"beat": where, "check": "nothing_back_not_proved",
+                                "detail": f"'{m.group(0)}' does not match the pieces lost in the line"})
+                elif true and not usual and not re.search(r"\bbetter\b", text, re.I) and all(
+                        _verdict(b, stop["is_user"]).startswith("you" if viewer else "opponent") for b in true):
+                    out.append({"beat": where, "check": "nothing_back_but_better",
+                                "detail": f"'{m.group(0)}', but that side is better at the end of the line: say so, "
+                                          f"or do not say they got nothing"})
+        # 5. "... your knight on e4 ... took that knight with Qxd4": the move lands where that piece stands.
+        for m in _THAT_PIECE.finditer(text):
+            before = [p for p in _PIECE_AT.finditer(text[:m.start()]) if p.group(1).lower() == m.group(1).lower()]
+            dest = re.findall(r"[a-h][1-8]", m.group(2))
+            if before and dest and dest[-1] != before[-1].group(2).lower():
+                out.append({"beat": where, "check": "that_piece_elsewhere",
+                            "detail": f"'that {m.group(1)}' is the {m.group(1)} on {before[-1].group(2)}, "
+                                      f"but {m.group(2)} takes on {dest[-1]}"})
+        # 6. "they move the bishop, you take it": the next capture lands where that piece went.
+        for m in _MOVE_THEN_TAKE.finditer(text):
+            letter, pairs = _LETTER[m.group(1).lower()], []
+            for line in lines_san:
+                for a, b in zip(line, line[1:]):
+                    if a.startswith(letter) and "x" in b:
+                        pairs.append(re.findall(r"[a-h][1-8]", a)[-1] == re.findall(r"[a-h][1-8]", b)[-1])
+            if pairs and not any(pairs):
+                out.append({"beat": where, "check": "took_another_piece",
+                            "detail": f"the {m.group(1)} that moves is not the piece taken next"})
     return out
 
 

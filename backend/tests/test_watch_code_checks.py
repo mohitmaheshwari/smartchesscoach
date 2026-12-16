@@ -119,7 +119,99 @@ def test_the_move_played_is_not_told_as_if_it_did_not_happen():
 def test_the_new_checks_run_inside_code_checks(monkeypatch):
     monkeypatch.setattr(w, "verify_caption", lambda *a, **k: [])
     monkeypatch.setattr(w, "board_problem", lambda stop, beats: None)
-    for name in ("framing_problems", "name_problems", "mistake_problems"):
+    for name in ("framing_problems", "name_problems", "mistake_problems", "reason_problems"):
         monkeypatch.setattr(w, name, lambda ans, stop: [])
     ans = _say("What would you play here?", "You played e4, and it was a mistake.")
     assert "mistake_but_line_not_worse" in _checks(w.code_checks(ans, _stop(), "white"))
+
+
+# --- checker_invented: reasons from the closed list (reason_problems) ----------------------------
+
+def _br(label, moves, end, mover_lost=(), other_lost=(), happened=False):
+    return {"label": label, "san": moves[0], "line_san": list(moves), "cp_at_end_for_mover": end,
+            "happened": happened, "events": [], "captures": [], "mover_lost": list(mover_lost),
+            "other_lost": list(other_lost), "material_for_mover": 0, "ends_in_mate": False}
+
+
+BISHOP_HIT = "4k3/8/p7/1B6/8/8/8/4K3 w - - 0 1"        # their pawn on a6 attacks your bishop on b5
+
+
+def _rstop(fen, *branches, is_user=True):
+    return {"ply": 0, "move_number": 1, "fen": fen, "mover": "white", "is_user": is_user,
+            "kinds": ["played_vs_stronger"], "branches": list(branches)}
+
+
+def test_a_because_must_be_a_proved_reason():
+    # Shape of "Qg3+ would be stronger because it gives check" (no reason is proved here).
+    stop = _rstop(START, _br("played", ["e4", "e5"], 30, happened=True), _br("stronger", ["d4", "d5"], 60))
+    assert _checks(w.reason_problems(_say("d4 is stronger because it gives check."), stop)) == ["reason_not_proved"]
+    assert w.reason_problems(_say("d4 is stronger, and you would be a little better."), stop) == []
+
+
+def test_a_because_may_name_what_only_the_better_move_does():
+    better = _br("stronger", ["Be2"], 0)
+    stop = _rstop(BISHOP_HIT, _br("played", ["Ke2"], -300, happened=True), better)
+    assert w.reason_problems(_say("Be2 is better because it moves your bishop out of attack."), stop) == []
+    # Shape of "Be7 is best because it moves your bishop out of attack" when Bd6 did that too.
+    stop = _rstop(BISHOP_HIT, _br("played", ["Bc4"], -100, happened=True), better)
+    assert _checks(w.reason_problems(_say("Be2 is better because it moves your bishop out of attack."), stop)) == [
+        "reason_not_proved"]
+
+
+def test_a_move_only_does_what_the_facts_say_it_does():
+    # Shape of "here f3 would block the attack on your pawn" (the facts say that of a later move).
+    stop = _rstop(BISHOP_HIT, _br("played", ["Ke2"], -300, happened=True), _br("stronger", ["Be2"], 0))
+    assert _checks(w.reason_problems(_say("Here Ke2 would block the attack."), stop)) == ["action_not_this_move"]
+    assert w.reason_problems(_say("You would move your bishop out of attack with Be2."), stop) == []
+
+
+def test_a_count_of_pieces_is_the_lines_count():
+    # Shape of "You would give a queen and two knights, and get a pawn and a bishop back" (a queen too).
+    stop = _rstop(START, _br("played", ["e4", "d5", "exd5", "Qxd5"], 0, ["pawn"], ["pawn"], happened=True),
+                  _br("stronger", ["d4", "d5"], 30))
+    say = _say("You would give a pawn and get a knight back.")
+    say["beats"][0]["board"] = "played"
+    assert _checks(w.reason_problems(say, stop)) == ["pieces_not_the_lines"]
+    say["beats"][0]["say"] = "Your opponent would take back, so you would give a pawn and get a pawn back."
+    assert w.reason_problems(say, stop) == []
+
+
+def test_nothing_back_is_the_material_and_not_hiding_who_is_better():
+    stop = _rstop(START, _br("played", ["e4", "e5"], -300, ["pawn"], [], happened=True))
+    assert w.reason_problems(_say("You lose a pawn and get nothing back."), stop) == []
+    # Luna's usual wording for the same fact: the meaning is clear, so it passes.
+    assert w.reason_problems(_say("You lose a pawn, and your opponent gets nothing back."), stop) == []
+    # Shape of "Your opponent loses a pawn and gets nothing back" when they are better at the end.
+    stop = _rstop(START, _br("played", ["e4", "e5"], -300, [], ["pawn"], happened=True))
+    assert _checks(w.reason_problems(_say("Your opponent loses a pawn and gets nothing back."), stop)) == [
+        "nothing_back_but_better"]
+    assert w.reason_problems(_say("Your opponent loses a pawn and gets nothing back, but is still better."),
+                             stop) == []
+
+
+def test_that_piece_is_the_one_just_named():
+    # Shape of "Bd3 protects your knight on e4, but they later took that knight with Qxd4".
+    stop = _rstop(START, _br("played", ["e4", "e5"], 0, happened=True))
+    assert _checks(w.reason_problems(_say("You protect your knight on e4, but they took that knight with Qxd4."),
+                                     stop)) == ["that_piece_elsewhere"]
+    assert w.reason_problems(_say("You protect your knight on d4, but they took that knight with Qxd4."), stop) == []
+
+
+def test_the_piece_that_moves_is_the_piece_taken_next():
+    # Shape of "they would move the bishop, you would take it" when the other bishop moved.
+    fen = "4k3/B7/8/4p3/8/3B4/8/4K3 b - - 0 1"
+    stop = _rstop(fen, _br("played", ["Kd7"], 0, happened=True),
+                  _br("stronger", ["e4", "Bd4", "exd3"], 300, [], ["bishop"]))
+    stop["mover"] = "black"
+    assert _checks(w.reason_problems(_say("Your opponent would move the bishop, and you would take it."), stop)) == [
+        "took_another_piece"]
+
+
+def test_reason_checks_run_inside_code_checks(monkeypatch):
+    monkeypatch.setattr(w, "verify_caption", lambda *a, **k: [])
+    monkeypatch.setattr(w, "board_problem", lambda stop, beats: None)
+    for name in ("framing_problems", "name_problems", "mistake_problems"):
+        monkeypatch.setattr(w, name, lambda ans, stop: [])
+    stop = _rstop(START, _br("played", ["e4", "e5"], 30, happened=True), _br("stronger", ["d4", "d5"], 60))
+    ans = _say("What would you play here?", "d4 is stronger because it gives check.")
+    assert "reason_not_proved" in _checks(w.code_checks(ans, stop, "white"))
