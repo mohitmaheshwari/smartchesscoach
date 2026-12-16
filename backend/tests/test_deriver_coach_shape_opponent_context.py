@@ -10,8 +10,8 @@ answered, 2 opponent blunders punished. Before the fix, coach shape gave 0 / 0 /
 6, not 5: this test was written before defect 8 judged a threat on the board.
 Checked on the board: moves 28 (Rxd4) and 29 (Rd5) take the attacked rook away
 (the threats Bxd8 and Bxd4 are gone), so they now count as answered; move 24
-(Rxd7) leaves the g2 pawn that Nf4 attacks, so it now counts as ignored, though
-the engine grades it best. Under the old rule it was the other way round.
+(Rxd7) leaves the g2 pawn that Nf4 attacks, but the engine grades it best, so
+under the three-way rule it is neither answered nor ignored.
 """
 import copy
 import json

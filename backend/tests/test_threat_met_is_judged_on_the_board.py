@@ -4,9 +4,10 @@ Milestone 1, defect 8 (2026-12-16). The pair graded the MOVE (_is_good_enough),
 not the threat. 1C's example, G-S01-26: after 1.e4 e5 2.Nf3 Nf6 the e4 pawn
 is attacked; 3.Nc3 defends it, but the move is graded an inaccuracy (33), so
 it was stored "ignored". The reverse also happened: a move graded fine that
-leaves the threat standing was stored "responded".
+leaves the threat standing was stored "responded"; now it is neither
+(threat still there, move fine: the player chose something better).
 
-Both main tests fail on working-code 56d40873f and pass after the fix.
+The main tests fail on working-code 56d40873f and pass after the fix.
 """
 import os
 import sys
@@ -48,11 +49,21 @@ def test_defending_the_pawn_is_responding_even_if_the_move_is_graded_down():
     assert obs["ignored_opponent_threat"] is False
 
 
-def test_leaving_the_pawn_hanging_is_ignoring_even_if_the_move_is_graded_fine():
-    obs = _obs("a3", "a2a3", "good", 20)
+def test_leaving_the_pawn_hanging_with_a_weak_move_is_ignoring():
+    obs = _obs("a3", "a2a3", "inaccuracy", 60)
     assert obs["opponent_previous"]["created_threat"] is True
     assert obs["responded_to_threat"] is False
     assert obs["ignored_opponent_threat"] is True
+
+
+def test_leaving_the_threat_with_a_fine_move_is_neither():
+    # Three-way rule (16 Dec): the threat stands but the move was good enough,
+    # so the player chose something better. Before the fix the move's grade
+    # alone made this "responded".
+    obs = _obs("a3", "a2a3", "good", 20)
+    assert obs["opponent_previous"]["created_threat"] is True
+    assert obs["responded_to_threat"] is False
+    assert obs["ignored_opponent_threat"] is False
 
 
 def test_taking_the_threatening_piece_meets_the_threat():
