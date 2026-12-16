@@ -329,3 +329,88 @@ async def test_not_an_own_position_says_nothing():
     assert await am.position_answered(db, UID, _session(opening_practice={"key": "x"}), "e5e4") == {}
     assert await am.position_answered(db, UID, _session(fen_history=["not in the game"]), "e5e4") == {}
     assert db.coaching_topics.docs == []
+
+
+# ---------------------------------------------------------------------------
+# The routed endgame lesson (/endgames/:category/:lesson)
+# ---------------------------------------------------------------------------
+def _lesson_session(content_id="king_and_pawn/square_rule", skill="endgame_rule_of_square", kind="endgame"):
+    return {"user_id": UID, "session_id": "s1",
+            "descriptor": {"kind": kind, "id": content_id, "skill_id": skill}}
+
+
+async def _lesson(db, i, correct=True, reason=None, measured=True, session=None, at=None):
+    session = session or _lesson_session()
+    item = {"item_id": f"{session['descriptor']['id']}:{i}"}
+    return await am.lesson_answered(db, UID, session, item, correct=correct, reasoning_consistent=reason,
+                                    measured=measured, now=at or T0 + timedelta(minutes=i))
+
+
+@pytest.mark.asyncio
+async def test_an_endgame_answer_is_kept_under_its_skill_with_help():
+    db = _DB()
+    assert await _lesson(db, 0) == ["introduced", "practised_with_help"]
+    ev = _topic(db, "lesson:skill:endgame_rule_of_square")["events"][-1]
+    assert ev["answer"] == am.RIGHT_WITH_HELP and ev["assisted"] is True
+    assert ev["surface"] == am.LESSON_SURFACE and ev["ref"]["kind"] == "lesson"
+
+
+@pytest.mark.asyncio
+async def test_the_endgame_lesson_alone_never_makes_an_idea_known():
+    # The page shows "The idea" above every position: always helped.
+    db = _DB()
+    for i in range(5):
+        steps = await _lesson(db, i)
+        assert "shown_independently" not in steps and "recalled" not in steps
+    assert not cr.knows_idea("lesson:skill:endgame_rule_of_square", db.coaching_topics.docs)
+
+
+@pytest.mark.asyncio
+async def test_a_right_move_for_a_wrong_reason_is_wrong():
+    db = _DB()
+    await _lesson(db, 0, correct=True, reason=False)
+    assert _topic(db, "lesson:skill:endgame_rule_of_square")["events"][-1]["answer"] == am.WRONG
+
+
+@pytest.mark.asyncio
+async def test_an_unchecked_move_and_other_lessons_write_nothing():
+    db = _DB()
+    assert await _lesson(db, 0, measured=False) == []
+    assert await _lesson(db, 1, session=_lesson_session("london", "london_system", kind="opening")) == []
+    assert db.coaching_topics.docs == []
+
+
+@pytest.mark.asyncio
+async def test_a_lesson_with_no_skill_is_still_remembered():
+    db = _DB()
+    session = _lesson_session("bishop_endgames/good_vs_bad_bishop", "bishop_endgames/good_vs_bad_bishop")
+    assert await _lesson(db, 0, session=session)
+    assert _topic(db, "lesson:endgame:bishop_endgames:good_vs_bad_bishop")
+
+
+def test_the_endgame_lesson_answer_reaches_the_writer(monkeypatch):
+    import asyncio
+    from services.teaching_engine import PERSONALIZED_LESSON_TYPE, process_lesson_move, start_lesson
+    from tests.test_personalized_teaching_engine import _DB as _LessonDB
+
+    async def profile(*args, **kwargs):
+        return {"mode": "diagnostic_required", "delivery": {}}
+
+    calls = []
+
+    async def spy(db, user_id, session, item, **kw):
+        calls.append((user_id, item["item_id"], kw))
+        return []
+
+    monkeypatch.setattr("services.personal_teaching_profile.build_personal_teaching_profile", profile)
+    monkeypatch.setattr(am, "lesson_answered", spy)
+    db = _LessonDB()
+    asyncio.run(start_lesson(db, "sq", "u1", PERSONALIZED_LESSON_TYPE,
+                             {"content_kind": "endgame", "content_id": "king_and_pawn/square_rule"}))
+    result = asyncio.run(process_lesson_move(db, "sq", "g6f5", interaction_id="sq-move"))
+    assert result["correct"] is True
+    assert calls == [("u1", "king_and_pawn/square_rule:0",
+                      {"correct": True, "reasoning_consistent": None, "measured": True})]
+    # The same answer sent again is a duplicate: not kept twice.
+    asyncio.run(process_lesson_move(db, "sq", "g6f5", interaction_id="sq-move"))
+    assert len(calls) == 1

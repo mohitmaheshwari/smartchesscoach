@@ -10,6 +10,9 @@ answer proves.
                   an AI lesson step. The caller names the topic.
   find_answered   "find the better move" in Game Review: filed under the idea
                   the stored move missed (move_observations.tactic_tags).
+  calc_answered, probe_answered, position_answered, lesson_answered
+                  the calculation test, probe answers, the first move from an
+                  own-game position in Play with Coach, the endgame lesson.
 
 Evidence level, carried on every event as its `answer` code:
 
@@ -313,3 +316,56 @@ async def position_answered(db, user_id: str, session: Mapping[str, Any], first_
     except Exception:                                          # noqa: BLE001
         logger.exception("position answer not kept for %s", user_id)
         return {}
+
+
+# --------------------------------------------------------------------------
+# The routed endgame lesson (/endgames/:category/:lesson)
+# --------------------------------------------------------------------------
+LESSON_SURFACE = "endgame_lesson"
+
+
+def endgame_topic(descriptor: Mapping[str, Any]) -> str:
+    """The coach-memory topic of an endgame lesson. A lesson the curriculum
+    teaches as a skill-tree idea is its lesson topic, "lesson:skill:<id>", the
+    topic the curriculum's look back already reads. A lesson with no skill in
+    the tree (10 of the 20 on 16 Dec) is still remembered, under
+    "lesson:endgame:<category>:<lesson>". "" when there is no valid key."""
+    from services import coaching_relationship as cr
+    from services.curriculum_map import curriculum_map
+
+    skill = str(descriptor.get("skill_id") or "")
+    if skill and f"skill:{skill}" in curriculum_map():
+        topic = f"lesson:skill:{skill}"
+    else:
+        topic = "lesson:endgame:" + str(descriptor.get("id") or "").replace("/", ":")
+    return topic if cr.valid_topic(topic) else ""
+
+
+async def lesson_answered(db, user_id: str, session: Mapping[str, Any], item: Mapping[str, Any], *,
+                          correct: bool, reasoning_consistent: Optional[bool], measured: bool,
+                          now: Optional[datetime] = None) -> List[str]:
+    """One graded move of the routed endgame lesson, kept in coach memory.
+
+    Right means the move AND its reason (when one was asked) were right: a
+    right move for a wrong reason is not understanding. The page shows "The
+    idea" above the board on every position (PersonalizedLessonWorkspace.jsx),
+    so every answer is with help (help state "idea_named"): this lesson alone
+    never makes an idea known. A position the grader could not check
+    (`measured` False) is not an answer and writes nothing. Each position is
+    one item, so a repeat visit is practice. Never raises."""
+    try:
+        descriptor = session.get("descriptor") or {}
+        if descriptor.get("kind") != "endgame" or session.get("delivery_mode") == "blind_diagnostic":
+            return []
+        if not measured:
+            return []
+        topic = endgame_topic(descriptor)
+        if not topic:
+            return []
+        right = bool(correct) and reasoning_consistent is not False
+        return await record_answer(db, user_id, topic, item_id=str(item.get("item_id") or ""),
+                                   correct=right, help_state="idea_named",
+                                   surface=LESSON_SURFACE, ref_kind="lesson", now=now)
+    except Exception:                                          # noqa: BLE001
+        logger.exception("lesson answer not kept for %s", user_id)
+        return []
