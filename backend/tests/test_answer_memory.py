@@ -455,7 +455,8 @@ async def test_a_find_answer_on_an_ai_lesson_step_is_kept_on_the_lesson_too(monk
     assert "lesson:theme:fork" in out and "lesson:ai:convert_won_games" in out
     ev = _topic(db, "lesson:ai:convert_won_games")["events"][-1]
     assert ev["ref"] == {"kind": "lesson", "id": "convert_won_games:g0:m10"}
-    assert ev["answer"] == am.RIGHT_ALONE and ev["surface"] == am.AI_LESSON_SURFACE
+    # The lesson step was on screen, so this answer was helped, not alone.
+    assert ev["answer"] == am.RIGHT_WITH_HELP and ev["surface"] == am.AI_LESSON_SURFACE
     # A position that is no lesson step touches no lesson.
     await _answer(db, 1, False)
     assert asked == ["g0_m10", "g1_m11"]
@@ -756,7 +757,8 @@ async def test_an_ai_lesson_answer_on_a_default_labelled_position_goes_to_the_le
                                  {"fen": f"{FEN}#0", "pattern_type": "calculation_depth"}, asked_first=True)
     assert list(out) == ["lesson:ai:cg-16-18"]
     assert _topic(db, "calculation_depth") is None
-    assert _topic(db, "lesson:ai:cg-16-18")["events"][-1]["answer"] == "right_alone"
+    # A lesson step was on screen: helped, not alone.
+    assert _topic(db, "lesson:ai:cg-16-18")["events"][-1]["answer"] == "right_with_help"
 
 
 # ---------------------------------------------------------------------------
@@ -1149,3 +1151,64 @@ def test_the_route_accepts_hint_used():
     body = MoveEvaluationRequest(puzzle_id="g_m1", user_move="e2e4", asked_first=True, hint_used=True)
     assert body.hint_used is True
     assert MoveEvaluationRequest(puzzle_id="g_m1", user_move="e2e4").hint_used is False
+
+
+# --- an AI lesson step on screen names the idea -----------------------------
+# Coordinator's decision, 16 Dec, on Mohit's Step 6b: the recorded assistance
+# level reflects what the student actually received. The lesson page carries
+# the need's title (ai_lessons.py), so the idea is named whether or not the
+# hint was opened, and 565dc4884's rule applies: a page that names the idea is
+# help, never alone. The page keeps sending asked_first; the server decides.
+
+def _lesson_step(monkeypatch, steps=(("lesson:ai:free_piece", "step1"),)):
+    """Make the find puzzle belong to an AI lesson step, or to none."""
+    from services import ai_lessons
+
+    async def fake(db, user_id, puzzle_id):
+        return [{"topic_key": t, "item_id": i} for t, i in steps]
+
+    monkeypatch.setattr(ai_lessons, "lesson_items_for_puzzle", fake)
+
+
+async def _find(db, i, *, correct=True, asked_first=True, hint_used=False, tries=1):
+    pid = f"g{i}_m{10 + i}"
+    for _ in range(tries):
+        db.puzzle_attempts.docs.append({"user_id": UID, "puzzle_id": pid})
+    attempt = {"puzzle_id": pid, "correct": correct, "at": T0 + timedelta(minutes=i),
+               "measurement": {"assistance": "not_measured"}}
+    return await am.find_answered(db, UID, attempt,
+                                  {"fen": f"{FEN}#{i}", "pattern_type": "missed_tactic"},
+                                  asked_first=asked_first, hint_used=hint_used)
+
+
+def _help_states(db, key="lesson:theme:fork"):
+    return {e.get("help") for e in (_topic(db, key) or {}).get("events") or []}
+
+
+@pytest.mark.asyncio
+async def test_a_lesson_step_with_no_hint_is_helped_not_alone(monkeypatch):
+    db = _db_with_moves(1)
+    _lesson_step(monkeypatch)
+    await _find(db, 0, asked_first=True, hint_used=False)
+    assert _help_states(db) == {"idea_named"}, "the lesson named the idea, so not alone"
+    assert "right_alone" not in {e["answer"] for e in _topic(db, "lesson:theme:fork")["events"]}
+
+
+@pytest.mark.asyncio
+async def test_a_lesson_step_with_the_hint_opened_stays_hint(monkeypatch):
+    # hint_used is the stronger statement: it says what was actually opened.
+    db = _db_with_moves(1)
+    _lesson_step(monkeypatch)
+    await _find(db, 0, asked_first=True, hint_used=True)
+    assert _help_states(db) == {"hint"}
+
+
+@pytest.mark.asyncio
+async def test_no_lesson_step_on_a_first_try_is_still_alone(monkeypatch):
+    # The control. Without it the two tests above would pass just as well if
+    # every find answer were marked helped, which would be a worse bug.
+    db = _db_with_moves(1)
+    _lesson_step(monkeypatch, steps=())
+    await _find(db, 0, asked_first=True, hint_used=False)
+    assert _help_states(db) == {"none"}
+    assert {e["answer"] for e in _topic(db, "lesson:theme:fork")["events"]} == {"right_alone"}
