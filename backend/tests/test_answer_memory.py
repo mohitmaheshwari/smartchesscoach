@@ -674,3 +674,41 @@ def test_a_miss_the_engine_checked_is_kept_as_wrong(monkeypatch):
     grade, written, _ = _find_through_the_service(monkeypatch, miss, False)
     assert grade["correct"] is False and grade["engine_checked"] is True
     assert written == [("missed_tactic", "game-1_m1", False)]
+
+
+# ---------------------------------------------------------------------------
+# Piece 5: what the coach says next differs after right and after wrong
+# ---------------------------------------------------------------------------
+from tests.test_coaching_relationship_read import stubs  # noqa: E402,F401  (fixture)
+
+
+async def _find_answers_then_two_missed_forks(correct, stubs):
+    """Three "find the better move" answers on missed forks of older games,
+    through the real find_answered; then two new rated games where he misses
+    a fork again; then GET /api/coach/next-conversation's own function."""
+    from tests.test_coaching_relationship_diagnostic import _two_games_with_missed_forks
+
+    db = _DB()
+    for i in range(3):
+        db.move_observations.docs.append({
+            "user_id": UID, "game_id": f"old{i}", "move_number": 12, "color": "white",
+            "fen_before": f"{FEN}#old{i}", "tactic_tags": [{"kind": "missed", "motif": "fork"}]})
+        db.puzzle_attempts.docs.append({"user_id": UID, "puzzle_id": f"old{i}_m12"})
+        await am.find_answered(db, UID, {"puzzle_id": f"old{i}_m12", "correct": correct,
+                                         "at": T0 - timedelta(days=1, minutes=-i)},
+                               {"fen": f"{FEN}#old{i}", "pattern_type": "missed_tactic"}, asked_first=True)
+    return await _two_games_with_missed_forks(db, stubs)
+
+
+@pytest.mark.asyncio
+async def test_after_three_forks_found_alone_the_coach_asks_why_in_his_own_games(stubs):
+    out = await _find_answers_then_two_missed_forks(True, stubs)
+    assert out["pick"] == "teaching_moment" and out["topic"]["key"] == "missed_tactic"
+    assert out["method"] == "own_game_positions"
+
+
+@pytest.mark.asyncio
+async def test_after_three_wrong_answers_the_coach_teaches_the_idea(stubs):
+    out = await _find_answers_then_two_missed_forks(False, stubs)
+    assert out["pick"] == "teaching_moment" and out["topic"]["key"] == "missed_tactic"
+    assert out["method"] == "explain_idea"
