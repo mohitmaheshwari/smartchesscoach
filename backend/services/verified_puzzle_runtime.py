@@ -438,6 +438,13 @@ def grade_resolved_puzzle(puzzle: Mapping[str, Any], played_uci: str) -> Dict:
         "pattern_type": verified_pattern or "calculation_depth",
         "recovery_weakness": verified_pattern,
         "admission_status": admission_status,
+        # Did an engine settle a move outside the accepted set? None: not
+        # needed (in the set). True: it answered. False: it was needed and
+        # gave no answer, so "wrong" here is the stored answer deciding, not a
+        # measurement. Shown nowhere; coach memory skips False (answer_memory).
+        "engine_checked": (
+            None if played.uci() in accepted else engine_says is not None
+        ),
         "source": "verified_stored_evidence",
         "grader_version": GRADER_VERSION,
     }

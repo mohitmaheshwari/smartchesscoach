@@ -1314,6 +1314,10 @@ async def answer_probe_item(
     doc["verdict"] = outcome.verdict
     doc["counts_toward_numerator"] = outcome.counts_toward_numerator
     await db[PROBE_ATTEMPTS].insert_one(dict(doc))
+    # The answer reaches the coach's memory (Milestone 1 Step 3, part M). Never raises.
+    from services.answer_memory import probe_answered
+
+    await probe_answered(db, user.user_id, doc)
 
     remaining = len([k for k in bank
                      if k not in await _answered_item_ids(user.user_id)])

@@ -81,6 +81,11 @@ NEW_CONCERN_MIN_GAMES = 2
 NEW_CONCERN_MIN_HISTORY = 5
 # The same method is not given a third time without an applied chance.
 SAME_METHOD_LIMIT = 2
+# Tried and failed is not "no evidence": after this many different positions
+# answered wrong on an idea he does not know, the coach steps back to a worked
+# example (play_out_the_line) instead of saying the idea again (coordinator,
+# 16 Dec, Milestone 1 Step 3 part M).
+STEP_BACK_AFTER_WRONG = 3
 # One visit: the same talk is returned on reloads until a new game is analysed
 # or this many hours pass, so an answered talk does not vanish on refresh.
 VISIT_HOURS = 12
@@ -110,7 +115,7 @@ STATE_EVENTS = frozenset((
 # A pointer to an existing record. Never the record.
 REF_KINDS = frozenset(("reflection", "pwc_session", "pwc_decision",
                        "diagnostic_attempt", "solve_attempt", "learning_session",
-                       "daily_task", "game_move", "lesson",
+                       "daily_task", "game_move", "lesson", "puzzle",
                        "academy_report", "academy_homework"))
 PICKS = ("follow_up_applied", "follow_up_repeated", "objective_moment",
          "new_concern", "good_decision", "teaching_moment", "unfinished",
@@ -155,6 +160,28 @@ _LESSONS_FOR = {
 # "Knows it": the idea was done alone (the curriculum's rule, which the
 # diagnostic follows too) or recalled later.
 KNOWS_EVENTS = ("shown_independently", "recalled")
+
+
+def proves_knowing(ev: Mapping[str, Any]) -> bool:
+    """Does this stored event show he knows the idea ALONE? A KNOWS event,
+    except those written before Step 6 (Mohit, 16 Dec) by pages that name the
+    idea before the answer, which are re-read as help:
+      - the placement diagnostic (its puzzle is headed with the idea);
+      - the theme drill (surface "curriculum", not a skill lesson);
+      - a First Steps class passed in the sitting that taught it (a
+        shown_independently with no answer code; a later right recall,
+        written since, carries one).
+    No stored row is rewritten: old rows are read under the new rule."""
+    if ev.get("type") not in KNOWS_EVENTS:
+        return False
+    surface, kind = ev.get("surface"), (ev.get("ref") or {}).get("kind")
+    if surface == _DIAGNOSTIC_SURFACE:
+        return False
+    if surface == "curriculum" and kind != "lesson":
+        return False
+    if surface == "first_steps" and ev.get("type") == "shown_independently" and not ev.get("answer"):
+        return False
+    return True
 
 
 def valid_topic(topic_key: Any) -> bool:
@@ -543,7 +570,7 @@ def knows_idea(topic_key: Any, topics: Iterable[Mapping[str, Any]]) -> bool:
     lessons that teach it (lessons_for): the curriculum writes its learning
     events on "lesson:..." topics, never on the game topic."""
     keys = {str(topic_key or "")} | set(lessons_for(topic_key))
-    return any(ev.get("type") in KNOWS_EVENTS
+    return any(proves_knowing(ev)
                for doc in topics or [] if doc.get("topic_key") in keys
                for ev in doc.get("events") or [])
 
@@ -564,7 +591,7 @@ def answer_kind(answer: Optional[str]) -> Optional[str]:
 
 def next_method(*, answer: Optional[str], knows: bool, practice_missed: int,
                 game_missed: int, line_wrong: bool,
-                methods_given: Sequence[str]) -> str:
+                methods_given: Sequence[str], wrong_answers: int = 0) -> str:
     """The next way to teach this topic (master §35, §53). Two students with
     the same mistake get different ACTIVITIES, not different words.
 
@@ -573,6 +600,10 @@ def next_method(*, answer: Optional[str], knows: bool, practice_missed: int,
       line played out                   -> play the line out on the board
       knows it in puzzles, misses games -> own-game positions with no hint, then
                                            a training game; never more puzzles
+      tried and failed: STEP_BACK_AFTER_WRONG
+      positions answered wrong, not known -> a worked example: the proved
+                                           better line played on the board
+                                           (play_out_the_line)
       "I did not see it", or misses
       everywhere                        -> explain the idea on his own position
 
@@ -586,6 +617,8 @@ def next_method(*, answer: Optional[str], knows: bool, practice_missed: int,
         choice = "decision_talk"
     elif knows_but_not_applying(knows, game_missed):
         choice = "own_game_positions"
+    elif not knows and int(wrong_answers or 0) >= STEP_BACK_AFTER_WRONG:
+        choice = "play_out_the_line"
     else:
         choice = "explain_idea"
     ladder = ("explain_idea", "own_game_positions", "training_game")
@@ -1004,8 +1037,9 @@ async def diagnostic_answered(db, user_id: str, session: Mapping[str, Any],
                               attempt: Mapping[str, Any],
                               themes: Optional[Sequence[str]] = None) -> List[str]:
     """Write the learning steps one finished diagnostic answer proves, by the
-    curriculum's own rule (curriculum_map.learning_steps): no special case
-    for the diagnostic. `session` is the session as it was BEFORE this answer
+    curriculum's own rule (curriculum_map.learning_steps). The puzzle is
+    headed with the idea it tests (DiagnosticPuzzles.jsx, concept_label), so
+    every answer is with help: it never makes an idea known (Step 6). `session` is the session as it was BEFORE this answer
     was pushed; `attempt` is the attempt just stored. Never raises; returns the
     steps written."""
     try:
@@ -1029,7 +1063,7 @@ async def diagnostic_answered(db, user_id: str, session: Mapping[str, Any],
                    for a in earlier_rows
                    if diagnostic_topic(a.get("concept"), mate_themes.get(a.get("puzzle_id"))) == topic
                    and _when(a.get("attempted_at"))]
-        steps = learning_steps(earlier, attempt.get("puzzle_id"), correct, at)
+        steps = learning_steps(earlier, attempt.get("puzzle_id"), correct, at, assisted=True)
         if "introduced" in steps:
             # Introduced once per topic, whoever introduced it first.
             doc = await db[COLLECTION].find_one({"user_id": user_id, "topic_key": topic},
@@ -1038,8 +1072,10 @@ async def diagnostic_answered(db, user_id: str, session: Mapping[str, Any],
                 steps = [s for s in steps if s != "introduced"]
         number = len(session.get("attempts") or []) + 1
         ref = {"kind": "diagnostic_attempt", "id": f"{session.get('started_at') or 'session'}#{number}"}
+        code = "right_with_help" if correct else "wrong"
         for step in steps:
-            await record_once(db, user_id, topic, step, _DIAGNOSTIC_SURFACE, ref=ref, now=at)
+            await record_once(db, user_id, topic, step, _DIAGNOSTIC_SURFACE, ref=ref, now=at,
+                              answer=code, assisted=True if correct else None)
         return steps
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("coaching_relationship: diagnostic answer not kept (%s)", str(exc)[:160])
@@ -1323,18 +1359,37 @@ _METHOD_PICKS = ("follow_up_repeated", "new_concern", "teaching_moment", "object
 
 
 def _method_for(key: Any, topics: Sequence[Mapping[str, Any]], game_missed: int) -> str:
+    """The next method, from the one learning state the day card shares
+    (answer_memory.idea_state): he knows the idea when it is done alone or
+    used in games; a slip is taught again; struggling steps back."""
+    from services import answer_memory as am
+
     doc = next((d for d in topics or [] if d.get("topic_key") == key), None)
     events = (doc or {}).get("events") or []
     answered = _last(events, ("responded",))
+    learned = am.idea_state(str(key or ""), topics)
+    state = learned["state"]
     return next_method(
         answer=(answered or {}).get("answer"),
-        knows=knows_idea(key, topics),
+        knows=state in (am.SOLID_ALONE, am.USED_IN_GAMES),
         practice_missed=sum(1 for e in events if e.get("type") == "practised_with_help"),
         game_missed=int(game_missed or 0),
         line_wrong=False,
         methods_given=[str(e.get("method")) for e in events
                        if e.get("type") == "selected" and e.get("method")],
+        wrong_answers=(learned["evidence"]["wrong_positions"] if state == am.STRUGGLING else 0),
     )
+
+
+def wrong_answers(topic_key: Any, topics: Iterable[Mapping[str, Any]]) -> int:
+    """How many different positions he answered wrong on this topic's idea:
+    the topic and the lessons that teach it (as knows_idea reads), one per
+    position whatever the number of events one answer wrote."""
+    keys = {str(topic_key or "")} | set(lessons_for(topic_key))
+    return len({(str((ev.get("ref") or {}).get("kind")), str((ev.get("ref") or {}).get("id")))
+                for doc in topics or [] if doc.get("topic_key") in keys
+                for ev in doc.get("events") or []
+                if ev.get("answer") == "wrong" and (ev.get("ref") or {}).get("id")})
 
 
 async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
@@ -1388,7 +1443,8 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         else:
             moment, also = move, None
         return _payload(sel["pick"], sel_key, doc, verdicts, moment, also,
-                        sel.get("method"), objective_key, ids, new, pending, [], same_visit=True)
+                        sel.get("method"), objective_key, ids, new, pending, [], same_visit=True,
+                        learning=_learning_of(sel_key, topics, games, rows))
 
     moments: List[Dict[str, Any]] = []
     good: List[Dict[str, Any]] = []
@@ -1445,14 +1501,30 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
                          pick=pick["pick"], method=method)
         doc = next((d for d in await read_topics(db, user_id) if d.get("topic_key") == key), doc)
     return _payload(pick["pick"], key, doc, verdicts, pick.get("moment"), pick.get("also"),
-                    method, objective_key, ids, new, pending, moments)
+                    method, objective_key, ids, new, pending, moments,
+                    learning=_learning_of(key, topics, games, rows))
+
+
+def _learning_of(key: Any, topics: Sequence[Mapping[str, Any]], games: Sequence[Mapping[str, Any]],
+                 rows: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The picked topic's learning state (answer_memory.idea_state), or None.
+    Never fails the conversation."""
+    if not key:
+        return None
+    try:
+        from services import answer_memory as am
+
+        return am.idea_state(str(key), topics, games=games, obs_rows=rows)
+    except Exception:                                          # noqa: BLE001
+        logger.warning("learning state not read for %s", key, exc_info=True)
+        return None
 
 
 def _payload(pick: str, key: Optional[str], doc: Optional[Mapping[str, Any]],
              verdicts: Mapping[str, Mapping[str, Any]], moment: Any, also: Any,
              method: Optional[str], objective_key: Optional[str], ids: Sequence[Any],
              new: Sequence[Mapping[str, Any]], pending: int, moments: Sequence[Any],
-             same_visit: bool = False) -> Dict[str, Any]:
+             same_visit: bool = False, learning: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     events = (doc or {}).get("events") or []
     advice = _last(events, ("advice_given",))
     v = verdicts.get(key or "") or {}
@@ -1472,6 +1544,9 @@ def _payload(pick: str, key: Optional[str], doc: Optional[Mapping[str, Any]],
                     for e in events[-10:]],
         "advice_before": (advice or {}).get("at"),
         "method": method,
+        # Where he stands on the topic's idea and the coaching decision for
+        # it (answer_memory.idea_state): state, decision, evidence.
+        "learning_state": dict(learning) if learning else None,
         "objective": objective_key,
         "same_visit": same_visit,
     }
@@ -1581,7 +1656,7 @@ def week_carry(topics: Sequence[Mapping[str, Any]], now: datetime) -> Dict[str, 
                         "games_showed": _showed(this_week), "this_week": this_week,
                         "postponed": state == "postponed", "countable": countable})
             continue
-        if any(e.get("type") in KNOWS_EVENTS for e in events):
+        if any(proves_knowing(e) for e in events):
             continue                      # done alone: retention is the curriculum's look-back
         steps = [e for e in events if e.get("type") in LEARNING_EVENTS]
         last = _when(steps[-1].get("at")) if steps else None

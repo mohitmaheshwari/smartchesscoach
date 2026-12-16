@@ -3560,12 +3560,13 @@ async def _record_engine2_skill(user_id: str, skill_id: str, outcome: str) -> di
     kind = node.get("kind", "concept")
     memory = await get_or_create_memory(db, user_id)
     first_time = not any(s.skill_id == skill_id for s in memory.learning.skills)
+    # concepts_mastered alone is not learned (the "I understand" click wrote
+    # to it, Step 6): it counts only with a learned SkillProgress behind it.
     before_learned = skill_id in (
         memory.learning.openings_learned
         + memory.learning.traps_learned
         + memory.learning.endgames_learned
-        + memory.learning.concepts_mastered
-    )
+    ) or any(s.skill_id == skill_id and s.learned_at is not None for s in memory.learning.skills)
 
     # Stamp a "lesson_completion" evidence entry on lesson-driven
     # grades so the evidence modal can distinguish "credited because

@@ -97,6 +97,9 @@ export default function FindFirst({ gameId, analysis, moveNumber, userColor, onG
           puzzle_id: `${gameId}_m${moveNumber}`,
           user_move: guessUci(moveData),
           submission_id: submissionId,
+          // Nothing that names the answer is on screen yet: the server keeps
+          // this first guess as an answer given alone (services/answer_memory).
+          asked_first: true,
         }),
       });
       rotate();

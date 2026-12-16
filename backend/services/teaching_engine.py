@@ -2756,6 +2756,19 @@ async def process_personalized_move(
         event,
         event_contract=event_contract,
     )
+    # The endgame lesson's answer also reaches the coach's memory
+    # (coaching_topics). Before this it stayed in learning_sessions only.
+    from services.answer_memory import lesson_answered
+
+    await lesson_answered(
+        db,
+        str(session.get("user_id") or ""),
+        session,
+        item,
+        correct=correct,
+        reasoning_consistent=reasoning_consistent,
+        measured=not unmeasured,
+    )
     return result
 
 

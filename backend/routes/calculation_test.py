@@ -107,7 +107,7 @@ async def submit_line(payload: Dict[str, Any] = Body(...),
 
     # Save after EVERY position rather than at the end of a set. If someone is
     # asked for three and does one, the one is kept.
-    await db[ATTEMPTS].insert_one({
+    row = {
         "user_id": user.user_id,
         "position_id": position_id,
         "game_id": game_id,
@@ -121,7 +121,12 @@ async def submit_line(payload: Dict[str, Any] = Body(...),
         "stopped_early": graded.get("stopped_early"),
         "judged_the_end": graded.get("judged_the_end"),
         "created_at": datetime.now(timezone.utc),
-    })
+    }
+    await db[ATTEMPTS].insert_one(dict(row))
+    # The answer reaches the coach's memory (Milestone 1 Step 3, part M). Never raises.
+    from services.answer_memory import calc_answered
+
+    await calc_answered(db, user.user_id, row)
     return graded
 
 
