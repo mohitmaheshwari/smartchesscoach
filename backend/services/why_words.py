@@ -284,6 +284,12 @@ def _owned(whose: str, named: Optional[str]) -> str:
     return f"{whose} {named}"
 
 
+def retreat_key(only_escape: bool) -> str:
+    """The fact's name says only what the board proves: the line's square is the piece's only
+    safe square, or just where the line moves it."""
+    return "the_only_square_it_can_go_to" if only_escape else "the_square_it_moves_to_in_the_line"
+
+
 def build_facts(
     punishment: Any,
     played_san: str,
@@ -335,7 +341,7 @@ def build_facts(
         facts["it_goes_back_to_the_square_it_came_from"] = True
     retreat = getattr(p, "retreat_san", None)
     if retreat:
-        facts["the_only_square_it_can_go_to"] = str(retreat)
+        facts[retreat_key(getattr(p, "only_escape", False))] = str(retreat)
 
     # THE LINE IS DELIBERATELY NOT HERE.
     #
