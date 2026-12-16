@@ -509,17 +509,27 @@ async def test_a_move_the_engine_scores_worse_is_wrong(engine):
 
 
 @pytest.mark.asyncio
-async def test_the_find_page_grader_decides_when_it_has_the_position(monkeypatch):
+async def test_no_engine_result_writes_nothing(engine):
+    # No engine free (the rule says None): not graded, so not a "wrong" in memory.
+    says, calls = engine
+    says["d6c5"] = None
+    db = _pwc_db()
+    assert await am.position_answered(db, UID, _session(), "d6c5", now=T0) == {}
+    assert db.coaching_topics.docs == [] and calls == ["d6c5"]
+
+
+@pytest.mark.asyncio
+async def test_the_engine_compares_with_the_find_pages_answer(engine, monkeypatch):
     seen = []
 
-    def grade(puzzle, played):
-        seen.append(played)
-        return {"quality": "excellent", "correct": True}
+    def rule(fen, answer_uci, played_uci):
+        seen.append(answer_uci)
+        return True
 
-    monkeypatch.setattr("services.verified_puzzle_runtime.grade_resolved_puzzle", grade)
+    monkeypatch.setattr(am, "_as_good_as_the_answer", rule)
     puzzle = {"fen": f"{START}#0", "best_move_uci": "e5e4", "verified_admission": {}}
     assert await _first_move(_pwc_db(), "h7h6", puzzle, monkeypatch) == am.RIGHT_WITH_HELP
-    assert seen == ["h7h6"]
+    assert seen == ["e5e4"]
 
 
 @pytest.mark.asyncio

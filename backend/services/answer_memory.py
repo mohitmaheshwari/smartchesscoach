@@ -304,7 +304,7 @@ async def probe_answered(db, user_id: str, doc: Mapping[str, Any],
 # --------------------------------------------------------------------------
 POSITION_SURFACE = "pwc_position"
 # The engine check runs only for a move outside the accepted set (one search,
-# ~0.35 s). Slower than this means nobody checked: nothing is written.
+# ~0.35 s). Slower than this, or no engine, means nobody checked: nothing is written.
 POSITION_GRADE_TIMEOUT_S = 5.0
 
 
@@ -318,16 +318,12 @@ def _as_good_as_the_answer(fen: str, answer_uci: str, played_uci: str) -> Option
     return same_rule(chess.Board(fen), answer_uci, played_uci)
 
 
-def _grade_with_engine(puzzle: Optional[Mapping[str, Any]], fen: str, best: str, played: str) -> bool:
-    """Blocking: grade_resolved_puzzle when the find page has this position,
-    else the same rule on the stored best move."""
-    if puzzle:
-        from services.verified_puzzle_runtime import grade_resolved_puzzle
-
-        grade = grade_resolved_puzzle(puzzle, played)
-        if grade.get("quality") != "invalid":
-            return bool(grade.get("correct"))
-    return _as_good_as_the_answer(fen, best, played) is True
+def _grade_with_engine(puzzle: Optional[Mapping[str, Any]], best: str, fen: str, played: str) -> Optional[bool]:
+    """Blocking: the find page's engine step (grade_resolved_puzzle's
+    _as_good_as_the_answer against its primary answer). True / False, or None
+    when no engine answered."""
+    primary = str((puzzle or {}).get("best_move_uci") or best)
+    return _as_good_as_the_answer(fen, primary, played)
 
 
 async def grade_like_find(db, user_id: str, item: str, fen: str, best: str, played: str) -> Optional[bool]:
@@ -337,7 +333,12 @@ async def grade_like_find(db, user_id: str, item: str, fen: str, best: str, play
     MIN_NAMING_GAP_CP (50) of the stored answer. The engine's first choice
     flips between searches, so an exact match on best_move_uci would grade
     the same move right one day and wrong the next. Same answer, same grade,
-    on both surfaces. None when the engine check did not finish in time."""
+    on both surfaces.
+
+    None when no engine answered or it took too long: nothing is written. The
+    find page grades that case wrong on screen (pre-existing); a false "wrong"
+    in the coach's memory would send the coach back to re-explaining
+    (coordinator, 16 Dec)."""
     import asyncio
 
     from services.verified_puzzle_runtime import resolve_verified_puzzle
@@ -349,11 +350,13 @@ async def grade_like_find(db, user_id: str, item: str, fen: str, best: str, play
     if played == best or played in accepted:
         return True
     try:
-        return await asyncio.wait_for(asyncio.to_thread(_grade_with_engine, puzzle, fen, best, played),
-                                      timeout=POSITION_GRADE_TIMEOUT_S)
+        verdict = await asyncio.wait_for(asyncio.to_thread(_grade_with_engine, puzzle, best, fen, played),
+                                         timeout=POSITION_GRADE_TIMEOUT_S)
     except asyncio.TimeoutError:
-        logger.info("first move of %s not graded: engine check too slow", item)
-        return None
+        verdict = None
+    if verdict is None:
+        logger.info("first move of %s not graded: no engine result", item)
+    return verdict
 
 
 async def position_answered(db, user_id: str, session: Mapping[str, Any], first_uci: str,
