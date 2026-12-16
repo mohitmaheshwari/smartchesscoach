@@ -807,7 +807,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     (async () => {
       try {
         const res = await fetch(
-          `${API}/api/coach/concept-test/for-game/${encodeURIComponent(gameId)}`,
+          `${API}/coach/concept-test/for-game/${encodeURIComponent(gameId)}`,
           { credentials: "include" }
         );
         if (!res.ok) return;

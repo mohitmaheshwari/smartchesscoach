@@ -19,7 +19,11 @@
 
 import React, { useEffect, useRef } from "react";
 
-const API = process.env.REACT_APP_BACKEND_URL || "";
+// The API base ends in /api, the same as App.js's `API`, so a call is
+// `${API}/coach/...`. This file used to keep the bare backend URL and add
+// /api in every call; next to the shared base, that is how a doubled /api spread.
+// Not imported from App.js: that pulls the whole router into this file's tests.
+const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
 // Only while the bar is up, and slow: this is "has it finished yet", not a
 // board. The board itself polls at 1.5s; nothing here needs that.
 const CLEAR_POLL_MS = 8000;
@@ -31,7 +35,7 @@ export default function LiveGameBar({ notice, onClear }) {
     if (!notice || !onClear) return undefined;
     const check = async () => {
       try {
-        const response = await fetch(`${API}/api/coach/play/live/state`, {
+        const response = await fetch(`${API}/coach/play/live/state`, {
           credentials: "include",
         });
         if (!response.ok) return;
