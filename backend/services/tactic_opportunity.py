@@ -101,7 +101,7 @@ from services.tactic_payoff import (forced_material_gain,
                                     horizon_limited,
                                     proved_payoff_moves)
 
-TACTIC_OPPORTUNITY_VERSION = "tactic_opportunity.v5"
+TACTIC_OPPORTUNITY_VERSION = "tactic_opportunity.v6"  # v6 (2026-12-16): a recapture that only evens a trade is not free material
 
 # THE CALLER'S GATE, measured 2026-11-28 and locked here instead of left to
 # whoever calls this module -- which is how v1 shipped, and it was wrong.
@@ -519,7 +519,11 @@ def _coachable(fires: bool, played_uci: Optional[str],
     best = engine.get("best_move_uci")
     if best and played_uci and str(best) == str(played_uci):
         return False
-    if str(engine.get("evaluation") or "").lower() not in ERROR_LABELS:
+    label = engine.get("evaluation")
+    # A MoveClassification (str, Enum) prints as "MoveClassification.BLUNDER";
+    # read its value (Milestone 1, defect 1).
+    label = getattr(label, "value", label)
+    if str(label or "").lower() not in ERROR_LABELS:
         return False
     try:
         cp = float(engine.get("cp_loss") or 0)
@@ -547,8 +551,62 @@ def _verdict(motif: str, takers: Sequence[chess.Move],
     }
 
 
+def _just_lost(board: chess.Board,
+               previous: Optional[Mapping[str, Any]]) -> Optional[tuple]:
+    """(square, value) of the man the opponent's last move just took.
+
+    None when there is no previous move, it was not a capture, or it does not
+    lead to this exact position (a mis-paired row must never filter a chance).
+    """
+    if not previous or not previous.get("fen_before") or not previous.get("move_uci"):
+        return None
+    try:
+        before = chess.Board(str(previous["fen_before"]))
+        move = chess.Move.from_uci(str(previous["move_uci"]))
+    except (ValueError, TypeError):
+        return None
+    if move not in before.legal_moves or not before.is_capture(move):
+        return None
+    if before.is_en_passant(move):
+        value = _VALUE[chess.PAWN]
+    else:
+        victim = before.piece_at(move.to_square)
+        if victim is None:
+            return None
+        value = _VALUE[victim.piece_type]
+    before.push(move)
+    if before.board_fen() != board.board_fen() or before.turn != board.turn:
+        return None
+    return move.to_square, value
+
+
+def _not_a_trade_back(board: chess.Board, takers: Sequence[chess.Move],
+                      previous: Optional[Mapping[str, Any]]) -> List[chess.Move]:
+    """Drop a recapture that only evens a trade. Milestone 1, defect 2.
+
+    The prover sees one position. After Bxf6, gxf6 takes a bishop that looks
+    free, but it only pays back the knight the opponent just took: a fair
+    trade, not a free piece. A recapture stays a free-material chance only
+    when the man it takes is worth MORE than the man just lost there
+    (Qxf6 gxf6 wins a queen for a knight, and stays).
+    """
+    lost = _just_lost(board, previous)
+    if lost is None:
+        return list(takers)
+    square, lost_value = lost
+    out = []
+    for mv in takers:
+        victim = board.piece_at(mv.to_square)
+        if (mv.to_square == square and victim is not None
+                and _VALUE[victim.piece_type] <= lost_value):
+            continue
+        out.append(mv)
+    return out
+
+
 def opportunities(fen: str, played_uci: Optional[str],
-                  engine: Optional[Mapping[str, Any]] = None
+                  engine: Optional[Mapping[str, Any]] = None,
+                  previous: Optional[Mapping[str, Any]] = None,
                   ) -> Optional[Dict[str, Dict[str, Any]]]:
     """Per motif: did the chance exist, and did he take it?
 
@@ -556,6 +614,9 @@ def opportunities(fen: str, played_uci: Optional[str],
     illegal played move still yields the denominator -- the chance existed
     whatever he did with it -- and counts as not taken, because the move we
     cannot read is not one of the proved winners.
+
+    `previous` is the opponent's last move ({fen_before, move_uci}). With it,
+    a recapture that only evens a trade is not counted as free material.
     """
     try:
         board = chess.Board(fen)
@@ -576,7 +637,9 @@ def opportunities(fen: str, played_uci: Optional[str],
     return {
         "mate_in_one": _verdict("mate_in_one", mate_in_one_moves(board), played,
                                 played_uci, engine),
-        "free_material": _verdict("free_material", free_material_moves(board),
+        "free_material": _verdict("free_material",
+                                  _not_a_trade_back(board, free_material_moves(board),
+                                                    previous),
                                   played, played_uci, engine),
         "fork": _verdict("fork", fork_moves(board), played,
                          played_uci, engine),

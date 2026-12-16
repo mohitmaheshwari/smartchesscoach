@@ -223,9 +223,10 @@ def test_version_moved_because_the_verdict_moved():
     # v5 because the verdict MEANING moved: a fork or skewer must now be a
     # substantive shape before its payoff counts, so a stored v4 skewer row is
     # not comparable with a v5 one. (v3 added fork, v4 added skewer.)
-    assert to.TACTIC_OPPORTUNITY_VERSION == "tactic_opportunity.v5"
+    # v6: a recapture that only evens a trade is no longer free material.
+    assert to.TACTIC_OPPORTUNITY_VERSION == "tactic_opportunity.v6"
     got = to.opportunities(START, "e2e4")
-    assert all(r["version"] == "tactic_opportunity.v5" for r in got.values())
+    assert all(r["version"] == "tactic_opportunity.v6" for r in got.values())
 
 
 # ---------------------------------------------------------------------------
