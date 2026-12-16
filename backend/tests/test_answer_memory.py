@@ -975,3 +975,36 @@ async def test_the_endgame_lesson_feeds_the_state_and_the_day_card():
     assert _state(db)["state"] == am.STRUGGLING
     day = cm.build_standings(cm.curriculum_map(), [], {}, {}, {}, (), db.coaching_topics.docs)
     assert day["skill:endgame_rule_of_square"].state == cm.StudentState.CAN_DO_WITH_HELP
+
+
+# ---------------------------------------------------------------------------
+# One truth: the coach's method and next-conversation read idea_state
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_next_conversation_carries_the_learning_state(stubs):
+    right = await _find_answers_then_two_missed_forks(True, stubs)
+    wrong = await _find_answers_then_two_missed_forks(False, stubs)
+    assert right["learning_state"]["state"] == am.SOLID_ALONE
+    assert right["learning_state"]["evidence"]["topic_key"] == "lesson:theme:fork"
+    assert wrong["learning_state"]["state"] == am.STRUGGLING
+    assert wrong["learning_state"]["decision"] == "worked_example"
+
+
+@pytest.mark.asyncio
+async def test_a_slip_is_taught_again_not_treated_as_known():
+    db = _DB()
+    await _say(db, "lesson:theme:fork", 3, True)
+    assert cr._method_for("missed_tactic", db.coaching_topics.docs, game_missed=2) == "own_game_positions"
+    await _say(db, "lesson:theme:fork", 1, False, start=3, at=T0 + timedelta(days=2))
+    assert am.idea_state("missed_tactic", db.coaching_topics.docs)["state"] == am.SLIPPED
+    assert cr._method_for("missed_tactic", db.coaching_topics.docs, game_missed=2) == "explain_idea"
+
+
+@pytest.mark.asyncio
+async def test_a_done_alone_event_with_no_answers_still_counts_and_can_slip():
+    db = _DB()
+    await cr.record(db, UID, "lesson:theme:fork", "shown_independently", "curriculum",
+                    ref={"kind": "solve_attempt", "id": "drill1"}, now=T0)
+    assert am.idea_state("missed_tactic", db.coaching_topics.docs)["state"] == am.SOLID_ALONE
+    await _say(db, "lesson:theme:fork", 1, False, at=T0 + timedelta(days=1))
+    assert am.idea_state("missed_tactic", db.coaching_topics.docs)["state"] == am.SLIPPED

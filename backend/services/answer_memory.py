@@ -577,6 +577,73 @@ def found_in_games(topic_key: str, games: Sequence[Mapping[str, Any]],
     return found, missed
 
 
+def _topic_standing(doc: Optional[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]) -> Any:
+    """The curriculum's standing over these answers. A "done alone" event
+    with no answer row behind it (the theme drill's own learning steps, a
+    checkpoint game with the coach) still counts as done alone, as
+    knows_idea always read it; a fresh unaided answer after it can then
+    still be a slip."""
+    from services.coaching_relationship import KNOWS_EVENTS
+    from services.curriculum_map import StudentState, standing_from_attempts
+
+    st = standing_from_attempts(rows)
+    if st.established_at is not None:
+        return st
+    knows = sorted(t for t in (_aware(e.get("at")) for e in (doc or {}).get("events") or ()
+                               if e.get("type") in KNOWS_EVENTS and not e.get("answer")) if t)
+    if not knows:
+        return st
+    st.established_at = knows[0]
+    st.state = StudentState.CAN_DO_ALONE
+    seen: set = set()
+    fresh = []
+    for r in sorted((r for r in rows if r.get("at") is not None), key=lambda r: r["at"]):
+        pid = r.get("puzzle_id")
+        if pid not in seen and not r.get("assisted") and r["at"] > st.established_at:
+            fresh.append(r)
+        seen.add(pid)
+    st.needs_reinforcement = bool(fresh) and not fresh[-1].get("correct")
+    return st
+
+
+# The order in which a game topic's lessons speak for it: one lesson slipped
+# says more than another done alone; any lesson done alone means he knows the
+# idea (knows_idea's rule); then struggling, then help.
+_IDEA_ORDER = (SLIPPED, USED_IN_GAMES, SOLID_ALONE, STRUGGLING, WITH_HELP, NO_EVIDENCE)
+
+
+def idea_state(topic_key: str, topics: Sequence[Mapping[str, Any]], *,
+               games: Sequence[Mapping[str, Any]] = (),
+               obs_rows: Sequence[Mapping[str, Any]] = (),
+               looks_done: Sequence[Any] = ()) -> Dict[str, Any]:
+    """learning_state for a topic the coach talks about: the topic itself and
+    the lessons that teach it (coaching_relationship.lessons_for; for
+    missed_tactic: mate in one, free piece, fork, skewer). The lesson that
+    says the most decides (_IDEA_ORDER), and its evidence is returned with
+    its key. Game use is counted on the topic's own chance field, when it
+    has one, from the first time he practised any of them."""
+    from services import coaching_relationship as cr
+    from services.curriculum_map import memory_answer_rows
+
+    keys = [str(topic_key or "")] + [k for k in cr.lessons_for(topic_key) if k != topic_key]
+    by_key = memory_answer_rows(topics, keys)
+    docs = {str(d.get("topic_key")): d for d in topics or () if d.get("topic_key") in keys}
+    parts = []
+    for k in keys:
+        rows = by_key.get(k, [])
+        st = _topic_standing(docs.get(k), rows)
+        parts.append((k, st, rows, learning_state(st, rows, looks_done=looks_done)))
+    starts = [p[1].first_practised or p[1].established_at for p in parts]
+    since = min((t for t in starts if t), default=None)
+    found = missed = 0
+    if since is not None and cr.chance_field_exists(topic_key):
+        found, missed = found_in_games(topic_key, games, obs_rows, since)
+    k, st, rows, _ = min(parts, key=lambda p: _IDEA_ORDER.index(p[3]["state"]))
+    out = learning_state(st, rows, games_found=found, games_missed=missed, looks_done=looks_done)
+    out["evidence"]["topic_key"] = k
+    return out
+
+
 def topic_learning_state(topic_key: str, topics: Sequence[Mapping[str, Any]], *,
                          games: Sequence[Mapping[str, Any]] = (),
                          obs_rows: Sequence[Mapping[str, Any]] = (),
@@ -586,10 +653,11 @@ def topic_learning_state(topic_key: str, topics: Sequence[Mapping[str, Any]], *,
     same rows load_standings reads for a curriculum idea). `game_topic`: the
     game topic whose chances count as using it (e.g. missed_tactic for
     lesson:theme:fork); none, no game evidence."""
-    from services.curriculum_map import memory_answer_rows, standing_from_attempts
+    from services.curriculum_map import memory_answer_rows
 
     rows = memory_answer_rows(topics, [topic_key]).get(topic_key, [])
-    standing = standing_from_attempts(rows)
+    doc = next((d for d in topics or () if d.get("topic_key") == topic_key), None)
+    standing = _topic_standing(doc, rows)
     found = missed = 0
     if game_topic and rows:
         found, missed = found_in_games(game_topic, games, obs_rows, standing.first_practised)

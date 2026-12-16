@@ -1334,18 +1334,25 @@ _METHOD_PICKS = ("follow_up_repeated", "new_concern", "teaching_moment", "object
 
 
 def _method_for(key: Any, topics: Sequence[Mapping[str, Any]], game_missed: int) -> str:
+    """The next method, from the one learning state the day card shares
+    (answer_memory.idea_state): he knows the idea when it is done alone or
+    used in games; a slip is taught again; struggling steps back."""
+    from services import answer_memory as am
+
     doc = next((d for d in topics or [] if d.get("topic_key") == key), None)
     events = (doc or {}).get("events") or []
     answered = _last(events, ("responded",))
+    learned = am.idea_state(str(key or ""), topics)
+    state = learned["state"]
     return next_method(
         answer=(answered or {}).get("answer"),
-        knows=knows_idea(key, topics),
+        knows=state in (am.SOLID_ALONE, am.USED_IN_GAMES),
         practice_missed=sum(1 for e in events if e.get("type") == "practised_with_help"),
         game_missed=int(game_missed or 0),
         line_wrong=False,
         methods_given=[str(e.get("method")) for e in events
                        if e.get("type") == "selected" and e.get("method")],
-        wrong_answers=wrong_answers(key, topics),
+        wrong_answers=(learned["evidence"]["wrong_positions"] if state == am.STRUGGLING else 0),
     )
 
 
@@ -1411,7 +1418,8 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         else:
             moment, also = move, None
         return _payload(sel["pick"], sel_key, doc, verdicts, moment, also,
-                        sel.get("method"), objective_key, ids, new, pending, [], same_visit=True)
+                        sel.get("method"), objective_key, ids, new, pending, [], same_visit=True,
+                        learning=_learning_of(sel_key, topics, games, rows))
 
     moments: List[Dict[str, Any]] = []
     good: List[Dict[str, Any]] = []
@@ -1468,14 +1476,30 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
                          pick=pick["pick"], method=method)
         doc = next((d for d in await read_topics(db, user_id) if d.get("topic_key") == key), doc)
     return _payload(pick["pick"], key, doc, verdicts, pick.get("moment"), pick.get("also"),
-                    method, objective_key, ids, new, pending, moments)
+                    method, objective_key, ids, new, pending, moments,
+                    learning=_learning_of(key, topics, games, rows))
+
+
+def _learning_of(key: Any, topics: Sequence[Mapping[str, Any]], games: Sequence[Mapping[str, Any]],
+                 rows: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The picked topic's learning state (answer_memory.idea_state), or None.
+    Never fails the conversation."""
+    if not key:
+        return None
+    try:
+        from services import answer_memory as am
+
+        return am.idea_state(str(key), topics, games=games, obs_rows=rows)
+    except Exception:                                          # noqa: BLE001
+        logger.warning("learning state not read for %s", key, exc_info=True)
+        return None
 
 
 def _payload(pick: str, key: Optional[str], doc: Optional[Mapping[str, Any]],
              verdicts: Mapping[str, Mapping[str, Any]], moment: Any, also: Any,
              method: Optional[str], objective_key: Optional[str], ids: Sequence[Any],
              new: Sequence[Mapping[str, Any]], pending: int, moments: Sequence[Any],
-             same_visit: bool = False) -> Dict[str, Any]:
+             same_visit: bool = False, learning: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     events = (doc or {}).get("events") or []
     advice = _last(events, ("advice_given",))
     v = verdicts.get(key or "") or {}
@@ -1495,6 +1519,9 @@ def _payload(pick: str, key: Optional[str], doc: Optional[Mapping[str, Any]],
                     for e in events[-10:]],
         "advice_before": (advice or {}).get("at"),
         "method": method,
+        # Where he stands on the topic's idea and the coaching decision for
+        # it (answer_memory.idea_state): state, decision, evidence.
+        "learning_state": dict(learning) if learning else None,
         "objective": objective_key,
         "same_visit": same_visit,
     }
