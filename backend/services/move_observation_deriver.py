@@ -351,7 +351,9 @@ def _build_opponent_previous(prev_mv: Optional[Dict[str, Any]]) -> Optional[Dict
     }
 
 
-def _tactic_opportunity_for(mv: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _tactic_opportunity_for(mv: Optional[Dict[str, Any]],
+                            prev_mv: Optional[Dict[str, Any]] = None
+                            ) -> Optional[Dict[str, Any]]:
     """Was a proved tactic available, and did the player take it?
 
     The pair (eligible, fires) is what makes a RATE possible: eligible counts
@@ -374,6 +376,10 @@ def _tactic_opportunity_for(mv: Optional[Dict[str, Any]]) -> Optional[Dict[str, 
             engine={"best_move_uci": mv.get("best_move_uci"),
                     "evaluation": mv.get("evaluation"),
                     "cp_loss": mv.get("cp_loss")},
+            # The opponent's last move, so a recapture that only evens a
+            # trade is not read as a free piece (Milestone 1, defect 2).
+            previous=({"fen_before": prev_mv.get("fen_before"),
+                       "move_uci": prev_mv.get("move_uci")} if prev_mv else None),
         )
     except Exception:                                              # noqa: BLE001
         # A denominator must never take the analysis pipeline down. A missing
@@ -1286,7 +1292,7 @@ def derive_observations_for_game(
         # before 4,434 of 16,071 moves, so it does not mark a sharp moment.
         # "Found the best" is still the engine's verdict on his move; that
         # half is the thing being described, not the slice.
-        tactic_opportunity = _tactic_opportunity_for(mv)
+        tactic_opportunity = _tactic_opportunity_for(mv, prev)
         critical_before_move = bool(
             (opponent_previous is not None and opponent_previous["blundered"])
             or any((v or {}).get("eligible")
