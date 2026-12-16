@@ -45,6 +45,15 @@ QUIET_MOVE_RANGE = (12, 35)
 QUIET_CP_RANGE = (60, 200)
 QUIET_MAX_ABS_SCORE = 150   # roughly balanced positions only
 LOW_CLOCK_SECONDS = 60
+# R129: name a better move only when ONE search shows it at least half a pawn
+# better (fast_eval_service.MIN_NAMING_GAP_CP). The stored best move flips
+# between searches in calm positions, so a two-search cp_loss is not enough.
+MIN_ONE_SEARCH_GAP_CP = 50
+# Grading: the existing verified grader accepts any move one search scores
+# within MIN_NAMING_GAP_CP of the answer (R133), never only the exact move.
+GRADER = ("POST /api/lab/evaluate-move (routes/lab.py:1234) -> "
+          "verified_puzzle_runtime.grade_resolved_puzzle (:361): accepted set, else one "
+          "search; within fast_eval_service.MIN_NAMING_GAP_CP=50 (:511) counts as right")
 LOW_CLOCK_MIN_CP_LOSS = 100
 
 TAGS = {
@@ -103,6 +112,18 @@ WORD_CLAIMS = (
     (re.compile(r"\b(quiet|no capture|not a capture)\b", re.I),
      lambda f: not f.get("best_is_capture") and not f.get("best_gives_check")),
     (re.compile(r"\bmate\b|\bcheckmate", re.I), lambda f: f.get("best_is_mate")),
+    (re.compile(r"\btwo ways\b", re.I), lambda f: f.get("best_capturers_on_target") == 2),
+    (re.compile(r"\bwinning\b", re.I),
+     lambda f: f.get("student_score_cp") is not None and f["student_score_cp"] >= WON_SCORE_CP),
+    (re.compile(r"\b(ending|endgame)\b", re.I),
+     lambda f: f.get("piece_points") is not None and f["piece_points"] <= ENDGAME_MAX_PIECE_POINTS),
+    (re.compile(r"\bcalm\b", re.I),
+     lambda f: f.get("student_score_cp") is not None and abs(f["student_score_cp"]) <= QUIET_MAX_ABS_SCORE),
+    (re.compile(r"\blittle time\b|\bshort of time\b|\bseconds left\b", re.I),
+     lambda f: f.get("clock_seconds_left") is not None and f["clock_seconds_left"] <= LOW_CLOCK_SECONDS),
+    (re.compile(r"\bwhere you are stronger\b|\byour stronger (side|wing)\b", re.I),
+     lambda f: bool(f.get("best_stronger_on_wing"))),
+    (re.compile(r"\bwhere you want to attack\b", re.I), lambda f: False),
     (re.compile(r"\bqueen\b", re.I), lambda f: f.get("best_piece") == "queen"),
     (re.compile(r"\brook\b", re.I), lambda f: f.get("best_piece") == "rook"),
     (re.compile(r"\bknight\b", re.I), lambda f: f.get("best_piece") == "knight"),
@@ -173,6 +194,50 @@ def pawn_is_passed(board: chess.Board, square: int) -> bool:
     return True
 
 
+def one_search_gap(move_eval: Mapping[str, Any], best_san: str, played_san: Optional[str]) -> Dict[str, Any]:
+    """Gap between the stored best move and the played move inside ONE stored
+    search (the row's multipv candidates, mover-relative eval_cp).
+
+    played in candidates      -> exact gap
+    played below the top N    -> lower bound: best minus the last candidate
+    no candidates             -> None (only the two-search cp_loss exists)
+    best_is_top is False when the stored best move is not first in its own
+    search: the identity is unstable and the step is not used."""
+    cands = [c for c in (move_eval.get("candidates") or []) if isinstance(c, Mapping)
+             and isinstance(c.get("eval_cp"), (int, float)) and c.get("move_san")]
+    if not cands:
+        return {"gap_cp": None, "basis": "no one-search candidates stored", "best_is_top": None}
+    top = cands[0]
+    best_is_top = top["move_san"] == best_san
+    for c in cands:
+        if c["move_san"] == played_san:
+            return {"gap_cp": int(top["eval_cp"] - c["eval_cp"]), "basis": "played move is in the stored search",
+                    "best_is_top": best_is_top}
+    return {"gap_cp": int(top["eval_cp"] - cands[-1]["eval_cp"]),
+            "basis": f"played move is below the stored top {len(cands)} (lower bound)",
+            "best_is_top": best_is_top}
+
+
+def wing_of(file_letter: str) -> Optional[str]:
+    return "queenside" if file_letter in "abc" else ("kingside" if file_letter in "fgh" else None)
+
+
+def _stronger_on_wing(board: chess.Board, move: chess.Move) -> bool:
+    """True if the mover has more pawn+piece points than the opponent on the
+    wing (files a-c or f-h) the move goes to. Centre files: False."""
+    wing = wing_of(chess.square_name(move.to_square)[0])
+    if wing is None:
+        return False
+    return wing_material(board, wing, board.turn) > wing_material(board, wing, not board.turn)
+
+
+def wing_material(board: chess.Board, wing: str, color: chess.Color) -> int:
+    files = "abc" if wing == "queenside" else "fgh"
+    vals = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+    return sum(vals[pc.piece_type] for sq, pc in board.piece_map().items()
+               if pc.color == color and pc.piece_type in vals and chess.square_name(sq)[0] in files)
+
+
 def board_facts(fen: str, move_uci: str) -> Optional[Dict[str, Any]]:
     """Facts about one move, computed on the board. None if illegal."""
     try:
@@ -196,6 +261,10 @@ def board_facts(fen: str, move_uci: str) -> Optional[Dict[str, Any]]:
             or any(after.piece_type_at(q) == chess.PAWN and after.color_at(q) != board.turn
                    for q in after.attacks(move.to_square))),
         "to_file": chess.square_name(move.to_square)[0],
+        "capturers_on_target": (sum(1 for x in board.legal_moves if x.to_square == move.to_square
+                                    and board.is_capture(x)) if board.is_capture(move) else 0),
+        "wing": wing_of(chess.square_name(move.to_square)[0]),
+        "stronger_on_wing": _stronger_on_wing(board, move),
         "san": board.san(move),
         "uci": move.uci(),
         "is_capture": board.is_capture(move),
@@ -255,6 +324,7 @@ def candidates_from_games(
                 tags.append("clock_pressure")
             if not tags:
                 continue
+            gap = one_search_gap(m, facts["san"], played)
             out.append({
                 "id": f"{gid}:m{mn}",
                 "source": "own_game",
@@ -276,6 +346,12 @@ def candidates_from_games(
                     "best_piece": facts["piece"],
                     "best_is_pawn_break": facts["is_pawn_break"],
                     "best_to_file": facts["to_file"],
+                    "best_capturers_on_target": facts["capturers_on_target"],
+                    "best_stronger_on_wing": facts["stronger_on_wing"],
+                    "piece_points": piece_points(chess.Board(fen)),
+                    "one_search_gap_cp": gap["gap_cp"],
+                    "one_search_gap_basis": gap["basis"],
+                    "best_is_top_of_search": gap["best_is_top"],
                     "clock_seconds_left": clock,
                     "game_result": g.get("result"),
                     "game_won": won,
@@ -323,9 +399,12 @@ def endgame_lesson_candidates(path: Path = _ENDGAMES_PATH) -> List[Dict[str, Any
                 "best_is_pawn_move": facts["is_pawn_move"],
                 "best_pawn_is_passed": facts["pawn_is_passed"],
                 "best_is_king_move": facts["is_king_move"],
-                    "best_piece": facts["piece"],
-                    "best_is_pawn_break": facts["is_pawn_break"],
-                    "best_to_file": facts["to_file"],
+                "best_piece": facts["piece"],
+                "best_is_pawn_break": facts["is_pawn_break"],
+                "best_to_file": facts["to_file"],
+                "best_capturers_on_target": facts["capturers_on_target"],
+                "best_stronger_on_wing": facts["stronger_on_wing"],
+                "piece_points": piece_points(board),
             },
             "tags": list(tags),
         })
@@ -380,12 +459,29 @@ def fill_numbers(text: Any, summary: Mapping[str, Any]) -> tuple:
     return _PLACEHOLDER_RE.sub(sub, text), fails
 
 
-def word_claim_failures(text: Any, facts: Mapping[str, Any]) -> List[str]:
+_CLAIM_EVIDENCE = {
+    "two ways": "best_capturers_on_target", "little time": "clock_seconds_left",
+    "short of time": "clock_seconds_left", "winning": "student_score_cp", "ending": "piece_points",
+    "endgame": "piece_points", "calm": "student_score_cp", "seconds left": "clock_seconds_left", "where you are stronger": "best_stronger_on_wing",
+}
+
+
+def word_claim_failures(text: Any, facts: Mapping[str, Any], evidence: Optional[List] = None) -> List[str]:
+    """Failures for claim words in text. Passing claims are appended to
+    evidence as {phrase, fact, value} so the JSON cites what proved them."""
     out = []
     for rx, ok in WORD_CLAIMS:
         m = rx.search(str(text or ""))
-        if m and not ok(facts):
+        if not m:
+            continue
+        if not ok(facts):
             out.append(f"says '{m.group(0)}' but the board does not agree")
+        elif evidence is not None:
+            key = _CLAIM_EVIDENCE.get(m.group(0).lower())
+            rec = {"phrase": m.group(0).lower(), "fact": key or "board fact of the expected move",
+                   "value": facts.get(key) if key else True}
+            if rec not in evidence:
+                evidence.append(rec)
     return out
 
 
@@ -450,6 +546,20 @@ def check_step(cand: Mapping[str, Any]) -> List[str]:
     for key, fk in FACT_KEYS:
         if bool(f.get(key)) != bool(facts[fk]):
             fails.append(f"{key} does not match the board")
+    for key, fk in (("best_capturers_on_target", "capturers_on_target"),
+                    ("best_stronger_on_wing", "stronger_on_wing")):
+        if key in f and f[key] != facts[fk]:
+            fails.append(f"{key} does not match the board")
+    if cand["source"] == "own_game":
+        gap = f.get("one_search_gap_cp")
+        if f.get("best_is_top_of_search") is False:
+            fails.append("stored best move is not first in its own search (unstable)")
+        if gap is None:
+            fails.append("no one-search gap stored (R129 needs one search)")
+        elif gap < MIN_ONE_SEARCH_GAP_CP:
+            fails.append(f"one-search gap {gap} cp is under {MIN_ONE_SEARCH_GAP_CP} cp (R129)")
+    if "piece_points" in f and f["piece_points"] != piece_points(chess.Board(cand["fen"])):
+        fails.append("piece_points does not match the board")
     if f.get("best_to_file") != facts["to_file"]:
         fails.append("best_to_file does not match the board")
     if f.get("best_piece") != facts["piece"]:
@@ -497,6 +607,7 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
                 why_drop.append("game is not the student's")
             why_drop += check_step(cand)
         texts = {}
+        evidence: List[Dict[str, Any]] = []
         for field in ("question", "hint"):
             filled, nfails = fill_numbers(st.get(field), summary)
             texts[field] = filled.strip()
@@ -504,18 +615,14 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
             if has_chess_notation(filled):
                 why_drop.append(f"{field} contains chess notation")
             if cand is not None:
-                why_drop += [f"{field}: {f}" for f in word_claim_failures(filled, cand["facts"])]
+                why_drop += [f"{field}: {f}" for f in word_claim_failures(filled, cand["facts"], evidence)]
         if not str(st.get("question") or "").strip():
             why_drop.append("question is empty")
         if why_drop:
             dropped.append({"candidate_id": cid, "reasons": why_drop})
             continue
         seen.add(cid)
-        if cand["source"] == "endgame_lesson":
-            delivery = {"tool": "endgame_lesson", "lesson_key": cand["lesson_key"]}
-        else:
-            delivery = {"tool": TOOL_FOR_TAG[tag], "game_id": cand["game_id"], "move_number": cand["move_number"],
-                        "color": cand["color"]}
+        delivery = step_delivery(cand, tag)
         steps_out.append({
             "step": len(steps_out) + 1,
             "candidate_id": cid,
@@ -525,8 +632,9 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
             "student_played": cand.get("played_san"),
             "question": texts["question"],
             "hint": texts["hint"],
-            "expected_answer": cand["expected"],
+            "expected_answer": dict(cand["expected"], graded_by=delivery["graded_by"]),
             "facts": cand["facts"],
+            "claims_checked": evidence,
             "board_checks": "pass",
         })
         if len(steps_out) >= MAX_STEPS:
@@ -546,6 +654,35 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
         "dropped": dropped,
         "memory_topic_key": memory_topic_key(need_key) if need_key else None,
     }
+
+
+def step_delivery(cand: Mapping[str, Any], tag: Optional[str]) -> Dict[str, Any]:
+    """Which existing tool delivers a step, its link, and who grades it."""
+    if cand["source"] == "endgame_lesson":
+        return {
+            "tool": "endgame_lesson",
+            "lesson_key": cand["lesson_key"],
+            "url": "/play-with-coach",
+            "note": "Play with Coach teaching mode (teaching_engine, POST /api/coach/play/teaching/start "
+                    "lesson_type=endgame); no deep link for one endgame lesson yet",
+            "graded_by": "teaching_engine: the lesson's own expected moves (exact)",
+        }
+    gid, mn = cand["game_id"], cand["move_number"]
+    out = {
+        "tool": "find_better_move",
+        "game_id": gid, "move_number": mn, "color": cand["color"],
+        "puzzle_id": f"{gid}_m{mn}",
+        "url": f"/game/{gid}?move={mn}&find=1",
+        "graded_by": GRADER,
+    }
+    if tag == "convert_won_games":
+        out["then_play_from"] = {
+            "url": "/play-with-coach?mode=practice",
+            "practice_position": {"fen": cand["fen"], "user_color": cand["color"], "game_id": gid,
+                                  "target_moves": [cand["expected"]["move_uci"]]},
+            "note": "frontend lib/coachFile.js playFrom() puts practice_position in sessionStorage; a plain link cannot",
+        }
+    return out
 
 
 def memory_topic_key(need_key: str) -> str:

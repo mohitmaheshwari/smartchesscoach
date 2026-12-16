@@ -27,10 +27,15 @@ def _game(gid, result="0-1", color="white"):
     return {"game_id": gid, "user_id": "S", "user_color": color, "result": result, "pgn": ""}
 
 
-def _mev(fen, mn, best, played, eval_before, cp):
+def _mev(fen, mn, best, played, eval_before, cp, candidates=None):
+    board = chess.Board(fen)
+    best_san = board.san(board.parse_san(best))
+    if candidates is None:  # one stored search: best clearly on top
+        candidates = [{"move_san": best_san, "eval_cp": 900}, {"move_san": "zz1", "eval_cp": 300},
+                      {"move_san": "zz2", "eval_cp": 200}]
     return {"move_number": mn, "fen_before": fen, "best_move_uci": _uci(fen, best),
             "move_uci": _uci(fen, played), "eval_before": eval_before, "cp_loss": cp,
-            "mate_info": None}
+            "mate_info": None, "candidates": candidates}
 
 
 def _data():
@@ -148,3 +153,60 @@ def test_build_lesson_with_writer_reply():
     lesson = asyncio.run(alb.build_lesson("S", games, analyses, [], writer=writer, include_outside=False))
     assert lesson["shown"]
     assert len(lesson["steps"]) == 3
+
+
+def test_r129_one_search_gap_rule():
+    """Keep a step only if ONE stored search puts the answer 50 cp or more above
+    the played move; drop it when the stored best is not top of its own search
+    or no search is stored."""
+    games = [_game("G1")]
+    analyses = {"G1": {"stockfish_analysis": {"move_evaluations": [
+        _mev(FEN_WIN, 23, "Qd8+", "h3", 755, 691),                                  # gap 700: kept
+        _mev(FEN_WIN, 24, "Qd8+", "h3", 600, 300,
+             [{"move_san": "Qd8#", "eval_cp": 300}, {"move_san": "h3", "eval_cp": 270}]),  # gap 30
+        _mev(FEN_WIN, 25, "Qd8+", "h3", 500, 200,
+             [{"move_san": "g3", "eval_cp": 400}, {"move_san": "Qd8#", "eval_cp": 390}]),  # not top
+        _mev(FEN_WIN, 26, "Qd8+", "h3", 500, 200, []),                              # no search
+    ]}}}
+    cands = {c["id"]: c for c in alb.candidates_from_games(games, analyses)}
+    assert cands["G1:m23"]["facts"]["one_search_gap_cp"] == 700
+    assert alb.check_step(cands["G1:m23"]) == []
+    assert any("under 50" in r for r in alb.check_step(cands["G1:m24"]))
+    assert any("not first" in r for r in alb.check_step(cands["G1:m25"]))
+    assert any("no one-search" in r for r in alb.check_step(cands["G1:m26"]))
+
+
+def test_wing_two_ways_and_clock_claims_cite_evidence():
+    # Black to move; ...b5 goes to the queenside, where Black has more.
+    fen_wing = "4k3/ppp5/8/8/8/8/P7/4K3 b - - 0 1"
+    # White to move; the e5 knight can be taken by the d4 pawn or the f3 knight.
+    fen_two = "4k3/8/8/4n3/3P4/5N2/8/4K3 w - - 0 1"
+    games = [_game("G1", result="1-0", color="black"), _game("G2")]
+    analyses = {
+        "G1": {"stockfish_analysis": {"move_evaluations": [
+            _mev(fen_wing, 30, "b5", "Kd7", -100, 120)]}},
+        "G2": {"stockfish_analysis": {"move_evaluations": [
+            _mev(fen_two, 30, "dxe5", "Kd2", 50, 300)]}},
+    }
+    cands = {c["id"]: c for c in alb.candidates_from_games(games, analyses)}
+    w = cands["G1:m30"]["facts"]
+    assert w["best_stronger_on_wing"] is True
+    assert alb.word_claim_failures("Push where you are stronger.", w) == []
+    assert alb.word_claim_failures("Push on the side where you want to attack.", w)
+    t = cands["G2:m30"]["facts"]
+    assert t["best_capturers_on_target"] == 2
+    ev = []
+    assert alb.word_claim_failures("There are two ways to capture.", t, ev) == []
+    assert {"phrase": "two ways", "fact": "best_capturers_on_target", "value": 2} in ev
+    assert alb.word_claim_failures("You had little time left.", dict(t, clock_seconds_left=14.1)) == []
+    assert alb.word_claim_failures("You had little time left.", dict(t, clock_seconds_left=300.0))
+
+
+def test_delivery_grades_through_the_verified_grader():
+    games, analyses = _data()
+    cand = [c for c in alb.candidates_from_games(games, analyses) if c["id"] == "G1:m23"][0]
+    d = alb.step_delivery(cand, "convert_won_games")
+    assert d["url"] == "/game/G1?move=23&find=1"
+    assert d["puzzle_id"] == "G1_m23"
+    assert "lab/evaluate-move" in d["graded_by"] and "MIN_NAMING_GAP_CP=50" in d["graded_by"]
+    assert d["then_play_from"]["practice_position"]["fen"] == FEN_WIN

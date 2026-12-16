@@ -46,7 +46,13 @@ def main() -> int:
     ap.add_argument("--draft")
     ap.add_argument("--llm", action="store_true")
     ap.add_argument("--out")
+    ap.add_argument("--save-db", help="also keep the shown lesson on its coach-memory topic in this db "
+                    "(local Mongo only: refuses any host but 127.0.0.1/localhost)")
     a = ap.parse_args()
+    if a.save_db:
+        host = a.mongo.split("://", 1)[-1].split("/", 1)[0].split("@")[-1].split(":")[0]
+        if host not in ("127.0.0.1", "localhost"):
+            ap.error("--save-db is for a local proof stack only")
 
     games, analyses = load(a.mongo, a.db, a.user)
     profile = Path(a.profile).read_text(encoding="utf-8").splitlines() if a.profile else []
@@ -67,7 +73,13 @@ def main() -> int:
         ap.error("give --draft, --llm or --dump-candidates")
     lesson = asyncio.run(alb.build_lesson(a.user, games, analyses, profile, writer=writer))
     lesson["writer"] = "draft file" if a.draft else "llm_service.call_llm"
-    text = json.dumps(lesson, indent=1)
+    if a.save_db:
+        from motor.motor_asyncio import AsyncIOMotorClient
+        from services import ai_lessons
+        sdb = AsyncIOMotorClient(a.mongo)[a.save_db]
+        saved = asyncio.run(ai_lessons.save_lesson(sdb, a.user, lesson))
+        print("saved:", saved["lesson_id"] if saved else "not saved (lesson not shown)")
+    text = json.dumps(lesson, indent=1, default=str)
     if a.out:
         Path(a.out).write_text(text, encoding="utf-8")
     print(f"{a.user}: shown={lesson['shown']} steps={len(lesson['steps'])} dropped={len(lesson['dropped'])} "

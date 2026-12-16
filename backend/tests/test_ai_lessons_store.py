@@ -1,0 +1,113 @@
+"""AI lessons live on their coach-memory topic; the day card reads them."""
+
+import asyncio
+import os
+import re
+import sys
+from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from services import ai_lessons  # noqa: E402
+
+
+class _Cursor:
+    def __init__(self, docs):
+        self.docs = docs
+
+    async def to_list(self, length=None):
+        return list(self.docs)
+
+
+class _Coll:
+    def __init__(self):
+        self.docs = []
+
+    def _match(self, d, q):
+        for k, v in q.items():
+            if isinstance(v, dict) and "$regex" in v:
+                if not re.search(v["$regex"], str(d.get(k, ""))):
+                    return False
+            elif isinstance(v, dict) and "$exists" in v:
+                if (k in d) != v["$exists"]:
+                    return False
+            elif d.get(k) != v:
+                return False
+        return True
+
+    async def update_one(self, q, u, upsert=False):
+        for d in self.docs:
+            if self._match(d, q):
+                d.update(u.get("$set", {}))
+                return
+        d = dict(q)
+        d.update(u.get("$setOnInsert", {}))
+        d.update(u.get("$set", {}))
+        self.docs.append(d)
+
+    def find(self, q, proj=None):
+        return _Cursor([d for d in self.docs if self._match(d, q)])
+
+
+class _DB(dict):
+    def __getitem__(self, k):
+        return self.setdefault(k, _Coll())
+
+
+def _lesson(shown=True):
+    return {
+        "shown": shown, "version": "v", "need_key": "convert_won_games",
+        "need_title": "Finishing a game you are winning",
+        "why": "In 13 of your 40 games you were winning. More text.",
+        "idea": "Slow down.",
+        "steps": [
+            {"candidate_id": "G1:m23", "question": "Which check?", "hint": "",
+             "fen": "should-not-be-stored", "expected_answer": {"move_san": "Qd8#"},
+             "delivery": {"tool": "find_better_move", "game_id": "G1", "move_number": 23,
+                          "color": "white", "puzzle_id": "G1_m23", "url": "/game/G1?move=23&find=1"}},
+            {"candidate_id": "endgame:rook_checkmate", "question": "Start with a check.", "hint": "",
+             "delivery": {"tool": "endgame_lesson", "lesson_key": "rook_checkmate", "url": "/play-with-coach"}},
+        ],
+    }
+
+
+T0 = datetime(2026, 12, 16, 10, tzinfo=timezone.utc)
+
+
+def test_save_keeps_pointers_and_words_only():
+    db = _DB()
+    doc = asyncio.run(ai_lessons.save_lesson(db, "S", _lesson(), now=T0))
+    assert doc["lesson_id"] == "convert_won_games:2026-12-16"
+    stored = db["coaching_topics"].docs[0]
+    assert stored["topic_key"] == "lesson:ai:convert_won_games"
+    text = repr(stored["ai_lesson"])
+    assert "should-not-be-stored" not in text and "Qd8" not in text  # no FEN, no move
+    assert asyncio.run(ai_lessons.save_lesson(db, "S", _lesson(shown=False), now=T0)) is None
+
+
+def test_day_card_follows_answers_to_the_next_step_and_finishes():
+    db = _DB()
+    asyncio.run(ai_lessons.save_lesson(db, "S", _lesson(), now=T0))
+    e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-16"))
+    assert e["url"] == "/game/G1?move=23&find=1" and e["finished_at"] is None
+    assert e["text"] == "In 13 of your 40 games you were winning."
+    doc = db["coaching_topics"].docs[0]
+    t1 = datetime(2026, 12, 16, 11, tzinfo=timezone.utc)
+    doc["events"] = [{"type": "introduced", "answer": "wrong", "at": t1,
+                      "ref": {"kind": "lesson", "id": "convert_won_games:G1:m23"}}]
+    e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-16"))
+    assert e["url"] == "/play-with-coach" and e["steps_done"] == 1
+    t2 = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
+    doc["events"].append({"type": "practice_completed", "answer": "completed", "at": t2,
+                          "ref": {"kind": "lesson", "id": "convert_won_games:endgame:rook_checkmate"}})
+    e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-16"))
+    assert e["finished_at"] == t2
+    assert asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-17")) is None
+
+
+def test_puzzle_id_maps_back_to_the_lesson_step():
+    db = _DB()
+    asyncio.run(ai_lessons.save_lesson(db, "S", _lesson(), now=T0))
+    got = asyncio.run(ai_lessons.lesson_items_for_puzzle(db, "S", "G1_m23"))
+    assert got == [{"topic_key": "lesson:ai:convert_won_games", "item_id": "convert_won_games:G1:m23"}]
+    assert asyncio.run(ai_lessons.lesson_items_for_puzzle(db, "S", "G9_m1")) == []
