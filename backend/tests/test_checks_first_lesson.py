@@ -105,6 +105,49 @@ async def test_no_position_no_answer(one_position):
     assert not db.coaching_topics.docs
 
 
+# ── a missing lesson file is "not ready", never a 500 ─────────────────────
+
+@pytest.fixture
+def missing_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(cf, "LESSON_PATH", tmp_path / "checks_first.json")
+    cf._read_lesson.cache_clear()
+    yield tmp_path / "checks_first.json"
+    cf._read_lesson.cache_clear()
+
+
+def test_a_missing_lesson_file_answers_not_ready_not_500(missing_file):
+    # Release 147 shipped without the built file and GET /lessons/checks-first
+    # answered 500. Every route that reads the file must answer 503, clean.
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from routes import lessons
+    from routes.auth import get_current_user
+
+    with pytest.raises(cf.LessonNotReady):
+        cf.load_lesson()
+    app = FastAPI()
+    app.include_router(lessons.router, prefix="/api")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(user_id=UID)
+    client = TestClient(app, raise_server_exceptions=False)
+    calls = [client.get("/api/lessons/checks-first"),
+             client.post("/api/lessons/checks-first/hint", json={"position_id": "cf01"}),
+             client.post("/api/lessons/checks-first/taps", json={"position_id": "cf01", "taps": []}),
+             client.post("/api/lessons/checks-first/answer",
+                         json={"position_id": "cf01", "taps": [], "move": "e2e4"})]
+    for r in calls:
+        assert r.status_code == 503, (r.request.url, r.status_code, r.text)
+        assert r.json()["detail"] == {"code": "lesson_not_ready", "message": cf.NOT_READY}
+
+    # Once the file is there, the next request reads it: the failure was not cached.
+    missing_file.write_text('{"lesson": "checks_first", "positions": [{"id": "cf01", "fen": "%s"}]}'
+                            % chess.STARTING_FEN, encoding="utf-8")
+    ok = client.get("/api/lessons/checks-first")
+    assert ok.status_code == 200 and ok.json()["positions"][0]["id"] == "cf01"
+
+
 # ── the built lesson file ─────────────────────────────────────────────────
 
 def test_every_built_position_is_checked_by_the_machine():

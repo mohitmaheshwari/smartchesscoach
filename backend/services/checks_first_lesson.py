@@ -58,9 +58,30 @@ WORDS = {
 }
 
 
-@lru_cache(maxsize=1)
+NOT_READY = "This lesson is not ready yet."
+
+
+class LessonNotReady(Exception):
+    """The built lesson file is missing or unreadable (it is made by
+    scripts/build_checks_first_lesson.py). The routes answer 503, not 500."""
+
+
 def load_lesson() -> Dict[str, Any]:
-    return json.loads(LESSON_PATH.read_text(encoding="utf-8"))
+    try:
+        return _read_lesson()
+    except (OSError, ValueError, KeyError) as exc:
+        # Not cached: lru_cache keeps no exception, so the file is read again
+        # on the next request once it exists.
+        logger.warning("checks_first lesson file not ready at %s: %s", LESSON_PATH, exc)
+        raise LessonNotReady(str(exc)) from exc
+
+
+@lru_cache(maxsize=1)
+def _read_lesson() -> Dict[str, Any]:
+    lesson = json.loads(LESSON_PATH.read_text(encoding="utf-8"))
+    if not lesson.get("positions"):
+        raise ValueError("no positions")
+    return lesson
 
 
 def position(position_id: str) -> Optional[Dict[str, Any]]:

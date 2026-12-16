@@ -40,7 +40,9 @@ export default function ChecksFirstLesson({ user }) {
     fetch(`${API}/lessons/checks-first`, { credentials: "include" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then(setLesson)
-      .catch(() => setError("This lesson could not be loaded."));
+      .catch((e) => setError(e.message === "503"
+        ? "This lesson is not ready yet. Please come back later."
+        : "This lesson could not be loaded."));
   }, []);
 
   const position = lesson?.positions?.[index];

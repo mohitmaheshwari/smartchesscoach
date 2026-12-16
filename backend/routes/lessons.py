@@ -38,8 +38,15 @@ class HintIn(BaseModel):
     position_id: str = Field(..., max_length=20)
 
 
+def _not_ready() -> HTTPException:
+    return HTTPException(status_code=503, detail={"code": "lesson_not_ready", "message": cf.NOT_READY})
+
+
 def _position(position_id: str):
-    pos = cf.position(position_id)
+    try:
+        pos = cf.position(position_id)
+    except cf.LessonNotReady:
+        raise _not_ready()
     if pos is None:
         raise HTTPException(status_code=404, detail="Position not found")
     return pos
@@ -47,7 +54,10 @@ def _position(position_id: str):
 
 @router.get("/checks-first")
 async def checks_first(user: User = Depends(get_current_user)):
-    return cf.lesson_view()
+    try:
+        return cf.lesson_view()
+    except cf.LessonNotReady:
+        raise _not_ready()
 
 
 @router.post("/checks-first/hint")
@@ -65,8 +75,11 @@ async def checks_first_taps(body: TapsIn, user: User = Depends(get_current_user)
 
 @router.post("/checks-first/answer")
 async def checks_first_answer(body: AnswerIn, user: User = Depends(get_current_user)):
-    result = await cf.answer(db, user.user_id, body.position_id, taps=body.taps, move=body.move,
-                             hint_shown=body.hint_shown)
+    try:
+        result = await cf.answer(db, user.user_id, body.position_id, taps=body.taps, move=body.move,
+                                 hint_shown=body.hint_shown)
+    except cf.LessonNotReady:
+        raise _not_ready()
     if result is None:
         raise HTTPException(status_code=404, detail="Position not found")
     return result
