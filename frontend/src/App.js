@@ -101,6 +101,7 @@ import AdminReasoningTrace from "@/pages/AdminReasoningTrace";
 import AdminCaptionDrafts from "@/pages/AdminCaptionDrafts";
 import OpeningsOverview from "@/pages/OpeningsOverview";
 import VerifiedEndgameLesson from "@/pages/VerifiedEndgameLesson";
+import ChecksFirstLesson from "@/pages/ChecksFirstLesson";
 import CoachReplay from "@/pages/CoachReplay";  // Guided behavioral game review
 import { configureAnalyticsContext, resetAnalyticsContext, pageOpened } from "@/lib/analytics";
 
@@ -927,6 +928,11 @@ function AppRouter() {
       <Route path="/openings-overview" element={
         <ProtectedRoute skipOnboardingCheck={true}>
           {({ user }) => <OpeningsOverview user={user} />}
+        </ProtectedRoute>
+      } />
+      <Route path="/lessons/checks-first" element={
+        <ProtectedRoute>
+          {({ user }) => <ChecksFirstLesson user={user} />}
         </ProtectedRoute>
       } />
       <Route path="/endgames/:categoryKey/:lessonKey" element={

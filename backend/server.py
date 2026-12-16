@@ -895,6 +895,10 @@ app.include_router(coach_relationship_routes.router, prefix="/api")
 from routes import progress_two as progress_two_routes  # noqa: E402
 progress_two_routes.set_db(db)
 app.include_router(progress_two_routes.router, prefix="/api")
+# Lessons built for one idea each (Milestone 6): Checks first.
+from routes import lessons as lessons_routes  # noqa: E402
+lessons_routes.set_db(db)
+app.include_router(lessons_routes.router, prefix="/api")
 app.include_router(interactive_routes.router, prefix="/api")
 app.include_router(analysis_routes.router, prefix="/api")
 
