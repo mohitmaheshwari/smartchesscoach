@@ -198,10 +198,24 @@ class IdeaStanding:
     from_games: bool = False                    # established by his games, not by lessons
     practised: bool = False                     # opened its practice on real games
     tried_puzzles: frozenset = field(default_factory=frozenset)
+    # A First Steps class passed in the sitting that taught it (Step 6, 16 Dec):
+    # he may move on to the next class, but that is not knowing it alone; a
+    # right look back RECALL_AFTER later is (established_at).
+    passed_at: Optional[datetime] = None
 
     @property
     def established(self) -> bool:
         return self.state in ESTABLISHED
+
+    @property
+    def moved_on(self) -> bool:
+        """May he go on to what comes after it? Done alone, or a class passed.
+        "May move on" and "knows it" are two different things (Step 6)."""
+        return self.established or self.passed_at is not None
+
+    @property
+    def moved_on_at(self) -> Optional[datetime]:
+        return self.established_at or self.passed_at
 
 
 def standing_from_attempts(attempts: Iterable[Mapping[str, Any]],
@@ -246,7 +260,11 @@ def standing_from_attempts(attempts: Iterable[Mapping[str, Any]],
     elif rows:
         s.state = StudentState.LEARNING
     games_row = games_row or {}
-    if games_row.get("state") == "knows" and s.state not in (StudentState.RELIABLE,):
+    # Only the games he played on his own may say he knows it (own_games_state,
+    # idea_knowledge): a coach game is assisted practice (Step 6). A row from
+    # an older caller has no own state and keeps its all-games state.
+    if games_row.get("own_games_state", games_row.get("state")) == "knows" and \
+            s.state not in (StudentState.RELIABLE,):
         # His games show he finds it (idea_knowledge: found at least twice and
         # at least as often as missed). Not a rate; a crude "he uses it".
         s.state = StudentState.USED_IN_GAMES
@@ -254,11 +272,25 @@ def standing_from_attempts(attempts: Iterable[Mapping[str, Any]],
     return s
 
 
-def standing_from_skill(learned: bool, seen: int) -> IdeaStanding:
-    """A skill-tree lesson: the tree's own learned rule (coach_memory.is_learned)."""
+def standing_from_skill(learned: bool, seen: int,
+                        started: Optional[Tuple[bool, Optional[datetime]]] = None) -> IdeaStanding:
+    """A skill-tree lesson: the tree's own learned rule (coach_memory.is_learned).
+
+    `started`: skill_lesson_started, (graded, last_seen). "Seen" alone is not
+    a start: playing an opening in a game records "seen" on its lesson
+    (coach_memory, opening exposure), so a lesson he never opened looked
+    begun, with no date, and was never offered again (Step 6). Only a graded
+    answer starts it, dated by its last_seen so `_continue` offers it. Without
+    `started` (older callers) any "seen" still counts as begun."""
     if learned:
         return IdeaStanding(state=StudentState.CAN_DO_ALONE)
-    return IdeaStanding(state=StudentState.LEARNING if seen else StudentState.NEW)
+    if started is None:
+        return IdeaStanding(state=StudentState.LEARNING if seen else StudentState.NEW)
+    graded, last = started
+    if not graded:
+        return IdeaStanding(state=StudentState.NEW)
+    return IdeaStanding(state=StudentState.LEARNING, first_practised=last, last_practised=last,
+                        practice_days=1 if last else 0)
 
 
 def _aware(at: Any) -> Optional[datetime]:
@@ -298,11 +330,14 @@ def standing_from_sessions(sessions: Iterable[Mapping[str, Any]]) -> IdeaStandin
     """One First Steps class's standing, from his self-serve sessions of it
     (academy_class_sessions; kind "class" or "recall").
 
-    A passed class is "can do it alone": every check item solved without being
-    shown the answer (routes/academy.class_passed). Started or failed is
-    "learning". A look back is a recall session: right first time at least
-    RECALL_AFTER after the pass makes it reliable; the latest look back
-    being wrong means it slipped. A practice on real games (kind
+    A passed class (every check item solved without being shown the answer,
+    routes/academy.class_passed) is "can do it with help": the class names
+    and teaches the idea in the same sitting, so it lets him move on
+    (passed_at, IdeaStanding.moved_on) but is not knowing it alone (Mohit,
+    Step 6, 16 Dec). A look back is a recall session: right first time at
+    least RECALL_AFTER after the pass is "can do it alone" (established);
+    another such recall after that makes it reliable. The latest look back
+    being wrong means it slipped. Started or failed is "learning". A practice on real games (kind
     "practice") is help, not recall: it changes nothing, except that a
     practice that slipped (practice_slipped) brings the look back first."""
     rows = sorted((r for r in sessions if _aware(r.get("started_at"))), key=lambda r: _aware(r["started_at"]))
@@ -313,22 +348,26 @@ def standing_from_sessions(sessions: Iterable[Mapping[str, Any]]) -> IdeaStandin
         s.first_practised = s.first_practised or started
         s.last_practised = max(d for d in (s.last_practised, started, finished) if d)
         if r.get("kind") == "class":
-            if s.established_at is None:
+            if s.passed_at is None:
                 days_before_alone.add(started.date())
                 if r.get("passed") and finished:
-                    s.established_at = finished
-        elif r.get("kind") == "recall" and finished and s.established_at is not None:
+                    s.passed_at = finished
+        elif r.get("kind") == "recall" and finished and s.passed_at is not None:
             ok = recall_right(r)
-            if ok and finished - s.established_at >= RECALL_AFTER:
+            if ok and s.established_at is None and finished - s.passed_at >= RECALL_AFTER:
+                s.established_at = finished
+            elif ok and s.established_at is not None and finished - s.established_at >= RECALL_AFTER:
                 s.recalled = True
             s.needs_reinforcement = not ok
         elif r.get("kind") == "practice":
             s.practised = True
-            if finished and s.established_at is not None and practice_slipped(r):
+            if finished and s.passed_at is not None and practice_slipped(r):
                 s.needs_reinforcement = True
     s.practice_days = len(days_before_alone)
     if s.established_at is not None:
         s.state = StudentState.RELIABLE if s.recalled else StudentState.CAN_DO_ALONE
+    elif s.passed_at is not None:
+        s.state = StudentState.CAN_DO_WITH_HELP
     elif rows:
         s.state = StudentState.LEARNING
     return s
@@ -509,7 +548,7 @@ def habit_status(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding
         if idea.id == HABIT_ROUTINE:
             continue
         st = standings.get(idea.id)
-        if st and st.state in IN_PROGRESS and not st.established:
+        if st and st.state in IN_PROGRESS and not st.moved_on:
             out[idea.id] = HABIT_STARTED
             continue
         games = _games_say(idea.id, chances.get(idea.id), games_read, band)
@@ -525,7 +564,7 @@ def habit_status(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding
     if HABIT_ROUTINE in ideas:
         st = standings.get(HABIT_ROUTINE)
         parts = [out.get(h) for h in HABIT_CHANCE_TOPIC]
-        if st and st.state in IN_PROGRESS and not st.established:
+        if st and st.state in IN_PROGRESS and not st.moved_on:
             out[HABIT_ROUTINE] = HABIT_STARTED
         elif any(p == HABIT_NEEDS for p in parts):
             out[HABIT_ROUTINE] = HABIT_NEEDS
@@ -587,7 +626,7 @@ def _met(pid: str, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandi
          new_to_chess: bool = False, focus: Iterable[str] = (), first_steps: bool = False,
          needs: Optional[Iterable[str]] = None, missed: Iterable[str] = ()) -> bool:
     st = standings.get(pid)
-    if st and st.established:
+    if st and st.moved_on:
         return True
     idea = ideas.get(pid)
     return idea is not None and _presumed(idea, st, rating, new_to_chess, focus, first_steps, needs, missed)
@@ -612,6 +651,29 @@ def _in_window(idea: Idea, rating: int, focus: Iterable[str] = (), needs: Option
     return idea.low <= rating <= idea.high
 
 
+def prerequisites_shown(idea: Idea, standings: Mapping[str, IdeaStanding]) -> bool:
+    """Every prerequisite of a tactic or knowledge idea is established by his
+    own evidence (done alone, or used in his own games), not merely presumed
+    from his rating. Then the idea is his next step whatever his rating: the
+    rating window is only for when there is no evidence (Mohit, Step 6:
+    "new learning by prerequisites rather than rating; prior demonstrated
+    knowledge should count too"). An idea with no prerequisites, and the
+    First Steps classes (their own evidence rule, needed_habits), keep the
+    window."""
+    if idea.family not in ("tactic", "knowledge") or not idea.after:
+        return False
+    return all((st := standings.get(p)) is not None and _shown(p, st) for p in idea.after)
+
+
+def _shown(pid: str, st: IdeaStanding) -> bool:
+    """A First Steps class opens what follows it once passed (moved_on), as it
+    opens the next class: the class is done with help, and the checkmate class
+    has no look back, so it could never be done alone (Step 6). Every other
+    prerequisite must be done alone or used in the student's own games
+    (established)."""
+    return st.moved_on if pid.startswith("steps:") else st.established
+
+
 def ready_ideas(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int,
                 family: Optional[str] = None, skip: Iterable[str] = (),
                 new_to_chess: bool = False, focus: Iterable[str] = (),
@@ -633,7 +695,11 @@ def ready_ideas(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding]
         if (family and idea.family != family) or idea.id in skip:
             continue
         st = standings.get(idea.id)
-        if not idea.teachable or (st and st.established) or \
+        if st and st.moved_on:              # passed (may move on) or done alone
+            continue
+        if not idea.teachable or (st and st.established):
+            continue
+        if not prerequisites_shown(idea, standings) and \
                 not _in_window(idea, rating, focus, needs, missed, first_steps or new_to_chess):
             continue
         if _presumed(idea, st, rating, new_to_chess, focus, first_steps, needs, missed):
@@ -731,11 +797,16 @@ def _reason(idea: Idea, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaS
         return "this_game", {}
     # "You solve X on your own now" is not true of an idea whose last look
     # back slipped: the same card asks for X again (journey proof, 14 Dec).
+    # A class says "You passed X": a pass is enough (moved_on). A tactic says
+    # "You solve X on your own now": only done alone is (established).
+    def _done_at(st: IdeaStanding) -> Optional[datetime]:
+        return st.moved_on_at if idea.family == "basics" else (st.established_at if st.established else None)
+
     fresh = [p for p in idea.after
-             if (st := standings.get(p)) and st.established and st.established_at
-             and not st.needs_reinforcement and now - st.established_at <= NEXT_STEP_WINDOW]
+             if (st := standings.get(p)) and _done_at(st)
+             and not st.needs_reinforcement and now - _done_at(st) <= NEXT_STEP_WINDOW]
     if fresh:
-        latest = max(fresh, key=lambda p: standings[p].established_at)
+        latest = max(fresh, key=lambda p: _done_at(standings[p]))
         # A class by the name the day card gives it, not its page title.
         prereq = (ideas[latest].name or ideas[latest].title) if idea.family == "basics" \
             else _lower(ideas[latest].title)
@@ -757,7 +828,7 @@ def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
     started = [(st.last_practised, ideas[i]) for i, st in standings.items()
                if i in ideas and ideas[i].family == family and ideas[i].teachable
                and offered(ideas[i], rating, first_steps, needs)
-               and st.state in IN_PROGRESS and st.last_practised is not None]
+               and st.state in IN_PROGRESS and not st.moved_on and st.last_practised is not None]
     if not started:
         return None
     _, idea = max(started, key=lambda t: t[0])
@@ -767,7 +838,7 @@ def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
         return _payload(idea, st, "continue", ideas)
     for p in idea.after:
         pre = ideas.get(p)
-        if pre and pre.teachable and not (standings.get(p) and standings[p].established):
+        if pre and pre.teachable and not (standings.get(p) and standings[p].moved_on):
             return _payload(pre, standings.get(p), "step_back", ideas, stalled=_lower(idea.title))
     return {**_payload(idea, st, "another_way", ideas), "medium": "game"}
 
@@ -784,11 +855,11 @@ def _practice(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
     # clock's date is another day for a student far from UTC, and for a plan
     # built for a set day (tests on 14 Dec failed from the 15th).
     today = today or now.date()
-    due = [(st.established_at, ideas[i]) for i, st in standings.items()
-           if i in ideas and ideas[i].family == "basics" and st.established_at is not None
+    due = [(st.moved_on_at, ideas[i]) for i, st in standings.items()
+           if i in ideas and ideas[i].family == "basics" and st.moved_on_at is not None
            and offered(ideas[i], rating, first_steps, needs)
            and not st.practised and i not in offered_before
-           and 1 <= (today - st.established_at.date()).days <= PRACTICE_DAYS
+           and 1 <= (today - st.moved_on_at.date()).days <= PRACTICE_DAYS
            and hp.has_positions(i.split(":", 1)[1])]
     if not due:
         return None
@@ -824,7 +895,12 @@ def look_back_due_date(standing: IdeaStanding, done: Sequence[date]) -> Optional
                    and never sooner than the planned gap after the last one done
       A missed date stays owed: it is counted in look backs done, not days.
     Ideas he has not practised, or knows only from his games, are not owed one."""
-    if standing.state not in LOOKABLE or standing.from_games:
+    taught_then_used = (standing.state == StudentState.USED_IN_GAMES
+                        and standing.first_practised is not None)
+    if not taught_then_used and (standing.state not in LOOKABLE or standing.from_games):
+        # An idea known only from his games was never taught here: no look
+        # back. One he practised here and then used in games keeps its
+        # retention checks (coordinator, 16 Dec).
         return None
     done = sorted(done or ())
     if standing.needs_reinforcement:
@@ -964,9 +1040,11 @@ ATTEMPTS_READ = 3000
 
 def is_assisted(topic: Any) -> bool:
     """The study page shows the idea as a hint before he answers
-    (frontend/src/pages/StudyGame.jsx, "Hint: ..."), so its answers are
-    practice with help, never independent."""
-    return str(topic or "").startswith("study-")
+    (frontend/src/pages/StudyGame.jsx, "Hint: ..."), and the theme drill's
+    page is headed with the theme's name (MotifFindDrill.jsx, TOPIC_TITLES):
+    both name the idea before the answer, so their answers are practice with
+    help (H2, idea named), never independent (Mohit, Step 6, 16 Dec)."""
+    return str(topic or "").startswith(("study-", "theme-"))
 
 
 def idea_for_topic(topic: Any, study_ideas: Mapping[str, str]) -> Optional[str]:
@@ -985,22 +1063,88 @@ def skill_learned(learning: Mapping[str, Any], skill_id: str) -> Tuple[bool, int
     """(learned, seen) for a skill-tree lesson, by coach memory's own rule."""
     from services.coach_memory import SkillProgress
 
-    for key in ("openings_learned", "traps_learned", "endgames_learned", "concepts_mastered"):
+    for key in ("openings_learned", "traps_learned", "endgames_learned"):
         if skill_id in (learning.get(key) or ()):
             return True, 1
     for raw in learning.get("skills") or ():
         if isinstance(raw, Mapping) and raw.get("skill_id") == skill_id:
             known = SkillProgress.__dataclass_fields__
             sp = SkillProgress(**{k: v for k, v in raw.items() if k in known})
-            return sp.is_learned(), int(sp.seen or 0)
+            return sp.is_learned(), max(int(sp.seen or 0), 1 if skill_id in (learning.get("concepts_mastered") or ()) else 0)
+    # concepts_mastered alone is not learning: the review's "I understand"
+    # click wrote to it too (Step 6). With no learned lesson behind it, seen.
+    if skill_id in (learning.get("concepts_mastered") or ()):
+        return False, 1
     return False, 0
+
+
+# The answers services/answer_memory.py keeps in coach memory (coaching_topics):
+# each event carries its evidence level as `answer`. A "completed" walk-through
+# grades nothing and is not an answer here.
+MEMORY_ANSWERS = ("right_alone", "right_with_help", "right_unmeasured", "wrong")
+MEMORY_HELPED = ("right_with_help", "right_unmeasured")
+# Coach-memory surfaces whose answers the day card already reads from their
+# own store (puzzle_attempts, the First Steps sessions).
+OWN_STORE_SURFACES = ("curriculum", "first_steps")
+
+
+def memory_answer_rows(topics: Iterable[Mapping[str, Any]],
+                       keys: Optional[Iterable[str]] = None) -> Dict[str, List[Dict[str, Any]]]:
+    """Coach-memory answers as attempt rows ({puzzle_id, correct, at, assisted,
+    surface}), by topic key: the same shape standing_from_attempts reads, so
+    the day card (load_standings) and the coach's state (answer_memory.
+    learning_state) judge one idea by one rule. One row per item and surface:
+    one answer writes one or two events (introduced + what it proved), and a
+    later answer to the same item is a retry. `keys`: only these topics."""
+    wanted = set(keys) if keys is not None else None
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for doc in topics or ():
+        key = str(doc.get("topic_key") or "")
+        if wanted is not None and key not in wanted:
+            continue
+        seen: set = set()
+        for ev in doc.get("events") or ():
+            code = ev.get("answer")
+            item = str((ev.get("ref") or {}).get("id") or "")
+            at = _aware(ev.get("at"))
+            if code not in MEMORY_ANSWERS or not item or at is None:
+                continue
+            pid = f"{ev.get('surface') or ''}:{item}"
+            if pid in seen:
+                continue
+            seen.add(pid)
+            out.setdefault(key, []).append({"puzzle_id": pid, "correct": code.startswith("right"),
+                                            "at": at, "assisted": code in MEMORY_HELPED,
+                                            "surface": ev.get("surface"), "item": item})
+    return out
+
+
+def skill_lesson_started(learning: Mapping[str, Any], skill_id: str) -> Tuple[bool, Optional[datetime]]:
+    """(graded, last_seen) for a skill-tree lesson: graded = at least one right
+    or wrong answer recorded on it (a lesson answer, or an in-game detector's
+    grade), never "seen" alone."""
+    for raw in learning.get("skills") or ():
+        if isinstance(raw, Mapping) and raw.get("skill_id") == skill_id:
+            graded = int(raw.get("correct") or 0) + int(raw.get("wrong") or 0) > 0
+            return graded, _aware(raw.get("last_seen"))
+    return False, None
 
 
 def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, Any]],
                     study_ideas: Mapping[str, str], games_rec: Mapping[str, Mapping[str, Any]],
                     learning: Mapping[str, Any],
-                    class_sessions: Iterable[Mapping[str, Any]] = ()) -> Dict[str, IdeaStanding]:
+                    class_sessions: Iterable[Mapping[str, Any]] = (),
+                    memory_topics: Iterable[Mapping[str, Any]] = ()) -> Dict[str, IdeaStanding]:
+    """`memory_topics`: his coach-memory "lesson:..." topics. Their answers
+    (find the better move, the endgame lesson, Play with Coach from his own
+    position...) count toward the idea's standing with the drill's answers."""
     by_idea: Dict[str, List[Mapping[str, Any]]] = {}
+    for key, rows in memory_answer_rows(memory_topics).items():
+        iid = key[len("lesson:"):] if key.startswith("lesson:") else ""
+        if iid in ideas and ideas[iid].family != "basics":
+            # The theme drill's own answers are read from puzzle_attempts
+            # below: their coach-memory copies would count twice.
+            by_idea.setdefault(iid, []).extend(r for r in rows if r.get("surface") not in OWN_STORE_SURFACES)
     for a in attempts:
         iid = idea_for_topic(a.get("topic"), study_ideas)
         if iid in ideas:
@@ -1021,8 +1165,14 @@ def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, A
                 out[iid] = standing_from_attempts(by_idea.get(iid, ()), games_rec.get(key))
         else:
             learned, seen = skill_learned(learning, iid.split(":", 1)[1])
-            if learned or seen:
-                out[iid] = standing_from_skill(learned, seen)
+            if iid in by_idea:
+                # His answers decide; the tree's own "learned" still counts.
+                st = standing_from_attempts(by_idea[iid])
+                if learned and not st.established:
+                    st.state = StudentState.CAN_DO_ALONE
+                out[iid] = st
+            elif learned or seen:
+                out[iid] = standing_from_skill(learned, seen, skill_lesson_started(learning, iid.split(":", 1)[1]))
     return out
 
 
@@ -1045,7 +1195,24 @@ async def load_standings(db, user_id: str, games_rec: Mapping[str, Mapping[str, 
 
             a["at"] = a["at"].replace(tzinfo=timezone.utc)
     return build_standings(curriculum_map(), attempts, study_ideas, games_rec, mem.get("learning") or {},
-                           await class_sessions(db, user_id))
+                           await class_sessions(db, user_id), await memory_topics(db, user_id))
+
+
+MEMORY_TOPICS_READ = 500
+
+
+async def memory_topics(db, user_id: str) -> List[Dict[str, Any]]:
+    """His coach-memory lesson topics (unique index user_id + topic_key).
+    Never fails the day card: no memory read means the old evidence alone."""
+    import logging
+
+    try:
+        return await db.coaching_topics.find(
+            {"user_id": user_id, "topic_key": {"$regex": "^lesson:"}},
+            {"_id": 0, "topic_key": 1, "events": 1}).limit(MEMORY_TOPICS_READ).to_list(None)
+    except Exception:                                          # noqa: BLE001
+        logging.getLogger(__name__).warning("coach memory not read for standings", exc_info=True)
+        return []
 
 
 CLASS_SESSIONS_READ = 500
@@ -1133,14 +1300,29 @@ async def record_learning_step(db, user_id: str, topic: Any, puzzle_id: Any, cor
             if r.get("at") is not None and r["at"].tzinfo is None:
                 r["at"] = r["at"].replace(tzinfo=timezone.utc)
             earlier.append({**r, "assisted": True} if is_assisted(r.get("topic")) else r)
-        steps = learning_steps(earlier, puzzle_id, bool(correct), now, assisted=is_assisted(topic))
-        ref = {"kind": "solve_attempt", "id": str(attempt_id)} if attempt_id else None
+        assisted = is_assisted(topic)
+        steps = learning_steps(earlier, puzzle_id, bool(correct), now, assisted=assisted)
+        # The puzzle is the item (a second answer to it is a retry), and the
+        # answer's code rides along, so coach memory reads it as the day card
+        # does (answer_memory.learning_state).
+        first_try = puzzle_id not in {a.get("puzzle_id") for a in earlier}
+        code = drill_answer_code(bool(correct), assisted, first_try)
+        ref = {"kind": "puzzle", "id": str(puzzle_id)} if puzzle_id else None
         for step in steps:
-            await cr.record_once(db, user_id, f"lesson:{idea_id}", step, "curriculum", ref=ref, now=now)
+            await cr.record_once(db, user_id, f"lesson:{idea_id}", step, "curriculum", ref=ref, now=now,
+                                 answer=code, assisted=code == "right_with_help" or None)
         return steps
     except Exception:
         logging.getLogger(__name__).exception("learning step not recorded for %s", user_id)
         return []
+
+
+def drill_answer_code(correct: bool, assisted: bool, first_try: bool) -> str:
+    """An answer's evidence code (answer_memory's codes): wrong; right with
+    the idea named or on a retry is with help; else right alone."""
+    if not correct:
+        return "wrong"
+    return "right_with_help" if assisted or not first_try else "right_alone"
 
 
 def skill_steps(outcome: str, first_time: bool) -> List[str]:
@@ -1180,11 +1362,12 @@ def class_steps(earlier: Sequence[Mapping[str, Any]], session: Mapping[str, Any]
     EARLIER finished sessions of the same class.
 
       introduced           - his first session of this class ever
-      shown_independently  - the class passed (check items solved, no answer shown)
-      practised_with_help  - finished without passing, or a look back that
-                             was not right first time
-      recalled             - a look back right first time at least
-                             RECALL_AFTER after the pass
+      practised_with_help  - the class passed (it named the idea in the same
+                             sitting: with help, Step 6), finished without
+                             passing, or a look back not right first time
+      shown_independently  - a look back right first time at least
+                             RECALL_AFTER after the pass (alone)
+      recalled             - another such look back RECALL_AFTER after that
 
     A practice on real games is practice whatever the answers: like a right
     puzzle answer soon after the idea was done alone (learning_steps), it is
@@ -1195,13 +1378,25 @@ def class_steps(earlier: Sequence[Mapping[str, Any]], session: Mapping[str, Any]
     before = standing_from_sessions(earlier)
     if session.get("kind") == "recall":
         finished = _aware(session.get("finished_at"))
-        if (recall_right(session) and before.established_at is not None and finished
-                and finished - before.established_at >= RECALL_AFTER):
-            return steps + ["recalled"]
+        if recall_right(session) and finished and before.passed_at is not None:
+            if before.established_at is None and finished - before.passed_at >= RECALL_AFTER:
+                return steps + ["shown_independently"]
+            if before.established_at is not None and finished - before.established_at >= RECALL_AFTER:
+                return steps + ["recalled"]
         return steps + ["practised_with_help"]
-    if session.get("passed") and before.established_at is None:
-        return steps + ["shown_independently"]
     return steps + ["practised_with_help"]
+
+
+def class_answer_code(session: Mapping[str, Any]) -> str:
+    """A finished First Steps session's evidence code: a practice on real
+    games grades nothing; a class pass is right with help (same sitting); a
+    look back right first time is right alone; anything else is wrong."""
+    kind = session.get("kind")
+    if kind == "practice":
+        return "completed"
+    if kind == "recall":
+        return "right_alone" if recall_right(session) else "wrong"
+    return "right_with_help" if session.get("passed") else "wrong"
 
 
 async def record_class_step(db, user_id: str, session: Mapping[str, Any]) -> List[str]:
@@ -1219,9 +1414,11 @@ async def record_class_step(db, user_id: str, session: Mapping[str, Any]) -> Lis
                    if r.get("class_id") == session.get("class_id") and r.get("finished_at")
                    and r.get("session_id") != session.get("session_id")]
         steps = class_steps(earlier, session)
+        code = class_answer_code(session)
         ref = {"kind": "learning_session", "id": str(session.get("session_id"))}
         for step in steps:
-            await cr.record_once(db, user_id, f"lesson:{idea_id}", step, "first_steps", ref=ref)
+            await cr.record_once(db, user_id, f"lesson:{idea_id}", step, "first_steps", ref=ref,
+                                 answer=code, assisted=code == "right_with_help" or None)
         return steps
     except Exception:
         logging.getLogger(__name__).exception("class step not recorded for %s", user_id)

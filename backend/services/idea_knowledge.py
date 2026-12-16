@@ -57,8 +57,21 @@ _MOTIF_KEY = {
 }
 
 
+# A forced mate is "mate in two" only when it is one: mate in 3 plies (move, reply,
+# mate). Longer mates have no idea of their own on the day card, so they count for
+# none rather than inflating mate in two (Milestone 1, 1D, 16 Dec: 9 of 31 such
+# misses in the cohort were mate in two).
+MATE_IN_TWO_PLIES = 3
+
+
 def idea_key(tag: Mapping[str, Any]) -> Optional[str]:
-    return _CONCEPT_KEY.get(str(tag.get("concept_id") or "")) or _MOTIF_KEY.get(str(tag.get("motif") or ""))
+    concept = _CONCEPT_KEY.get(str(tag.get("concept_id") or ""))
+    if concept:
+        return concept
+    motif = str(tag.get("motif") or "")
+    if motif == "forced_mate":
+        return "mate_in_two" if (tag.get("facts") or {}).get("mate_ply") == MATE_IN_TWO_PLIES else None
+    return _MOTIF_KEY.get(motif)
 
 
 def record(observations: Iterable[Mapping[str, Any]], attempts: Iterable[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -100,11 +113,32 @@ def to_teach(rec: Mapping[str, Mapping[str, Any]]) -> List[str]:
     return [k for k, _ in sorted(weak, key=lambda kr: -kr[1]["missed"])]
 
 
-async def load(db, user_id: str, analysed_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+def own_games_state(rec: Dict[str, Dict[str, Any]], observations: Iterable[Mapping[str, Any]],
+                    own_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+    """Add `own_games_state` to every row: the games-only state over the games
+    he played on his own (coaching_relationship.independent_game: not against
+    the coach, not marked unrated). Only this one may say he KNOWS an idea
+    (Milestone 1 Step 6, coordinator 16 Dec): a coach game is assisted
+    practice, so it never makes an idea known. `state` itself is unchanged and
+    still counts every game, for what he misses."""
+    own = set(own_ids)
+    own_rec = record([o for o in observations if o.get("game_id") in own], ())
+    for key, r in rec.items():
+        r["own_games_state"] = (own_rec.get(key) or {}).get("state", "unseen")
+    return rec
+
+
+async def load(db, user_id: str, analysed_ids: List[str],
+               own_ids: Optional[Iterable[str]] = None) -> Dict[str, Dict[str, Any]]:
+    """`own_ids`: the analysed games he played on his own. Given, each row also
+    carries `own_games_state` (own_games_state)."""
     ids = analysed_ids[:GAMES_READ]
     obs = await db.move_observations.find(
         {"user_id": user_id, "game_id": {"$in": ids}, "tactic_tags.0": {"$exists": True}},
-        {"_id": 0, "tactic_tags": 1}).to_list(None) if ids else []
+        {"_id": 0, "game_id": 1, "tactic_tags": 1}).to_list(None) if ids else []
     attempts = await db.puzzle_attempts.find(
         {"user_id": user_id, "topic": {"$regex": "^theme-"}}, {"_id": 0, "topic": 1, "correct": 1}).to_list(None)
-    return record(obs, attempts)
+    rec = record(obs, attempts)
+    if own_ids is not None:
+        own_games_state(rec, obs, own_ids)
+    return rec

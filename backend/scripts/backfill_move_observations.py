@@ -43,6 +43,7 @@ from pymongo import UpdateOne
 from services.move_observation_deriver import (
     derive_observations_for_game,
     aggregate_user_signals,
+    current_deriver_identity,
     SCHEMA_VERSION,
 )
 from services.destination_safety_detector import FACT_VERSION, QUALITY_ID
@@ -77,8 +78,21 @@ async def ensure_indexes(db):
     await coll.create_index([("user_id", 1), ("was_critical_moment", 1)])
 
 
-def classify_destination_safety_observation(existing, derived):
-    """Classify storage coverage and the newly-derived decision independently."""
+def _identity_sha(row):
+    return ((row or {}).get("deriver_identity") or {}).get("manifest_sha256")
+
+
+def classify_destination_safety_observation(existing, derived, *, rewrite_stale_identity=False):
+    """Classify storage coverage and the newly-derived decision independently.
+
+    rewrite_stale_identity: a stored row made by a different deriver (its
+    deriver_identity hash differs from the one just derived) is rewritten even
+    when its schema_version is already current. A deriver fix that keeps
+    SCHEMA_VERSION (Milestone 1, 16 Dec) is otherwise invisible to this
+    script: every stored row reads "already_current" and nothing is written.
+    The row is written whatever the destination-safety decision, because the
+    analysis worker writes every derived row too.
+    """
     fact = (derived or {}).get("destination_safety_exact") or {}
     if (
         fact.get("version") != FACT_VERSION
@@ -104,7 +118,12 @@ def classify_destination_safety_observation(existing, derived):
             and stored_fact.get("quality_id") == QUALITY_ID
             and _CURRENT_FACT_FIELDS.issubset(stored_fact)
         )
-        if complete_current:
+        if (
+            rewrite_stale_identity
+            and _identity_sha(existing) != _identity_sha(derived)
+        ):
+            storage = "stale_identity"
+        elif complete_current:
             storage = "already_current"
         elif stored_fact:
             storage = "stale_version"
@@ -113,12 +132,16 @@ def classify_destination_safety_observation(existing, derived):
     return {
         "storage": storage,
         "decision": decision,
-        "write_required": decision != "invalid" and storage != "already_current",
+        "write_required": (
+            storage == "stale_identity"
+            or (decision != "invalid" and storage != "already_current")
+        ),
         "fires": bool(fact.get("fires") is True),
     }
 
 
-async def backfill_one_game(db, game_doc, analysis_doc, apply: bool):
+async def backfill_one_game(db, game_doc, analysis_doc, apply: bool,
+                            rewrite_stale_identity: bool = False):
     """Derive and reconcile one game's stored observations from stored analysis."""
     game_id = game_doc.get("game_id")
     user_id = game_doc.get("user_id")
@@ -146,6 +169,20 @@ async def backfill_one_game(db, game_doc, analysis_doc, apply: bool):
     if not sf.get("move_evaluations"):
         return result
 
+    if rewrite_stale_identity:
+        # Resumable: a game whose every stored row the running deriver already
+        # made is skipped BEFORE the derive, which is the expensive part
+        # (about 6 s a game). A stopped batch can simply be started again.
+        current_sha = current_deriver_identity()["manifest_sha256"]
+        stored = await db[COLLECTION].find(
+            {"game_id": game_id},
+            {"_id": 0, "deriver_identity.manifest_sha256": 1},
+        ).to_list(length=None)
+        if stored and all(_identity_sha(row) == current_sha for row in stored):
+            result["storage"]["already_current"] += len(stored)
+            result["game_status"] = "already_current"
+            return result
+
     v5 = analysis_doc.get("decryption_v5_data") or None
 
     # v9: PGN carries %clk annotations; deriver parses them for time signals
@@ -171,6 +208,7 @@ async def backfill_one_game(db, game_doc, analysis_doc, apply: bool):
             "move_number": 1,
             "schema_version": 1,
             "destination_safety_exact": 1,
+            "deriver_identity.manifest_sha256": 1,
         },
     ).to_list(length=None)
     existing_by_move = {
@@ -184,6 +222,7 @@ async def backfill_one_game(db, game_doc, analysis_doc, apply: bool):
         classification = classify_destination_safety_observation(
             existing_by_move.get(obs.get("move_number")),
             obs,
+            rewrite_stale_identity=rewrite_stale_identity,
         )
         result["storage"][classification["storage"]] += 1
         result["decisions"][classification["decision"]] += 1
@@ -213,6 +252,8 @@ async def backfill_one_game(db, game_doc, analysis_doc, apply: bool):
         result["game_status"] = "already_current"
     elif storage_states == {"missing"}:
         result["game_status"] = "never_evaluated"
+    elif storage_states == {"stale_identity"}:
+        result["game_status"] = "stale_identity"
     elif storage_states == {"stale_version"}:
         result["game_status"] = "stale_version"
     else:
@@ -228,9 +269,11 @@ async def main_async(
     all_users: bool = False,
     confirm: Optional[str] = None,
     shard: Optional[tuple] = None,
+    user_ids: Optional[list] = None,
+    rewrite_stale_identity: bool = False,
 ):
-    if apply and not (user_id or all_users):
-        raise ValueError("--apply requires an explicit --user-id or --all selector")
+    if apply and not (user_id or all_users or user_ids):
+        raise ValueError("--apply requires an explicit --user-id, --user-ids-file or --all selector")
     if apply and confirm != "phase8-observations":
         raise ValueError(
             "--apply requires --confirm phase8-observations"
@@ -247,6 +290,8 @@ async def main_async(
     q = {}
     if user_id:
         q["user_id"] = user_id
+    elif user_ids:
+        q["user_id"] = {"$in": list(user_ids)}
 
     projection = {"game_id": 1, "user_id": 1, "stockfish_analysis": 1,
                   "decryption_v5_data": 1}
@@ -288,7 +333,8 @@ async def main_async(
         cursor = cursor.sort("analyzed_at", -1).limit(limit)
 
     print(f"=== {'APPLY' if apply else 'DRY-RUN'} backfill ===")
-    print(f"User filter: {user_id or '(all)'}")
+    print(f"User filter: {user_id or (f'{len(user_ids)} listed users' if user_ids else '(all)')}")
+    print(f"Rewrite stale deriver identity: {bool(rewrite_stale_identity)}")
     print(f"Limit:       {limit or '(no limit)'}")
     print(f"Schema:      v{SCHEMA_VERSION}")
     print()
@@ -315,7 +361,10 @@ async def main_async(
             continue
 
         try:
-            outcome = await backfill_one_game(db, game, analysis, apply)
+            outcome = await backfill_one_game(
+                db, game, analysis, apply,
+                rewrite_stale_identity=rewrite_stale_identity,
+            )
         except Exception as e:
             errors.append((str(e)[:80], game_id))
             game_status_counts["invalid_or_unowned"] += 1
@@ -335,6 +384,7 @@ async def main_async(
             print(
                 f"  ... {total_games} games inspected, "
                 f"{storage_counts['already_current']:,} current observations, "
+                f"{storage_counts['stale_identity']:,} older-deriver observations, "
                 f"{total_writes:,} writes required"
             )
 
@@ -352,7 +402,9 @@ async def main_async(
 
     report = {
         "mode": "apply" if apply else "dry_run",
-        "full_corpus": bool(all_users and not user_id and not limit),
+        "full_corpus": bool(all_users and not user_id and not user_ids and not limit),
+        "listed_users": len(user_ids or ()),
+        "rewrite_stale_identity": bool(rewrite_stale_identity),
         "schema_version": SCHEMA_VERSION,
         "fact_version": FACT_VERSION,
         "quality_id": QUALITY_ID,
@@ -374,9 +426,8 @@ async def main_async(
         print("=== Spot-check: top 5 users by observation count ===")
         top = sorted(per_user_obs.items(), key=lambda x: -x[1])[:5]
         for uid, n in top:
-            user = await db.users.find_one({"user_id": uid}, {"name": 1, "email": 1})
-            name = (user or {}).get("name") or "?"
-            print(f"  {uid}  ({name}):  {n:,} observations")
+            # ids only: a console log must not carry a student's name.
+            print(f"  {uid}:  {n:,} observations")
             # Pull their aggregate
             cur = db[COLLECTION].find({"user_id": uid})
             obs_list = await cur.to_list(length=2000)
@@ -390,12 +441,28 @@ async def main_async(
     return report
 
 
+def read_user_ids(path):
+    """One user_id per line; blank lines and # comments ignored; order kept, no repeats."""
+    ids = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        uid = line.split("#", 1)[0].strip()
+        if uid and uid not in ids:
+            ids.append(uid)
+    return ids
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--apply", action="store_true", help="Actually write to MongoDB. Default = dry-run.")
     target = p.add_mutually_exclusive_group()
     target.add_argument("--user-id", default=None, help="Limit to one user_id (for testing).")
     target.add_argument("--all", action="store_true", dest="all_users", help="Explicitly select the full corpus (required with --apply).")
+    target.add_argument("--user-ids-file", default=None,
+                        help="A file of user_ids, one per line (# comments allowed): "
+                             "the pilot list for a controlled rebuild.")
+    p.add_argument("--rewrite-stale-identity", action="store_true",
+                   help="Also rewrite stored rows whose deriver_identity differs from "
+                        "the running deriver, even at the current schema_version.")
     p.add_argument("--limit", type=int, default=0, help="Process at most N analyses (0 = no limit).")
     p.add_argument("--shard", default=None,
                    help="Process one slice of the corpus, as i/N "
@@ -419,6 +486,9 @@ def main():
         # `--shard 1/5` through `--shard 5/5` covers the corpus exactly
         # once with no overlap and no gap.
         shard = (index - 1, count)
+    user_ids = read_user_ids(args.user_ids_file) if args.user_ids_file else None
+    if args.user_ids_file and not user_ids:
+        p.error("--user-ids-file holds no user_ids")
     report = asyncio.run(
         main_async(
             args.apply,
@@ -427,6 +497,8 @@ def main():
             all_users=args.all_users,
             confirm=args.confirm,
             shard=shard,
+            user_ids=user_ids,
+            rewrite_stale_identity=args.rewrite_stale_identity,
         )
     )
     if args.report_json:
