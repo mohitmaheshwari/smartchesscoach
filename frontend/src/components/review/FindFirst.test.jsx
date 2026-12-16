@@ -125,3 +125,66 @@ test("a lesson step asks its own question; the hint is behind a button and count
   const [, init] = global.fetch.mock.calls.find(([u]) => u === "/api/lab/evaluate-move");
   expect(JSON.parse(init.body)).toMatchObject({ puzzle_id: "g1_m2", user_move: "g1f3", hint_used: true });
 });
+
+// Lesson 1 "Punish their mistake": "Is there something here for you?" first.
+const PREV_FEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+const SPOT_ANALYSIS = { stockfish_analysis: { move_evaluations: [
+  { move_number: 1, fen_before: "x", fen_after: PREV_FEN, move: "e4" },
+  { move_number: 2, fen_before: FEN, move: "Qh5" },
+] } };
+const spotFetch = (spotReply) => jest.fn((url) => Promise.resolve(url.includes("/lab/ai-lesson-step/")
+  ? { ok: true, json: () => Promise.resolve({ step: { title: "Punish their mistake",
+      question: "Find the move that punishes it.", hint: null, spot: true,
+      spot_question: "Is there something here for you?" } }) }
+  : url.endsWith("/lab/ai-lesson-spot")
+    ? { ok: true, json: () => Promise.resolve(spotReply) }
+    : { ok: true, json: () => Promise.resolve({ is_correct: true, best_move_san: "Nf3" }) }));
+
+test("their last move is found on the board, from his previous position", () => {
+  expect(findMoment(SPOT_ANALYSIS, "2").their).toBe("e5");
+});
+
+test("a spot step asks yes or no first, with the board locked; a chance then asks for the move", async () => {
+  const onGuessed = jest.fn();
+  global.fetch = spotFetch({ correct: true, chance: true, next: "find" });
+  await act(async () => {
+    root.render(<FindFirst gameId="g1" analysis={SPOT_ANALYSIS} moveNumber="2" userColor="white" onGuessed={onGuessed} />);
+  });
+  expect(byId("find-first-their-move").textContent).toBe("They just played e5.");
+  expect(byId("find-first-spot-question").textContent).toBe("Is there something here for you?");
+  expect(byId("fake-board").dataset.interactive).toBe("false");
+  expect(byId("find-first-question")).toBeNull();
+  await act(async () => { byId("find-first-spot-yes").click(); });
+  const [, init] = global.fetch.mock.calls.find(([u]) => u === "/api/lab/ai-lesson-spot");
+  expect(JSON.parse(init.body)).toEqual({ puzzle_id: "g1_m2", answer: "yes" });
+  expect(byId("find-first-spot-result").textContent).toBe("Yes. Their move gave you a chance. Now find the move.");
+  expect(byId("find-first-question").textContent).toBe("Find the move that punishes it.");
+  expect(byId("fake-board").dataset.interactive).toBe("true");
+  await act(async () => { byId("fake-board").click(); });
+  expect(onGuessed).toHaveBeenCalledWith(expect.objectContaining({ kind: "right" }));
+});
+
+test("on a proved nothing-here position the answer itself ends the step", async () => {
+  const onGuessed = jest.fn();
+  global.fetch = spotFetch({ correct: true, chance: false, next: "done" });
+  await act(async () => {
+    root.render(<FindFirst gameId="g1" analysis={SPOT_ANALYSIS} moveNumber="2" userColor="white" onGuessed={onGuessed} />);
+  });
+  await act(async () => { byId("find-first-spot-no").click(); });
+  expect(onGuessed).toHaveBeenCalledWith({ kind: "spot_right", played: "Qh5" });
+  expect(global.fetch.mock.calls.some(([u]) => u === "/api/lab/evaluate-move")).toBe(false);
+  expect(resultLine({ kind: "spot_right" })).toBe("Right. Their move gave you nothing new this time.");
+  expect(resultLine({ kind: "spot_wrong" })).toBe("Not this time. Their move gave you nothing new here.");
+});
+
+test("a spot answer the server cannot check says so and asks for the move", async () => {
+  global.fetch = jest.fn((url) => Promise.resolve(url.includes("/lab/ai-lesson-step/")
+    ? { ok: true, json: () => Promise.resolve({ step: { question: "Find it.", spot: true, spot_question: "Is there something here for you?" } }) }
+    : { ok: false, status: 500, json: () => Promise.resolve({}) }));
+  await act(async () => {
+    root.render(<FindFirst gameId="g1" analysis={SPOT_ANALYSIS} moveNumber="2" userColor="white" onGuessed={jest.fn()} />);
+  });
+  await act(async () => { byId("find-first-spot-yes").click(); });
+  expect(byId("find-first-spot-error").textContent).toContain("I could not check that answer");
+  expect(byId("fake-board").dataset.interactive).toBe("true");
+});

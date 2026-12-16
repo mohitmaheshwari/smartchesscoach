@@ -17,6 +17,7 @@
  * hint is sent with the guess as hint_used, so the answer counts as helped.
  */
 import { useEffect, useMemo, useState } from "react";
+import { Chess } from "chess.js";
 import LichessBoard from "@/components/LichessBoard";
 import { API } from "@/App";
 import usePuzzleSubmissionIdentity from "@/hooks/usePuzzleSubmissionIdentity";
@@ -27,7 +28,38 @@ export function findMoment(analysis, moveNumber) {
   const n = Number(moveNumber);
   const row = evals.find((e) => Number(e?.move_number) === n && !e?.is_opponent_move);
   if (!row?.fen_before) return null;
-  return { fen: row.fen_before, played: row.move || row.move_san || "" };
+  const their = theirLastMove(evals, n, row.fen_before);
+  return { fen: row.fen_before, played: row.move || row.move_san || "", ...(their ? { their } : {}) };
+}
+
+/** The opponent's move just before move N, found on the board: the one legal
+    move from the student's previous position that gives this one. Opponent
+    moves have no rows of their own. null when it cannot be found. */
+export function theirLastMove(evals, n, fen) {
+  const prev = evals.find((e) => Number(e?.move_number) === n - 1 && !e?.is_opponent_move);
+  if (!prev?.fen_after || !fen) return null;
+  const placement = (f) => String(f).split(" ").slice(0, 2).join(" ");
+  try {
+    const hit = new Chess(prev.fen_after).moves({ verbose: true })
+      .find((m) => placement(m.after) === placement(fen));
+    return hit ? hit.san : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the coach says after "Is there something here for you?" (Lesson 1,
+    "Punish their mistake"). Plain words, no chess claim: the server holds
+    the proved truth. */
+export function spotLine(out) {
+  if (out?.next === "find") {
+    return out.correct
+      ? "Yes. Their move gave you a chance. Now find the move."
+      : "There is something here. Look again, and find the move.";
+  }
+  return out?.correct
+    ? "Right. Their move gave you nothing new this time."
+    : "Not this time. Their move gave you nothing new here.";
 }
 
 /** UCI for the grader, with the piece a pawn became ("e7e8q"). */
@@ -42,6 +74,9 @@ const bare = (san) => String(san || "").replace(/[+#!?]+$/, "");
 export function resultLine(result) {
   if (result?.kind !== "right" && result?.played && bare(result.san) === bare(result.played)) {
     return "That is the move you played. Here is the better move, and why.";
+  }
+  if (result?.kind === "spot_right" || result?.kind === "spot_wrong") {
+    return spotLine({ next: "done", correct: result.kind === "spot_right" });
   }
   if (result?.kind === "right") {
     return !result.best || result.best === result.san
@@ -87,12 +122,18 @@ export default function FindFirst({ gameId, analysis, moveNumber, userColor, onG
   const [submissionId, rotate] = usePuzzleSubmissionIdentity(moment ? `${gameId}_m${moveNumber}` : null);
   const [step, setStep] = useState(null);
   const [hintShown, setHintShown] = useState(false);
+  // Lesson 1: the answer to "Is there something here for you?" ({correct,
+  // chance, next}) once the server graded it.
+  const [spot, setSpot] = useState(null);
+  const [spotError, setSpotError] = useState(false);
 
   useEffect(() => {
     if (!moment) return undefined;
     let alive = true;
     setStep(null);
     setHintShown(false);
+    setSpot(null);
+    setSpotError(false);
     fetch(`${API}/lab/ai-lesson-step/${encodeURIComponent(`${gameId}_m${moveNumber}`)}`, { credentials: "include" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => { if (alive) setStep(data?.step || null); })
@@ -102,6 +143,34 @@ export default function FindFirst({ gameId, analysis, moveNumber, userColor, onG
 
   if (!moment) return null;
   const color = userColor === "black" ? "black" : "white";
+  // Ask the yes / no first; the board waits for it.
+  const spotting = !!step?.spot && !spot && !spotError;
+
+  const answerSpot = async (answer) => {
+    if (checking) return;
+    setChecking(true);
+    try {
+      const res = await fetch(`${API}/lab/ai-lesson-spot`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ puzzle_id: `${gameId}_m${moveNumber}`, answer }),
+      });
+      if (!res.ok) throw new Error(`spot ${res.status}`);
+      const out = await res.json();
+      if (out.next === "done") {
+        onGuessed({ kind: out.correct ? "spot_right" : "spot_wrong", played: moment.played });
+        return;
+      }
+      setSpot(out);
+    } catch (err) {
+      // Not graded and not kept: say so, then ask for the move as before.
+      console.warn("spot answer not checked", err);
+      setSpotError(true);
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const guess = async (moveData) => {
     if (checking) return;
@@ -138,8 +207,35 @@ export default function FindFirst({ gameId, analysis, moveNumber, userColor, onG
         <p className="text-lead font-serif leading-snug text-foreground">
           Your game, move {moveNumber}. You played {moment.played}.
         </p>
-        {step ? (
+        {step?.spot && moment.their && (
+          <p className="text-body text-foreground" data-testid="find-first-their-move">They just played {moment.their}.</p>
+        )}
+        {spotting ? (
           <>
+            <p className="text-body text-foreground" data-testid="find-first-spot-question">{step.spot_question}</p>
+            <div className="flex gap-3" data-testid="find-first-spot">
+              {["yes", "no"].map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  data-testid={`find-first-spot-${a}`}
+                  disabled={checking}
+                  onClick={() => answerSpot(a)}
+                  className="min-h-[44px] min-w-[88px] rounded-card border border-border bg-card px-4 text-body font-medium text-foreground disabled:opacity-50"
+                >
+                  {a === "yes" ? "Yes" : "No"}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : step ? (
+          <>
+            {spot && <p className="text-body text-foreground" data-testid="find-first-spot-result">{spotLine(spot)}</p>}
+            {spotError && (
+              <p className="text-note text-muted-foreground" data-testid="find-first-spot-error">
+                I could not check that answer. Find the move on the board.
+              </p>
+            )}
             <p className="text-body text-foreground" data-testid="find-first-question">{step.question}</p>
             {step.hint && (hintShown ? (
               <p className="text-note text-muted-foreground" data-testid="find-first-hint">{step.hint}</p>
@@ -164,8 +260,8 @@ export default function FindFirst({ gameId, analysis, moveNumber, userColor, onG
           <LichessBoard
             fen={moment.fen}
             orientation={color}
-            interactive={!checking}
-            viewOnly={checking}
+            interactive={!checking && !spotting}
+            viewOnly={checking || spotting}
             movableColor={color}
             onMove={guess}
           />

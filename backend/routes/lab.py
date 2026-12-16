@@ -1323,3 +1323,25 @@ async def ai_lesson_step(puzzle_id: str, user: User = Depends(get_current_user))
     from services.ai_lessons import lesson_step_for_puzzle
 
     return {"step": await lesson_step_for_puzzle(db, user.user_id, puzzle_id.strip())}
+
+
+class SpotAnswer(BaseModel):
+    puzzle_id: str
+    answer: str  # "yes" | "no"
+
+
+@router.post("/lab/ai-lesson-spot")
+async def ai_lesson_spot(body: SpotAnswer, user: User = Depends(get_current_user)):
+    """The yes / no of an AI-lesson step ("Is there something here for you?"),
+    graded here from the step's proved truth and kept in coach memory
+    (services/ai_lessons.spot_answered). 404 when the position is no spot
+    step of this student's lessons."""
+    from services.ai_lessons import spot_answered
+
+    answer = (body.answer or "").strip().lower()
+    if answer not in ("yes", "no"):
+        raise HTTPException(status_code=400, detail="answer must be yes or no")
+    out = await spot_answered(db, user.user_id, (body.puzzle_id or "").strip(), answer)
+    if out is None:
+        raise HTTPException(status_code=404, detail="Not a lesson question")
+    return {"correct": out["correct"], "chance": out["chance"], "next": out["next"]}

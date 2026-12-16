@@ -463,6 +463,44 @@ async def test_a_find_answer_on_an_ai_lesson_step_is_kept_on_the_lesson_too(monk
 
 
 @pytest.mark.asyncio
+async def test_a_lesson_question_that_names_the_idea_is_help_a_plain_find_stays_alone(monkeypatch):
+    """Step 6c (coordinator): the AI lesson's own question names the idea, so a
+    first answer there is "idea_named". The day card's plain "Find the better
+    move" names none and stays "none": the only way a tactic counts as alone."""
+    import sys
+    import types
+
+    async def items(db, user_id, puzzle_id):
+        return {"g0_m10": [{"topic_key": "lesson:ai:punish_their_mistake", "item_id": "punish_their_mistake:g0:m10",
+                            "names_idea": True}],
+                "g1_m11": [{"topic_key": "lesson:ai:punish_their_mistake", "item_id": "punish_their_mistake:g1:m11",
+                            "names_idea": False}]}.get(puzzle_id, [])
+
+    monkeypatch.setitem(sys.modules, "services.ai_lessons",
+                        types.SimpleNamespace(lesson_items_for_puzzle=items))
+    db = _db_with_moves(4)
+    # Labelled lesson step: help on both writes, never "alone".
+    await _answer(db, 0, True)
+    lesson_ev = [e for e in _topic(db, "lesson:ai:punish_their_mistake")["events"]
+                 if e["ref"]["id"] == "punish_their_mistake:g0:m10"]
+    assert lesson_ev and all(e["answer"] == am.RIGHT_WITH_HELP for e in lesson_ev)
+    theme_ev = [e for e in _topic(db, "lesson:theme:fork")["events"] if e["ref"]["id"] == "g0_m10"]
+    assert theme_ev and all(e["answer"] == am.RIGHT_WITH_HELP for e in theme_ev)
+    # Unlabelled lesson step: asked as a plain find, so alone.
+    await _answer(db, 1, True)
+    assert [e["answer"] for e in _topic(db, "lesson:ai:punish_their_mistake")["events"]
+            if e["ref"]["id"] == "punish_their_mistake:g1:m11"][0] == am.RIGHT_ALONE
+    # The day card's plain find, no lesson at all: alone.
+    await _answer(db, 2, True)
+    assert [e["answer"] for e in _topic(db, "lesson:theme:fork")["events"]
+            if e["ref"]["id"] == "g2_m12"][0] == am.RIGHT_ALONE
+    # A retry after the review stays "answer" help, lesson or not.
+    await _answer(db, 3, True, tries=2)
+    assert [e["answer"] for e in _topic(db, "lesson:theme:fork")["events"]
+            if e["ref"]["id"] == "g3_m13"][0] == am.RIGHT_WITH_HELP
+
+
+@pytest.mark.asyncio
 async def test_without_ai_lessons_in_the_build_find_answers_still_work(monkeypatch):
     import sys
 

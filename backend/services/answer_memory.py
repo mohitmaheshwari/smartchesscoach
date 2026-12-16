@@ -232,8 +232,14 @@ async def _ai_lesson_steps(db, user_id: str, puzzle_id: str) -> List[Dict[str, s
         from services.ai_lessons import lesson_items_for_puzzle
     except ImportError:
         return []
-    return [s for s in await lesson_items_for_puzzle(db, user_id, puzzle_id) or []
-            if s.get("topic_key") and s.get("item_id")]
+    try:
+        found = await lesson_items_for_puzzle(db, user_id, puzzle_id) or []
+    except Exception:                                          # noqa: BLE001
+        # The find answer is still kept on its own topic; only the lesson
+        # copy (and the lesson's help level) is lost, and it is logged.
+        logger.exception("AI-lesson steps not read for %s %s", user_id, puzzle_id)
+        return []
+    return [s for s in found if s.get("topic_key") and s.get("item_id")]
 
 
 async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
@@ -277,6 +283,14 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
             help_state = "hint"
         elif asked_first:
             help_state = HELP_NONE
+        lesson_steps = await _ai_lesson_steps(db, user_id, puzzle_id)
+        if help_state == HELP_NONE and any(s.get("names_idea") for s in lesson_steps):
+            # The page asked the AI lesson's own question, which names the
+            # idea (FindFirst shows it above the board): help "idea_named",
+            # not alone (coordinator, Step 6c). The day card's plain "Find
+            # the better move" names no idea and stays "none": after the
+            # honest-evidence fix it is the only way a tactic counts as alone.
+            help_state = "idea_named"
         out: Dict[str, List[str]] = {}
         for topic in await find_topics(db, user_id, puzzle_id, puzzle.get("fen"), puzzle.get("pattern_type")):
             out[topic] = await record_answer(db, user_id, topic, item_id=puzzle_id, correct=correct,
@@ -285,7 +299,7 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         # The same position may be a step of an AI lesson (lesson:ai:<need>,
         # services/ai_lessons.py, part L): the answer is kept there too, under
         # the step's item id, so the lesson sees the step done.
-        for step in await _ai_lesson_steps(db, user_id, puzzle_id):
+        for step in lesson_steps:
             out[step["topic_key"]] = await record_answer(
                 db, user_id, step["topic_key"], item_id=step["item_id"], correct=correct,
                 help_state=help_state, surface=AI_LESSON_SURFACE, ref_kind="lesson",

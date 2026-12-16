@@ -51,6 +51,17 @@ def stored_lesson(lesson: Mapping[str, Any], built: datetime) -> Dict[str, Any]:
             "url": d.get("url"),
             "question": st.get("question"),
             "hint": st.get("hint"),
+            # Lesson 1 "Punish their mistake" (Step 6c): a step may first ask
+            # "Is there something here for you?" (yes / no). `spot` is the
+            # proved truth (True: a chance; False: proved nothing new). It is
+            # never sent to the page before the answer. A "spot" step asks
+            # only the yes / no; a practice step with `spot` then asks to
+            # find the move.
+            "spot": st.get("spot") if isinstance(st.get("spot"), bool) else None,
+            "spot_question": st.get("spot_question"),
+            # A fresh position that names no idea: the page asks as a plain
+            # "Find the better move", so its first answer counts as alone.
+            "unlabelled": bool(st.get("unlabelled")),
         })
     return {
         "version": STORED_VERSION,
@@ -180,8 +191,14 @@ async def lesson_items_for_puzzle(db, user_id: str, puzzle_id: str) -> List[Dict
     out = []
     for d in docs:
         for st in (d.get("ai_lesson") or {}).get("steps") or []:
-            if st.get("puzzle_id") == puzzle_id:
-                out.append({"topic_key": d["topic_key"], "item_id": st["item_id"]})
+            # A "spot" step is answered by its yes / no only (spot_answered),
+            # never by a move on the board.
+            if st.get("puzzle_id") == puzzle_id and st.get("role") != "spot":
+                # names_idea: the page asked the lesson's own question, which
+                # names the idea, so a first answer had that help
+                # (answer_memory.find_answered). An unlabelled step did not.
+                out.append({"topic_key": d["topic_key"], "item_id": st["item_id"],
+                            "names_idea": bool(st.get("question")) and not st.get("unlabelled")})
     return out
 
 
@@ -196,14 +213,71 @@ async def lesson_step_for_puzzle(db, user_id: str, puzzle_id: str) -> Optional[D
          "ai_lesson": {"$exists": True}},
         {"_id": 0, "topic_key": 1, "ai_lesson": 1},
     ).to_list(length=50)
-    docs.sort(key=lambda d: str((d.get("ai_lesson") or {}).get("built_at") or ""), reverse=True)
+    for d, lesson, asked, i, st in _steps_for_puzzle(docs, puzzle_id):
+        if st.get("unlabelled"):
+            # A fresh position names no idea: the page asks as before.
+            return None
+        if not st.get("question"):
+            continue
+        return {"lesson_id": lesson.get("lesson_id"), "title": lesson.get("title"),
+                "topic_key": d["topic_key"], "item_id": st.get("item_id"),
+                "question": st.get("question"), "hint": st.get("hint") or None,
+                # Ask "is there something here?" first. The truth stays here.
+                "spot": isinstance(st.get("spot"), bool),
+                "spot_question": (st.get("spot_question") or SPOT_QUESTION)
+                if isinstance(st.get("spot"), bool) else None,
+                "step": i + 1, "steps_total": len(asked)}
+    return None
+
+
+SPOT_QUESTION = "Is there something here for you?"
+
+
+def _steps_for_puzzle(docs: List[Mapping[str, Any]], puzzle_id: str):
+    """(doc, lesson, asked steps, index, step) for every asked step of this
+    puzzle id, newest lesson first."""
+    docs = sorted(docs, key=lambda d: str((d.get("ai_lesson") or {}).get("built_at") or ""), reverse=True)
     for d in docs:
         lesson = d.get("ai_lesson") or {}
         asked = [s for s in lesson.get("steps") or [] if s.get("role") != "worked_example"]
         for i, st in enumerate(asked):
-            if st.get("puzzle_id") == puzzle_id and st.get("question"):
-                return {"lesson_id": lesson.get("lesson_id"), "title": lesson.get("title"),
-                        "topic_key": d["topic_key"], "item_id": st.get("item_id"),
-                        "question": st.get("question"), "hint": st.get("hint") or None,
-                        "step": i + 1, "steps_total": len(asked)}
+            if st.get("puzzle_id") == puzzle_id:
+                yield d, lesson, asked, i, st
+
+
+SPOT_SUFFIX = ":spot"
+
+
+async def spot_answered(db, user_id: str, puzzle_id: str, answer: str,
+                        now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """Grade one "Is there something here for you?" answer and keep it.
+
+    The truth is the step's `spot`, proved offline (FOUNDATION m6 Step 6c:
+    a chance re-checked by the engine; "nothing here" by trying every legal
+    move). The lesson names the idea on the page, so the answer is kept with
+    help "idea_named" (answer_memory.lesson_answered's pattern): this lesson
+    alone never makes the idea known. A "spot" step is done by this answer
+    (item id = the step's); on a step that then asks to find the move, the
+    yes / no is its own item (`<item>:spot`), so only the move finishes it.
+    None when the puzzle is no spot step of this student's lessons."""
+    if not user_id or not puzzle_id or answer not in ("yes", "no"):
+        return None
+    docs = await db[COLLECTION].find(
+        {"user_id": user_id, "topic_key": {"$regex": "^" + re.escape(TOPIC_PREFIX)},
+         "ai_lesson": {"$exists": True}},
+        {"_id": 0, "topic_key": 1, "ai_lesson": 1},
+    ).to_list(length=50)
+    for d, _lesson, _asked, _i, st in _steps_for_puzzle(docs, puzzle_id):
+        chance = st.get("spot")
+        if not isinstance(chance, bool) or not st.get("item_id"):
+            continue
+        from services.answer_memory import AI_LESSON_SURFACE, record_answer
+        correct = (answer == "yes") == chance
+        item = st["item_id"] if st.get("role") == "spot" else st["item_id"] + SPOT_SUFFIX
+        kept = await record_answer(db, user_id, d["topic_key"], item_id=item, correct=correct,
+                                   help_state="idea_named", surface=AI_LESSON_SURFACE,
+                                   ref_kind="lesson", now=now)
+        return {"correct": correct, "chance": chance,
+                "next": "find" if chance and st.get("role") != "spot" else "done",
+                "kept": kept}
     return None
