@@ -119,8 +119,9 @@ export default function DayCard({ flush = false, onStage }) {
     // Ticked by proof, not by opening (a First Steps class: a finished session).
     // "Find the better move": a guess on the board (ticks: "attempt").
     // Develop: done by his answers on the page (ticks: "answers").
+    // An AI lesson: done when he finishes it (ticks: "finished").
     if (task.action === "puzzles" || task.action === "games" || task.action === "class"
-        || task.ticks === "attempt" || task.ticks === "answers") return;
+        || task.ticks === "attempt" || task.ticks === "answers" || task.ticks === "finished") return;
     setData((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, done: true } : t)) }));
     post("/daily-plan/tick", { task_id: task.id }).then((ok) => {
       if (!ok) setData((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, done: false } : t)) }));

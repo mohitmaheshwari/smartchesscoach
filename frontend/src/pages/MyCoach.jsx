@@ -285,7 +285,7 @@ export default function MyCoach({ user }) {
     // (piece 6) and "Find the better move" from the guess ("attempt"). For
     // those only where he is gets saved.
     const ticks = Boolean(task?.id) && !task.anchor && TICK_ON_OPEN.includes(task.action)
-      && task.ticks !== "game_end" && task.ticks !== "attempt" && task.ticks !== "answers";
+      && task.ticks !== "game_end" && task.ticks !== "attempt" && task.ticks !== "answers" && task.ticks !== "finished";
     remember(keyOf(task), ticks ? keyOf(task) : undefined);
     if (ticks) post("/home-3/tick", { task_id: task.id });
   };

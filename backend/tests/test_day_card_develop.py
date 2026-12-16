@@ -22,27 +22,46 @@ def done(day, kind):
 
 
 def test_a_student_with_no_develop_this_week_gets_the_row():
-    row = dp.pick_develop([], WED, 1300)
+    row = dp.pick_develop([], WED, 1300, lead=("calculation", "games"))
     assert row["develop"] == "calculation" and row["url"] == "/calculation-test"
     assert row["id"] == "develop:calculation:2026-12-14"          # the same id all week
     assert row["ticks"] == dp.DEVELOP_TICKS and row["count"] == 3
+    assert row["reason_code"] == "games"
 
 
-def test_below_1000_the_first_week_looks_one_move_ahead_first():
-    row = dp.pick_develop([], WED, 640)
-    assert row["develop"] == "probe" and row["url"] == "/probe"
+def test_more_mistakes_under_pressure_puts_the_probe_first_whatever_the_rating():
+    row = dp.pick_develop([], WED, 2065, lead=("probe", "pressure"))
+    assert row["develop"] == "probe" and row["url"] == "/probe" and row["reason_code"] == "pressure"
+    assert row["text"].startswith(dp.DEVELOP_LEAD_WORDS["pressure"])
+
+
+def test_games_with_no_pressure_gap_put_calculation_first_even_below_1000():
+    row = dp.pick_develop([], WED, 580, lead=("calculation", "games"))
+    assert row["develop"] == "calculation"
+
+
+def test_the_ai_lesson_s_develop_need_leads():
+    row = dp.pick_develop([], WED, 2065, lead=("probe", "lesson"))
+    assert row["develop"] == "probe" and row["reason_code"] == "lesson"
+
+
+def test_rating_picks_only_when_there_is_no_evidence_at_all():
+    assert dp.pick_develop([], WED, 640)["develop"] == "probe"
+    assert dp.pick_develop([], WED, 1300)["develop"] == "calculation"
+    assert dp.pick_develop([], WED, 1300)["reason_code"] == "level"
 
 
 def test_one_done_this_week_means_no_row_until_next_monday():
     assert dp.pick_develop([done("2026-12-14", "calculation")], WED, 1300) is None
-    nxt = dp.pick_develop([done("2026-12-14", "calculation")], date(2026, 12, 21), 1300)
-    assert nxt["develop"] == "probe"                               # the two take turns
+    nxt = dp.pick_develop([done("2026-12-14", "calculation")], date(2026, 12, 21), 1300,
+                          lead=("calculation", "games"))
+    assert nxt["develop"] == "probe" and nxt["reason_code"] == "turns"   # the two take turns
 
 
 def test_a_row_shown_but_not_done_last_week_does_not_count():
     shown = {"day": "2026-12-09", "tasks": [{"id": "develop:probe:2026-12-07", "slot": "develop",
                                              "develop": "probe"}]}
-    assert dp.pick_develop([shown], WED, 640)["develop"] == "probe"
+    assert dp.pick_develop([shown], WED, 1300, lead=("probe", "pressure"))["develop"] == "probe"
 
 
 def test_a_student_still_learning_the_rules_gets_no_develop():
@@ -59,7 +78,7 @@ def test_the_row_sits_after_the_look_back_and_before_play():
 
 
 def test_it_is_done_by_answers_never_by_opening():
-    row = {**dp.pick_develop([], WED, 1300), "slot": "develop"}
+    row = {**dp.pick_develop([], WED, 1300, lead=("calculation", "games")), "slot": "develop"}
     tasks = [copy.deepcopy(row)]
     assert dp.apply_proofs(tasks, {}, {}, {}, NOW, develop_today={"calculation": 2}) is False
     assert dp.apply_proofs(tasks, {}, {}, {}, NOW, develop_today={"calculation": 3}) is True
@@ -121,3 +140,96 @@ def test_my_coach_shows_develop_on_normal_when_no_look_back_is_due():
     # Long shows them all.
     out = home_three.activities([new, look, develop, play], "long", [], has_talk=False)
     assert [a["id"] for a in out] == ["theme:pin", look["id"], develop["id"], "play:coach"]
+
+
+# ---------------------------------------------------------------------------
+# The evidence: mistakes under pressure in his own games
+# ---------------------------------------------------------------------------
+IN_CHECK = "4k3/8/8/8/8/8/4r3/4K3 w - - 0 1"
+KNIGHT_HIT_BY_PAWN = "4k3/8/8/3p4/4N3/8/8/4K3 w - - 0 1"
+ROOK_TRADE_OFFERED = "3rk3/8/8/8/8/8/8/3RK3 w - - 0 1"       # attacked by a rook, and protected
+CALM = "4k3/8/8/8/8/8/8/4K2R w - - 0 1"
+
+
+def test_pressure_is_check_or_a_piece_hit_by_a_cheaper_or_unprotected():
+    assert dp.under_pressure(IN_CHECK) and dp.under_pressure(KNIGHT_HIT_BY_PAWN)
+    assert not dp.under_pressure(ROOK_TRADE_OFFERED) and not dp.under_pressure(CALM)
+    assert not dp.under_pressure("not a fen")
+
+
+def _rows(p_err, p_ok, c_err, c_ok, game="g1"):
+    def row(fen, cp):
+        return {"game_id": game, "color": "white", "fen_before": fen, "cp_loss": cp, "execution_quality": "x"}
+    return ([row(IN_CHECK, 200)] * p_err + [row(IN_CHECK, 10)] * p_ok
+            + [row(CALM, 200)] * c_err + [row(CALM, 10)] * c_ok)
+
+
+GAMES = [{"game_id": "g1", "platform": "lichess", "user_color": "white"}]
+
+
+def test_the_gap_must_be_real_and_each_side_needs_enough_moves():
+    assert dp.pressure_counts(GAMES, _rows(15, 45, 6, 94)) == (15, 60, 6, 100)
+    assert dp.pressure_gap(15, 60, 6, 100)                       # 25% vs 6%
+    assert not dp.pressure_gap(8, 60, 10, 100)                   # 13% vs 10%: no gap
+    assert not dp.pressure_gap(10, 20, 6, 100)                   # too few attacked moves
+
+
+def test_ungraded_moves_the_opponent_s_moves_and_coach_games_are_not_counted():
+    rows = _rows(1, 0, 0, 0) + [{"game_id": "g1", "color": "white", "fen_before": IN_CHECK, "cp_loss": 0},
+                                {"game_id": "g1", "color": "black", "fen_before": IN_CHECK, "cp_loss": 300,
+                                 "execution_quality": "x"},
+                                {"game_id": "c1", "color": "white", "fen_before": IN_CHECK, "cp_loss": 300,
+                                 "execution_quality": "x"}]
+    games = GAMES + [{"game_id": "c1", "platform": "coach", "user_color": "white"}]
+    assert dp.pressure_counts(games, rows) == (1, 1, 0, 0)
+
+
+class _Cursor:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def sort(self, *a, **k):
+        return self
+
+    def limit(self, n):
+        self.rows = self.rows[:n]
+        return self
+
+    async def to_list(self, length=None):
+        return list(self.rows)
+
+
+class _Find:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def find(self, query, projection=None):
+        ids = (query.get("game_id") or {}).get("$in")
+        return _Cursor([r for r in self.rows if ids is None or r.get("game_id") in ids])
+
+
+def _games_db(rows, games=None):
+    games = GAMES if games is None else games
+    return _DB(games=_Find([{**g, "user_id": "u", "is_analyzed": True} for g in games]),
+               move_observations=_Find(rows))
+
+
+def test_his_games_decide_probe_or_calculation_and_no_game_means_no_evidence():
+    assert asyncio.run(dp.develop_lead_from_games(_games_db(_rows(15, 45, 6, 94)), "u")) == ("probe", "pressure")
+    assert asyncio.run(dp.develop_lead_from_games(_games_db(_rows(8, 52, 10, 90)), "u")) == ("calculation", "games")
+    assert asyncio.run(dp.develop_lead_from_games(_games_db([], games=[]), "u")) is None
+
+
+def test_the_lesson_s_develop_need_beats_his_games(monkeypatch):
+    async def games_say(db, uid):
+        return "calculation", "games"
+    monkeypatch.setattr(dp, "develop_lead_from_games", games_say)
+    assert asyncio.run(dp.develop_lead(None, "u", {"develop_need": "probe"})) == ("probe", "lesson")
+    assert asyncio.run(dp.develop_lead(None, "u", {"develop_need": "nonsense"})) == ("calculation", "games")
+    assert asyncio.run(dp.develop_lead(None, "u", None)) == ("calculation", "games")
+
+
+def test_the_plan_s_lead_reaches_the_row():
+    plan = {"level": 2065, "stage": None, "develop_lead": ("probe", "pressure")}
+    tasks = dp.build_tasks({"rating": 2065}, {}, [], WED, plan=plan, due={})
+    assert next(t for t in tasks if t["slot"] == "develop")["develop"] == "probe"
