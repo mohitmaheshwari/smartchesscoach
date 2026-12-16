@@ -1,0 +1,157 @@
+"""Watch with Coach keeps the student's answers, and ends with "Try one like it".
+
+Step 6, F1 and F2 (FOUNDATION/m6/watch_scope.md; coordinator approved, 16 Dec).
+
+F1: a move the student tries at a stop of their own game goes to coach memory
+(coaching_topics) through answer_memory.record_answer, under the idea the
+stored move missed. A stop tells the student something is there, so the help
+state is "stop_cued": right_with_help or wrong, never right_alone.
+
+F2: the closing card offers one theme drill link per idea the student's own
+stops proved, and none when they proved none.
+"""
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from services import answer_memory as am
+from tests.test_coaching_relationship_read import UID, _DB
+
+FEN = "r1bqr1k1/ppp2ppp/2nb1n2/3Np3/2PP4/P2BPN2/1P1B1PPP/R2Q1RK1 b - - 0 10"
+QUIET = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+
+
+def _db(motif="fork", fen=FEN, game="g1"):
+    db = _DB()
+    db.move_observations.docs.append({
+        "user_id": UID, "game_id": game, "move_number": 10, "fen_before": fen,
+        "tactic_tags": [{"kind": "missed", "motif": motif}, {"kind": "allowed", "motif": "pin"}],
+    })
+    db.move_observations.docs.append({
+        "user_id": UID, "game_id": game, "move_number": 1, "fen_before": QUIET, "tactic_tags": [],
+    })
+    return db
+
+
+def _events(db, topic):
+    doc = next((d for d in db.coaching_topics.docs if d["topic_key"] == topic), None)
+    return (doc or {}).get("events") or []
+
+
+def _run(coro):
+    return asyncio.run(coro)
+
+
+def test_stop_cued_is_help():
+    assert am.HELP_STOP_CUED == "stop_cued"
+    assert am.HELP_STOP_CUED in am.HELP_GIVEN
+    assert am.evidence_level(True, am.HELP_STOP_CUED) == am.RIGHT_WITH_HELP
+    assert am.evidence_level(False, am.HELP_STOP_CUED) == am.WRONG
+
+
+def test_a_right_move_at_a_stop_is_kept_as_helped():
+    db = _db()
+    # The stop's FEN may carry other move counters than the stored analysis.
+    stop_fen = FEN.rsplit(" ", 2)[0] + " 3 12"
+    out = _run(am.watch_answered(db, UID, "g1", 19, stop_fen, "best"))
+    assert list(out) == ["lesson:theme:fork"]
+    evs = _events(db, "lesson:theme:fork")
+    assert evs and {e.get("surface") for e in evs} == {am.WATCH_SURFACE}
+    assert {e.get("answer") for e in evs} == {am.RIGHT_WITH_HELP}
+    assert all(e.get("assisted") is True for e in evs)
+    assert all((e.get("ref") or {}) == {"kind": "game_move", "id": "g1:19"} for e in evs)
+    assert not _events(db, "lesson:theme:pin")       # only a MISSED tag files the answer
+
+
+def test_a_wrong_move_at_a_stop_is_kept_as_wrong():
+    db = _db()
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "mistake"))
+    assert {e.get("answer") for e in _events(db, "lesson:theme:fork")} == {am.WRONG}
+
+
+def test_after_show_me_is_help_too():
+    db = _db()
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "good", showed_first=True))
+    assert {e.get("answer") for e in _events(db, "lesson:theme:fork")} == {am.RIGHT_WITH_HELP}
+
+
+def test_watch_answers_never_prove_an_idea_known():
+    db = _DB()
+    for i in range(6):
+        db.move_observations.docs.append({
+            "user_id": UID, "game_id": f"g{i}", "move_number": 10, "fen_before": f"{FEN[:-4]}{i} 10",
+            "tactic_tags": [{"kind": "missed", "motif": "fork"}]})
+    for i in range(6):
+        _run(am.watch_answered(db, UID, f"g{i}", 19, f"{FEN[:-4]}{i} 10", "best"))
+    types_ = {e.get("type") for e in _events(db, "lesson:theme:fork")}
+    assert "shown_independently" not in types_ and "recalled" not in types_
+
+
+def test_a_stop_with_no_proved_idea_keeps_nothing():
+    db = _db()
+    assert _run(am.watch_answered(db, UID, "g1", 1, QUIET, "best")) == {}
+    assert db.coaching_topics.docs == []
+
+
+def test_a_model_game_stop_keeps_nothing():
+    db = _db(game="model:abc")
+    assert _run(am.watch_answered(db, UID, "model:abc", 19, FEN, "best")) == {}
+
+
+def test_follow_ups_only_for_ideas_the_stops_proved():
+    db = _db()
+    stops = [
+        {"is_user": True, "fen": FEN},       # missed a fork
+        {"is_user": True, "fen": QUIET},     # missed nothing
+        {"is_user": False, "fen": FEN},      # the opponent's stop: not his idea
+    ]
+    links = _run(am.watch_follow_ups(db, UID, "g1", stops))
+    assert [l["idea"] for l in links] == ["fork"]
+    assert links[0]["url"] == "/training/theme/theme-fork?count=1"
+    assert links[0]["title"]
+    assert _run(am.watch_follow_ups(db, UID, "g1", [{"is_user": True, "fen": QUIET}])) == []
+
+
+# ---- the route: one /try writes one coaching_topics event, as stop_cued -------------------
+
+def _route_db():
+    db = _db()
+    db.watch_sessions.docs.append({"game_id": "g1", "stops": [
+        {"ply": 19, "status": "passed", "fen": FEN, "is_user": True, "lines": {}},
+        {"ply": 20, "status": "passed", "fen": FEN, "is_user": False, "lines": {}},
+    ]})
+    return db
+
+
+@pytest.fixture
+def route(monkeypatch):
+    import routes.coach_watch as cw
+    db = _route_db()
+    monkeypatch.setattr(cw, "db", db)
+
+    async def owned(game_id, user):
+        return {"game_id": game_id, "user_id": UID}
+
+    monkeypatch.setattr(cw, "_owned_game", owned)
+    monkeypatch.setattr(cw, "_judge_try_sync", lambda *a: {"san": "Nxd5", "tier": "best", "say": "x"})
+    import services.watch_session.view as view
+    monkeypatch.setattr(view, "public_stop", lambda stop: {"lines": {}})
+    return cw, db
+
+
+def test_try_writes_one_stop_cued_event(route):
+    cw, db = route
+    out = _run(cw.try_move("g1", cw.TryMove(ply=19, san="Nxd5"), SimpleNamespace(user_id=UID)))
+    assert out["tier"] == "best"                       # the page's answer is unchanged
+    evs = _events(db, "lesson:theme:fork")
+    answers = [e for e in evs if e.get("answer")]
+    assert answers and {e["answer"] for e in answers} == {am.RIGHT_WITH_HELP}
+    assert {(e.get("ref") or {}).get("id") for e in answers} == {"g1:19"}
+
+
+def test_try_at_the_opponents_stop_or_by_another_viewer_keeps_nothing(route):
+    cw, db = route
+    _run(cw.try_move("g1", cw.TryMove(ply=20, san="Nxd5"), SimpleNamespace(user_id=UID)))
+    _run(cw.try_move("g1", cw.TryMove(ply=19, san="Nxd5"), SimpleNamespace(user_id="admin_viewing")))
+    assert db.coaching_topics.docs == []

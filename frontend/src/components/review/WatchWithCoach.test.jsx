@@ -288,6 +288,35 @@ describe("WatchWithCoach", () => {
     }
   });
 
+  it("ends on one 'Try one like it' link per idea the server sends, and none without", async () => {
+    const NO_STOPS = { state: "ready", session: { game_id: "g", user_color: "white", stops: [],
+                                                  moves: ["e2e4", "e7e5", "g1f3"] } };
+    mockApi({ available: true, watch: { ...NO_STOPS, follow_up: [
+      { idea: "fork", title: "Fork", url: "/training/theme/theme-fork?count=1" },
+    ] } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    expect(q("watch-follow-up").textContent).toContain("Try one like it");
+    const links = document.querySelectorAll('[data-testid="watch-follow-up-link"]');
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute("href")).toBe("/training/theme/theme-fork?count=1");
+    expect(links[0].textContent).toContain("Fork");
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    mockApi({ available: true, watch: { ...NO_STOPS, follow_up: [] } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    expect(q("watch-end")).not.toBeNull();
+    expect(q("watch-follow-up")).toBeNull();
+  });
+
   it("lets the player answer by moving a piece", async () => {
     mockApi({ available: true, watch: FIXTURE });
     await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });

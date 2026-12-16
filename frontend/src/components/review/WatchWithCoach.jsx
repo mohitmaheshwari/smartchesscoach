@@ -389,7 +389,8 @@ export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to 
          role="dialog" aria-modal="true" aria-label="Watch with coach" data-testid="watch-overlay">
       <MotionConfig reducedMotion="user">
       {ready ? (
-        <WatchPlayer session={data.session} userColor={userColor} onClose={onClose} backLabel={backLabel} />
+        <WatchPlayer session={data.session} userColor={userColor} onClose={onClose} backLabel={backLabel}
+                     followUp={data.follow_up} />
       ) : (
         <>
           <TopBar onClose={onClose} />
@@ -541,7 +542,7 @@ function ProgressTrack({ ply, lastPly, stops, stopIdx, phase }) {
   );
 }
 
-function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the review" }) {
+function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the review", followUp = null }) {
   const stops = session.stops || [];
   const model = session.model || null;
   const game = useMemo(() => replayUci(null, session.moves || []), [session.moves]);
@@ -1081,6 +1082,20 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                       </TiltCard>
                     ))}
                   </ul>
+                )}
+                {Array.isArray(followUp) && followUp.length > 0 && (
+                  // Step 6, F2: one puzzle like each idea the student's own stops proved.
+                  <div className="space-y-3" data-testid="watch-follow-up">
+                    <div className={`${EYEBROW} text-primary`}>Try one like it</div>
+                    <div className="flex flex-wrap gap-2">
+                      {followUp.map((f) => (
+                        <a key={f.idea} href={f.url} data-testid="watch-follow-up-link"
+                           className={`${PILL} inline-flex items-center border border-border bg-card hover:bg-muted`}>
+                          {f.title} <ArrowRight className="w-4 h-4" />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
                 )}
                 {trapToKnow && (
                   <motion.div className="space-y-3 rounded-card border border-amber-500/30 bg-amber-500/10 p-4"

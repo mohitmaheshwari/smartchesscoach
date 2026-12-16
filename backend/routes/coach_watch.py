@@ -374,8 +374,15 @@ async def get_model(fen: str, color: str, move: str | None = None, user: User = 
 async def get_watch(game_id: str, user: User = Depends(get_current_user)):
     if not await _enabled(user):
         raise HTTPException(status_code=404, detail="Not available")
-    await _owned_game(game_id, user)
-    return await _state(game_id)
+    game = await _owned_game(game_id, user)
+    state = await _state(game_id)
+    if state.get("state") == "ready":
+        # "Try one like it" on the closing card: only ideas the student's own
+        # stops proved (answer_memory.watch_follow_ups). Step 6, F2.
+        from services.answer_memory import watch_follow_ups
+        state["follow_up"] = await watch_follow_ups(
+            db, game.get("user_id"), game_id, state["session"].get("stops") or [])
+    return state
 
 
 @router.post("/{game_id}")
@@ -434,6 +441,7 @@ def _judge_try_sync(fen: str, san: str, mover_is_user: bool, lines: Dict[str, An
 @router.post("/{game_id}/try")
 async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current_user)):
     """The viewer moved a piece at a stop: how good the move is, and the line after it."""
+    owner = None
     if game_id.startswith("model:"):
         # A model game's stops are already public-shaped, and open to every student (section 16).
         doc = await db.watch_model_sessions.find_one({"game_id": game_id, "status": "ready"}, {"_id": 0, "session": 1})
@@ -444,7 +452,7 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
     else:
         if not await _enabled(user):
             raise HTTPException(status_code=404, detail="Not available")
-        await _owned_game(game_id, user)
+        owner = (await _owned_game(game_id, user)).get("user_id")
         doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
         stop = next((s for s in (doc or {}).get("stops") or []
                      if s.get("ply") == body.ply and s.get("status") == "passed"), None)
@@ -453,7 +461,7 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
         from services.watch_session.view import public_stop
         lines = public_stop(stop)["lines"]
     try:
-        return await asyncio.wait_for(
+        judged = await asyncio.wait_for(
             asyncio.to_thread(_judge_try_sync, stop["fen"], body.san[:12], bool(stop.get("is_user")), lines),
             timeout=TRY_TIMEOUT_S)
     except ValueError as exc:
@@ -461,3 +469,11 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
     except asyncio.TimeoutError as exc:
         logger.warning("watch try timed out for %s ply %s", game_id, body.ply)
         raise HTTPException(status_code=504, detail="The coach took too long to read this move") from exc
+    if stop.get("is_user") and owner and owner == user.user_id:
+        # Step 6, F1: the move is kept in coach memory, always as helped (a stop
+        # is a cue). Only the student's own try: an admin viewing as him is not
+        # his answer. Never raises, and the page's answer is unchanged.
+        from services.answer_memory import watch_answered
+        # The page takes a move only before "Show me", so the try is never after it.
+        await watch_answered(db, user.user_id, game_id, body.ply, stop["fen"], judged.get("tier"))
+    return judged
