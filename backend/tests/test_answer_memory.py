@@ -609,7 +609,7 @@ def test_one_move_from_an_own_position_through_the_route_is_one_assisted_event(m
 # ---------------------------------------------------------------------------
 # A find-page miss that no engine checked is not kept (engine_checked False)
 # ---------------------------------------------------------------------------
-def _find_through_the_service(monkeypatch, played, engine_says):
+def _find_through_the_service(monkeypatch, played, engine_says, cp_loss=None):
     """POST practice-move's service with the REAL find_answered: which answers
     reach the writer? The engine rule is stubbed to say `engine_says`."""
     import asyncio
@@ -642,8 +642,11 @@ def _find_through_the_service(monkeypatch, played, engine_says):
         return sum(all(d.get(k) == v for k, v in query.items()) for d in docs)
 
     db.puzzle_attempts.count_documents = count_documents
+    puzzle = _specific_puzzle()
+    if cp_loss is not None:
+        puzzle["cp_loss"] = cp_loss
     grade = asyncio.run(attempt_service.record_verified_puzzle_attempt(
-        db, user_id="user-1", puzzle_id="game-1_m1", puzzle=_specific_puzzle(), played_uci=played,
+        db, user_id="user-1", puzzle_id="game-1_m1", puzzle=puzzle, played_uci=played,
         attempt_context="game_review", submission_id="33333333-3333-4333-8333-333333333333",
         asked_first=True))
     return grade, written, searched
@@ -654,7 +657,8 @@ def _a_miss():
 
     from tests.test_complete_coaching_phase2_evidence import FEN
 
-    return next(m.uci() for m in chess.Board(FEN).legal_moves if m.uci() != "e2e4")
+    # Not the answer (e2e4) and not the move played in the game (a2a3).
+    return next(m.uci() for m in chess.Board(FEN).legal_moves if m.uci() not in ("e2e4", "a2a3"))
 
 
 def test_an_accepted_move_is_kept_without_an_engine(monkeypatch):
@@ -676,6 +680,83 @@ def test_a_miss_the_engine_checked_is_kept_as_wrong(monkeypatch):
     grade, written, _ = _find_through_the_service(monkeypatch, miss, False)
     assert grade["correct"] is False and grade["engine_checked"] is True
     assert written == [("missed_tactic", "game-1_m1", False)]
+
+
+# His own game move again, with no engine: the stored analysis already
+# measured it (coordinator, 16 Dec, m5 D_progression 5.1). The fixture's game
+# move is a2a3 (verified_admission.played_move_uci).
+def test_his_own_game_move_again_is_kept_as_wrong_without_an_engine(monkeypatch):
+    grade, written, searched = _find_through_the_service(monkeypatch, "a2a3", None, cp_loss=120)
+    assert grade["correct"] is False and grade["engine_checked"] is False
+    assert written == [("missed_tactic", "game-1_m1", False)]
+
+
+def test_his_own_game_move_with_a_small_stored_loss_is_not_kept(monkeypatch):
+    _, written, _ = _find_through_the_service(monkeypatch, "a2a3", None, cp_loss=30)
+    assert written == []
+
+
+def test_his_own_game_move_with_no_stored_loss_is_not_kept(monkeypatch):
+    _, written, _ = _find_through_the_service(monkeypatch, "a2a3", None)
+    assert written == []
+
+
+def test_another_miss_with_his_game_move_on_file_is_still_not_kept(monkeypatch):
+    _, written, _ = _find_through_the_service(monkeypatch, _a_miss(), None, cp_loss=120)
+    assert written == []
+
+
+def test_play_with_coach_grades_his_own_game_move_wrong_without_an_engine(monkeypatch):
+    """The first move from his own position is graded like the find page:
+    his game move again is wrong with no engine; any other miss is unknown."""
+    import asyncio
+
+    from services import verified_puzzle_runtime as runtime
+
+    puzzle = {"fen": FEN, "cp_loss": 140,
+              "verified_admission": {"played_move_uci": "d6h2", "acceptable_moves_uci": ["c6d4"]}}
+
+    async def resolve(db, item, user_id=None):
+        return puzzle
+
+    monkeypatch.setattr(runtime, "resolve_verified_puzzle", resolve)
+    monkeypatch.setattr(am, "_grade_with_engine", lambda *a: None)
+    grade = lambda played: asyncio.run(am.grade_like_find(_DB(), UID, "g_m10", FEN, "c6d4", played))
+    assert grade("d6h2") is False
+    assert grade("a7a6") is None
+    assert grade("c6d4") is True
+
+
+# The calculation_depth label is only a default for unverified puzzles
+# (m5 D_progression 5.2): it credits no topic from a find answer.
+@pytest.mark.asyncio
+async def test_the_calculation_default_label_credits_no_topic():
+    db = _DB()
+    db.move_observations.docs.append({"user_id": UID, "game_id": "g0", "move_number": 10,
+                                      "fen_before": f"{FEN}#0", "tactic_tags": []})
+    db.puzzle_attempts.docs.append({"user_id": UID, "puzzle_id": "g0_m10"})
+    out = await am.find_answered(db, UID, {"puzzle_id": "g0_m10", "correct": True, "at": T0},
+                                 {"fen": f"{FEN}#0", "pattern_type": "calculation_depth"}, asked_first=True)
+    assert out == {}
+    assert _topic(db, "calculation_depth") is None
+
+
+@pytest.mark.asyncio
+async def test_an_ai_lesson_answer_on_a_default_labelled_position_goes_to_the_lesson_only(monkeypatch):
+    db = _DB()
+    db.move_observations.docs.append({"user_id": UID, "game_id": "g0", "move_number": 10,
+                                      "fen_before": f"{FEN}#0", "tactic_tags": []})
+    db.puzzle_attempts.docs.append({"user_id": UID, "puzzle_id": "g0_m10"})
+
+    async def steps(db_, user_id, puzzle_id):
+        return [{"topic_key": "lesson:ai:cg-16-18", "item_id": "step-1"}]
+
+    monkeypatch.setattr(am, "_ai_lesson_steps", steps)
+    out = await am.find_answered(db, UID, {"puzzle_id": "g0_m10", "correct": True, "at": T0},
+                                 {"fen": f"{FEN}#0", "pattern_type": "calculation_depth"}, asked_first=True)
+    assert list(out) == ["lesson:ai:cg-16-18"]
+    assert _topic(db, "calculation_depth") is None
+    assert _topic(db, "lesson:ai:cg-16-18")["events"][-1]["answer"] == "right_alone"
 
 
 # ---------------------------------------------------------------------------

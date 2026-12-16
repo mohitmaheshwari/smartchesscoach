@@ -158,6 +158,37 @@ def missed_ideas(tags: Sequence[Mapping[str, Any]]) -> List[str]:
     return sorted(k for k in keys if k)
 
 
+def own_game_move_again(played_uci: Any, puzzle: Optional[Mapping[str, Any]]) -> bool:
+    """Is this answer the very move he played in his game at this position,
+    a move the stored analysis measured as losing at least MIN_NAMING_GAP_CP
+    to the best move? Then it is wrong by the grader's own rule (a move is
+    right when within MIN_NAMING_GAP_CP of the answer) with no new search.
+
+    The game move is the admission verdict's played_move_uci, which the
+    builder checked legal on this board and matched to the game's PGN
+    (verified_puzzle_admission). The loss is the stored cp_loss of that same
+    analysed move (verified_puzzle_runtime._resolve_imported). Coordinator,
+    16 Dec (m5 D_progression 5.1)."""
+    from services.fast_eval_service import MIN_NAMING_GAP_CP
+
+    if not played_uci or not puzzle:
+        return False
+    game_move = (puzzle.get("verified_admission") or {}).get("played_move_uci")
+    try:
+        loss = float(puzzle.get("cp_loss"))
+    except (TypeError, ValueError):
+        return False
+    return bool(game_move) and str(played_uci) == str(game_move) and loss >= MIN_NAMING_GAP_CP
+
+
+# A puzzle with no verified category is labelled calculation_depth by default
+# (verified_puzzle_runtime: `broad_category or "calculation_depth"`). That is a
+# fallback, not evidence the position tested calculation, so no answer is
+# filed under it from here; the calculation test and the board-move probe
+# keep crediting calculation (coordinator, 16 Dec, m5 D_progression 5.2).
+UNVERIFIED_DEFAULT_TOPIC = "calculation_depth"
+
+
 async def find_topics(db, user_id: str, puzzle_id: str, fen: Any, pattern: Any) -> List[str]:
     """Which topics a Game Review answer belongs to.
 
@@ -166,7 +197,9 @@ async def find_topics(db, user_id: str, puzzle_id: str, fen: Any, pattern: Any) 
     swapped). Each missed idea the curriculum teaches becomes its lesson topic,
     "lesson:theme:<idea>", the topic the theme drill already writes to. A move
     with no missed tactic is filed under its review pattern (the game topic),
-    so the answer is still remembered."""
+    so the answer is still remembered; but never under the unverified
+    calculation_depth default (UNVERIFIED_DEFAULT_TOPIC): then no game topic,
+    and an AI-lesson step, if any, keeps the answer alone."""
     from services import coaching_relationship as cr
     from services.curriculum_map import curriculum_map
 
@@ -184,6 +217,8 @@ async def find_topics(db, user_id: str, puzzle_id: str, fen: Any, pattern: Any) 
     if topics:
         return topics
     fallback = cr.counted_topic(pattern) if pattern else ""
+    if fallback == UNVERIFIED_DEFAULT_TOPIC:
+        return []
     return [fallback] if fallback and cr.valid_topic(fallback) else []
 
 
@@ -220,15 +255,19 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         puzzle_id = str(attempt.get("puzzle_id") or "")
         if not is_find_puzzle(puzzle_id):
             return {}
+        correct = bool(attempt.get("correct"))
         if (attempt.get("grade_result") or {}).get("engine_checked") is False:
             # A miss no engine checked: the find page shows "wrong", but a
             # false "wrong" in memory would send the coach back to
-            # re-explaining (coordinator, 16 Dec). Not kept.
-            return {}
+            # re-explaining (coordinator, 16 Dec). Not kept, unless it is
+            # the very move he played in that game, which the stored
+            # analysis already measured as a loss.
+            if not own_game_move_again(attempt.get("played_uci"), puzzle):
+                return {}
+            correct = False
         tries = await db.puzzle_attempts.count_documents({"user_id": user_id, "puzzle_id": puzzle_id})
         measurement = attempt.get("measurement") or {}
         help_state = measurement.get("assistance")
-        correct = bool(attempt.get("correct"))
         if tries > 1:
             # A retry: the review showed the better move after the first guess.
             help_state = "answer"
@@ -364,6 +403,10 @@ async def grade_like_find(db, user_id: str, item: str, fen: str, best: str, play
                                          timeout=POSITION_GRADE_TIMEOUT_S)
     except asyncio.TimeoutError:
         verdict = None
+    if verdict is None and own_game_move_again(played, puzzle):
+        # His own game move again: wrong by the stored analysis, as on the
+        # find page.
+        return False
     if verdict is None:
         logger.info("first move of %s not graded: no engine result", item)
     return verdict
