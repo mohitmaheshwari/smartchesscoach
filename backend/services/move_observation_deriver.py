@@ -997,6 +997,23 @@ def _development_decision(mv: Dict[str, Any], user_color: str) -> Optional[str]:
         return None
 
 
+def _plain_label(mv: Dict[str, Any]) -> Dict[str, Any]:
+    """The row with its quality label as plain text.
+
+    The worker hands this file its in-memory rows, where `evaluation` is a
+    `MoveClassification` (str, Enum). `==` still matches, but `str()` gives
+    "MoveClassification.BLUNDER": the coachable rule lower-cased that and
+    never saw an error, so every worker-written row stored coachable=False
+    (Milestone 1, defect 1: 170 of 190 cohort error rows), and takeaways read
+    "MoveClassification.MISTAKE-ed". Mongo stores the enum's value, so a
+    re-run from stored data looked correct and hid it.
+    """
+    label = mv.get("evaluation")
+    if label is not None and not type(label) is str and hasattr(label, "value"):
+        return {**mv, "evaluation": label.value}
+    return mv
+
+
 def is_users_move(mv: Dict[str, Any], user_color: str) -> bool:
     """True unless the move is flagged as the opponent's or its board says the
     other side was to move.
@@ -1037,13 +1054,13 @@ def derive_observations_for_game(
     BEFORE user's move N.
     """
     derived_at = derived_at or datetime.now(timezone.utc)
-    all_rows = stockfish_analysis.get("move_evaluations") or []
+    all_rows = [_plain_label(m) for m in (stockfish_analysis.get("move_evaluations") or [])]
     moves = [m for m in all_rows if is_users_move(m, user_color)]
     # Play-with-Coach analyses keep BOTH sides in move_evaluations and have no
     # opponent_move_evaluations. Reading the opponent only from that list left
     # every coach game with no opponent_previous, so threat and punish flags
     # were all false: unmeasured, read as failure (Milestone 1, 1A defect 4).
-    opp_moves = (stockfish_analysis.get("opponent_move_evaluations")
+    opp_moves = ([_plain_label(m) for m in (stockfish_analysis.get("opponent_move_evaluations") or [])]
                  or [m for m in all_rows if not is_users_move(m, user_color)])
 
     # v9: parse PGN clocks once per game

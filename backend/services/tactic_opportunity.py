@@ -519,7 +519,11 @@ def _coachable(fires: bool, played_uci: Optional[str],
     best = engine.get("best_move_uci")
     if best and played_uci and str(best) == str(played_uci):
         return False
-    if str(engine.get("evaluation") or "").lower() not in ERROR_LABELS:
+    label = engine.get("evaluation")
+    # A MoveClassification (str, Enum) prints as "MoveClassification.BLUNDER";
+    # read its value (Milestone 1, defect 1).
+    label = getattr(label, "value", label)
+    if str(label or "").lower() not in ERROR_LABELS:
         return False
     try:
         cp = float(engine.get("cp_loss") or 0)
