@@ -124,7 +124,9 @@ async def test_the_next_decision_differs_after_right_and_after_wrong():
         await _answer(right, i, True)
         await _answer(wrong, i, False)
     assert cr._method_for("missed_tactic", right.coaching_topics.docs, game_missed=2) == "own_game_positions"
-    assert cr._method_for("missed_tactic", wrong.coaching_topics.docs, game_missed=2) == "explain_idea"
+    # Tried and failed: a worked example, not the idea said again.
+    assert cr._method_for("missed_tactic", wrong.coaching_topics.docs, game_missed=2) == "play_out_the_line"
+    assert cr._method_for("missed_tactic", [], game_missed=2) == "explain_idea"
 
 
 def test_game_review_answers_reach_the_writer_once(monkeypatch):
@@ -708,7 +710,24 @@ async def test_after_three_forks_found_alone_the_coach_asks_why_in_his_own_games
 
 
 @pytest.mark.asyncio
-async def test_after_three_wrong_answers_the_coach_teaches_the_idea(stubs):
+async def test_after_three_wrong_answers_the_coach_steps_back_to_a_worked_example(stubs):
     out = await _find_answers_then_two_missed_forks(False, stubs)
     assert out["pick"] == "teaching_moment" and out["topic"]["key"] == "missed_tactic"
+    assert out["method"] == "play_out_the_line"
+
+
+@pytest.mark.asyncio
+async def test_with_no_answers_the_coach_explains_the_idea(stubs):
+    from tests.test_coaching_relationship_diagnostic import _two_games_with_missed_forks
+
+    out = await _two_games_with_missed_forks(_DB(), stubs)
     assert out["method"] == "explain_idea"
+
+
+def test_two_wrong_answers_are_not_yet_a_step_back():
+    topics = [{"topic_key": "lesson:theme:fork", "events": [
+        {"type": "introduced", "answer": "wrong", "ref": {"kind": "solve_attempt", "id": "a_m1"}},
+        {"type": "practised_with_help", "answer": "wrong", "ref": {"kind": "solve_attempt", "id": "a_m1"}},
+        {"type": "practised_with_help", "answer": "wrong", "ref": {"kind": "solve_attempt", "id": "b_m2"}}]}]
+    assert cr.wrong_answers("missed_tactic", topics) == 2
+    assert cr._method_for("missed_tactic", topics, game_missed=2) == "explain_idea"

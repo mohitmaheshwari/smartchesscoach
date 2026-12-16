@@ -81,6 +81,11 @@ NEW_CONCERN_MIN_GAMES = 2
 NEW_CONCERN_MIN_HISTORY = 5
 # The same method is not given a third time without an applied chance.
 SAME_METHOD_LIMIT = 2
+# Tried and failed is not "no evidence": after this many different positions
+# answered wrong on an idea he does not know, the coach steps back to a worked
+# example (play_out_the_line) instead of saying the idea again (coordinator,
+# 16 Dec, Milestone 1 Step 3 part M).
+STEP_BACK_AFTER_WRONG = 3
 # One visit: the same talk is returned on reloads until a new game is analysed
 # or this many hours pass, so an answered talk does not vanish on refresh.
 VISIT_HOURS = 12
@@ -564,7 +569,7 @@ def answer_kind(answer: Optional[str]) -> Optional[str]:
 
 def next_method(*, answer: Optional[str], knows: bool, practice_missed: int,
                 game_missed: int, line_wrong: bool,
-                methods_given: Sequence[str]) -> str:
+                methods_given: Sequence[str], wrong_answers: int = 0) -> str:
     """The next way to teach this topic (master §35, §53). Two students with
     the same mistake get different ACTIVITIES, not different words.
 
@@ -573,6 +578,10 @@ def next_method(*, answer: Optional[str], knows: bool, practice_missed: int,
       line played out                   -> play the line out on the board
       knows it in puzzles, misses games -> own-game positions with no hint, then
                                            a training game; never more puzzles
+      tried and failed: STEP_BACK_AFTER_WRONG
+      positions answered wrong, not known -> a worked example: the proved
+                                           better line played on the board
+                                           (play_out_the_line)
       "I did not see it", or misses
       everywhere                        -> explain the idea on his own position
 
@@ -586,6 +595,8 @@ def next_method(*, answer: Optional[str], knows: bool, practice_missed: int,
         choice = "decision_talk"
     elif knows_but_not_applying(knows, game_missed):
         choice = "own_game_positions"
+    elif not knows and int(wrong_answers or 0) >= STEP_BACK_AFTER_WRONG:
+        choice = "play_out_the_line"
     else:
         choice = "explain_idea"
     ladder = ("explain_idea", "own_game_positions", "training_game")
@@ -1334,7 +1345,19 @@ def _method_for(key: Any, topics: Sequence[Mapping[str, Any]], game_missed: int)
         line_wrong=False,
         methods_given=[str(e.get("method")) for e in events
                        if e.get("type") == "selected" and e.get("method")],
+        wrong_answers=wrong_answers(key, topics),
     )
+
+
+def wrong_answers(topic_key: Any, topics: Iterable[Mapping[str, Any]]) -> int:
+    """How many different positions he answered wrong on this topic's idea:
+    the topic and the lessons that teach it (as knows_idea reads), one per
+    position whatever the number of events one answer wrote."""
+    keys = {str(topic_key or "")} | set(lessons_for(topic_key))
+    return len({(str((ev.get("ref") or {}).get("kind")), str((ev.get("ref") or {}).get("id")))
+                for doc in topics or [] if doc.get("topic_key") in keys
+                for ev in doc.get("events") or []
+                if ev.get("answer") == "wrong" and (ev.get("ref") or {}).get("id")})
 
 
 async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
