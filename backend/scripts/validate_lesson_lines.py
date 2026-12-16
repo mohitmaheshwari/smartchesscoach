@@ -23,9 +23,11 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from services.lesson_line_validation import (  # noqa: E402
     EVIDENCE_PATH,
+    GAMBIT_NOTE,
     OPENING_PHASE_LAST_MOVE,
     OPENING_REPLY_MAX_CP,
     REVIEW_PATH,
+    WIN_CP,
     all_lines,
     evidence_record,
     grade_line,
@@ -94,7 +96,7 @@ def main() -> int:
         EVIDENCE_PATH.write_text(json.dumps(evidence, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         review = {
             "about": ("Lesson moves a person should read: student moves losing 51-149 cp, "
-                      "bait moves in trap lines, explained opponent deviations, "
+                      "bait moves in trap lines, gambit/trick moves, explained opponent deviations, "
                       f"opponent setup moves up to move {OPENING_PHASE_LAST_MOVE} within "
                       f"{OPENING_REPLY_MAX_CP} cp of the engine's best. "
                       "Served; not failures. Written by scripts/validate_lesson_lines.py."),
@@ -102,6 +104,11 @@ def main() -> int:
             "depth": args.depth,
             "thresholds": {"student_hard_loss_cp": 150, "opening_reply_max_cp": OPENING_REPLY_MAX_CP,
                            "opening_phase_last_move": OPENING_PHASE_LAST_MOVE},
+            "method_choices": [
+                (f"gambit_trick: a trap move that loses engine score is served when the side that springs "
+                 f"the trap ends the line at +{WIN_CP} cp or better, or mates. {GAMBIT_NOTE}. "
+                 f"The +{WIN_CP}-or-mate bar is a method choice, for the reviewer."),
+            ],
             "items": [item for name in names for item in report["lines"][name]["review"]],
         }
         REVIEW_PATH.write_text(json.dumps(review, indent=1) + "\n", encoding="utf-8")

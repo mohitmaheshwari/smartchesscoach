@@ -121,7 +121,7 @@ def test_review_items_are_shown():
     if lines:
         warnings.warn(f"{len(lines)} lesson moves need a person's review: see data/lesson_lines_review.json")
     assert all(i["problem"] in {"student_move_inexact", "bait", "explained_deviation", "opening_reply",
-                                "student_gamble", "decided_review"}
+                                "student_gamble", "decided_review", "gambit_trick"}
                for i in items)
 
 

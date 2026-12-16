@@ -332,9 +332,7 @@
       "success_message": "Scholar's Mate refuted! You won material by exploiting White's greedy play.",
       "result_type": "wins_material",
       "difficulty": "beginner",
-      "practice_key": "scholars_mate_defense_trap",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the lesson's own 6...Nxc2+ throws away the win; 6...Nxb3 wins the queen."
+      "practice_key": "scholars_mate_defense_trap"
     },
     {
       "name": "Traxler Counterattack",
@@ -510,7 +508,7 @@
       "difficulty": "intermediate",
       "practice_key": "siberian_trap",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the lesson's own 6...Qa5 loses material (best 6...Nd5)."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: Black springs it (attack mode). 6...Qa5 loses material and the promised queen win never comes: even after White's 8.Bd2 mistake the line ends in a queen trade, about level. The payoff never appears. Defence mode (White) passes."
     },
     {
       "name": "Magnus Smith Attack Plan",
@@ -566,7 +564,7 @@
       "result_type": "opening_plan",
       "difficulty": "intermediate",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the plan's own 10.Bxe6 loses a piece (best 10.Qxg4)."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: White (attack mode). After 9.e6 fxe6 the plan's own 10.Bxe6 gives the piece away and the line ends lost for White. A wrong move, not a gambit."
     },
     {
       "name": "Wing Gambit",
@@ -833,7 +831,7 @@
       "trap_color": "white",
       "practice_key": "rubinstein_trap",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the lesson's own 11.Nxd5 loses material (best 11.h3)."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: White (attack mode). The lesson's 11.Nxd5 hangs the knight because 7...c6 already guards d5, so the line ends lost for White; the lesson's claim (wins a pawn) is false. Defence mode (Black) passes."
     },
     {
       "name": "Cambridge Springs Trap",
@@ -1099,9 +1097,7 @@
       "result_type": "wins_queen",
       "difficulty": "beginner",
       "trap_color": "white",
-      "practice_key": "englund_gambit_trap",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the lesson's own 6.Bc3 turns a better position into a lost one (best 6.Nc3); Black then has ...Bb4, but the line has Black play ...Qb4."
+      "practice_key": "englund_gambit_trap"
     }
   ],
   "caro-kann": [
@@ -1344,7 +1340,7 @@
       "difficulty": "intermediate",
       "trap_color": "black",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the plan's own 9...Qb6 loses material (best 9...Qa6)."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: Black (attack mode). 9...Qb6 hangs material; the line only recovers because White's 10.Bf4 gives it back, and it ends about level. The payoff never appears."
     },
     {
       "name": "Scandinavian Queen Danger",
@@ -1382,7 +1378,7 @@
       "difficulty": "intermediate",
       "trap_color": "white",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the plan's own 7.Nd5 loses material (best 7.Bc4)."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: White (attack mode). 7.Nd5 hangs the knight to 7...Qxd5 once 6...c6 is played, so the line ends lost for White. The punchline does not work."
     }
   ],
   "ruy-lopez": [
@@ -2053,9 +2049,7 @@
       "result_type": "checkmate",
       "difficulty": "advanced",
       "trap_color": "black",
-      "practice_key": "stafford_gambit_trap",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, depth 18, one thread, scripts/validate_lesson_lines.py): in execution mode the student's own 3...Nc6 is 153 cp worse than the engine's move (best 3...d6), just over the 150 cp line. The avoidance lesson passes, but a quarantine stops both. Gambit: Mohit's call whether to bring it back."
+      "practice_key": "stafford_gambit_trap"
     },
     {
       "name": "Petroff Marshall Trap",
@@ -2301,7 +2295,7 @@
       "trap_color": "black",
       "practice_key": "stafford_castling_trap",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the defence lesson's 8.d4 allows mate in one, and the defence starts from a position already lost for the student."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Attack mode (Black) passes as a gambit: it ends in mate. Defence mode (White) fails: the taught 8.d4 allows 8...Qxh2 mate. Fix the defence move, then it can come back."
     }
   ],
   "budapest-gambit": [
@@ -2950,7 +2944,7 @@
       "difficulty": "advanced",
       "trap_color": "white",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the plan's own 11.Qh5 loses material (best 11.f4)."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: White (attack mode). 11.Qh5 hangs material; it recovers only because Black's 11...g6 gives it back, and the line ends about level. The payoff never appears."
     }
   ],
   "vienna-game": [
@@ -3157,7 +3151,7 @@
       "difficulty": "advanced",
       "trap_color": "white",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the plan's own 14.d5 gives away the advantage (best 14.Qe3)."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Side: White (attack mode). A plan, not a trick: the taught 14.d5 is a wrong move (the engine's best keeps White better; after d5 Black is better)."
     }
   ],
   "benoni-defense": [
@@ -3390,9 +3384,7 @@
       "difficulty": "intermediate",
       "training_weakness": "tactical_oversight",
       "trap_color": "white",
-      "practice_key": "tennison_gambit_trap",
-      "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the student's own 2.Nf3 gives away the advantage (best 2.exd5), over the 150 cp line. Gambit: Mohit's call whether to bring it back."
+      "practice_key": "tennison_gambit_trap"
     }
   ],
   "bogo-indian": [
@@ -3807,7 +3799,7 @@
       "difficulty": "intermediate",
       "trap_color": "white",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py): the lesson's own 4.Nxe5 gives Black a clear advantage (best 4.Bb5)."
+      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 17.1, scripts/validate_lesson_lines.py), re-checked under the gambit rule (Mohit 16 Dec: engine score is not a gate for tricks). Fix the line: the payoff never appears. Side: White (attack mode). The 4.Nxe5 sacrifice is allowed as a gambit, but the line stops at 9.d6 with White still worse. Not judged a bad trap."
     }
   ]
 }

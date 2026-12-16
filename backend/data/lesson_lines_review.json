@@ -1,5 +1,5 @@
 {
- "about": "Lesson moves a person should read: student moves losing 51-149 cp, bait moves in trap lines, explained opponent deviations, opponent setup moves up to move 12 within 100 cp of the engine's best. Served; not failures. Written by scripts/validate_lesson_lines.py.",
+ "about": "Lesson moves a person should read: student moves losing 51-149 cp, bait moves in trap lines, gambit/trick moves, explained opponent deviations, opponent setup moves up to move 12 within 100 cp of the engine's best. Served; not failures. Written by scripts/validate_lesson_lines.py.",
  "engine": "Stockfish 17.1",
  "depth": 18,
  "thresholds": {
@@ -7,6 +7,9 @@
   "opening_reply_max_cp": 100,
   "opening_phase_last_move": 12
  },
+ "method_choices": [
+  "gambit_trick: a trap move that loses engine score is served when the side that springs the trap ends the line at +300 cp or better, or mates. gambit/trick: engine score not a gate (Mohit 16 Dec). The +300-or-mate bar is a method choice, for the reviewer."
+ ],
  "items": [
   {
    "lesson": "traps:italian-game/scholars_mate:execution",
@@ -228,6 +231,23 @@
    "loss_cp": 683,
    "problem": "explained_deviation",
    "explanation": "The king moves."
+  },
+  {
+   "lesson": "traps:italian-game/scholars_mate_defense_trap:execution",
+   "index": 11,
+   "move_number": 6,
+   "side": "black",
+   "role": "student",
+   "phase": "line",
+   "move": "Nxc2+",
+   "fen_before": "r1bqkb1r/pppp1p1p/5np1/4p3/2BnP1P1/1Q6/PPPP1P1P/RNB1K1NR b KQkq - 2 6",
+   "engine_best": "Nxb3",
+   "best": "+609 cp",
+   "played": "-210 cp",
+   "loss_cp": 819,
+   "problem": "gambit_trick",
+   "line_end": "+483 cp for the student",
+   "detail": "gambit/trick: engine score not a gate (Mohit 16 Dec)"
   },
   {
    "lesson": "traps:italian-game/scholars_mate_defense_trap:execution",
@@ -590,6 +610,23 @@
    "loss_cp": 910,
    "problem": "explained_deviation",
    "explanation": "Black tries to escape, but..."
+  },
+  {
+   "lesson": "traps:london-system/englund_gambit_trap:execution",
+   "index": 10,
+   "move_number": 6,
+   "side": "white",
+   "role": "student",
+   "phase": "line",
+   "move": "Bc3",
+   "fen_before": "r1b1kbnr/pppp1ppp/2n5/4P3/8/5N2/PqPBPPPP/RN1QKB1R w KQkq - 0 6",
+   "engine_best": "Nc3",
+   "best": "+193 cp",
+   "played": "-375 cp",
+   "loss_cp": 568,
+   "problem": "gambit_trick",
+   "line_end": "+565 cp for the student",
+   "detail": "gambit/trick: engine score not a gate (Mohit 16 Dec)"
   },
   {
    "lesson": "traps:london-system/englund_gambit_trap:execution",
@@ -1018,6 +1055,23 @@
    "explanation": "White takes the queen, but..."
   },
   {
+   "lesson": "traps:petrov-defense/stafford_gambit_trap:execution",
+   "index": 5,
+   "move_number": 3,
+   "side": "black",
+   "role": "student",
+   "phase": "setup",
+   "move": "Nc6",
+   "fen_before": "rnbqkb1r/pppp1ppp/5n2/4N3/4P3/8/PPPP1PPP/RNBQKB1R b KQkq - 0 3",
+   "engine_best": "d6",
+   "best": "-34 cp",
+   "played": "-187 cp",
+   "loss_cp": 153,
+   "problem": "gambit_trick",
+   "line_end": "student mates",
+   "detail": "gambit/trick: engine score not a gate (Mohit 16 Dec)"
+  },
+  {
    "lesson": "traps:petrov-defense/petroff_marshall_trap:execution",
    "index": 7,
    "move_number": 4,
@@ -1126,6 +1180,23 @@
    "loss_cp": 99006,
    "problem": "explained_deviation",
    "explanation": "The king returns to g1 with no safe square on the h-file."
+  },
+  {
+   "lesson": "traps:petrov-defense/stafford_castling_trap:execution",
+   "index": 5,
+   "move_number": 3,
+   "side": "black",
+   "role": "student",
+   "phase": "setup",
+   "move": "Nc6",
+   "fen_before": "rnbqkb1r/pppp1ppp/5n2/4N3/4P3/8/PPPP1PPP/RNBQKB1R b KQkq - 0 3",
+   "engine_best": "d6",
+   "best": "-34 cp",
+   "played": "-187 cp",
+   "loss_cp": 153,
+   "problem": "gambit_trick",
+   "line_end": "student mates",
+   "detail": "gambit/trick: engine score not a gate (Mohit 16 Dec)"
   },
   {
    "lesson": "traps:petrov-defense/stafford_castling_trap:execution",
@@ -1552,6 +1623,23 @@
    "loss_cp": 402,
    "problem": "explained_deviation",
    "explanation": "Black tries to kick the knight on g5 \u2014 but it's too late."
+  },
+  {
+   "lesson": "traps:tennison-gambit/tennison_gambit_trap:execution",
+   "index": 2,
+   "move_number": 2,
+   "side": "white",
+   "role": "student",
+   "phase": "setup",
+   "move": "Nf3",
+   "fen_before": "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+   "engine_best": "exd5",
+   "best": "+65 cp",
+   "played": "-96 cp",
+   "loss_cp": 161,
+   "problem": "gambit_trick",
+   "line_end": "+312 cp for the student",
+   "detail": "gambit/trick: engine score not a gate (Mohit 16 Dec)"
   },
   {
    "lesson": "traps:tennison-gambit/tennison_gambit_trap:execution",

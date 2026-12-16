@@ -27,10 +27,12 @@ PRIVATE_FIELDS = {
 def test_public_trap_catalog_preserves_every_lesson_without_answers():
     traps = get_public_traps()
 
-    # 36 until 16 Dec 2026: seven traps were quarantined for teaching a losing
-    # move (tests/test_lesson_lines.py, data/traps.json quarantine_reason);
-    # the seventh, the Stafford Gambit, after the engine check became repeatable.
-    assert len(traps) == 29
+    # 36 until 16 Dec 2026, when traps whose line does not work were
+    # quarantined (data/traps.json quarantine_reason). Gambits and tricks whose
+    # punishment works came back the same day (Mohit: the engine score of a
+    # trick is not a gate). Three traps stay out: Siberian, Rubinstein and
+    # Stafford Castling (the other hidden lessons are plans, not in this list).
+    assert len(traps) == 33
     assert all(trap["answer_hidden"] is True for trap in traps)
     assert all(PRIVATE_FIELDS.isdisjoint(trap) for trap in traps)
     assert all(trap["practice_href"].startswith("/training?") for trap in traps)

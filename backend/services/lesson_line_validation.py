@@ -35,7 +35,12 @@ Rules (Milestone 1, Step 3b, thresholds set by the coordinator 16 Dec):
     student's trigger move is a deliberate gamble the lesson names, e.g.
     Legal's Mate).  Listed with its loss, never a pass on its own;
   * a decided review: a line in DECIDED_REVIEW, kept by a named person's
-    decision although one opponent move is just over a limit.
+    decision although one opponent move is just over a limit;
+  * a gambit or trick (traps only, Mohit 16 Dec 2026): a student move losing
+    150 cp or more whose line still ends clearly won for the student (+300 or
+    mate), i.e. the punishment works when the opponent falls for it.  The
+    lesson text must not claim the trick wins against a good reply; a person
+    reads it.  A line that does not end won still fails.
 
 Repeatable: one engine thread and a cleared hash for every position, so the
 same line gets the same score on every run (multi-thread search moved lines
@@ -78,6 +83,8 @@ HARD_LOSS_CP = 150   # a student move losing this much (or allowing mate) fails
 OPENING_REPLY_MAX_CP = 100
 OPENING_PHASE_LAST_MOVE = 12
 MATE_SCORE = 100_000
+
+GAMBIT_NOTE = "gambit/trick: engine score not a gate (Mohit 16 Dec)"
 
 # Lines a named person decided to keep although one opponent move is just over
 # a hard limit.  Each is still listed for review ("decided_review"), with the
@@ -373,6 +380,7 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
         return {"failures": illegal, "review": [], "line_end": None}
 
     deviations: List[Dict[str, Any]] = []   # opponent moves outside the engine's choice
+    student_losses: List[Dict[str, Any]] = []   # student moves losing HARD_LOSS_CP or more
     for index, san in enumerate(line.moves):
         move = board.parse_san(san)
         if index < line.graded_from:
@@ -431,8 +439,10 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
         if mover == student:
             if hard and index == line.gamble_index:
                 review.append({**row, "problem": "student_gamble"})
+            elif hard and allows_mate:
+                failures.append({**row, "problem": "mate_allowed"})
             elif hard:
-                failures.append({**row, "problem": "mate_allowed" if allows_mate else "student_move_loses"})
+                student_losses.append(row)
             elif soft:
                 review.append({**row, "problem": "student_move_inexact"})
         elif off_engine:
@@ -444,6 +454,17 @@ def grade_line(line: LessonLine, engine: chess.engine.SimpleEngine,
         board.push(move)
 
     line_end = _line_end(board, student, engine, limit)
+    for row in student_losses:
+        # Mohit, 16 Dec 2026: "gambits should come back, anything that coach
+        # teaches as tricks, we don't follow engine as humans don't understand
+        # maths that well."  A trap's own gambit or trick move is not gated by
+        # its engine score, as long as the punishment works when the opponent
+        # falls for it: the line ends clearly won for the student.
+        if line.source == "traps" and line_end["cp"] >= WIN_CP:
+            review.append({**row, "problem": "gambit_trick", "line_end": line_end["text"],
+                           "detail": GAMBIT_NOTE})
+        else:
+            failures.append({**row, "problem": "student_move_loses", "line_end": line_end["text"]})
     for row in deviations:
         # Bait: the trap side's opponent errs before the trap line, and the
         # line then wins with it.  Only execution-style lines have bait.

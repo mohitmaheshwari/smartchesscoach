@@ -3077,10 +3077,10 @@
   "traps:italian-game/scholars_mate_defense_trap:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
+   "failures": 0,
    "line_hash": "a4f38fd4d63adaf6",
-   "passed": false,
-   "review": 4
+   "passed": true,
+   "review": 5
   },
   "traps:kings-gambit/Kieseritzky Gambit Attack:execution": {
    "depth": 18,
@@ -3109,10 +3109,10 @@
   "traps:london-system/englund_gambit_trap:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
+   "failures": 0,
    "line_hash": "0468acac13311f18",
-   "passed": false,
-   "review": 2
+   "passed": true,
+   "review": 3
   },
   "traps:nimzo-indian/Nimzo-Indian Huebner Attack Plan:execution": {
    "depth": 18,
@@ -3205,10 +3205,10 @@
   "traps:petrov-defense/stafford_castling_trap:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
+   "failures": 0,
    "line_hash": "39b9bd78cc429025",
-   "passed": false,
-   "review": 4
+   "passed": true,
+   "review": 5
   },
   "traps:petrov-defense/stafford_gambit_trap:avoidance": {
    "depth": 18,
@@ -3221,10 +3221,10 @@
   "traps:petrov-defense/stafford_gambit_trap:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
+   "failures": 0,
    "line_hash": "edced18c565c8577",
-   "passed": false,
-   "review": 2
+   "passed": true,
+   "review": 3
   },
   "traps:philidor-defense/damiano_defense_punishment:avoidance": {
    "depth": 18,
@@ -3525,10 +3525,10 @@
   "traps:tennison-gambit/tennison_gambit_trap:execution": {
    "depth": 18,
    "engine": "Stockfish 17.1",
-   "failures": 1,
+   "failures": 0,
    "line_hash": "09b046e871e79ca2",
-   "passed": false,
-   "review": 3
+   "passed": true,
+   "review": 4
   },
   "traps:vienna-game/frankenstein_dracula_variation:avoidance": {
    "depth": 18,
