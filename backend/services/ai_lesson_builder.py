@@ -1,0 +1,595 @@
+"""AI lesson builder: the AI chooses what to teach and writes the words; the
+board and the engine supply every move.
+
+Smallest working version (Milestone 1, Step 3, part L).
+
+Flow:
+  1. candidates_from_games(): every teachable position comes from the
+     student's stored games (fen_before, stored engine best move, stored
+     score) or from the repo's verified endgame lessons (data/endgames.json).
+     Each candidate carries board-computed facts and one or more need tags.
+  2. evidence_summary(): counts per tag, so the writer sees what the games
+     show (e.g. "N of M games reached +3 and were not won").
+  3. A writer (the backend LLM via llm_service.call_llm, or any callable
+     returning the same JSON) picks the need, the candidate ids and writes
+     the English. It never writes a move: the expected answer of every step
+     is taken from the candidate, not from the writer.
+  4. validate_lesson() board-checks every step and drops what fails. A step
+     whose English contains chess notation is dropped (the writer may not
+     state chess). A lesson with fewer than MIN_STEPS steps is not shown.
+
+No new store: the lesson is returned as JSON; answers go to the existing
+coach memory under memory_topic_key (owned by the coach-memory part).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
+
+import chess
+import chess.pgn
+
+AI_LESSON_BUILDER_VERSION = "ai_lesson_builder.v1"
+MIN_STEPS = 3
+MAX_STEPS = 5
+
+# Tag thresholds. Scores are centipawns from the student's side.
+WON_SCORE_CP = 300          # "winning" for convert_won_games
+CONVERT_DROP_CP = 150       # the move that let the win go
+ENDGAME_MAX_PIECE_POINTS = 16  # both sides' N/B/R/Q points together
+ENDGAME_MIN_CP_LOSS = 100
+QUIET_MOVE_RANGE = (12, 35)
+QUIET_CP_RANGE = (60, 200)
+QUIET_MAX_ABS_SCORE = 150   # roughly balanced positions only
+LOW_CLOCK_SECONDS = 60
+LOW_CLOCK_MIN_CP_LOSS = 100
+
+TAGS = {
+    "convert_won_games": "a winning position (engine +3 or more) in a game that was not won",
+    "endgame_technique": "an endgame position where the move played cost 100 cp or more",
+    "quiet_plan": "a balanced middlegame where the engine's move is quiet (no capture, no check)",
+    "clock_pressure": "a costly move played with under a minute on the clock",
+}
+
+TOOL_FOR_TAG = {
+    "convert_won_games": "play_from_position",
+    "endgame_technique": "find_better_move",
+    "quiet_plan": "find_better_move",
+    "clock_pressure": "find_better_move",
+}
+
+_ENDGAMES_PATH = Path(__file__).resolve().parent.parent / "data" / "endgames.json"
+# Which verified endgame lessons serve which need.
+_ENDGAME_LESSON_TAGS = {
+    "queen_checkmate": ("convert_won_games", "endgame_technique"),
+    "rook_checkmate": ("convert_won_games", "endgame_technique"),
+    "opposition": ("endgame_technique",),
+    "rule_of_square": ("endgame_technique",),
+    "lucena_position": ("endgame_technique",),
+    "philidor_position": ("endgame_technique",),
+}
+
+_PIECE_POINTS = ((chess.KNIGHT, 3), (chess.BISHOP, 3), (chess.ROOK, 5), (chess.QUEEN, 9))
+
+# Chess notation the writer may not use: moves (e4, Nf3, exd5, O-O, e8=Q)
+# and bare squares. Checked case-sensitively; English words do not match.
+_NOTATION_RE = re.compile(
+    r"(?<![A-Za-z0-9])("
+    r"O-O(?:-O)?"
+    r"|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?"
+    r"|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?"
+    r"|[a-h][1-8](?:=[QRBN])?[+#]?"
+    r")(?![A-Za-z0-9])"
+)
+FACT_KEYS = (
+    ("best_is_capture", "is_capture"), ("best_gives_check", "gives_check"), ("best_is_mate", "is_mate"),
+    ("best_is_pawn_move", "is_pawn_move"), ("best_pawn_is_passed", "pawn_is_passed"),
+    ("best_is_king_move", "is_king_move"), ("best_is_pawn_break", "is_pawn_break"),
+)
+# Words in a step's question or hint that make a claim about the expected
+# move. Each must match the board facts, or the step is dropped.
+WORD_CLAIMS = (
+    (re.compile(r"\bcheck(s|ing)?\b", re.I), lambda f: f.get("best_gives_check")),
+    (re.compile(r"\b(capture|captures|capturing|take|takes|taking)\b", re.I), lambda f: f.get("best_is_capture")),
+    (re.compile(r"\bpassed pawn|\bpasser\b", re.I), lambda f: f.get("best_pawn_is_passed")),
+    (re.compile(r"\bpawn break", re.I), lambda f: f.get("best_is_pawn_break")),
+    (re.compile(r"\bedge\b", re.I), lambda f: f.get("best_to_file") in ("a", "h")),
+    (re.compile(r"\b(centre|center|central)\b", re.I), lambda f: f.get("best_to_file") in ("d", "e")),
+    (re.compile(r"\bpawn\b", re.I), lambda f: f.get("best_is_pawn_move")),
+    (re.compile(r"\bking\b", re.I), lambda f: f.get("best_is_king_move")),
+    (re.compile(r"\b(quiet|no capture|not a capture)\b", re.I),
+     lambda f: not f.get("best_is_capture") and not f.get("best_gives_check")),
+    (re.compile(r"\bmate\b|\bcheckmate", re.I), lambda f: f.get("best_is_mate")),
+    (re.compile(r"\bqueen\b", re.I), lambda f: f.get("best_piece") == "queen"),
+    (re.compile(r"\brook\b", re.I), lambda f: f.get("best_piece") == "rook"),
+    (re.compile(r"\bknight\b", re.I), lambda f: f.get("best_piece") == "knight"),
+    (re.compile(r"\bbishop\b", re.I), lambda f: f.get("best_piece") == "bishop"),
+)
+_PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)(?:\.([a-z0-9_]+))?\}")
+_DIGIT_RE = re.compile(r"\d")
+_NEED_KEY_RE = re.compile(r"^[a-z][a-z_]{2,39}$")
+
+
+# ---------------------------------------------------------------- helpers
+
+def has_chess_notation(text: Any) -> bool:
+    return bool(_NOTATION_RE.search(str(text or "")))
+
+
+def piece_points(board: chess.Board) -> int:
+    return sum(
+        len(board.pieces(p, c)) * v for p, v in _PIECE_POINTS for c in (chess.WHITE, chess.BLACK)
+    )
+
+
+def student_score(move_eval: Mapping[str, Any], color: str) -> Optional[int]:
+    """Stored eval_before is White-relative; flip for Black. None on mate."""
+    if move_eval.get("mate_info"):
+        return None
+    e = move_eval.get("eval_before")
+    if not isinstance(e, (int, float)):
+        return None
+    return int(e) if color == "white" else -int(e)
+
+
+def game_won(game: Mapping[str, Any]) -> bool:
+    res, col = game.get("result"), game.get("user_color")
+    return (res == "1-0" and col == "white") or (res == "0-1" and col == "black")
+
+
+def clocks_by_move(pgn: str) -> Dict[tuple, float]:
+    """(move_number, colour) -> seconds left after that move, from %clk."""
+    out: Dict[tuple, float] = {}
+    try:
+        game = chess.pgn.read_game(__import__("io").StringIO(pgn or ""))
+    except Exception:
+        return out
+    if game is None:
+        return out
+    node = game
+    while node.variations:
+        nxt = node.variation(0)
+        board = node.board()
+        clk = nxt.clock()
+        if clk is not None:
+            out[(board.fullmove_number, "white" if board.turn else "black")] = float(clk)
+        node = nxt
+    return out
+
+
+def pawn_is_passed(board: chess.Board, square: int) -> bool:
+    """True if no enemy pawn stands ahead on the same or an adjacent file."""
+    piece = board.piece_at(square)
+    if piece is None or piece.piece_type != chess.PAWN:
+        return False
+    f, r = chess.square_file(square), chess.square_rank(square)
+    for ep in board.pieces(chess.PAWN, not piece.color):
+        ef, er = chess.square_file(ep), chess.square_rank(ep)
+        if abs(ef - f) <= 1 and ((er > r) if piece.color == chess.WHITE else (er < r)):
+            return False
+    return True
+
+
+def board_facts(fen: str, move_uci: str) -> Optional[Dict[str, Any]]:
+    """Facts about one move, computed on the board. None if illegal."""
+    try:
+        board = chess.Board(fen)
+        move = chess.Move.from_uci(move_uci)
+    except Exception:
+        return None
+    if move not in board.legal_moves:
+        return None
+    after = board.copy()
+    after.push(move)
+    piece = board.piece_at(move.from_square)
+    is_pawn = piece is not None and piece.piece_type == chess.PAWN
+    return {
+        "is_pawn_move": is_pawn,
+        "pawn_is_passed": is_pawn and pawn_is_passed(after, move.to_square),
+        "is_king_move": piece is not None and piece.piece_type == chess.KING,
+        "piece": chess.piece_name(piece.piece_type) if piece else None,
+        "is_pawn_break": is_pawn and (
+            (board.is_capture(move) and board.piece_type_at(move.to_square) == chess.PAWN)
+            or any(after.piece_type_at(q) == chess.PAWN and after.color_at(q) != board.turn
+                   for q in after.attacks(move.to_square))),
+        "to_file": chess.square_name(move.to_square)[0],
+        "san": board.san(move),
+        "uci": move.uci(),
+        "is_capture": board.is_capture(move),
+        "gives_check": board.gives_check(move),
+        "is_mate": after.is_checkmate(),
+        "side_to_move": "white" if board.turn else "black",
+    }
+
+
+# ------------------------------------------------------------- candidates
+
+def candidates_from_games(
+    games: Sequence[Mapping[str, Any]],
+    analyses: Mapping[str, Mapping[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Own-game candidates. games: stored games docs (with pgn for clocks);
+    analyses: game_id -> game_analyses doc."""
+    out: List[Dict[str, Any]] = []
+    for g in games:
+        gid, col = g.get("game_id"), g.get("user_color")
+        a = analyses.get(gid) or {}
+        mevs = ((a.get("stockfish_analysis") or {}).get("move_evaluations")) or []
+        if not gid or col not in ("white", "black") or not mevs:
+            continue
+        won = game_won(g)
+        clocks = clocks_by_move(g.get("pgn") or "")
+        for m in mevs:
+            if m.get("is_opponent_move"):
+                continue
+            fen, best_uci = m.get("fen_before"), m.get("best_move_uci")
+            if not fen or not best_uci:
+                continue
+            facts = board_facts(fen, best_uci)
+            if not facts or facts["side_to_move"] != col:
+                continue
+            played = None
+            if m.get("move_uci"):
+                pf = board_facts(fen, m["move_uci"])
+                played = pf["san"] if pf else None
+            if played is None or played == facts["san"]:
+                continue  # only positions where the student did not find it
+            cp = int(m.get("cp_loss") or 0)
+            score = student_score(m, col)
+            mn = int(m.get("move_number") or 0)
+            clock = clocks.get((mn, col))
+            tags = []
+            if score is not None and score >= WON_SCORE_CP and cp >= CONVERT_DROP_CP and not won:
+                tags.append("convert_won_games")
+            if piece_points(chess.Board(fen)) <= ENDGAME_MAX_PIECE_POINTS and cp >= ENDGAME_MIN_CP_LOSS:
+                tags.append("endgame_technique")
+            if (QUIET_MOVE_RANGE[0] <= mn <= QUIET_MOVE_RANGE[1]
+                    and QUIET_CP_RANGE[0] <= cp <= QUIET_CP_RANGE[1]
+                    and score is not None and abs(score) <= QUIET_MAX_ABS_SCORE
+                    and not facts["is_capture"] and not facts["gives_check"]):
+                tags.append("quiet_plan")
+            if clock is not None and clock <= LOW_CLOCK_SECONDS and cp >= LOW_CLOCK_MIN_CP_LOSS:
+                tags.append("clock_pressure")
+            if not tags:
+                continue
+            out.append({
+                "id": f"{gid}:m{mn}",
+                "source": "own_game",
+                "game_id": gid,
+                "move_number": mn,
+                "color": col,
+                "fen": fen,
+                "played_san": played,
+                "expected": {"move_san": facts["san"], "move_uci": facts["uci"], "source": "engine (stored best move)"},
+                "facts": {
+                    "student_score_cp": score,
+                    "cp_loss": cp,
+                    "best_is_capture": facts["is_capture"],
+                    "best_gives_check": facts["gives_check"],
+                    "best_is_mate": facts["is_mate"],
+                    "best_is_pawn_move": facts["is_pawn_move"],
+                    "best_pawn_is_passed": facts["pawn_is_passed"],
+                    "best_is_king_move": facts["is_king_move"],
+                    "best_piece": facts["piece"],
+                    "best_is_pawn_break": facts["is_pawn_break"],
+                    "best_to_file": facts["to_file"],
+                    "clock_seconds_left": clock,
+                    "game_result": g.get("result"),
+                    "game_won": won,
+                },
+                "tags": tags,
+            })
+    return out
+
+
+def endgame_lesson_candidates(path: Path = _ENDGAMES_PATH) -> List[Dict[str, Any]]:
+    """Verified outside positions: the repo's endgame lessons. The expected
+    answer is the lesson's own first solution move, checked legal here."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    out = []
+    for key, tags in _ENDGAME_LESSON_TAGS.items():
+        lesson = data.get(key) or {}
+        fen = lesson.get("setup_fen")
+        sol = lesson.get("solution_moves") or []
+        if not fen or not sol:
+            continue
+        try:
+            board = chess.Board(fen)
+            move = board.parse_san(sol[0])
+        except Exception:
+            continue
+        facts = board_facts(fen, move.uci())
+        if not facts:
+            continue
+        out.append({
+            "id": f"endgame:{key}",
+            "source": "endgame_lesson",
+            "lesson_key": key,
+            "lesson_name": lesson.get("name"),
+            "color": facts["side_to_move"],
+            "fen": fen,
+            "played_san": None,
+            "expected": {"move_san": facts["san"], "move_uci": facts["uci"], "source": "endgame lesson (data/endgames.json)"},
+            "facts": {
+                "best_is_capture": facts["is_capture"],
+                "best_gives_check": facts["gives_check"],
+                "best_is_mate": facts["is_mate"],
+                "best_is_pawn_move": facts["is_pawn_move"],
+                "best_pawn_is_passed": facts["pawn_is_passed"],
+                "best_is_king_move": facts["is_king_move"],
+                    "best_piece": facts["piece"],
+                    "best_is_pawn_break": facts["is_pawn_break"],
+                    "best_to_file": facts["to_file"],
+            },
+            "tags": list(tags),
+        })
+    return out
+
+
+def evidence_summary(games: Sequence[Mapping[str, Any]], candidates: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    own = [c for c in candidates if c["source"] == "own_game"]
+    summary: Dict[str, Any] = {"games": len(games), "by_tag": {}}
+    for tag, meaning in TAGS.items():
+        rows = [c for c in own if tag in c["tags"]]
+        summary["by_tag"][tag] = {
+            "meaning": meaning,
+            "positions": len(rows),
+            "games": len({c["game_id"] for c in rows}),
+            "games_lost": len({c["game_id"] for c in rows if _lost(c)}),
+            "best_is_pawn_move": sum(1 for c in rows if c["facts"].get("best_is_pawn_move")),
+            "clock_under_60s": sum(1 for c in rows if (c["facts"].get("clock_seconds_left") is not None
+                                                       and c["facts"]["clock_seconds_left"] <= 60)),
+            "best_pawn_played_piece": sum(1 for c in rows if c["facts"].get("best_is_pawn_move")
+                                          and str(c.get("played_san") or "")[:1] in ("K", "Q", "R", "B", "N", "O")),
+            "best_is_check_or_capture": sum(
+                1 for c in rows if c["facts"].get("best_gives_check") or c["facts"].get("best_is_capture")),
+        }
+    return summary
+
+
+def _lost(c: Mapping[str, Any]) -> bool:
+    res, col = c["facts"].get("game_result"), c.get("color")
+    return (res == "0-1" and col == "white") or (res == "1-0" and col == "black")
+
+
+def fill_numbers(text: Any, summary: Mapping[str, Any]) -> tuple:
+    """Replace {games} / {tag.field} with evidence numbers. The writer may not
+    type a digit itself: every number shown comes from the evidence.
+    Returns (filled_text, failures)."""
+    text = str(text or "")
+    fails = []
+    if _DIGIT_RE.search(_PLACEHOLDER_RE.sub("", text)):
+        fails.append("contains a number not taken from the evidence")
+
+    def sub(m):
+        a, b = m.group(1), m.group(2)
+        if b is None and a in summary and isinstance(summary[a], int):
+            return str(summary[a])
+        val = ((summary.get("by_tag") or {}).get(a) or {}).get(b) if b else None
+        if isinstance(val, int):
+            return str(val)
+        fails.append(f"unknown evidence field {m.group(0)}")
+        return m.group(0)
+
+    return _PLACEHOLDER_RE.sub(sub, text), fails
+
+
+def word_claim_failures(text: Any, facts: Mapping[str, Any]) -> List[str]:
+    out = []
+    for rx, ok in WORD_CLAIMS:
+        m = rx.search(str(text or ""))
+        if m and not ok(facts):
+            out.append(f"says '{m.group(0)}' but the board does not agree")
+    return out
+
+
+# ----------------------------------------------------------------- writer
+
+WRITER_SYSTEM = (
+    "You are a chess coach planning ONE short lesson (3-5 steps) for one student. "
+    "Choose the single most useful thing to teach from the evidence, even if it is "
+    "strategy, endgame, converting won games, clock handling or planning. "
+    "You write only plain English for the student. You NEVER write a chess move, a "
+    "square name or a line: the board supplies those. Pick positions only by their id "
+    "from the candidate list. Reply with JSON only."
+)
+
+
+def writer_prompt(profile_lines: Sequence[str], summary: Mapping[str, Any],
+                  candidates: Sequence[Mapping[str, Any]]) -> str:
+    slim = [
+        {"id": c["id"], "source": c["source"], "tags": c["tags"],
+         "facts": {k: v for k, v in c["facts"].items() if k in (
+             "student_score_cp", "cp_loss", "best_is_capture", "best_gives_check",
+             "best_is_mate", "clock_seconds_left", "game_won")},
+         "lesson_name": c.get("lesson_name")}
+        for c in candidates
+    ]
+    return json.dumps({
+        "profile": list(profile_lines),
+        "evidence": summary,
+        "candidates": slim,
+        "reply_shape": {
+            "need_key": "snake_case name of what you teach",
+            "need_title": "short plain-English title",
+            "position_tag": "one of " + ", ".join(TAGS),
+            "why": "1-2 sentences: why this student, from the evidence. Never type a digit: write numbers as {games} or {tag.field} from evidence",
+            "idea": "the idea in plain words, 2-3 sentences, no moves",
+            "steps": [{"candidate_id": "id from candidates", "question": "what to ask", "hint": "a nudge, no moves; words like check, capture, pawn, passed pawn, king, quiet, mate are checked against the expected move"}],
+        },
+    })
+
+
+async def llm_writer(system: str, user: str) -> str:
+    from llm_service import call_llm  # backend's existing LLM path
+    return await call_llm(system, user, max_tokens=1500)
+
+
+Writer = Callable[[str, str], Awaitable[str]]
+
+
+# ------------------------------------------------------------- validation
+
+def check_step(cand: Mapping[str, Any]) -> List[str]:
+    """Board checks for one candidate; returns failures (empty = pass)."""
+    fails = []
+    facts = board_facts(cand["fen"], cand["expected"]["move_uci"])
+    if not facts:
+        return ["expected move is not legal in the position"]
+    if facts["san"] != cand["expected"]["move_san"]:
+        fails.append("expected move SAN does not match the board")
+    if facts["side_to_move"] != cand["color"]:
+        fails.append("side to move is not the student's colour")
+    f = cand["facts"]
+    for key, fk in FACT_KEYS:
+        if bool(f.get(key)) != bool(facts[fk]):
+            fails.append(f"{key} does not match the board")
+    if f.get("best_to_file") != facts["to_file"]:
+        fails.append("best_to_file does not match the board")
+    if f.get("best_piece") != facts["piece"]:
+        fails.append("best_piece does not match the board")
+    return fails
+
+
+def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, Any]],
+                    student_id: str, own_game_ids: Iterable[str],
+                    summary: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    by_id = {c["id"]: c for c in candidates}
+    own_ids = set(own_game_ids)
+    dropped: List[Dict[str, Any]] = []
+    need_key = str(draft.get("need_key") or "")
+    tag = draft.get("position_tag")
+    head_fail = []
+    if not _NEED_KEY_RE.match(need_key):
+        head_fail.append("need_key is not snake_case")
+    if tag not in TAGS:
+        head_fail.append("position_tag is not a known tag")
+    summary = summary or {}
+    head_text = {}
+    for field in ("need_title", "why", "idea"):
+        filled, nfails = fill_numbers(draft.get(field), summary)
+        head_text[field] = filled
+        head_fail += [f"{field}: {f}" for f in nfails]
+        if not filled.strip():
+            head_fail.append(f"{field} is empty")
+        elif has_chess_notation(filled):
+            head_fail.append(f"{field} contains chess notation")
+    steps_out = []
+    seen = set()
+    for i, st in enumerate((draft.get("steps") or [])[:MAX_STEPS + 3]):
+        cid = st.get("candidate_id")
+        why_drop = []
+        cand = by_id.get(cid)
+        if cand is None:
+            why_drop.append("candidate id not in the verified list")
+        elif cid in seen:
+            why_drop.append("same position twice")
+        else:
+            if tag not in cand["tags"]:
+                why_drop.append(f"position is not tagged {tag}")
+            if cand["source"] == "own_game" and cand.get("game_id") not in own_ids:
+                why_drop.append("game is not the student's")
+            why_drop += check_step(cand)
+        texts = {}
+        for field in ("question", "hint"):
+            filled, nfails = fill_numbers(st.get(field), summary)
+            texts[field] = filled.strip()
+            why_drop += [f"{field}: {f}" for f in nfails]
+            if has_chess_notation(filled):
+                why_drop.append(f"{field} contains chess notation")
+            if cand is not None:
+                why_drop += [f"{field}: {f}" for f in word_claim_failures(filled, cand["facts"])]
+        if not str(st.get("question") or "").strip():
+            why_drop.append("question is empty")
+        if why_drop:
+            dropped.append({"candidate_id": cid, "reasons": why_drop})
+            continue
+        seen.add(cid)
+        if cand["source"] == "endgame_lesson":
+            delivery = {"tool": "endgame_lesson", "lesson_key": cand["lesson_key"]}
+        else:
+            delivery = {"tool": TOOL_FOR_TAG[tag], "game_id": cand["game_id"], "move_number": cand["move_number"],
+                        "color": cand["color"]}
+        steps_out.append({
+            "step": len(steps_out) + 1,
+            "candidate_id": cid,
+            "source": cand["source"],
+            "delivery": delivery,
+            "fen": cand["fen"],
+            "student_played": cand.get("played_san"),
+            "question": texts["question"],
+            "hint": texts["hint"],
+            "expected_answer": cand["expected"],
+            "facts": cand["facts"],
+            "board_checks": "pass",
+        })
+        if len(steps_out) >= MAX_STEPS:
+            break
+    shown = not head_fail and len(steps_out) >= MIN_STEPS
+    return {
+        "version": AI_LESSON_BUILDER_VERSION,
+        "student": student_id,
+        "shown": shown,
+        "not_shown_reasons": head_fail + ([] if len(steps_out) >= MIN_STEPS else [f"only {len(steps_out)} steps passed (need {MIN_STEPS})"]),
+        "need_key": need_key,
+        "need_title": head_text["need_title"],
+        "position_tag": tag,
+        "why": head_text["why"],
+        "idea": head_text["idea"],
+        "steps": steps_out,
+        "dropped": dropped,
+        "memory_topic_key": memory_topic_key(need_key) if need_key else None,
+    }
+
+
+def memory_topic_key(need_key: str) -> str:
+    """Agreed with the coach-memory part: "lesson:ai:<need>" keeps AI lessons
+    apart from the curriculum's lesson:theme / lesson:skill / lesson:steps."""
+    return f"lesson:ai:{need_key}"
+
+
+def answer_record_args(lesson: Mapping[str, Any], step: Mapping[str, Any], correct: Optional[bool],
+                       help_state: str = "none") -> Dict[str, Any]:
+    """Arguments for answer_memory.record_answer (coach-memory part). This
+    module never writes events itself. item_id names the position, so a
+    second answer to the same step is a retry, never fresh proof."""
+    return {
+        "topic_key": lesson["memory_topic_key"],
+        "item_id": f"{lesson['need_key']}:{step['candidate_id']}",
+        "correct": correct,
+        "help_state": help_state,
+        "surface": "ai_lesson",
+        "ref_kind": "lesson",
+    }
+
+
+def parse_writer_reply(text: str) -> Dict[str, Any]:
+    text = (text or "").strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        text = text[text.find("{"):]
+    start, end = text.find("{"), text.rfind("}")
+    return json.loads(text[start:end + 1]) if start >= 0 else {}
+
+
+async def build_lesson(student_id: str, games: Sequence[Mapping[str, Any]],
+                       analyses: Mapping[str, Mapping[str, Any]], profile_lines: Sequence[str],
+                       writer: Writer = llm_writer, include_outside: bool = True) -> Dict[str, Any]:
+    cands = candidates_from_games(games, analyses)
+    if include_outside:
+        cands += endgame_lesson_candidates()
+    summary = evidence_summary(games, cands)
+    reply = await writer(WRITER_SYSTEM, writer_prompt(profile_lines, summary, cands))
+    try:
+        draft = parse_writer_reply(reply)
+    except Exception:
+        draft = {}
+    lesson = validate_lesson(draft, cands, student_id, [g.get("game_id") for g in games], summary)
+    lesson["evidence"] = summary
+    return lesson
