@@ -66,13 +66,13 @@ def _to_dt(v) -> Optional[datetime]:
     """Normalize datetime/iso-string to a tz-aware UTC datetime."""
     if v is None:
         return None
-    if isinstance(v, datetime):
-        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
     if isinstance(v, str):
         try:
-            return datetime.fromisoformat(v.replace("Z", "+00:00"))
+            v = datetime.fromisoformat(v.replace("Z", "+00:00"))
         except Exception:
             return None
+    if isinstance(v, datetime):
+        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
     return None
 
 

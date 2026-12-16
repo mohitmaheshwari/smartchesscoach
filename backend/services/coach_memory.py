@@ -1656,6 +1656,8 @@ async def get_realtime_pattern_context(
                     from datetime import datetime
                     try:
                         dt = datetime.fromisoformat(game_date.replace("Z", "+00:00"))
+                        if dt.tzinfo is None:   # text with no zone is UTC
+                            dt = dt.replace(tzinfo=timezone.utc)
                         days_ago = (datetime.now(timezone.utc) - dt).days
                         if days_ago == 0:
                             date_str = "earlier today"
