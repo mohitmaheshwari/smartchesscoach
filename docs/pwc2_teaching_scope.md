@@ -165,3 +165,170 @@ Piece 1 flips every student from the old screen to the new room in one step.
 That is the change with real blast radius, and it is a product call, not mine.
 The alternative is to open coach2 to a small list first (`PAGE_TWO_EMAILS` is
 already an env value, so no code), watch it, then open it to all.
+
+---
+
+# Mohit's decisions, 16 Dec 2026
+
+1. **Rollout: all students in one step.** Point `/play-with-coach` at coach2 and
+   delete the old page.
+2. **Trap pick: the traps they walked into** (`trap_exposure.by_trap`).
+
+Sections 1-7 are written against those two answers. Section 6 carries one
+measured challenge to answer 2 — see 6.1 before signing off.
+
+---
+
+## 1. What it is
+
+Today a student opens Play with Coach and gets the old screen. The coach can
+warn them mid-game that a trap is coming, but there is no way to say "teach me
+this". The 55 trap lessons and 6 endgame lessons that exist can only be reached
+from a browse list on the old page.
+
+After this change there is one Play with Coach — the new room — and the coach
+opens it by naming the one trap this student has actually fallen into, in its
+own words, from their own games. Not a list of 55. One thing, because the
+student's games point at it.
+
+The opening side already works this way. This gives traps the same treatment
+and makes the new room the only room.
+
+## 2. What the user sees
+
+The door, for a student whose games show a trap (S09's real data, 4 fires):
+
+```
+┌─────────────────────────┬──────────────────────────────────┐
+│                         │  ♞  Your coach                   │
+│                         │                                  │
+│      [ the board ]      │  Twice now the Fried Liver has    │
+│                         │  caught you on f7. Want to look   │
+│        You ● white      │  at it before we play?            │
+│                         │                                  │
+│                         │  ┌────────────────────────────┐  │
+│                         │  │          Start             │  │
+│                         │  └────────────────────────────┘  │
+│                         │                                  │
+│                         │   Show me the Fried Liver        │
+│                         │   Learn an opening with me       │
+│                         │   Just a game                    │
+└─────────────────────────┴──────────────────────────────────┘
+```
+
+For a student with no trap in their games, the third line is simply not there.
+No "you have no traps" message, no empty state, no padded list. The door stays
+as it is today.
+
+The words are the coach's. The trap, the square and the count come from the
+student's own analysed games, and the line is checked against the board before
+it is shown.
+
+## 3. In scope (V1)
+
+- `/play-with-coach` renders coach2. The page-2 gate no longer decides who sees
+  Play with Coach.
+- `frontend/src/pages/CoachPlay.jsx` is deleted, in its own commit, after the
+  route change is proved.
+- `frontend/src/pwc2/index.jsx` stops redirecting to `/play-with-coach` (the
+  redirect would otherwise point at itself).
+- One new backend read: the trap this student has actually walked into, from
+  `trap_exposure.by_trap`, resolved to a `practice_key` the teaching engine
+  already accepts (`POST /api/coach/play/teaching/start`, `trap_key`).
+- The coach's sentence naming that trap, written by the LLM in English, with
+  the trap name, the square and the count supplied by the data — never by the
+  LLM (standing rule).
+- A board check on that sentence before it ships, the same gate every other
+  coaching line passes.
+- The door line appears only when there is a trap to name. No empty state.
+- Zero change to the 79 files that mention `/play-with-coach` — the route keeps
+  its address.
+
+## 4. Explicitly out of scope (V1)
+
+- **Endgame lessons in the new room.** 6 lessons exist and the old page can
+  reach them. Measured (6.2): only 2 of the 6 join to anything the student's
+  games say — the endgame evidence and the lesson keys are different
+  vocabularies. Out of V1 for that reason; the map is filed, not built.
+- **Deleting `frontend/src/components/coach/`.** Coach2 imports ten of those
+  components and three of the hooks. The folder stays.
+- **Deleting coach2's own old-screen path** (`unifiedExperience === false`
+  inside `CoachPlay2.jsx`). Dead weight, but removing it is a separate job with
+  its own risk.
+- **Removing `backend/services/unified_pwc_coaching.py`** (the older decision
+  module). It can only go once nothing reaches the old page; that is after V1,
+  not in it.
+- **A browse list of all 55 traps anywhere in the new room.** A catalogue is not
+  a weakness.
+- **Re-deriving `trap_fires`** for old games, or widening the trap detector.
+
+## 5. Success criteria
+
+- A student who has walked into a trap sees the coach name it on the door, and
+  the trap named is one their own games contain. Checked per student, not in
+  aggregate.
+- **0 of the lines name a trap the board does not support.** This is a gate, not
+  a target: one wrong line fails the release.
+- Every student reaches Play with Coach after the route change — measured as
+  zero accounts redirected away from `/play-with-coach`.
+- Of students offered the trap line, at least a quarter open it within two
+  weeks. Below that, the line is in the wrong place, not the wrong idea.
+- The old page serves 0 sessions in the week after deletion.
+
+## 6. Open questions
+
+**6.1 The trap-pick rule has data for half the students. (Blocking.)**
+
+- **Question:** should the door fall back to the traps that live in the openings
+  the student actually plays, when they have walked into none?
+- **Why unresolved:** Mohit chose "traps they walked into". Measured on the
+  12-student cohort copy, that rule is silent for half of them:
+  non-empty `trap_fires` in **11 of 466** analysed games; **6 of 12** students
+  have any at all; the most any one has is 4 fires across 3 games; and **none of
+  S04, S10 or S12** — the three demo students — has a single one. So on his own
+  demo accounts this door would never appear.
+- **Unblocking step:** Mohit's call at sign-off. Exposure-first with the opening
+  fallback second is my recommendation; exposure-only is a smaller, honester V1
+  that shows nothing to six of twelve students.
+
+**6.2 Do students' games point at an endgame lesson? — MEASURED, answer: 2 of 6.**
+
+- **Measured on the cohort copy, 16 Dec:** endgame evidence exists and is
+  plentiful — `rook_endgame_activity` for all 12 students, `END_PASSED_PAWN`
+  for 11, `END_KING_ACTIVE` for 11, plus ~12 `golden_endgame_teaching_*` ids
+  across 9-11 students each. But of the **6 lesson keys**, only two have any
+  matching understanding rows: `opposition` (21) and `rule_of_square` (6).
+  `queen_checkmate`, `rook_checkmate`, `lucena_position` and
+  `philidor_position` have **zero** in both `user_concept_understanding` and
+  `concept_observations`.
+- **So:** this is the four-vocabularies problem again. The endgame evidence and
+  the endgame lessons are in different vocabularies with no map between them.
+  Two of six join by luck of naming.
+- **Decision for V1:** endgames stay out (section 4). The smallest change that
+  would bring them in is a map from the endgame concept ids to the 6 lesson
+  keys — not a new store, not a new detector. Filed, not built.
+- **Still open:** whether 2 of 6 is worth shipping on its own. My read is no —
+  two lessons is a thin door, and a map is cheap.
+
+**6.3 Does any student still need the old page?**
+
+- **Question:** does anything reach `/play-with-coach` expecting the old screen
+  specifically — a script, an email link, a saved session?
+- **Why unresolved:** 34 backend files mention the route; I have read that they
+  mention it, not what each expects.
+- **Unblocking step:** read the 34, before the delete commit, not before the
+  route commit.
+
+## 7. Pre-code requirements
+
+- [x] Section 0 audit done and the overlap named.
+- [x] Trap vocabulary joins: 6 of 6 observed trap names resolve to a library
+      `practice_key`.
+- [x] The teaching engine already accepts `trap_key`
+      (`routes/coach_play.py:3149-3163`).
+- [ ] **6.1 answered by Mohit** — the pick rule is the product here.
+- [ ] 6.2 measured, so endgames are either in V1 or out of it for a stated
+      reason.
+- [ ] The local proof stack up on the cohort copy, so the door can be shown on a
+      real student's data before anyone sees it.
+- [ ] **Mohit's explicit sign-off on this document.**
