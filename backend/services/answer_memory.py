@@ -1,0 +1,208 @@
+"""A student's answer, kept in the coach's memory (coaching_topics).
+
+Milestone 1, Step 3, part M (Mohit, 16 Dec): every answer reaches the EXISTING
+coach memory and can change the next decision; finishing an activity is not
+understanding. No new store: one function writes every kind of answer, with
+the curriculum's own rule (curriculum_map.learning_steps) deciding what one
+answer proves.
+
+  record_answer   any answer: find the better move, calculation test, probe,
+                  an AI lesson step. The caller names the topic.
+  find_answered   "find the better move" in Game Review: filed under the idea
+                  the stored move missed (move_observations.tactic_tags).
+
+Evidence level, carried on every event as its `answer` code:
+
+  right_alone       right on the first try, and the help state was MEASURED as none
+  right_with_help   right, with a hint or the answer shown first
+  right_unmeasured  right, but whether help was shown is not recorded (defect 8):
+                    counted as helped, so it can never make an idea "known"
+  wrong             wrong on the first try
+  completed         finished, with nothing graded (a lesson page walked through)
+
+What one answer proves comes from learning_steps, unchanged: only the
+ALONE_MIN_CORRECT-th fresh right first answer with no help is
+`shown_independently` (the student knows the idea); a fresh right answer
+RECALL_AFTER later is `recalled`; anything else is practice. Each surface
+counts its own answers, so a theme drill and Game Review never add up to one
+proof by accident.
+
+Never raises: not remembering is no reason to fail the answer.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+logger = logging.getLogger(__name__)
+
+RIGHT_ALONE = "right_alone"
+RIGHT_WITH_HELP = "right_with_help"
+RIGHT_UNMEASURED = "right_unmeasured"
+WRONG = "wrong"
+COMPLETED = "completed"
+ANSWER_CODES = (RIGHT_ALONE, RIGHT_WITH_HELP, RIGHT_UNMEASURED, WRONG, COMPLETED)
+
+# The help state as practice_assistance names it (branch puzzle-help-recorded).
+# "none" is the only value that lets a right answer count as alone.
+HELP_NONE = "none"
+HELP_GIVEN = ("hint", "answer", "idea_named")
+
+FIND_SURFACE = "game_review_find"
+
+
+def evidence_level(correct: Optional[bool], help_state: Any) -> str:
+    """The answer code for one answer. `help_state`: "none", a kind of help,
+    or anything else for "not measured"."""
+    if correct is None:
+        return COMPLETED
+    if not correct:
+        return WRONG
+    if help_state == HELP_NONE:
+        return RIGHT_ALONE
+    if help_state in HELP_GIVEN:
+        return RIGHT_WITH_HELP
+    return RIGHT_UNMEASURED
+
+
+def _aware(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return None
+
+
+def earlier_answers(doc: Optional[Mapping[str, Any]], surface: str) -> List[Dict[str, Any]]:
+    """This surface's earlier answers on the topic, in learning_steps' shape
+    ({puzzle_id, correct, at, assisted}), read back from the events this
+    module wrote. One row per item: a retry of the same item is not a new
+    first answer (record_once keeps one event per type and item)."""
+    out: List[Dict[str, Any]] = []
+    seen: set = set()
+    for ev in (doc or {}).get("events") or []:
+        code = ev.get("answer")
+        if ev.get("surface") != surface or code not in ANSWER_CODES or code == COMPLETED:
+            continue
+        item = str((ev.get("ref") or {}).get("id") or "")
+        at = _aware(ev.get("at"))
+        if not item or at is None or item in seen:
+            continue
+        seen.add(item)
+        out.append({"puzzle_id": item, "correct": code.startswith("right"), "at": at,
+                    "assisted": code in (RIGHT_WITH_HELP, RIGHT_UNMEASURED)})
+    return out
+
+
+async def record_answer(db, user_id: str, topic_key: str, *, item_id: str, correct: Optional[bool],
+                        help_state: Any, surface: str, ref_kind: str,
+                        now: Optional[datetime] = None) -> List[str]:
+    """Write what one answer proves to the topic. Returns the event types written.
+
+    `item_id` names the position or step answered (it is the event's ref id),
+    so a second answer to the same item is a retry, never a fresh proof."""
+    try:
+        from services import coaching_relationship as cr
+        from services.curriculum_map import learning_steps
+
+        if not user_id or not cr.valid_topic(topic_key) or not item_id:
+            return []
+        now = _aware(now) or datetime.now(timezone.utc)
+        code = evidence_level(correct, help_state)
+        doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
+                                               {"_id": 0, "events": 1})
+        events = list((doc or {}).get("events") or [])
+        if code == COMPLETED:
+            steps = ["practice_completed"]
+        else:
+            earlier = earlier_answers(doc, surface)
+            steps = learning_steps(earlier, str(item_id), bool(correct), now,
+                                   assisted=code in (RIGHT_WITH_HELP, RIGHT_UNMEASURED))
+        if "introduced" in steps and any(e.get("type") in cr.LEARNING_EVENTS for e in events):
+            # Introduced once per topic, whoever introduced it first.
+            steps = [s for s in steps if s != "introduced"]
+        ref = {"kind": ref_kind, "id": str(item_id)[:200]}
+        helped = True if code in (RIGHT_WITH_HELP, RIGHT_UNMEASURED) else False if code == RIGHT_ALONE else None
+        written: List[str] = []
+        for step in steps:
+            ev = await cr.record_once(db, user_id, topic_key, step, surface, ref=ref, now=now,
+                                      answer=code, assisted=helped)
+            if ev is not None:
+                written.append(step)
+        return written
+    except Exception:                                          # noqa: BLE001
+        logger.exception("answer not kept in coach memory for %s", user_id)
+        return []
+
+
+# --------------------------------------------------------------------------
+# Find the better move (Game Review, puzzle id "<game>_m<move>")
+# --------------------------------------------------------------------------
+def is_find_puzzle(puzzle_id: Any) -> bool:
+    gid, sep, num = str(puzzle_id or "").rpartition("_m")
+    return bool(gid and sep and num.isdigit())
+
+
+def missed_ideas(tags: Sequence[Mapping[str, Any]]) -> List[str]:
+    """The ideas the stored move missed: a MISSED tag says the engine's move
+    was that tactic and the played move was not (services/tactic_tags.py).
+    The idea name is idea_knowledge's, so the day card and this agree."""
+    from services.idea_knowledge import idea_key
+
+    keys = {idea_key(t) for t in tags or () if t.get("kind") == "missed"}
+    return sorted(k for k in keys if k)
+
+
+async def find_topics(db, user_id: str, puzzle_id: str, fen: Any, pattern: Any) -> List[str]:
+    """Which topics a Game Review answer belongs to.
+
+    The move is found by its exact position (fen_before), falling back to the
+    stored move number; never by ply (move_observation_deriver.py stores ply
+    swapped). Each missed idea the curriculum teaches becomes its lesson topic,
+    "lesson:theme:<idea>", the topic the theme drill already writes to. A move
+    with no missed tactic is filed under its review pattern (the game topic),
+    so the answer is still remembered."""
+    from services import coaching_relationship as cr
+    from services.curriculum_map import curriculum_map
+
+    game_id, _, num = str(puzzle_id).rpartition("_m")
+    obs = None
+    if fen:
+        obs = await db.move_observations.find_one(
+            {"user_id": user_id, "game_id": game_id, "fen_before": fen}, {"_id": 0, "tactic_tags": 1})
+    if obs is None and num.isdigit():
+        obs = await db.move_observations.find_one(
+            {"user_id": user_id, "game_id": game_id, "move_number": int(num)}, {"_id": 0, "tactic_tags": 1})
+    ideas = curriculum_map()
+    topics = [f"lesson:theme:{k}" for k in missed_ideas((obs or {}).get("tactic_tags") or [])
+              if f"theme:{k}" in ideas]
+    if topics:
+        return topics
+    fallback = cr.counted_topic(pattern) if pattern else ""
+    return [fallback] if fallback and cr.valid_topic(fallback) else []
+
+
+async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
+                        puzzle: Mapping[str, Any]) -> Dict[str, List[str]]:
+    """Keep one Game Review "find the better move" answer. Only the student's
+    FIRST answer to a position is evidence; later tries are retries.
+    Returns {topic: event types written}. Never raises."""
+    try:
+        puzzle_id = str(attempt.get("puzzle_id") or "")
+        if not is_find_puzzle(puzzle_id):
+            return {}
+        tries = await db.puzzle_attempts.count_documents({"user_id": user_id, "puzzle_id": puzzle_id})
+        measurement = attempt.get("measurement") or {}
+        help_state = measurement.get("assistance")
+        correct = bool(attempt.get("correct"))
+        if tries > 1:
+            # A retry: practice on a position whose answer may have been shown.
+            help_state = "answer"
+        out: Dict[str, List[str]] = {}
+        for topic in await find_topics(db, user_id, puzzle_id, puzzle.get("fen"), puzzle.get("pattern_type")):
+            out[topic] = await record_answer(db, user_id, topic, item_id=puzzle_id, correct=correct,
+                                             help_state=help_state, surface=FIND_SURFACE,
+                                             ref_kind="solve_attempt", now=attempt.get("at"))
+        return out
+    except Exception:                                          # noqa: BLE001
+        logger.exception("find answer not kept for %s", user_id)
+        return {}

@@ -401,6 +401,13 @@ async def record_verified_puzzle_attempt(
             )
             stored["recovery_credit_awarded"] = True
 
+    if inserted and attempt_context == "game_review":
+        # The answer reaches the coach's memory under the idea the move
+        # missed (Milestone 1 Step 3, part M). Never raises.
+        from services.answer_memory import find_answered
+
+        await find_answered(db, user_id, stored, puzzle)
+
     event_emitted = False
     if idempotency_proven and identity is not None:
         from services.concept_contract_registry import (
