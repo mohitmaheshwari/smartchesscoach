@@ -219,6 +219,11 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         puzzle_id = str(attempt.get("puzzle_id") or "")
         if not is_find_puzzle(puzzle_id):
             return {}
+        if (attempt.get("grade_result") or {}).get("engine_checked") is False:
+            # A miss no engine checked: the find page shows "wrong", but a
+            # false "wrong" in memory would send the coach back to
+            # re-explaining (coordinator, 16 Dec). Not kept.
+            return {}
         tries = await db.puzzle_attempts.count_documents({"user_id": user_id, "puzzle_id": puzzle_id})
         measurement = attempt.get("measurement") or {}
         help_state = measurement.get("assistance")

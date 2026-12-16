@@ -602,3 +602,75 @@ def test_one_move_from_an_own_position_through_the_route_is_one_assisted_event(m
     assert all(e["assisted"] is True for e in doc["events"])
     assert {e["ref"]["id"] for e in doc["events"]} == {"src0_m10"}
     assert [d["topic_key"] for d in mem.coaching_topics.docs] == ["lesson:theme:fork"]
+
+
+# ---------------------------------------------------------------------------
+# A find-page miss that no engine checked is not kept (engine_checked False)
+# ---------------------------------------------------------------------------
+def _find_through_the_service(monkeypatch, played, engine_says):
+    """POST practice-move's service with the REAL find_answered: which answers
+    reach the writer? The engine rule is stubbed to say `engine_says`."""
+    import asyncio
+
+    from services import verified_puzzle_attempt_service as attempt_service
+    from services import verified_puzzle_runtime as runtime
+    from tests.test_complete_coaching_phase2_evidence import _Db, _fixed_rating, _specific_puzzle
+
+    written, searched = [], []
+
+    async def writer(db, user_id, topic, **kw):
+        written.append((topic, kw["item_id"], kw["correct"]))
+        return ["practised_with_help"]
+
+    async def topics(*a, **k):
+        return ["missed_tactic"]
+
+    def rule(board, answer_uci, played_uci):
+        searched.append(played_uci)
+        return engine_says
+
+    monkeypatch.setattr(attempt_service, "_rating_snapshot", _fixed_rating)
+    monkeypatch.setattr(runtime, "_as_good_as_the_answer", rule)
+    monkeypatch.setattr(am, "record_answer", writer)
+    monkeypatch.setattr(am, "find_topics", topics)
+    db = _Db()
+
+    async def count_documents(query):
+        docs = db.puzzle_attempts.documents.values()
+        return sum(all(d.get(k) == v for k, v in query.items()) for d in docs)
+
+    db.puzzle_attempts.count_documents = count_documents
+    grade = asyncio.run(attempt_service.record_verified_puzzle_attempt(
+        db, user_id="user-1", puzzle_id="game-1_m1", puzzle=_specific_puzzle(), played_uci=played,
+        attempt_context="game_review", submission_id="33333333-3333-4333-8333-333333333333",
+        asked_first=True))
+    return grade, written, searched
+
+
+def _a_miss():
+    import chess
+
+    from tests.test_complete_coaching_phase2_evidence import FEN
+
+    return next(m.uci() for m in chess.Board(FEN).legal_moves if m.uci() != "e2e4")
+
+
+def test_an_accepted_move_is_kept_without_an_engine(monkeypatch):
+    grade, written, searched = _find_through_the_service(monkeypatch, "e2e4", None)
+    assert grade["correct"] is True and grade["engine_checked"] is None
+    assert searched == [] and written == [("missed_tactic", "game-1_m1", True)]
+
+
+def test_a_miss_no_engine_checked_is_shown_wrong_but_not_kept(monkeypatch):
+    miss = _a_miss()
+    grade, written, searched = _find_through_the_service(monkeypatch, miss, None)
+    assert grade["correct"] is False             # the screen is unchanged
+    assert grade["engine_checked"] is False and searched == [miss]
+    assert written == []
+
+
+def test_a_miss_the_engine_checked_is_kept_as_wrong(monkeypatch):
+    miss = _a_miss()
+    grade, written, _ = _find_through_the_service(monkeypatch, miss, False)
+    assert grade["correct"] is False and grade["engine_checked"] is True
+    assert written == [("missed_tactic", "game-1_m1", False)]
