@@ -627,18 +627,18 @@ def found_in_games(topic_key: str, games: Sequence[Mapping[str, Any]],
 
 def _topic_standing(doc: Optional[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]) -> Any:
     """The curriculum's standing over these answers. A "done alone" event
-    with no answer row behind it (the theme drill's own learning steps, a
-    checkpoint game with the coach) still counts as done alone, as
-    knows_idea always read it; a fresh unaided answer after it can then
-    still be a slip."""
-    from services.coaching_relationship import KNOWS_EVENTS
+    with no answer row behind it (a checkpoint game with the coach) still
+    counts as done alone, as knows_idea reads it (proves_knowing: never one
+    from a page that named the idea first); a fresh unaided answer after it
+    can then still be a slip."""
+    from services.coaching_relationship import proves_knowing
     from services.curriculum_map import StudentState, standing_from_attempts
 
     st = standing_from_attempts(rows)
     if st.established_at is not None:
         return st
     knows = sorted(t for t in (_aware(e.get("at")) for e in (doc or {}).get("events") or ()
-                               if e.get("type") in KNOWS_EVENTS and not e.get("answer")) if t)
+                               if proves_knowing(e) and not e.get("answer")) if t)
     if not knows:
         return st
     st.established_at = knows[0]

@@ -6070,16 +6070,10 @@ async def acknowledge_concept(db, user_id: str, concept_id: str) -> bool:
                 }
             }
         )
-        
-        # Also add to coach_memory.learning.concepts_mastered
-        await db.coach_memory.update_one(
-            {"user_id": user_id},
-            {
-                "$addToSet": {"learning.concepts_mastered": concept_id},
-                "$set": {"updated_at": datetime.now(timezone.utc).isoformat()}
-            }
-        )
-        
+
+        # The click says he has SEEN the idea, nothing more: it no longer adds
+        # to coach_memory.learning.concepts_mastered, which the curriculum and
+        # Engine 2 read as a learned skill (Mohit, Step 6, 16 Dec).
         return result.modified_count > 0
     except Exception as e:
         logger.error(f"Error acknowledging concept: {e}")

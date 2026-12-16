@@ -889,7 +889,7 @@ async def _stage(db, user_id: str, new_to_chess: bool, standings: Mapping[str, A
     if not new_to_chess:
         return None
     st = standings.get(LAST_RULES_CLASS)
-    if not (st and st.established):
+    if not (st and st.moved_on):           # passed (may move on), not "knows it"
         return "rules"
     played = await db.coach_sessions.find_one({"user_id": user_id, "ended_at": {"$exists": True, "$ne": None}},
                                               {"_id": 1})

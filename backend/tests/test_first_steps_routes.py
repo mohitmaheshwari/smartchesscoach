@@ -218,7 +218,8 @@ def test_sessions_the_route_writes_count_on_the_map_and_tick_the_day(db, stored)
               "finished_at": (now - timedelta(days=1)).isoformat()}
     run(ac.db["academy_class_sessions"].insert_one(passed))
     st = cm.standing_from_sessions([passed])
-    assert st.established and st.established_at is not None
+    # Passed in the sitting that taught it: he moves on, it is not yet "alone" (Step 6).
+    assert st.moved_on and st.passed_at is not None and not st.established
     pick = cm.next_new(cm.curriculum_map(), {"steps:captures": st}, 800, now=now, family_order=("basics",))
     assert pick["practice"] is True and pick["reason_text"] == "You passed it yesterday."
     # The practice, done through the route, ticks today's practice task.

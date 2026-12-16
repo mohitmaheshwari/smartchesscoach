@@ -411,7 +411,9 @@ def _is_learned(memory, skill_id: str) -> bool:
     if skill_id in (learning.openings_learned or []): return True
     if skill_id in (learning.traps_learned or []):    return True
     if skill_id in (learning.endgames_learned or []): return True
-    if skill_id in (learning.concepts_mastered or []): return True
+    # concepts_mastered alone is not learned: the review's "I understand"
+    # click wrote to it too (Step 6). A real graduation also has a learned
+    # SkillProgress, which the loop below finds.
 
     for s in (getattr(learning, "skills", []) or []):
         if s.skill_id == skill_id and s.is_learned():

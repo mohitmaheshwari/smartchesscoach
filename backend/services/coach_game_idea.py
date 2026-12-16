@@ -253,7 +253,7 @@ def step_toward(idea_id: str, ideas: Mapping[str, Any], standings: Mapping[str, 
         if iid in ready:
             return iid
         st = standings.get(iid)
-        if st is not None and st.established:
+        if st is not None and st.moved_on:
             continue
         idea = ideas.get(iid)
         todo.extend(getattr(idea, "after", ()) or ())
@@ -343,7 +343,7 @@ def ending(choice: Mapping[str, Any], standings: Mapping[str, Any],
         if not words or not proof:
             return None
         st = standings.get(choice["idea"])
-        passed = bool(st is not None and st.established)
+        passed = bool(st is not None and st.moved_on)
         return {"case": choice["case"], "idea": choice["idea"], "lead": slip_line,
                 "headline": f"Today's idea: {words['title']}.", "principle": words["principle"],
                 "proof": proof, "action": practice_link(choice["idea"], passed)}

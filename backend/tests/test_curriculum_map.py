@@ -264,19 +264,28 @@ def test_a_passed_class_brings_the_next_and_a_failed_one_comes_back():
 def test_class_standing_look_back_and_coach_memory_steps():
     from datetime import date
 
+    # A pass in the sitting that taught it: with help, but he may move on (Step 6).
     st = _cm.standing_from_sessions([_class("captures", True, 4)])
-    assert st.state == StudentState.CAN_DO_ALONE
+    assert st.state == StudentState.CAN_DO_WITH_HELP and not st.established and st.moved_on
     due = _cm.due_look_back(_cm.curriculum_map(), {"steps:captures": st}, {}, date(2026, 12, 14))
     assert due["id"] == "steps:captures" and due["reason_code"] == "recall"
-    # Right first time 3+ days after the pass: reliable. Wrong: it slipped.
+    # Right first time 3+ days after the pass: alone. Again 3+ days after
+    # that: reliable. Wrong: it slipped.
     ok = _cm.standing_from_sessions([_class("captures", True, 4), _class("captures", True, 0, "recall")])
-    assert ok.state == StudentState.RELIABLE
+    assert ok.state == StudentState.CAN_DO_ALONE and ok.established
+    twice = _cm.standing_from_sessions([_class("captures", True, 8), _class("captures", True, 4, "recall"),
+                                        _class("captures", True, 0, "recall")])
+    assert twice.state == StudentState.RELIABLE
     slip = _cm.standing_from_sessions([_class("captures", True, 4), _class("captures", True, 0, "recall", clean=False)])
     assert slip.needs_reinforcement
-    # Steps: first session introduces; a pass is shown_independently; a recall right later is recalled.
-    assert _cm.class_steps([], _class("captures", True, 4)) == ["introduced", "shown_independently"]
+    # Steps: first session introduces; a pass is practice with help; a recall
+    # right 3+ days later is shown_independently, and one more after that recalled.
+    assert _cm.class_steps([], _class("captures", True, 4)) == ["introduced", "practised_with_help"]
     assert _cm.class_steps([], _class("captures", False, 4)) == ["introduced", "practised_with_help"]
-    assert _cm.class_steps([_class("captures", True, 4)], _class("captures", True, 0, "recall")) == ["recalled"]
+    assert _cm.class_steps([_class("captures", True, 4)], _class("captures", True, 0, "recall")) == \
+        ["shown_independently"]
+    assert _cm.class_steps([_class("captures", True, 8), _class("captures", True, 4, "recall")],
+                           _class("captures", True, 0, "recall")) == ["recalled"]
     # checkmate has no recall item: never owed a look back.
     cm_st = {"steps:checkmate": _cm.standing_from_sessions([_class("checkmate", True, 4)])}
     assert _cm.due_look_back(_cm.curriculum_map(), cm_st, {}, date(2026, 12, 14)) is None
@@ -368,7 +377,7 @@ def test_a_practice_is_help_not_recall_and_two_misses_bring_the_look_back_first(
     from datetime import date
 
     clean = _cm.standing_from_sessions([_class("captures", True, 2), _practice("captures", 1, 1)])
-    assert clean.state == StudentState.CAN_DO_ALONE and not clean.needs_reinforcement and not clean.recalled
+    assert clean.state == StudentState.CAN_DO_WITH_HELP and not clean.needs_reinforcement and not clean.recalled
     slipped = _cm.standing_from_sessions([_class("captures", True, 2), _practice("captures", 1, 2)])
     assert slipped.needs_reinforcement
     due = _cm.due_look_back(_cm.curriculum_map(), {"steps:captures": slipped}, {}, date(2026, 12, 14))
@@ -376,6 +385,6 @@ def test_a_practice_is_help_not_recall_and_two_misses_bring_the_look_back_first(
     # A look back right first time afterwards clears it.
     back = _cm.standing_from_sessions([_class("captures", True, 4), _practice("captures", 3, 3),
                                        _class("captures", True, 0, "recall")])
-    assert not back.needs_reinforcement and back.state == StudentState.RELIABLE
+    assert not back.needs_reinforcement and back.state == StudentState.CAN_DO_ALONE
     # Coach memory: practice is practised_with_help, whatever the answers.
     assert _cm.class_steps([_class("captures", True, 2)], _practice("captures", 1, 0)) == ["practised_with_help"]
