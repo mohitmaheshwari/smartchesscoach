@@ -10,10 +10,10 @@ import { Button } from "@/components/ui/button";
 // shows it. What comes after the practice is decided by the server from his
 // answers (coach memory), never by this page.
 
-const BASE = `${API}/lessons/defensive-move`;
-
+// API is read when called, never at import: App.js imports this page before
+// it defines API.
 const call = async (path, body) => {
-  const res = await fetch(`${BASE}${path}`, body === undefined ? { credentials: "include" } : {
+  const res = await fetch(`${API}/lessons/defensive-move${path}`, body === undefined ? { credentials: "include" } : {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -66,11 +66,28 @@ export default function DefensiveMoveLesson({ user }) {
 
   const item = items[index];
 
+  // Positions are checked with the engine when first asked for, which can
+  // take a while; the next parts are asked for while he works on this one.
+  const prefetched = useRef({});
+  const fetchItems = (p, exclude) => call(`/items?phase=${p}&n=${COUNT[p]}&exclude=${exclude.join(",")}`);
+
   const startPhase = useCallback(async (p) => {
     setLoading(true);
     setError(null);
     try {
-      const out = await call(`/items?phase=${p}&n=${COUNT[p]}&exclude=${used.join(",")}`);
+      const ready = prefetched.current[p];
+      delete prefetched.current[p];
+      let out = ready ? await ready.catch(() => null) : null;
+      if (!out || !out.items.length || out.items.some((i) => used.includes(i.id))) {
+        out = await fetchItems(p, used);
+      }
+      if (p === "show" && out.items.length) {
+        const after = [...used, ...out.items.map((i) => i.id)];
+        prefetched.current.guided = fetchItems("guided", after);
+        prefetched.current.guided.then((g) => {
+          prefetched.current.practice = fetchItems("practice", [...after, ...g.items.map((i) => i.id)]);
+        }).catch(() => {});
+      }
       if (!out.items.length) {
         setError("There are no more positions from your games for this part yet.");
         setPhase("end");
@@ -166,7 +183,7 @@ export default function DefensiveMoveLesson({ user }) {
 
   return (
     <Layout user={user}>
-      <div className="mx-auto max-w-5xl p-3 sm:p-6" data-testid="dm-page">
+      <div className="mx-auto max-w-5xl p-3 pb-32 sm:p-6 md:pb-6" data-testid="dm-page">
         {(phase === null || named || phase === "end") && (
           <header className="mb-3">
             <h1 className="text-2xl font-semibold">{intro.title}</h1>

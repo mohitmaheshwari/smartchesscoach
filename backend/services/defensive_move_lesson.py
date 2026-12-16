@@ -26,9 +26,9 @@ before it is used (verify):
 Engine settings follow the repeatable lesson-lines setting: one thread, a new
 game (cleared hash) per search, fixed depth.
 
-Nothing here writes a store of its own. Items travel to the page signed
-(sign_item / read_item), so the server can grade an answer without keeping
-the lesson anywhere. Answers go to coach memory through
+Nothing here writes a store of its own. Items travel to the page sealed
+(sign_item / read_item: encrypted, so the answer cannot be read from them),
+so the server can grade an answer without keeping the lesson anywhere. Answers go to coach memory through
 answer_memory.record_answer on the curriculum idea's own topic
 ("lesson:theme:defensive_move"), which curriculum_map.build_standings reads.
 
@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import hmac
 import json
 import logging
 import os
@@ -208,28 +207,27 @@ def verify(fen: str, game_uci: str, engine, depth: int = DEPTH) -> Dict[str, Any
 
 
 # --------------------------------------------------------------------------
-# Signed items: the lesson lives on the page, never in a store
+# Sealed items: the lesson lives on the page, never in a store
 # --------------------------------------------------------------------------
-def _key() -> bytes:
+# Encrypted and authenticated (Fernet), so the page can carry a position and
+# its answer without the student being able to read the answer from it.
+def _fernet():
+    from cryptography.fernet import Fernet
+
     secret = os.environ.get("JWT_SECRET") or os.environ.get("SECRET_KEY") or ""
     if not secret:
-        raise RuntimeError("no signing secret")
-    return hashlib.sha256(("defensive_move_lesson:" + secret).encode()).digest()
+        raise RuntimeError("no sealing secret")
+    key = hashlib.sha256(("defensive_move_lesson:" + secret).encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(key))
 
 
 def sign_item(item: Mapping[str, Any]) -> str:
-    body = base64.urlsafe_b64encode(json.dumps(item, sort_keys=True, separators=(",", ":")).encode()).decode()
-    mac = hmac.new(_key(), body.encode(), hashlib.sha256).hexdigest()[:32]
-    return f"{body}.{mac}"
+    return _fernet().encrypt(json.dumps(item, sort_keys=True, separators=(",", ":")).encode()).decode()
 
 
 def read_item(token: str) -> Optional[Dict[str, Any]]:
     try:
-        body, mac = str(token or "").rsplit(".", 1)
-        good = hmac.new(_key(), body.encode(), hashlib.sha256).hexdigest()[:32]
-        if not hmac.compare_digest(mac, good):
-            return None
-        return json.loads(base64.urlsafe_b64decode(body.encode()))
+        return json.loads(_fernet().decrypt(str(token or "").encode()))
     except Exception:                                          # noqa: BLE001
         return None
 

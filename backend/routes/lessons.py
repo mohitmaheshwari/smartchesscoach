@@ -146,7 +146,8 @@ async def defensive_move_items(phase: str, n: int = 1, exclude: str = "",
     if phase == "show":
         for it in items:
             it["show"] = dm.show_step(dm.read_item(it["token"]))
-            it["show"].pop("target", None)
+            for secret in ("target", "right", "game", "best", "arrows"):
+                it["show"].pop(secret, None)
     return {"phase": phase, "items": items, "short": len(items) < n}
 
 

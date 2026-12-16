@@ -51,12 +51,15 @@ def test_help_is_honest():
     assert am.evidence_level(True, dm.help_state("practice", False)) == am.RIGHT_ALONE
 
 
-def test_a_signed_item_comes_back_and_a_changed_one_does_not():
+def test_a_sealed_item_comes_back_a_changed_one_does_not_and_the_answer_cannot_be_read():
+    import base64
+
     token = dm.sign_item(ITEM)
     assert dm.read_item(token) == ITEM
-    body, mac = token.rsplit(".", 1)
-    assert dm.read_item(body + "." + ("0" * len(mac))) is None
+    assert dm.read_item(token[:-4] + ("AAAA" if not token.endswith("AAAA") else "BBBB")) is None
     assert dm.read_item("junk") is None
+    raw = base64.urlsafe_b64decode(token.encode() + b"==")
+    assert b"f3d4" not in raw and b"Nd4" not in raw
 
 
 def test_the_page_never_carries_the_answer_in_the_clear():
