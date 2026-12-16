@@ -902,6 +902,27 @@ def _mate_cp(mate_in: int) -> int:
     return -cp_value if mate_in < 0 else cp_value
 
 
+def mate_still_there(engine: Any, board_after: chess.Board, mover_is_white: bool,
+                     mate_after: Optional[int]) -> Optional[int]:
+    """The mover's forced mate after their move, when the search at analysis depth did not see it.
+
+    A move that keeps a forced mate is never a missed mate (Mohit, 2026-12-16, game c6aae400:
+    18...f6 was badged "Blunder" while Black still mated). Checked on the board: after 18...f6,
+    depth 16, 18 and 20 show only +11 to +13 for Black, and depth 22 (CONFIRM_DEPTH) finds the
+    mate; after the best move, Rxa2, every depth sees mate in 6. Returns the mate, White-relative
+    and signed like mate_info, or None (no second look needed, or no mate for the mover there)."""
+    if mate_after is not None:
+        return None
+    try:
+        _, mate = engine.evaluate_position(board_after, CONFIRM_DEPTH)
+    except Exception:                                    # noqa: BLE001 - no second look, no change
+        logger.debug("mate_still_there: second look failed", exc_info=True)
+        return None
+    if mate is not None and (mate > 0) == mover_is_white:
+        return mate
+    return None
+
+
 class _PrefetchedEngine:
     """Answers the per-move loop's searches from a table filled in parallel.
 
@@ -1337,7 +1358,13 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                         (is_white_move and prev_mate > 0 and (current_mate is None or current_mate <= 0)) or
                         (not is_white_move and prev_mate < 0 and (current_mate is None or current_mate >= 0))
                     )
-                
+                if missed_mate:
+                    # The search after the move may just not reach a mate that is still there.
+                    _kept = mate_still_there(engine, board, is_white_move, current_mate)
+                    if _kept is not None:
+                        missed_mate = False
+                        current_eval, current_mate = _mate_cp(_kept), _kept
+
                 # Classify the move with position context.
                 # Convert prev_eval (white's POV) to moving player's POV
                 # so the classifier can apply winning-position grace.

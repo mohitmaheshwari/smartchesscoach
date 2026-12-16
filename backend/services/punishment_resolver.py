@@ -80,8 +80,12 @@ class Punishment:
     line: List[str] = field(default_factory=list)
     victim_piece: Optional[str] = None
     victim_square: Optional[str] = None
-    retreat_san: Optional[str] = None      # FORCES_RETREAT: where it must go
+    retreat_san: Optional[str] = None      # FORCES_RETREAT: where the line moves it
     returns_home: bool = False             # ...and it is the square it came from
+    # ...and it is the piece's only safe square. retreat_san is where the LINE sends the
+    # piece, not where it must go: "It can only go to a5" was said of a knight with other
+    # squares (GAME_REVIEW_WHY_ISSUES.md item 2, Mohit 2026-12-16).
+    only_escape: bool = False
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -94,6 +98,7 @@ class Punishment:
             "victim_square": self.victim_square,
             "retreat_san": self.retreat_san,
             "returns_home": self.returns_home,
+            "only_escape": self.only_escape,
         }
 
 
@@ -510,6 +515,7 @@ def _consequences(
         # material consequence outranks it.
         retreat_san = None
         returns_home = False
+        only_escape = False
         if line:
             try:
                 nxt = post.parse_san(str(line[0] or "").strip())
@@ -517,6 +523,7 @@ def _consequences(
                     retreat_san = str(line[0]).strip()
                     returns_home = (victim_origin is not None
                                     and nxt.to_square == victim_origin)
+                    only_escape = [m.to_square for m in escapes] == [nxt.to_square]
             except (ValueError, AssertionError, KeyError):
                 pass
         # Only claim a forced retreat the line actually shows. `retreat_san`
@@ -553,7 +560,7 @@ def _consequences(
         if retreat_san and not retreat_is_a_capture:
             offer("FORCES_RETREAT", max(1, value // 10), victim_piece=name,
                   victim_square=where, retreat_san=retreat_san,
-                  returns_home=returns_home)
+                  returns_home=returns_home, only_escape=only_escape)
 
     # --- PROMOTES ---------------------------------------------------------
     if any("=" in str(m or "") for m in line[:_LINE_PLY]):
