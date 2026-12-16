@@ -170,6 +170,15 @@ export function stopHelp(stop) {
   return "stop_cued";
 }
 
+const sentenceCase = (t) => (t ? t[0].toUpperCase() + t.slice(1) : "");
+
+/** "move 25", "moves 25 and 30", "moves 25, 30 and 34". */
+export function movesList(moves) {
+  const n = (moves || []).map(String);
+  if (n.length <= 1) return `move ${n[0] || ""}`.trim();
+  return `moves ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+}
+
 /** "Carlsen vs Dubov, Lindores Abbey 2020" from the model game's facts. */
 const surname = (name) => (name || "").split(",")[0].trim();
 function modelTitle(model) {
@@ -1157,6 +1166,20 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                       </TiltCard>
                     ))}
                   </ul>
+                )}
+                {!model && Array.isArray(session.more_moments) && session.more_moments.length > 0 && (
+                  // Step 8: a topic is taught at most twice a game; the other times it came up are
+                  // named here, so nothing that happened in the game is hidden.
+                  <div className="space-y-2" data-testid="watch-more-moments">
+                    <div className={`${EYEBROW} text-muted-foreground`}>The same ideas came up again</div>
+                    <ul className="space-y-1">
+                      {session.more_moments.map((m) => (
+                        <li key={m.topic} className="text-body" data-testid="watch-more-moment">
+                          {sentenceCase(m.words)}: {movesList(m.moves)}.
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
                 {Array.isArray(followUp) && followUp.length > 0 && (
                   // Step 6, F2: one puzzle like each idea the student's own stops proved.

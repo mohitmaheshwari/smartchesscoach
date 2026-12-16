@@ -317,6 +317,36 @@ describe("WatchWithCoach", () => {
     expect(q("watch-follow-up")).toBeNull();
   });
 
+  it("names at the end the moments a topic limit left out, and nothing when there are none", async () => {
+    // Step 8: a topic is taught at most twice a game; the other times are named, never hidden.
+    const session = { game_id: "g", user_color: "white", stops: [], moves: ["e2e4", "e7e5", "g1f3"],
+                      more_moments: [
+                        { topic: "safety", words: "a piece or pawn left to be taken", moves: [25, 30, 34] },
+                        { topic: "missed_win", words: "a chance to win material", moves: [16] },
+                      ] };
+    mockApi({ available: true, watch: { state: "ready", session } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    expect(q("watch-more-moments").textContent).toContain("The same ideas came up again");
+    const items = [...document.querySelectorAll('[data-testid="watch-more-moment"]')].map((e) => e.textContent);
+    expect(items).toEqual(["A piece or pawn left to be taken: moves 25, 30 and 34.",
+                           "A chance to win material: move 16."]);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    mockApi({ available: true, watch: { state: "ready", session: { ...session, more_moments: [] } } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    expect(q("watch-end")).not.toBeNull();
+    expect(q("watch-more-moments")).toBeNull();
+  });
+
   it("lets the player answer by moving a piece", async () => {
     mockApi({ available: true, watch: FIXTURE });
     await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });

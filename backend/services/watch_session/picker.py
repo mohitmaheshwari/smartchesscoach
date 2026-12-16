@@ -92,10 +92,14 @@ def looks_free(board: chess.Board, natural_top: Sequence[Tuple[str, float]]) -> 
 
 
 def _screen_one(eng: chess.engine.SimpleEngine, board: chess.Board, mv: chess.Move,
-                H: chess.Move, free: List[Tuple[str, float]]) -> Tuple[Optional[chess.Move], int, Dict[str, int]]:
-    """The engine half of screening one position: the best move and what each candidate loses."""
+                H: chess.Move, free: List[Tuple[str, float]],
+                T: Optional[chess.Move] = None) -> Tuple[Optional[chess.Move], int, Dict[str, int]]:
+    """The engine half of screening one position: the best move and what each candidate loses.
+
+    T, the move Maia finds most natural at the player's rating, is scored too, so a good
+    move the student found where the natural move fails can be praised (_good_finds)."""
     B, best_cp, _ = best(eng, board, SCREEN_DEPTH)
-    cand = {H, mv} | {chess.Move.from_uci(u) for u, _ in free}
+    cand = {H, mv} | {chess.Move.from_uci(u) for u, _ in free} | ({T} if T else set())
     loss = {}
     for x in cand:
         sc = best_cp if x == B else score_move(eng, board, x, SCREEN_DEPTH)[0]
@@ -123,7 +127,9 @@ def screen_game(moves: Sequence[chess.Move], viewer_elo: int, user_is_white: boo
         H = chess.Move.from_uci(hi[0][0])
         free = looks_free(board, lo)
         here = board.copy(stack=False)
-        job = pool.submit(_screen_one, here, mv, H, free) if pool else _screen_one(eng, here, mv, H, free)
+        T = chess.Move.from_uci(nat[0][0])
+        job = (pool.submit(_screen_one, here, mv, H, free, T) if pool
+               else _screen_one(eng, here, mv, H, free, T))
         pending.append((job, {
             "ply": ply, "fen": fen, "mover": "white" if board.turn else "black",
             "is_user": board.turn == (chess.WHITE if user_is_white else chess.BLACK),
@@ -183,7 +189,96 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     costly = [c for c in costly if c["kinds"] == ["their_gift"] or c["ply"] + 1 not in gifts]
     free_rows.sort(key=lambda r: -r["weight"])
     costly.sort(key=lambda r: -r["weight"])
-    return free_rows + costly
+    # A good move is judged too where another candidate sits on the same position: that one may
+    # not survive the deeper look (G-S10-11 ply 55). pick_stops keeps one stop per position.
+    return free_rows + costly + _good_finds(rows)
+
+
+def _good_finds(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The viewer's good moves worth praising (Mohit, 2026-12-16, Step 8: "select meaningful
+    moments, including good decisions"): the move played lost at most GOOD, and the move most
+    natural at the viewer's own rating (Maia's top move, T) fails by the same test a mistake
+    must pass. So the praise is proved twice over: the move was good, and the easy move was not.
+    _judge re-checks both at line depth and needs a reason the board proves for T's cost.
+
+    Rows screened before T was scored have no loss for T and give no candidate."""
+    out = []
+    by_ply = {r["ply"]: r for r in rows}
+    for r in rows:
+        T, M = r.get("T"), r["played"]
+        if not r["is_user"] or not T or T == M or T not in r["loss"] or r["best_cp"] <= LOST_ALREADY:
+            continue
+        lt, lm = clip(r["loss"][T]), clip(r["loss"].get(M, 0))
+        if lm > GOOD or lt < FAIL or r["best_cp"] - lt > CLEARLY_BETTER:
+            continue
+        out.append({**r, "kinds": ["good_find"], "good_move": T, "good_label": "your_level",
+                    "took_chance": _handed(by_ply.get(r["ply"] - 1), r), "weight": lt - lm})
+    return sorted(out, key=lambda r: -r["weight"])
+
+
+# A topic is taught at most twice in one game (Mohit, 2026-12-16, Step 8: "avoid 21 repetitive
+# safety lectures"). Twice, not once: the first stop shows the idea, the second lets the student
+# find it again while the first is fresh; a third in the same game adds a lecture, not a lesson.
+# Measured on the local copy, G-S10-11: 22 stops, 6 of them "a piece or pawn left to be taken"
+# and 9 with no proved reason at all. Stops over the limit are kept on the session as
+# "more_moments" (move numbers only), so nothing that happened is hidden.
+MAX_PER_TOPIC = 2
+TOPIC_WORDS = {
+    "good_find": "a good move you found",
+    "punish": "a chance their mistake gave you",
+    "mate": "mate",
+    "safety": "a piece or pawn left to be taken",
+    "missed_win": "a chance to win material",
+    "plan": "a stronger quiet move",
+    "looks_free": "a capture that only looks free",
+}
+
+
+def stop_topic(stop: Dict[str, Any]) -> str:
+    """The one idea a stop teaches, from what the board proves in its lines (lines.cost_reasons).
+
+    mate        a line allows mate, or the better move leads to it;
+    safety      the move played leaves something to be taken (it loses more than it gets, or
+                lets a fork, skewer or trapped piece happen);
+    missed_win  the better move wins more, and the move played gave nothing away;
+    plan        nothing is taken, mated or trapped: the better move is a quieter improvement.
+    Opening, known-trap, looks-free, their-mistake and good-move stops are their own topic."""
+    kind = stop["kinds"][0]
+    if kind == "their_gift":
+        return "punish"
+    if kind != "played_vs_stronger":
+        return kind
+    reasons = cost_reasons(stop["branches"][0], stop["branches"][1])
+    if any("mate" in r["why"] for r in reasons):
+        return "mate"
+    if any(r["why"].startswith(("in its line", "it lets")) for r in reasons):
+        return "safety"
+    return "missed_win" if reasons else "plan"
+
+
+def teach_once(stops: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Keep at most MAX_PER_TOPIC stops of each topic: the viewer's own moves first, then the
+    costliest. Opening and known-trap stops are not limited (one opening slot already).
+    Returns (kept, over the limit), each stop tagged with its topic."""
+    for s in stops:
+        s["topic"] = stop_topic(s)
+    order = sorted(stops, key=lambda s: (not s["is_user"], -s.get("weight", 0)))
+    used: Dict[str, int] = {}
+    kept, over = [], []
+    for s in order:
+        t = s["topic"]
+        if t == "plan" and s["branches"][1]["label"] != "stronger":
+            # A quiet better move with no proved reason can only be taught as "stronger players
+            # play this here". When players a step above the student do not play it either,
+            # it is an engine's move, not the student's next step (G-S04-14: Ne2 twice).
+            over.append({**s, "over_why": "a quiet move only the engine plays: stronger players do not"})
+            continue
+        if t in ("opening", "known_trap") or used.get(t, 0) < MAX_PER_TOPIC:
+            used[t] = used.get(t, 0) + 1
+            kept.append(s)
+        else:
+            over.append({**s, "over_why": f"topic {t} already taught {MAX_PER_TOPIC} times"})
+    return sorted(kept, key=lambda s: s["ply"]), sorted(over, key=lambda s: s["ply"])
 
 
 def _handed(prev: Optional[Dict[str, Any]], r: Dict[str, Any]) -> bool:
@@ -227,9 +322,15 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Opti
     cands = _candidates(rows)
     judged = (pool.map(lambda e, r: _judge(e, r, game, took), cands) if pool
               else [_judge(eng, r, game, took) for r in cands])
-    stops = [x for k, x in judged if k == "stop"]
-    dropped = [x for k, x in judged if k == "drop"]
-    return sorted(stops, key=lambda s: s["ply"]), dropped
+    stops, dropped = [], [x for k, x in judged if k == "drop"]
+    for k, x in judged:                      # candidates come in priority order: first stop per ply wins
+        if k == "stop" and all(s["ply"] != x["ply"] for s in stops):
+            stops.append(x)
+    stops, over = teach_once(stops)
+    dropped += [{"ply": s["ply"], "move_number": s["move_number"], "kind": s["kinds"][0], "is_user": s["is_user"],
+                 "topic": s["topic"], "why": s["over_why"]}
+                for s in over]
+    return stops, dropped
 
 
 def _beside_the_game(eng: chess.engine.SimpleEngine, board: chess.Board, line: Sequence[str],
@@ -280,9 +381,19 @@ def _judge(eng: chess.engine.SimpleEngine, r: Dict[str, Any], game: Sequence[che
         why = (None if loss_alt >= FAIL and loss_played < FAIL else "no verdict survives at line depth")
         if why is None and not loss_shows_early(alt, board.turn):
             why = "the loss does not show within the opponent's first three moves"
+    elif kind == "good_find":
+        # Praise only what survives the deeper look: the move played still good, the natural
+        # move still failing, a reason for its cost the board proves, and no plain take-back.
+        why = (None if loss_played <= GOOD and loss_alt >= FAIL else "no verdict survives at line depth")
+        if why is None and played.get("takes_back_on"):
+            why = "a take-back is not a find"
+        if why is None and not cost_reasons(alt, played):
+            why = "the natural move's cost shows nothing the board can prove"
     else:
         why = (None if loss_played >= FAIL and loss_alt < FAIL else "no verdict survives at line depth")
-    if kind == "looks_free":
+    if kind == "good_find":
+        pass
+    elif kind == "looks_free":
         if why is None and quiet(played) and quiet(alt):
             why = "nothing the board can name"
         if why is None and alt["cp_at_end_for_mover"] > played["cp_at_end_for_mover"] - FAIL:
@@ -311,7 +422,8 @@ def _judge(eng: chess.engine.SimpleEngine, r: Dict[str, Any], game: Sequence[che
         "is_user": r["is_user"], "kinds": [kind], "weight": r["weight"], "levels": r["levels"],
         "best_san": board.san(chess.Move.from_uci(r["B"])) if r["B"] else None,
         "branches": [played, alt], "trap": None,
-        **({"their_move": their_move(game, r["ply"])} if kind == "their_gift" else {}),
+        **({"their_move": their_move(game, r["ply"])} if kind == "their_gift" or r.get("took_chance") else {}),
+        **({"took_chance": bool(r.get("took_chance"))} if kind == "good_find" else {}),
         # What the capture wins on the exchange, so the words say "wins material at
         # once" only when it does (an even trade is told as a trade).
         "capture_gain": (see_gain(board, chess.Move.from_uci(other[0])) if kind == "looks_free" else None),

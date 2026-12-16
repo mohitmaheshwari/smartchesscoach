@@ -88,6 +88,7 @@ Hard rules:
 - MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
 - LOOKS-FREE stops (a line marked "this capture looks free" or "this capture looks like a fair trade"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, or that it looks like a fair trade, exactly as its facts say, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). When the facts say a move traps a piece, say which piece is trapped and that it has no safe square. Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
 - THEIR MISTAKE stops (the facts have "your opponent's last move"): their last move gave the viewer a chance, and the viewer did not take it. The lesson is to look at what their last move allows. Beat 1 is ONLY "What would you play here?" (it is replaced by a fixed question). In the next beat say their last move gave you a chance, naming it only as the facts word it (their piece and the square, never as a move name), and show the best move and what it does. Then say what you played instead. The "remember" line uses the "When they ..." shape about their kind of move.
+- GOOD MOVE stops (the facts say "this was a good move"): the viewer played well here, and the lesson is what they got right. Beat 1 is ONLY "What would you play here?". Then say what you played and that it was a good move. Then show the natural move at your level with "suppose" or "if", and what goes wrong after it, only as the fact "why ... would cost something" says. Never call the move played a mistake, and never say a stronger move was missed. If the facts have "your opponent's last move", say their last move gave you a chance and you took it, naming it only as the facts word it. The "remember" line praises the habit: "Before you <kind of move>, <check this>: here you <what you did right, in a few words>."
 - WHAT THIS STUDENT IS WORKING ON (the facts have a "student" section): it names the one difficulty this student is already working on, and the rule they are practising. It tells you which idea to put first; it is never a chess claim about this position. If a line in these facts shows that same difficulty, say in one short sentence that this is the thing they are working on, and let their rule guide what the "remember" line asks them to check. If these facts do not show it, ignore the whole section and say nothing about it: never force the link. Never say how often they do it or in how many games, never say "you always" or "you often", and never say the difficulty happened in this game unless a line in these facts shows it. Never put it in beat 1.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
@@ -361,6 +362,8 @@ def _bad_and_better(stop: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Opt
     played = lines.get("played")
     if "looks_free" in lines:
         return lines["looks_free"], played
+    if "good_find" in (stop.get("kinds") or []) and "your_level" in lines:
+        return lines["your_level"], played            # the natural move costs; the move played is the good one
     if "known_trap" in lines:                         # the trap's line: the victim's move, or not a better one
         return (lines["known_trap"], played) if stop["known_trap"]["kind"] == "avoided" else (played, None)
     return played, lines.get("stronger") or lines.get("best") or lines.get("book")
@@ -412,6 +415,8 @@ def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) ->
             d.update(_punishment_facts(b, mover_is_user))
         elif "played" in tags:
             d["this is what was played in the game, and the line is the real game"] = True
+            if "good_find" in (stop.get("kinds") or []):
+                d["this was a good move: the viewer found it, and the natural move at their level fails here"] = True
         if "your_level" in tags or "your_level_2" in tags:
             d["a natural move here for a player at the viewer's level"] = True
         if "stronger" in tags:
@@ -438,7 +443,12 @@ def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) ->
                   "not played in the game. This line shows why it fails. Never call it free"] = True
         p[f"line starting {b['san']} (board: {b['label']})"] = d
     tm = stop.get("their_move")
-    if tm and "their_gift" in (stop.get("kinds") or []):
+    if tm and stop.get("took_chance"):
+        took = f", taking your {tm['took']}" if tm.get("took") else ""
+        p["your opponent's last move"] = (
+            f"your opponent moved their {tm['piece']} to {tm['to']}{took}. That move cost them: it gave you a "
+            f"chance, and you took it. Name it only as their {tm['piece']} and the square {tm['to']}")
+    elif tm and "their_gift" in (stop.get("kinds") or []):
         took = f", taking your {tm['took']}" if tm.get("took") else ""
         p["your opponent's last move"] = (
             f"your opponent moved their {tm['piece']} to {tm['to']}{took}. That move cost them: it gave you a "
@@ -505,7 +515,8 @@ def _facts_for(stop: Dict[str, Any], board_key: str, user_color: str) -> Dict[st
         board_key = "best"
     br = lines.get(board_key) or lines.get("played")
     strong = (lines.get("stronger") or lines.get("best") or lines.get("book")
-              or (lines.get("played") if br is lines.get("looks_free") else None) or br)
+              or (lines.get("played") if br is lines.get("looks_free")
+                  or "good_find" in (stop.get("kinds") or []) else None) or br)
     facts = {"fen_before": stop["fen"], "move_san": br["line_san"][0], "pv_after_played": br["line_san"][1:],
              "best_move_san": strong["line_san"][0], "pv_after_best": strong["line_san"][1:],
              "is_user_move": stop["is_user"], "user_color": user_color}
@@ -719,7 +730,7 @@ def gift_question(stop: Dict[str, Any]) -> Optional[str]:
     """The fixed first question of a their-mistake stop, from the board: the move is named by its
     piece and square, so the student looks at what it allows (Step 7, Mohit 2026-12-16)."""
     tm = stop.get("their_move")
-    if not tm or "their_gift" not in (stop.get("kinds") or []):
+    if not tm or not ("their_gift" in (stop.get("kinds") or []) or stop.get("took_chance")):
         return None
     if tm.get("took"):
         did = f"just took your {tm['took']} on {tm['to']} with their {tm['piece']}"
