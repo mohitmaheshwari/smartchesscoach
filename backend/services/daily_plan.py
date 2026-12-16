@@ -751,7 +751,8 @@ async def _his_games(db, user_id: str, with_pgn: bool = False) -> List[Dict[str,
 
     from services.standard_chess import without_variants
 
-    fields = {"_id": 0, "game_id": 1, "opening": 1, "user_color": 1, "is_analyzed": 1}
+    fields = {"_id": 0, "game_id": 1, "opening": 1, "user_color": 1, "is_analyzed": 1,
+              "platform": 1, "rated": 1}
     if with_pgn:
         fields["pgn"] = 1
     # A variant's "opening" is not an opening to teach (standard_chess).
@@ -760,10 +761,16 @@ async def _his_games(db, user_id: str, with_pgn: bool = False) -> List[Dict[str,
 
 
 async def _idea_record(db, user_id: str, games: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
-    """What his games and theme puzzles show, idea by idea (services/idea_knowledge.py)."""
+    """What his games and theme puzzles show, idea by idea (services/idea_knowledge.py).
+    Each row also says what his OWN games show (`own_games_state`): only games
+    he played on his own can make an idea known (coaching_relationship.
+    independent_game); a coach game is assisted practice."""
+    from services import coaching_relationship as cr
     from services import idea_knowledge as ik
 
-    return await ik.load(db, user_id, [g["game_id"] for g in games if g.get("is_analyzed")])
+    analysed = [g for g in games if g.get("is_analyzed")]
+    return await ik.load(db, user_id, [g["game_id"] for g in analysed],
+                         own_ids=[g["game_id"] for g in analysed if cr.independent_game(g)])
 
 
 async def _priority(db, user_id: str, games: Sequence[Mapping[str, Any]],

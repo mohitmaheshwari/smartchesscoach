@@ -12,7 +12,7 @@ from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
 from services import curriculum_map as cm
-from services.curriculum_map import StudentState
+from services.curriculum_map import IdeaStanding, StudentState
 
 NOW = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
 
@@ -154,3 +154,21 @@ def test_class_steps_carry_answer_codes(monkeypatch):
     assert calls == [("introduced", "right_with_help", True), ("practised_with_help", "right_with_help", True)]
     assert cm.class_answer_code(_class("captures", False, 1)) == "wrong"
     assert cm.class_answer_code(_class("captures", True, 1, "practice")) == "completed"
+
+
+def test_a_passed_class_opens_the_tactic_that_follows_it():
+    """Merge with journey-b-prerequisites: the checkmate class has no look
+    back, so it is never done alone. Its pass must still count as the shown
+    prerequisite of mate in one, or a beginner below the window never gets it."""
+    ideas = cm.curriculum_map()
+    passed = IdeaStanding(state=StudentState.CAN_DO_WITH_HELP, passed_at=datetime(2026, 12, 15, tzinfo=timezone.utc))
+    assert not passed.established
+    idea = ideas["theme:mate_in_one"]
+    assert idea.after == ("steps:checkmate",)
+    assert cm.prerequisites_shown(idea, {"steps:checkmate": passed})
+    ready = [r.id for r in cm.ready_ideas(ideas, {"steps:checkmate": passed}, 400, "tactic", needs=frozenset())]
+    assert "theme:mate_in_one" in ready
+    # A tactic prerequisite still has to be done alone: a pass-like standing is not enough.
+    tactic = next(i for i in ideas.values() if i.family == "tactic" and i.after
+                  and all(p.startswith("theme:") for p in i.after))
+    assert not cm.prerequisites_shown(tactic, {p: passed for p in tactic.after})

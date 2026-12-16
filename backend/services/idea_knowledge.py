@@ -113,11 +113,32 @@ def to_teach(rec: Mapping[str, Mapping[str, Any]]) -> List[str]:
     return [k for k, _ in sorted(weak, key=lambda kr: -kr[1]["missed"])]
 
 
-async def load(db, user_id: str, analysed_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+def own_games_state(rec: Dict[str, Dict[str, Any]], observations: Iterable[Mapping[str, Any]],
+                    own_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+    """Add `own_games_state` to every row: the games-only state over the games
+    he played on his own (coaching_relationship.independent_game: not against
+    the coach, not marked unrated). Only this one may say he KNOWS an idea
+    (Milestone 1 Step 6, coordinator 16 Dec): a coach game is assisted
+    practice, so it never makes an idea known. `state` itself is unchanged and
+    still counts every game, for what he misses."""
+    own = set(own_ids)
+    own_rec = record([o for o in observations if o.get("game_id") in own], ())
+    for key, r in rec.items():
+        r["own_games_state"] = (own_rec.get(key) or {}).get("state", "unseen")
+    return rec
+
+
+async def load(db, user_id: str, analysed_ids: List[str],
+               own_ids: Optional[Iterable[str]] = None) -> Dict[str, Dict[str, Any]]:
+    """`own_ids`: the analysed games he played on his own. Given, each row also
+    carries `own_games_state` (own_games_state)."""
     ids = analysed_ids[:GAMES_READ]
     obs = await db.move_observations.find(
         {"user_id": user_id, "game_id": {"$in": ids}, "tactic_tags.0": {"$exists": True}},
-        {"_id": 0, "tactic_tags": 1}).to_list(None) if ids else []
+        {"_id": 0, "game_id": 1, "tactic_tags": 1}).to_list(None) if ids else []
     attempts = await db.puzzle_attempts.find(
         {"user_id": user_id, "topic": {"$regex": "^theme-"}}, {"_id": 0, "topic": 1, "correct": 1}).to_list(None)
-    return record(obs, attempts)
+    rec = record(obs, attempts)
+    if own_ids is not None:
+        own_games_state(rec, obs, own_ids)
+    return rec
