@@ -139,3 +139,15 @@ def test_finished_today_wins_over_a_newer_open_lesson_and_uses_local_day():
     assert e["lesson_id"] == "convert_won_games:2026-12-16" and e["finished_at"] == done
     e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-18", tz="Asia/Kolkata"))
     assert e["lesson_id"] == "endgame_passed_pawn:2026-12-17"
+
+
+def test_find_page_gets_the_lesson_step_question_and_hint():
+    db = _DB()
+    lesson = _lesson()
+    lesson["steps"][2]["hint"] = "Look at checks."
+    asyncio.run(ai_lessons.save_lesson(db, "S", lesson, now=T0))
+    got = asyncio.run(ai_lessons.lesson_step_for_puzzle(db, "S", "G3_m31"))
+    assert got["question"] == "Find the best move." and got["hint"] == "Look at checks."
+    assert got["step"] == 2 and got["steps_total"] == 2 and got["item_id"] == "convert_won_games:G3:m31"
+    assert asyncio.run(ai_lessons.lesson_step_for_puzzle(db, "S", "G1_m23")) is None   # worked example
+    assert asyncio.run(ai_lessons.lesson_step_for_puzzle(db, "T", "G3_m31")) is None   # another student

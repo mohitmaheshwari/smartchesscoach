@@ -282,6 +282,7 @@ def test_needs_are_closed_ids_with_checked_citations_and_rule_set_confidence():
     assert [n["need_id"] for n in out["needs"]] == ["CG-16-18"]
     need = out["needs"][0]
     assert need["name"] == "Winning-position judgment"
+    assert need["memory_topic_key"] == "lesson:ai:cg-16-18" and need["concepts"] == ["CG-16-18"]
     assert need["confidence"] == "tentative"   # one game only, whatever the draft said
     assert [e["candidate_id"] for e in need["evidence"]] == ["G1:m23", "G1:m24", "G1:m25"]
     assert {r["candidate_id"] for r in need["rejected_citations"]} == {"G2:m17", "nope"}

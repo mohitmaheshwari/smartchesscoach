@@ -1304,3 +1304,13 @@ async def evaluate_practice_move(
         best_move_san=grade.get("best_move_san"),
         best_move_uci=grade.get("best_move_uci"),
     )
+
+
+@router.get("/lab/ai-lesson-step/{puzzle_id}")
+async def ai_lesson_step(puzzle_id: str, user: User = Depends(get_current_user)):
+    """The AI-lesson step a "Find the better move" puzzle belongs to, for this
+    student: its question and hint (services/ai_lessons.py). {"step": null}
+    when the position is not a lesson step; the page then asks as before."""
+    from services.ai_lessons import lesson_step_for_puzzle
+
+    return {"step": await lesson_step_for_puzzle(db, user.user_id, puzzle_id.strip())}

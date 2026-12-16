@@ -1211,6 +1211,10 @@ def validate_needs(draft_needs: Sequence[Mapping[str, Any]], cands: Sequence[Map
                     and not rule["comparison"])
         kept.append({
             "need_id": nid,
+            # coach memory's valid_topic allows lower case only (1D, 16 Dec);
+            # the exact id rides in the event's concepts field
+            "memory_topic_key": memory_topic_key(nid.lower()),
+            "concepts": [nid],
             "name": cat[nid]["detector"],
             "category": cat[nid]["category"],
             "confidence": "observed" if observed else "tentative",

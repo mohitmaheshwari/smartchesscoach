@@ -183,3 +183,27 @@ async def lesson_items_for_puzzle(db, user_id: str, puzzle_id: str) -> List[Dict
             if st.get("puzzle_id") == puzzle_id:
                 out.append({"topic_key": d["topic_key"], "item_id": st["item_id"]})
     return out
+
+
+async def lesson_step_for_puzzle(db, user_id: str, puzzle_id: str) -> Optional[Dict[str, Any]]:
+    """For "Find the better move": the AI-lesson practice step this puzzle id
+    belongs to (newest lesson first), with its own question and hint, so the
+    page asks what the lesson asks. None when it is not a lesson step."""
+    if not user_id or not puzzle_id:
+        return None
+    docs = await db[COLLECTION].find(
+        {"user_id": user_id, "topic_key": {"$regex": "^" + re.escape(TOPIC_PREFIX)},
+         "ai_lesson": {"$exists": True}},
+        {"_id": 0, "topic_key": 1, "ai_lesson": 1},
+    ).to_list(length=50)
+    docs.sort(key=lambda d: str((d.get("ai_lesson") or {}).get("built_at") or ""), reverse=True)
+    for d in docs:
+        lesson = d.get("ai_lesson") or {}
+        asked = [s for s in lesson.get("steps") or [] if s.get("role") != "worked_example"]
+        for i, st in enumerate(asked):
+            if st.get("puzzle_id") == puzzle_id and st.get("question"):
+                return {"lesson_id": lesson.get("lesson_id"), "title": lesson.get("title"),
+                        "topic_key": d["topic_key"], "item_id": st.get("item_id"),
+                        "question": st.get("question"), "hint": st.get("hint") or None,
+                        "step": i + 1, "steps_total": len(asked)}
+    return None
