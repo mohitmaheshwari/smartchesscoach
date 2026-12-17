@@ -389,3 +389,56 @@ def test_a_label_with_no_prover_or_a_broken_board_names_nothing():
     assert se.proved_motif(board, "missed_discovered_attack") is None
     assert se.proved_motif(board, None) is None
     assert se.proved_motif(board, "missed_skewer") == "skewer"
+
+
+# ---------------------------------------- an example has to show the lead's idea
+# Coordinator, 17 Dec: an example shown under the lead must show the lead's
+# idea on the board (1042b9c8a's rule and check, coach_plan_service
+# .pattern_targets, reused). G-S11-02 d4 sat under "see if there's something
+# to win" with nothing to win: the point was his rook on e2 under attack.
+from tests.test_coach_chat import MATE_STUDENT  # noqa: E402
+
+SKEWER_ROW = {"fen_before": SKEWER_FEN, "move_uci": "a1a2", "subtype": "missed_skewer",
+              "missed_pattern": "missed_tactic"}
+
+
+def _games_and_rows(*rows):
+    games = [{"game_id": f"m{i}", "result": "1-0", "user_color": "white"} for i in range(len(rows))]
+    return games, {f"m{i}": [{**r, "game_id": f"m{i}"}] for i, r in enumerate(rows)}
+
+
+def test_d4_does_not_show_something_to_win_and_a_proved_skewer_does():
+    assert se.shows_the_idea(D4_ROW, "missed_tactic") is False
+    assert se.shows_the_idea(SKEWER_ROW, "missed_tactic") is True
+
+
+def test_the_example_is_the_newest_move_that_shows_it_and_the_count_keeps_both():
+    games, rows = _games_and_rows(D4_ROW, SKEWER_ROW)        # m0 (d4) is the newest
+    mine = se.own_games(games, rows)["missed_tactic"]
+    assert mine["game_id"] == "m1" and "a skewer to find and he played Ra2" in mine["detail"]
+    assert mine["in_games"] == 2
+
+
+def test_with_no_move_that_shows_it_there_is_no_example_and_the_words_stay():
+    games, rows = _games_and_rows(D4_ROW)
+    assert "missed_tactic" not in se.own_games(games, rows)
+    student = knows(MATE_STUDENT, own_games=se.own_games(games, rows))
+    question = "What should I work on?"
+    who = cc.for_this_question(student, question)
+    text = cc.plain_answer(student=who, subject=cc.Subject("none"), facts=None, read=None,
+                           question=question)
+    assert "d4" not in text and "one of your games" not in text, text
+    assert "d4" not in cc.student_briefing(who)
+    assert cc.game_link(who) is None
+
+
+def test_the_why_he_loses_example_has_to_show_it_too():
+    def lost(i, row):
+        g = {"game_id": f"w{i}", "result": "1-0", "user_color": "black"}
+        return g, [{**row, "game_id": f"w{i}", "ply": 37, "color": "black", "eval_before": 20,
+                    "cp_loss": 238},
+                   {**row, "game_id": f"w{i}", "ply": 39, "color": "black", "eval_before": 300,
+                    "cp_loss": 0, "move_uci": "e8e7", "subtype": None, "missed_pattern": None}]
+    why = evidence(*[lost(i, D4_ROW) for i in range(6)])["losses"]
+    assert why["cause"]["topic"] == "missed_tactic"
+    assert why["cause"]["detail"] == "" and "game_id" not in why["cause"]
