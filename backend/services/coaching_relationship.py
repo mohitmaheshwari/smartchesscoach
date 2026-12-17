@@ -104,7 +104,15 @@ EVENT_TYPES = frozenset((
     # lifecycle state (a "seen" would turn a resolved topic back), only the fact
     # that a later try there had the answer in front of it. Step 6b.
     "line_shown",
+    # Coaching objectives (Step 9C, services/coaching_objective.py). History
+    # only: they never move the topic's lifecycle state, so a watched topic
+    # stays watched whatever the objective says.
+    "objective_suspected", "objective_seen", "objective_dropped", "objective_lead",
 ) + LEARNING_EVENTS)
+# The five strands of a coaching objective, and what kind of gap a suspected
+# one is (Step 9C scope, section 3 item 4). Codes only.
+STRANDS = ("repair", "learn", "develop", "apply", "retain")
+OBJECTIVE_KINDS = ("does_not_know", "does_not_notice", "does_not_apply", "other")
 # The only events a page may send. Every other event is written by the server
 # inside the endpoint where the thing happened, so no page can record
 # something that did not occur.
@@ -131,7 +139,9 @@ VERDICTS = ("no_chance", "applied", "repeated", "mixed", "improving", "resolved"
 # Game-weakness topics use the keys the moments and the objective already use
 # (progress_two.same_topic, coaching_objective.OBJECTIVE_TITLES). Lesson topics
 # are "lesson:<curriculum id>", agreed with the curriculum window 14 Dec.
-_TOPIC_RX = re.compile(r"^(?:[a-z0-9_]{1,60}|lesson:[a-z0-9_:\-]{1,120})$")
+# "need:<slug>": a coaching objective with no lesson and no detector behind
+# it (Step 9C: "a need may have no lesson, no idea id and no detector").
+_TOPIC_RX = re.compile(r"^(?:[a-z0-9_]{1,60}|lesson:[a-z0-9_:\-]{1,120}|need:[a-z0-9_]{1,60})$")
 # Topics that are the same idea when matching or ordering (same_topic): the
 # moments, the objective, the curriculum habits and Home's talk read this.
 _SAME_AS = {"fork": "missed_tactic", "pin": "missed_tactic", "skewer": "missed_tactic",
@@ -220,6 +230,8 @@ def make_event(event_type: str, at: datetime, surface: str, *,
                answer: Optional[str] = None,
                concepts: Optional[Sequence[str]] = None,
                help: Optional[str] = None,
+               strand: Optional[str] = None,
+               kind: Optional[str] = None,
                habit: Optional[str] = None) -> Dict[str, Any]:
     """One event, built from whitelisted keys only, so no free text, answer
     or score can ride along. Raises ValueError on anything outside the
@@ -233,10 +245,10 @@ def make_event(event_type: str, at: datetime, surface: str, *,
         raise ValueError(f"bad surface: {surface!r}")
     ev: Dict[str, Any] = {"type": event_type, "at": at, "surface": surface}
     if ref is not None:
-        kind, rid = str(ref.get("kind") or ""), str(ref.get("id") or "")
-        if kind not in REF_KINDS or not rid or len(rid) > 200:
+        ref_kind, rid = str(ref.get("kind") or ""), str(ref.get("id") or "")
+        if ref_kind not in REF_KINDS or not rid or len(rid) > 200:
             raise ValueError(f"bad ref: {ref!r}")
-        ev["ref"] = {"kind": kind, "id": rid}
+        ev["ref"] = {"kind": ref_kind, "id": rid}
     if assisted is not None:
         ev["assisted"] = bool(assisted)
     if games:
@@ -266,6 +278,14 @@ def make_event(event_type: str, at: datetime, surface: str, *,
         if not re.match(r"^[a-z_]{1,20}$", str(help)):
             raise ValueError(f"bad help code: {help!r}")
         ev["help"] = str(help)
+    if strand is not None:
+        if strand not in STRANDS:
+            raise ValueError(f"bad strand: {strand!r}")
+        ev["strand"] = strand
+    if kind is not None:
+        if kind not in OBJECTIVE_KINDS:
+            raise ValueError(f"bad objective kind: {kind!r}")
+        ev["kind"] = kind
     if habit is not None:
         # The clock habit an advice_given names (9F clock note), from
         # clock_note.HABITS only. The watch reads it to judge the right chance.
@@ -816,6 +836,8 @@ def choose_next(*, now: datetime,
 async def ensure_indexes(db) -> None:
     await db[COLLECTION].create_index([("user_id", 1), ("topic_key", 1)], unique=True)
     await db[COLLECTION].create_index([("user_id", 1), ("updated_at", -1)])
+    # Step 9C: which suspected objective an answered item is a checking item of.
+    await db[COLLECTION].create_index([("user_id", 1), ("objective_plan.investigate_ids", 1)])
 
 
 async def read_topics(db, user_id: str) -> List[Dict[str, Any]]:
@@ -1034,6 +1056,13 @@ async def home_answered(db, user_id: str, payload: Mapping[str, Any],
             lesson = href.split("lesson=", 1)[1].split("&", 1)[0] if "lesson=" in href else ""
             await record_once(db, user_id, topic, "practice_assigned", surface, now=now,
                               ref={"kind": "lesson", "id": lesson or topic})
+        # His explanation may change what the coach thinks the gap is ("I saw
+        # it but had 40 seconds"): 9C phase 2, objective_reading. Never raises.
+        from services.objective_reading import llm_explanation_code, read_explanation
+
+        await read_explanation(db, user_id, topic, move[0], move[1], answer=choice,
+                               said=str(payload.get("said") or ""), now=now,
+                               classify=llm_explanation_code)
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("coaching_relationship: answer not kept (%s)", str(exc)[:160])
 
@@ -1306,6 +1335,10 @@ async def watch_check(db, user_id: str, topics: Sequence[Mapping[str, Any]],
                        "new_missed": sum(1 for c in fresh if c["outcome"] == "missed")})
         for event_type in events_for_verdict(verdict, state):
             await record(db, user_id, key, event_type, "watch", now=now, games=ids, counts=counts)
+        # A suspected objective about noticing or applying is moved by games,
+        # never by puzzles (Step 9C). Never raises.
+        from services.coaching_objective import games_voted
+        await games_voted(db, user_id, key, verdict, now)
         await _coach_games_seen(db, user_id, key, unchecked, rows, now)
         newest = max((_when(g.get("analyzed_at")) or _when(g.get("played_at_utc")) or now)
                      for g in unchecked)
@@ -1471,8 +1504,10 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
     topics = await read_topics(db, user_id)
     objective_key = None
     try:
-        from services.coaching_objective import active_objective
-        objective_key = ((await active_objective(db, user_id)) or {}).get("topic_key")
+        # The week's lead (9C phase 2, item 10: Home 1 is a moved reader). The
+        # student's own visit may record a change of lead; an admin's look not.
+        from services.coaching_objective import lead_objective
+        objective_key = ((await lead_objective(db, user_id, now=now, write=write)) or {}).get("topic_key")
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("next_conversation: objective unread (%s)", exc)
 
@@ -1489,6 +1524,14 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
 
     finished = await pwc_completions(db, user_id, topics, now) if write else False
     verdicts = await watch_check(db, user_id, topics, games, rows, now, write=write)
+    if write and new:
+        # New games since his last visit: the coach's reading may propose a
+        # suspected objective (9C phase 2, objective_reading; flag, off by
+        # default). Never raises.
+        from services.objective_reading import ai_reading_enabled, read_new_games
+
+        if ai_reading_enabled():
+            await read_new_games(db, user_id, now=now)
     if verdicts or finished:
         topics = await read_topics(db, user_id)
 

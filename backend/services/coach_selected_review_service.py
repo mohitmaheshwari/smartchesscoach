@@ -204,9 +204,12 @@ def _public_game(game: Mapping[str, Any]) -> Dict[str, Any]:
 
 def public_prescription(document: Mapping[str, Any], candidate: Mapping[str, Any]) -> Dict[str, Any]:
     focus_match = bool(candidate.get("focus_match"))
+    title = str(document.get("focus_title") or "").strip().rstrip(".")
     reason = {
         "headline": (
-            "I picked this game for your current lesson."
+            f"I picked this game for what we are working on: {_lower_first(title)}."
+            if focus_match and title
+            else "I picked this game for your current lesson."
             if focus_match
             else "I found a game worth understanding."
         ),
@@ -336,6 +339,12 @@ async def _load_candidates(
 async def _focus_key(db, user_id: str) -> str:
     """The topic the player is working on, or "" when there isn't one.
 
+    9C phase 2, item 10 (signed 17 Dec): Game Review reads the week's lead
+    (coaching_objective.lead_objective), so it names the same objective as
+    Home and the day card. The lead's focus read keeps only weaknesses
+    (focus_bridge.get_active_focus_bundle), which is the reason below. The
+    direct read stays as the fallback when the lead cannot be read.
+
     user_active_focus holds strengths as well as weaknesses. Selecting on
     status alone returned a STRENGTH for 39 of the 54 production users with an
     active focus, and focus_match is the first sort key in rank_candidates --
@@ -344,6 +353,20 @@ async def _focus_key(db, user_id: str) -> str:
 
     The filter is owned by focus_bridge, which owns this collection.
     """
+    try:
+        from services.coaching_objective import lead_objective
+
+        lead = await lead_objective(db, user_id)
+        if lead and lead.get("chosen_from") == "coach_lead":
+            # 9C phase 2 (b), approved 17 Dec: the coach's objective boosts
+            # only on the detector key stored with it. With none there is no
+            # boost, and never today's answer, so the review never picks for
+            # a different objective than Home shows.
+            return str(lead.get("detector_key") or "").strip()
+        if lead and lead.get("topic_key"):
+            return str(lead["topic_key"]).strip()
+    except Exception:                                          # noqa: BLE001
+        pass
     from services.focus_bridge import ACTIVE_WEAKNESS_FILTER
 
     focus = await db.user_active_focus.find_one(
@@ -363,6 +386,22 @@ async def _focus_key(db, user_id: str) -> str:
         or focus.get("detector_quality_id")
         or ""
     ).strip()
+
+
+async def _focus_title(db, user_id: str) -> str:
+    """The week's lead in its own words (its title), for the review's header,
+    or "". Read only when the chosen game matched the focus."""
+    try:
+        from services.coaching_objective import lead_objective
+
+        lead = await lead_objective(db, user_id)
+        return str((lead or {}).get("title") or "").strip()
+    except Exception:                                          # noqa: BLE001
+        return ""
+
+
+def _lower_first(text: str) -> str:
+    return text[:1].lower() + text[1:] if text[:2] != text[:2].upper() else text
 
 
 async def _terminal_game_ids(db, user_id: str) -> list[str]:
@@ -527,6 +566,7 @@ async def get_recommendation(
         "plan_fingerprint": chosen["plan_fingerprint"],
         "focus_key": focus_key,
         "focus_match": bool(chosen["focus_match"]),
+        "focus_title": (await _focus_title(db, user_id)) if chosen["focus_match"] else "",
         "resume": {"move_index": -1, "updated_at": now},
         "recommended_at": now,
         "created_at": now,
