@@ -289,7 +289,8 @@ async def next_pick(db, user_id: str, missed: Sequence[str], now: Optional[datet
     pick = (plan or {}).get("knowledge")
     if not pick:
         return None
-    return {k: pick.get(k) for k in ("id", "title", "reason_code", "reason_text")}
+    # Not the picker's reason_text: "come up in your games" is not why here.
+    return {k: pick.get(k) for k in ("id", "title", "reason_code")}
 
 
 async def suspicion(db, user_id: str) -> str:
@@ -310,7 +311,9 @@ async def suspicion(db, user_id: str) -> str:
 
 
 async def state(db, user_id: str) -> Dict[str, Any]:
-    """The verdict so far and, once there is one, what the coach teaches next."""
+    """The verdict so far and, once there is one, what the coach teaches next.
+    `verdict_text`, not `text`: the answer route adds this to the grade, whose
+    own `text` (right or wrong) must not be overwritten."""
     from services.coaching_objective import active_objective, objective_title
 
     v = verdict_of(await first_answers(db, user_id))
@@ -320,15 +323,15 @@ async def state(db, user_id: str) -> Dict[str, Any]:
         v = {**v, "status": "short"}
     out: Dict[str, Any] = {"verdict": v}
     if v["status"] == "open":
-        out["text"] = WORDS["open"]
+        out["verdict_text"] = WORDS["open"]
         return out
     if v["status"] == "confirmed":
-        out["text"] = WORDS["confirmed"].format(wrong=len(v["wrong"]), asked=v["asked"])
+        out["verdict_text"] = WORDS["confirmed"].format(wrong=len(v["wrong"]), asked=v["asked"])
         out["next"] = await next_pick(db, user_id, v["missed_ideas"])
         if out["next"] and out["next"].get("title"):
             out["next_text"] = WORDS["next_confirmed"].format(title=out["next"]["title"])
         return out
-    out["text"] = (WORDS["short"] if v["status"] == "short" else
+    out["verdict_text"] = (WORDS["short"] if v["status"] == "short" else
                    WORDS["dropped"].format(right=len(v["right"]), asked=v["asked"]))
     obj = None
     try:

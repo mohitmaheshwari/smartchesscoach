@@ -249,5 +249,32 @@ async def test_no_verdict_when_nothing_is_left_to_ask(monkeypatch):
     monkeypatch.setattr(coaching_objective, "active_objective", no_objective)
     out = await rec.state(None, "u")
     assert out["verdict"]["status"] == "short" and out["verdict"]["missed_ideas"] == []
-    assert out["text"] == rec.WORDS["short"]
+    assert out["verdict_text"] == rec.WORDS["short"]
     assert out["next"]["missed"] == [] and out["next_text"] == "Your next lesson stays the same: Same as before."
+
+
+def test_the_answer_keeps_its_own_words_next_to_the_verdict(monkeypatch):
+    # The verdict once came back as `text` and overwrote "Yes. g5 ..." (local proof, 17 Dec).
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from routes import lessons
+    from routes.auth import get_current_user
+
+    async def state(db, uid):
+        return {"verdict": {"status": "open"}, "verdict_text": rec.WORDS["open"]}
+
+    async def record(db, uid, item, correct, now=None):
+        return ["introduced"]
+
+    monkeypatch.setattr(rec, "state", state)
+    monkeypatch.setattr(rec, "record", record)
+    app = FastAPI()
+    app.include_router(lessons.router, prefix="/api")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(user_id="u")
+    token = rec.page_item(rec.theory_items()["philidor_defence"])["token"]
+    out = TestClient(app).post("/api/lessons/rook-endings-check/answer",
+                               json={"token": token, "move": "a5a6"}).json()
+    assert out["text"] == "Yes. Ra6+ keeps the draw." and out["verdict_text"] == rec.WORDS["open"]

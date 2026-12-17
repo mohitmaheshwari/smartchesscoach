@@ -93,7 +93,7 @@ export default function RookEndingsCheck({ user }) {
 
         {view === "end" && verdict && (
           <div className="space-y-3 rounded-lg border p-4" data-testid="rec-end">
-            <p className="text-lg" data-testid="rec-verdict">{verdict.text}</p>
+            <p className="text-lg" data-testid="rec-verdict">{verdict.verdict_text}</p>
             {verdict.lead && <p data-testid="rec-lead">{verdict.lead}</p>}
             {verdict.next_text && <p className="font-medium" data-testid="rec-next">{verdict.next_text}</p>}
           </div>
