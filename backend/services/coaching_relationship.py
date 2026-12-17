@@ -1647,17 +1647,14 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
     verdicts = await watch_check(db, user_id, topics, games, rows, now, write=write)
     read_first = None
     if write:
-        from services.objective_reading import ai_reading_enabled, first_reading, read_new_games
+        from services.objective_reading import ai_reading_enabled, read_for_visit
 
         if ai_reading_enabled():
             # His one first reading of history, if it never ran (Mohit, 17 Dec:
-            # history informs the first profile; the 7-day rule is for updates).
-            read_first = await first_reading(db, user_id, now=now)
-            if new:
-                # New games since his last visit: the coach's reading
-                # (objective_reading, only games played in the last 7 days).
-                # Never raises.
-                await read_new_games(db, user_id, now=now, game_ids=sorted(new_ids))
+            # history informs the first profile; the 7-day rule is for
+            # updates), then the coach's reading of games new since his last
+            # visit (only games played in the last 7 days). Never raises.
+            read_first = await read_for_visit(db, user_id, now, new_ids if new else ())
     if verdicts or finished or (read_first or {}).get("proposed"):
         topics = await read_topics(db, user_id)
 

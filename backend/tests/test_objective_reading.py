@@ -439,15 +439,13 @@ def test_the_ai_reading_is_off_unless_switched_on(monkeypatch):
 
 
 def test_next_conversation_reads_new_games_only_when_switched_on():
-    """Source check: both readings sit behind the flag and a student's own
-    visit (write); the new-games reading also needs new games."""
+    """Source check: the readings (read_for_visit) sit behind the flag and a
+    student's own visit (write)."""
     import inspect
     src = inspect.getsource(cr.next_conversation)
-    at = src.index("read_new_games(db")
-    first = src.index("first_reading(db")
-    gate = src.rindex("if ai_reading_enabled():", 0, first)
-    assert src.rindex("if write:", 0, gate) < gate < first < at
-    assert "if new:" in src[first:at]
+    at = src.index("read_for_visit(db")
+    gate = src.rindex("if ai_reading_enabled():", 0, at)
+    assert src.rindex("if write:", 0, gate) < gate < at
 
 
 # ---------------------------------------------- the coach reads every new game
@@ -967,7 +965,7 @@ async def test_first_reading_waits_until_his_games_are_all_analysed(monkeypatch)
     _old_history(db)
     db.analysis_queue.docs += [{"user_id": UID, "game_id": "H39", "status": "processing"},
                                {"user_id": UID, "game_id": "H40", "status": "pending"}]
-    assert await orr.first_reading(db, UID, now=T0, finishing_game="H39") is None
+    assert await orr.first_reading(db, UID, now=T0, finishing_game="H39") == {"waiting": ["analysis_queue"]}
     assert _marker(db) is None and db[cr.COLLECTION].docs == []
     db.analysis_queue.docs[1]["status"] = "completed"
     # The worker finishing the last one: its own job is still "processing".
@@ -1102,3 +1100,116 @@ def test_the_first_readings_rate_uses_his_band_like_the_day_card(monkeypatch):
              for i in range(5)]
     assert orr._needs_by_rate("piece_safety", games, []) is True
     assert seen == [rating_band_of(games)] and seen[0] is not None
+
+
+# ------------------- two first games in one sync (CURRICULUM session, 17 Dec)
+def _two_new_games(db):
+    """Two fresh games, both analysed, both with a loose piece."""
+    for gid, hours in (("NA", 3), ("NB", 2)):
+        db.games.docs.append({"user_id": UID, "game_id": gid, "is_analyzed": True, "platform": "lichess",
+                              "rated": True, "user_color": "white",
+                              "played_at_utc": T0 - timedelta(hours=hours), "analyzed_at": T0})
+        _miss(db, gid, 12, "piece_safety")
+
+
+@pytest.mark.asyncio
+async def test_two_first_games_in_one_sync_still_get_the_first_reading(monkeypatch):
+    """S11 copy, two games queued together: the first one to finish proposed
+    piece_safety from new games, and the first reading, when the second
+    landed, saw "had objectives" and never read his history. Now the
+    new-games reading waits with it, and the first reading reads all."""
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    _two_new_games(db)
+    db.analysis_queue.docs += [{"user_id": UID, "game_id": "NA", "status": "processing"},
+                               {"user_id": UID, "game_id": "NB", "status": "pending"}]
+    out = await orr.read_after_analysis(db, UID, "NA", now=T0, game=_before("NA", T0 - timedelta(hours=3)),
+                                        job={"game_id": "NA"})
+    assert out["skipped"] == ["first_reading_waiting"] and out["first_reading"] == [{"waiting": ["analysis_queue"]}]
+    assert db[cr.COLLECTION].docs == [] and _marker(db) is None
+    db.analysis_queue.docs[0]["status"] = "completed"
+    db.analysis_queue.docs[1]["status"] = "processing"
+    out = await orr.read_after_analysis(db, UID, "NB", now=T0, game=_before("NB", T0 - timedelta(hours=2)),
+                                        job={"game_id": "NB"})
+    first = out["first_reading"][0]
+    assert first["proposed"] == ["piece_safety"] and "skipped" not in _marker(db)
+    obj = await _obj(db, "piece_safety")
+    assert obj["reading"] == "first" and {"NA:m12w", "NB:m12w"} <= {r["id"] for r in obj["evidence"]}
+
+
+@pytest.mark.asyncio
+async def test_a_student_with_objectives_is_marked_at_once_even_while_games_wait(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _two_new_games(db)
+    await co.write_objective(db, UID, "piece_safety", strand="repair", status="suspected",
+                             kind="does_not_notice", words={"title": "Keeping your pieces safe"},
+                             proposed_by="coach_pass", now=T0 - timedelta(days=9))
+    db.analysis_queue.docs += [{"user_id": UID, "game_id": "NA", "status": "processing"},
+                               {"user_id": UID, "game_id": "NB", "status": "pending"}]
+    out = await orr.read_after_analysis(db, UID, "NA", now=T0, game=_before("NA", T0 - timedelta(hours=3)),
+                                        job={"game_id": "NA"})
+    assert _marker(db)["skipped"] == "had_objectives" and "skipped" not in out
+    assert {"topic_key": "piece_safety", "added": 2} in out["evidence_added"]
+
+
+@pytest.mark.asyncio
+async def test_a_visit_while_the_first_reading_waits_reads_no_new_games(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _two_new_games(db)
+    db.analysis_queue.docs.append({"user_id": UID, "game_id": "NC", "status": "pending"})
+    called = []
+
+    async def spy(*a, **k):
+        called.append(k.get("game_ids"))
+        return {}
+    monkeypatch.setattr(orr, "read_new_games", spy)
+    assert await orr.read_for_visit(db, UID, T0, ["NA", "NB"]) == {"waiting": ["analysis_queue"]}
+    assert called == []
+    db.analysis_queue.docs[0]["status"] = "completed"
+    await orr.read_for_visit(db, UID, T0, ["NA", "NB"])
+    assert called == [["NA", "NB"]] and _marker(db)
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_students_first_job_runs_the_first_reading_before_the_new_game_reading(monkeypatch):
+    """Loop check F12: a student with no marker, whose first job is a new
+    game: the first reading runs first (and marks), then the new-game
+    reading runs on top, in the worker as on his visit."""
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    db.games.docs.append({"user_id": UID, "game_id": "F1", "is_analyzed": True, "platform": "lichess",
+                          "rated": True, "user_color": "white", "played_at_utc": T0 - timedelta(hours=1),
+                          "analyzed_at": T0})
+    _miss(db, "F1", 12, "piece_safety")
+    db.analysis_queue.docs.append({"user_id": UID, "game_id": "F1", "status": "processing"})
+    order = []
+    real_first, real_new = orr.first_reading, orr.read_new_games
+
+    async def first(*a, **k):
+        order.append("first")
+        return await real_first(*a, **k)
+
+    async def new(*a, **k):
+        order.append("new")
+        return await real_new(*a, **k)
+    monkeypatch.setattr(orr, "first_reading", first)
+    monkeypatch.setattr(orr, "read_new_games", new)
+    out = await orr.read_after_analysis(db, UID, "F1", now=T0, game=_before("F1", T0 - timedelta(hours=1)),
+                                        job={"game_id": "F1"})
+    assert order == ["first", "new"] and _marker(db) and "skipped" not in out
+    # One game is not his history: the first reading read it and proposed nothing.
+    assert "first_reading" in out and not out["first_reading"][0].get("proposed")
+    order.clear()
+    await orr.read_for_visit(db, UID, T0, ["F1"])
+    assert order == ["first", "new"]

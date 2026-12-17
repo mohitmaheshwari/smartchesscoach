@@ -32,9 +32,29 @@ async def _explain(db, answer, *, topic=LEAD, game="G-1", ply=61, said="", when=
 
 
 @pytest.mark.parametrize("answer,want", [("saw", "miscalculated"), ("considered", "miscalculated"),
-                                         ("missed", "did_not_see"), ("plan", None)])
+                                         ("missed", "did_not_see"), ("missed_threat", "did_not_see"),
+                                         ("plan", None)])
 def test_the_talks_answers_name_how_it_went_wrong(answer, want):
     assert orr.explanation_code(answer, None) == want
+
+
+def test_every_did_not_see_answer_the_talk_offers_is_read_as_not_seeing():
+    """S11's move talk on d4 offers "I did not see their queen was attacking
+    my rook" (missed_threat); a copy of the list read only "missed"."""
+    from services.home_two_student import DID_NOT_SEE_IDS
+    assert DID_NOT_SEE_IDS and all(orr.explanation_code(i, "") == "did_not_see" for i in DID_NOT_SEE_IDS)
+
+
+@pytest.mark.asyncio
+async def test_s11_i_did_not_see_their_threat_gives_the_probe():
+    from tests.test_objective_reading import _file, _set_file
+    db = _DB()
+    _set_file(db, _file([]))
+    await cr.record(db, UID, "missed_tactic", "discussed", "home", now=T0)
+    out = await _explain(db, "missed_threat", topic="missed_tactic")
+    assert out["method_changed"] == [{"topic_key": "missed_tactic", "method": "did_not_see", "on": "lead"}]
+    lead = (await co.objectives(db, UID, now=T0 + timedelta(hours=1)))["lead"]
+    assert lead["topic_key"] == "missed_tactic" and lead["activity"]["develop"] == "probe"
 
 
 def test_typed_i_saw_it_is_not_read_as_a_miscalculation():
@@ -197,3 +217,35 @@ async def test_the_clock_on_a_focus_lead_changes_no_step():
     await _explain(db, "time", topic="missed_tactic", game="G-2", ply=37, said="I saw it but I had 10 seconds left.")
     lead = (await co.objectives(db, UID, now=T0 + timedelta(hours=1)))["lead"]
     assert "activity" not in lead and dp.objective_task(lead, 1500, today=DAY) is None
+
+
+# Every code Home 2 and the move talk can send as `answer` (the tapped
+# choice ids in home_two_student, and the codes said_on_board reads from
+# typed words), and what it does to the teaching method (loop check F11).
+TAP_TABLE = {
+    # did not see it -> probe
+    "missed": "did_not_see", "missed_threat": "did_not_see",
+    # saw it, judged it wrong -> calculation
+    "saw": "miscalculated", "considered": "miscalculated",
+    # the clock -> the step stays (when the clock record backs him)
+    "clock_low": "clock", "clock_fast": "clock", "time": "clock",
+    # no change
+    "clock_long": None, "plan": None, "unsure": None, "unread": None,
+    "aim_attack": None, "aim_check": None, "aim_check_not": None, "aim_defend": None, "aim_develop": None,
+    "aim_escape": None, "aim_fork": None, "aim_fork_not": None, "aim_mate": None, "aim_mate_not": None,
+    "aim_move": None, "aim_move_not": None, "aim_take": None,
+}
+
+
+@pytest.mark.parametrize("code,want", sorted(TAP_TABLE.items()))
+def test_every_tap_code_maps_to_a_method_or_no_change(code, want):
+    assert orr.explanation_code(code, "") == want
+
+
+def test_the_table_covers_every_choice_the_talk_offers():
+    """A new choice id in home_two_student must be put in the table."""
+    import re
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[1].joinpath("services", "home_two_student.py").read_text(encoding="utf-8")
+    offered = set(re.findall(r'"id": "([a-z_]+)"', src)) - {"go", "play", "whole"}   # buttons, not answers
+    assert offered <= set(TAP_TABLE), sorted(offered - set(TAP_TABLE))
