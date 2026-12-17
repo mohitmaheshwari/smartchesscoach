@@ -31,6 +31,11 @@ logger = logging.getLogger(__name__)
 
 LESSON_PATH = Path(__file__).resolve().parent.parent / "data" / "lessons" / "checks_first.json"
 TOPIC_KEY = "lesson:checks_first"
+# The curriculum idea whose day-card slot links here: its idea sentence is
+# this lesson's routine ("Before any other move, look at every check you
+# have", data/daily_themes.json mate_in_one). A method choice, for review.
+IDEA_ID = "theme:mate_in_one"
+URL = "/lessons/checks-first"
 SURFACE = "checks_first_lesson"
 REF_KIND = "lesson"
 HELP_IDEA = "idea_named"
@@ -82,6 +87,20 @@ def _read_lesson() -> Dict[str, Any]:
     if not lesson.get("positions"):
         raise ValueError("no positions")
     return lesson
+
+
+async def card_ready(db, user_id: str) -> bool:
+    """The day card links here while the built file has a position this
+    student has not answered yet (daily_plan.lesson_link). No engine."""
+    try:
+        ids = {item_id(p) for p in load_lesson()["positions"]}
+    except LessonNotReady:
+        return False
+    doc = await db.coaching_topics.find_one({"user_id": user_id, "topic_key": TOPIC_KEY},
+                                            {"_id": 0, "events": 1}) or {}
+    seen = {str((e.get("ref") or {}).get("id") or "") for e in doc.get("events") or ()
+            if e.get("surface") == SURFACE}
+    return bool(ids - seen)
 
 
 def position(position_id: str) -> Optional[Dict[str, Any]]:

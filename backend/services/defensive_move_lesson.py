@@ -408,6 +408,19 @@ async def candidates(db, user_id: str) -> List[Dict[str, Any]]:
     return out
 
 
+# The day card links to this lesson (daily_plan.lesson_link) only when the
+# student's own games hold enough rows to try. A count, no engine at card time.
+URL = "/lessons/defensive-move"
+CARD_MIN_ROWS = 3
+
+
+async def card_ready(db, user_id: str) -> bool:
+    n = await db.move_observations.count_documents(
+        {"user_id": user_id, "ignored_opponent_threat": True, "cp_loss": {"$gte": MIN_LOSS_CP}},
+        limit=CARD_MIN_ROWS)
+    return n >= CARD_MIN_ROWS
+
+
 async def threat_counts(db, user_id: str) -> Dict[str, int]:
     """In how many of his analysed games he left an attacked piece where it
     was and it cost at least MIN_LOSS_CP (the pipeline's own field)."""

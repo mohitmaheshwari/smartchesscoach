@@ -38,8 +38,17 @@ class HintIn(BaseModel):
     position_id: str = Field(..., max_length=20)
 
 
+def _drill_url(idea_id: str) -> str:
+    """The day card's own theme drill for the same idea: where a lesson with
+    no positions sends the student, so it is never a dead end."""
+    from services.daily_plan import theme_drill_url
+
+    return theme_drill_url(idea_id.split(":", 1)[-1])
+
+
 def _not_ready() -> HTTPException:
-    return HTTPException(status_code=503, detail={"code": "lesson_not_ready", "message": cf.NOT_READY})
+    return HTTPException(status_code=503, detail={"code": "lesson_not_ready", "message": cf.NOT_READY,
+                                                  "drill_url": _drill_url(cf.IDEA_ID)})
 
 
 def _position(position_id: str):
@@ -133,6 +142,8 @@ async def defensive_move(user: User = Depends(get_current_user)):
         "why_you": words["why_you"].format(**counts) if counts["n"] else None,
         "routine": words["routine"],
         "counts": counts,
+        # When none of his positions pass the engine, the page sends him here.
+        "drill_url": _drill_url(dm.IDEA_ID),
         **await dm.state_and_next(db, user.user_id, missed_in_games=counts["n"] > 0),
     }
 

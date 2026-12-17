@@ -139,7 +139,8 @@ def test_a_missing_lesson_file_answers_not_ready_not_500(missing_file):
                          json={"position_id": "cf01", "taps": [], "move": "e2e4"})]
     for r in calls:
         assert r.status_code == 503, (r.request.url, r.status_code, r.text)
-        assert r.json()["detail"] == {"code": "lesson_not_ready", "message": cf.NOT_READY}
+        assert r.json()["detail"] == {"code": "lesson_not_ready", "message": cf.NOT_READY,
+                                      "drill_url": "/training/theme/theme-mate_in_one?count=6&from=today"}
 
     # Once the file is there, the next request reads it: the failure was not cached.
     missing_file.write_text('{"lesson": "checks_first", "positions": [{"id": "cf01", "fen": "%s"}]}'
