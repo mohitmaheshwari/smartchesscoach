@@ -114,9 +114,14 @@ def test_a_repair_lead_in_the_fix_slot_keeps_the_answer_rule():
 
 def test_a_repair_lead_with_no_fresh_position_left():
     week = {"done": {MATE: {"find": ["g1:20", "g2:31", "g3:17"]}}}
-    wrong = _lead("wrong", week=week)
-    assert wrong["id"] == "theme:mate_in_one" and wrong["lesson"]["url"] == "/lessons/checks-first"
-    helped = _lead("right_with_help", week=week)
+    wrong = _lead("wrong", week=week)                      # a labelled retry, after the lead's lesson
+    assert wrong["retry"] is True and wrong["id"] == "fix:find:g2:31"
+    assert wrong["lesson"]["url"] == "/lessons/checks-first" and wrong["objective"] == LEAD_LESSON["objective"]
+    empty = {"plan": {"steps": [{**FILE["plan"]["steps"][0], "work": {"learn": {}, "find": [], "play": []}}]}}
+    last = dp.last_fix_answer(_yesterday("wrong"))
+    bare = dp.lead_after_answer(LEAD_LESSON, empty, WEEK, last)
+    assert bare["id"] == "theme:mate_in_one" and bare["lesson"]["url"] == "/lessons/checks-first"
+    helped = dp.lead_after_answer(LEAD_LESSON, empty, WEEK, dp.last_fix_answer(_yesterday("right_with_help")))
     assert helped["url"] == "/training/theme/mate_in_one" and "lesson" not in helped   # the drill, alone
 
 
@@ -154,12 +159,62 @@ def test_help_asks_for_a_fresh_one_on_his_own_with_no_lesson():
     assert _fix("right_unmeasured")["reason_code"] == dp.FIX_AFTER_HELP
 
 
-def test_when_the_idea_has_no_fresh_position_left():
+def _s11_history(answer):
+    """S11's case: g2:31 was his FIX row LAST week (shown, answered), so it is
+    not in this week's done list; yesterday he answered g1:20."""
+    old = {"day": "2026-12-12", "tasks": [
+        {"id": "fix:find:g2:31", "slot": "fix", "kind": "fix", "plan_action": "find", "ref": "g2:31",
+         "url": "/game/g2?move=31", "step_key": MATE, "done_at": datetime(2026, 12, 12, 9, tzinfo=timezone.utc),
+         "answer": "right_alone"}]}
+    return [old] + _yesterday(answer)
+
+
+def test_a_position_he_has_seen_is_never_fresh():
+    for answer in ("wrong", "right_with_help"):
+        row = dp.pick_fix(FILE, WEEK, dp.last_fix_answer(_s11_history(answer)), LESSON)
+        assert row["id"] == "fix:find:g3:17" and not row.get("retry"), answer   # never shown before
+    # A look back shows the position too.
+    looked = _yesterday("wrong") + [{"day": "2026-12-15", "tasks": [
+        {"id": "look:fix:g2:31", "slot": "look_back", "kind": "fix", "of": "fix:find:g2:31"}]}]
+    assert dp.pick_fix(FILE, WEEK, dp.last_fix_answer(looked))["id"] == "fix:find:g3:17"
+
+
+def test_when_every_position_was_seen_it_is_a_labelled_retry():
     week = {"done": {MATE: {"find": ["g1:20", "g2:31", "g3:17"]}}}
-    wrong = _fix("wrong", LESSON, week)
+    history = _s11_history("wrong")
+    history[0]["tasks"].append({"id": "fix:find:g3:17", "slot": "fix", "ref": "g3:17", "step_key": MATE})
+    wrong = dp.pick_fix(FILE, week, dp.last_fix_answer(history), LESSON)
+    assert wrong["retry"] is True and wrong["id"] == "fix:find:g2:31"
+    assert wrong["reason_code"] == dp.FIX_AFTER_WRONG and wrong["lesson"] == LESSON
+    assert "try the one from Saturday again, now that you know the idea" in wrong["text"]   # 12 Dec
+    assert not re.search(r"\d", wrong["title"] + wrong["text"])
+    history = _s11_history("right_with_help")
+    history[0]["tasks"].append({"id": "fix:find:g3:17", "slot": "fix", "ref": "g3:17", "step_key": MATE})
+    helped = dp.pick_fix(FILE, week, dp.last_fix_answer(history))
+    assert helped["retry"] is True and helped["id"] == "fix:find:g2:31" and "lesson" not in helped
+    assert helped["text"].endswith("Try the one from Saturday again, on your own.")
+
+
+def test_when_the_idea_has_no_position_at_all():
+    empty = {"plan": {"steps": [{**FILE["plan"]["steps"][0], "work": {
+        "learn": {"ref": "learn", "url": "/training/pattern/missed_tactic"}, "find": [], "play": []}}]}}
+    last = dp.last_fix_answer(_yesterday("wrong"))
+    wrong = dp.pick_fix(empty, WEEK, last, LESSON)
     assert wrong["url"] == LESSON["url"] and dp.find_puzzle_id({**wrong, "slot": "fix"}) is None
-    helped = _fix("right_with_help", None, week)
+    helped = dp.pick_fix(empty, WEEK, dp.last_fix_answer(_yesterday("right_with_help")))
     assert helped["url"] == "/training/pattern/missed_tactic" and helped["reason_code"] == dp.FIX_AFTER_HELP
+
+
+def test_a_repick_with_the_same_id_takes_the_new_words():
+    old = {**_fix("right_with_help"), "slot": "fix"}
+    new = {**_fix("wrong", LESSON), "slot": "fix"}
+    assert old["id"] == new["id"] and old["reason_code"] != new["reason_code"]
+    merged = dp.merge_tasks([old], [new], set(), None)
+    assert merged[0]["reason_code"] == dp.FIX_AFTER_WRONG and merged[0]["text"] == new["text"]
+    assert merged[0]["lesson"] == LESSON
+    # Same reason: the stored copy stays, as before.
+    kept = {**old, "shown_note": "stored"}
+    assert dp.merge_tasks([kept], [old], set(), None)[0]["shown_note"] == "stored"
 
 
 def test_no_answer_known_keeps_the_old_pick():
