@@ -303,7 +303,8 @@ async def read_for_visit(db, user_id: str, now: datetime, new_ids: Iterable[Any]
 
 def _empty_log() -> Dict[str, List[Any]]:
     return {"proposed": [], "evidence_added": [], "left_alone": [], "refused": [],
-            "not_enough": [], "kind_changed": [], "read_as": [], "progress_added": [], "on_lead": []}
+            "not_enough": [], "kind_changed": [], "read_as": [], "progress_added": [], "on_lead": [],
+            "history_keeps": []}
 
 
 async def read_new_games(db, user_id: str, now: Optional[datetime] = None,
@@ -347,12 +348,26 @@ async def _read_misses(db, user_id: str, now: datetime, by_topic: Mapping[str, L
     habit = (await read_student(db, user_id) or {}).get("habit") or {}
     habit_topic = str(habit.get("practice_key") or habit.get("kind") or "")
     held: Optional[List[str]] = None
+    past: Optional[tuple] = None
     for topic, moves in by_topic.items():
         doc = next((d for d in topics if d.get("topic_key") == topic), None)
         obj = co.objective_of(doc or {})
         if obj and obj["status"] == "seen":
             log["left_alone"].append(topic)
             continue
+        # New games are compared with what came before (Mohit, 17 Dec:
+        # "compare them with previous observations"). On a topic the rate can
+        # decide, the same rule as the first reading, over his history with
+        # the new games in it: two misses in two games are not a new concern
+        # when his rate is still fine (S11: 3% over 209 chances).
+        rate = None
+        if history is None and _rate_decides(topic):
+            if past is None:
+                past = await _history(db, user_id)
+            rate = _rate_verdict(topic, *past)
+            if rate == _HABIT_KEEPS:
+                log["history_keeps"].append({"topic_key": topic, "moves": len(moves)})
+                continue
         kind, why, clock_moves = await _read_kind(db, user_id, topic, moves, topics)
         log["read_as"].append({"topic_key": topic, "kind": kind, "why": why})
         await _clock_evidence(db, user_id, topics, clock_moves, log)
@@ -400,8 +415,8 @@ async def _read_misses(db, user_id: str, now: datetime, by_topic: Mapping[str, L
             if not is_habit and not _needs_by_rate(topic, *history):
                 log["not_enough"].append({"topic_key": topic, "games": len(games), "bar": "rate"})
                 continue
-        elif not is_habit and (len(games) < cr.NEW_CONCERN_MIN_GAMES
-                               or analysed < cr.NEW_CONCERN_MIN_HISTORY):
+        elif not is_habit and rate != _HABIT_NEEDS and (len(games) < cr.NEW_CONCERN_MIN_GAMES
+                                                        or analysed < cr.NEW_CONCERN_MIN_HISTORY):
             log["not_enough"].append({"topic_key": topic, "games": len(games)})
             continue
         await _propose(db, user_id, topic, strand="repair", kind=kind, title=title,
@@ -433,6 +448,29 @@ async def _held_topics(db, user_id: str, topics: List[Mapping[str, Any]]) -> Lis
             if topic:
                 out.append(topic)
     return out
+
+
+_HABIT_NEEDS, _HABIT_KEEPS = "needs", "keeps"          # curriculum_map.HABIT_NEEDS / HABIT_KEEPS
+
+
+def _rate_decides(topic: str) -> bool:
+    """A topic the calibrated rate may decide: the chance of a habit whose
+    count is Plan grade (curriculum_map.games_may_decide)."""
+    from services import curriculum_map as cm
+
+    habit = next((h for h, t in cm.HABIT_CHANCE_TOPIC.items() if t == topic), None)
+    return bool(habit) and cm.games_may_decide(habit)
+
+
+def _rate_verdict(topic: str, games: List[Mapping[str, Any]], rows: List[Mapping[str, Any]]) -> Optional[str]:
+    """needs / keeps / cannot_tell over these games, or None (no rate)."""
+    from services import curriculum_map as cm
+    from services.player_coach_plan import rating_band_of
+
+    habit = next((h for h, t in cm.HABIT_CHANCE_TOPIC.items() if t == topic), None)
+    if not habit or not games:
+        return None
+    return cm._games_say(habit, cm.habit_chances(games, rows).get(habit), len(games), rating_band_of(games))
 
 
 def _needs_by_rate(topic: str, games: List[Mapping[str, Any]], rows: List[Mapping[str, Any]]) -> bool:
