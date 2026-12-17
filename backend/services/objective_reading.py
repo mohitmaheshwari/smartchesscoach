@@ -5,14 +5,17 @@ journey (chessguru_tasks/FOUNDATION/m9/9G_journey_brief.md, Mohit's
 correction 3: "Let the student explain a decision, and demonstrate how that
 explanation changes the coach's understanding"). One component, two inputs:
 
-(a) New games: `read_new_games`. The coach file's game read
-    (player_coach_file.read_student) names the habit his recent games show,
-    with its moments. When no objective holds that habit's topic, it is
-    proposed as SUSPECTED (proposed_by "ai_reading"; the writer refuses
-    anything else). When a suspected one holds it, the new moments are added
-    as evidence. A seen one is left alone: only games and answers make an
-    objective seen, and they already have. The game read is code, not a
-    model: it reads stored analysis and decides nothing new.
+(a) New games: `read_new_games`. What the NEW games show, from their own
+    moves (move_observations: the misses in each new game, the worst per
+    topic per game). For each topic they show: a suspected objective gets the
+    new moves as evidence; a seen one is left alone (only games and answers
+    make an objective seen, and they already have); with none, a SUSPECTED
+    objective is proposed (proposed_by "ai_reading"; the writer refuses
+    anything else) when the topic is the coach file's top habit, or the new
+    games show it in at least NEW_CONCERN_MIN_GAMES of them (the same bar as
+    Home's "new concern"). S11 journey, 17 Dec: the first version cited only
+    the coach file's old moments, so two new games added nothing. Code, not
+    a model: it reads stored analysis and decides nothing new.
 
 (b) His explanation of a move: `read_explanation`. The Home talk already
     reads his typed words on the board (said_on_board) and keeps the answer
@@ -24,6 +27,10 @@ explanation changes the coach's understanding"). One component, two inputs:
           when he has none);
       "I didn't see it"              -> did_not_see: the kind stays; the move
           is added as evidence.
+    When the move's stored clock had time left, "the clock" is not believed
+    over the record (S11 journey: "40 seconds" with 319 on the clock): the
+    kind stays and nothing goes to the clock objective; the talk says so
+    gently (home_two_student.follow_up).
     Words a code cannot settle may be read by a model, which only returns
     one of the codes above (it writes no chess and no words for him).
 
@@ -36,7 +43,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Mapping, Optional
 
 from services import coaching_objective as co
 
@@ -67,6 +74,11 @@ _SAW = re.compile(r"\b(?:i|we)\s+(?:saw|knew|noticed|could see)\b|\bsaw (?:it|th
 _TIME = re.compile(r"\btime\b|\bclock\b|\brush|\bhurr|\bseconds?\b|\bblitz\b|\bflag", re.I)
 # Kinds that "I saw it but the clock" says it is not: he knew and he noticed.
 _NOT_THESE_AFTER_CLOCK = ("does_not_know", "does_not_notice")
+
+
+def said_he_saw(said: Optional[str]) -> bool:
+    """His words say he saw it ("I saw it", "I knew")."""
+    return bool(said and _SAW.search(str(said)))
 
 
 def explanation_code(answer: Optional[str], said: Optional[str]) -> Optional[str]:
@@ -114,7 +126,26 @@ async def llm_explanation_code(said: str) -> Optional[str]:
 
 
 def _move_evidence(game_id: Any, ply: Any) -> Dict[str, str]:
+    """The talk's move as coach memory names it (a ply); the writer turns it
+    into the one id form (coaching_objective.normal_move_refs)."""
     return {"kind": "game_move", "id": f"{game_id}:{ply}"}
+
+
+async def _clock_backs(db, user_id: str, move_id: str) -> Optional[bool]:
+    """Does the move's stored clock back "I had no time"
+    (home_two_student.clock_backs_time)? None when the move or its clock is
+    not stored. One indexed read."""
+    from services.home_two_student import clock_backs_time
+
+    mv = co.parse_move_id(move_id)
+    if not mv:
+        return None
+    row = await db.move_observations.find_one(
+        {"user_id": user_id, "game_id": mv["game_id"], "move_number": mv["move_number"], "color": mv["color"]},
+        {"_id": 0, "time_left_seconds": 1, "time_flag": 1})
+    if not row:
+        return None
+    return clock_backs_time({"left": row.get("time_left_seconds"), "flag": row.get("time_flag")})
 
 
 async def _objective_docs(db, user_id: str) -> List[Dict[str, Any]]:
@@ -146,55 +177,83 @@ async def _propose(db, user_id: str, topic_key: str, *, strand: str, kind: str, 
         log["refused"].append({"topic_key": topic_key, "why": str(exc)})
 
 
-async def read_new_games(db, user_id: str, now: Optional[datetime] = None) -> Dict[str, List[Any]]:
-    """(a) After new games are analysed (and the coach file rebuilt). Returns
-    what it did: {"proposed", "evidence_added", "left_alone", "refused"}."""
+async def read_new_games(db, user_id: str, now: Optional[datetime] = None,
+                         game_ids: Optional[Iterable[Any]] = None) -> Dict[str, List[Any]]:
+    """(a) After new games are analysed. `game_ids`: the games new since his
+    last visit (next_conversation's). Returns what it did: {"proposed",
+    "evidence_added", "left_alone", "refused", "not_enough"}."""
     now = now or datetime.now(timezone.utc)
-    log: Dict[str, List[Any]] = {"proposed": [], "evidence_added": [], "left_alone": [], "refused": []}
+    log: Dict[str, List[Any]] = {"proposed": [], "evidence_added": [], "left_alone": [], "refused": [],
+                                 "not_enough": []}
     try:
+        from services import coaching_relationship as cr
+
+        by_topic, analysed = await new_game_moves(db, user_id, game_ids or ())
+        if not by_topic:
+            return log
         from services.player_coach_file import read_student
 
         habit = (await read_student(db, user_id) or {}).get("habit") or {}
-        topic = str(habit.get("practice_key") or habit.get("kind") or "")
-        from services import coaching_relationship as cr
-
-        if not topic or not cr.valid_topic(topic):
-            return log
-        doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic},
-                                               {"_id": 0, "events": 1, "objective_plan": 1})
-        moments = await _habit_moments(db, user_id)
-        evidence = [_move_evidence(m["game_id"], f"m{m['move_number']}") for m in moments
-                    if m.get("game_id") and m.get("move_number")]
-        obj = co.objective_of(doc or {})
-        if obj and obj["status"] == "seen":
-            log["left_alone"].append(topic)
-            return log
-        if obj and obj["status"] == "suspected":
-            added = await co.add_evidence(db, user_id, topic, evidence)
-            if added:
-                log["evidence_added"].append({"topic_key": topic, "added": added})
-            return log
-        old = {(r.get("kind"), r.get("id")) for r in (obj or {}).get("evidence") or []}
-        fresh = [r for r in evidence if (r["kind"], r["id"]) not in old]
-        if obj and obj["status"] == "dropped" and not fresh:
-            # Dropped on this evidence already; only new moves reopen it.
-            log["left_alone"].append(topic)
-            return log
-        await _propose(db, user_id, topic, strand="repair", kind="does_not_notice",
-                       title=co.objective_title(topic) or str(habit.get("label") or ""),
-                       what_to_do=str(habit.get("rule") or ""), evidence=fresh or evidence, now=now, log=log)
+        habit_topic = str(habit.get("practice_key") or habit.get("kind") or "")
+        for topic, moves in by_topic.items():
+            evidence = [{"kind": "game_move", "id": m["id"]} for m in moves]
+            doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic},
+                                                   {"_id": 0, "events": 1, "objective_plan": 1})
+            obj = co.objective_of(doc or {})
+            if obj and obj["status"] == "seen":
+                log["left_alone"].append(topic)
+                continue
+            if obj and obj["status"] == "suspected":
+                added = await co.add_evidence(db, user_id, topic, evidence)
+                if added:
+                    log["evidence_added"].append({"topic_key": topic, "added": added})
+                continue
+            is_habit = bool(habit_topic) and cr.same_topic(topic, habit_topic)
+            games = {m["game_id"] for m in moves}
+            if not is_habit and (len(games) < cr.NEW_CONCERN_MIN_GAMES
+                                 or analysed < cr.NEW_CONCERN_MIN_HISTORY):
+                log["not_enough"].append({"topic_key": topic, "games": len(games)})
+                continue
+            # A dropped objective comes back only on these new moves: they are
+            # new by construction, so the proposal reopens it.
+            await _propose(db, user_id, topic, strand="repair", kind="does_not_notice",
+                           title=co.objective_title(topic) or str(habit.get("label") or "") or topic,
+                           what_to_do=str(habit.get("rule") or "") if is_habit else "",
+                           evidence=evidence, now=now, log=log)
     except Exception:                                           # noqa: BLE001
         logger.exception("new games not read into objectives for %s", user_id)
     return log
 
 
-async def _habit_moments(db, user_id: str) -> List[Dict[str, Any]]:
-    """The habit's moments with their game and move (the stored coach file;
-    student_read keeps only one example)."""
-    from services.player_coach_file import COLLECTION
+async def new_game_moves(db, user_id: str, game_ids: Iterable[Any]) -> tuple:
+    """({topic: [move, ...]}, analysed games): the misses in the new games,
+    the worst per topic per game, each {"id", "game_id", "cp_loss"}, newest
+    game first. His own games only (progress_two.games_and_moves without the
+    coach's games: a game at the coach's handicap is not his record). One
+    bounded games read and one move_observations read."""
+    from services import coaching_relationship as cr
+    from services.progress_two import games_and_moves
 
-    doc = await db[COLLECTION].find_one({"user_id": user_id}, {"_id": 0, "habit.moments": 1})
-    return [m for m in (((doc or {}).get("habit") or {}).get("moments") or []) if isinstance(m, Mapping)]
+    wanted = {str(g) for g in game_ids}
+    if not wanted:
+        return {}, 0
+    games, rows = await games_and_moves(db, user_id)
+    worst: Dict[tuple, Mapping[str, Any]] = {}
+    for row in rows:
+        gid = str(row.get("game_id"))
+        topic = cr.counted_topic(row.get("missed_pattern"))
+        if gid not in wanted or not topic or not cr.valid_topic(topic):
+            continue
+        k = (topic, gid)
+        if k not in worst or (row.get("cp_loss") or 0) > (worst[k].get("cp_loss") or 0):
+            worst[k] = row
+    order = {str(g.get("game_id")): i for i, g in enumerate(games)}
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for (topic, gid), row in sorted(worst.items(), key=lambda kv: (order.get(kv[0][1], 99), kv[0][0])):
+        rid = co.move_ref_id(gid, row.get("move_number"), row.get("color"))
+        if rid:
+            out.setdefault(topic, []).append({"id": rid, "game_id": gid, "cp_loss": row.get("cp_loss")})
+    return out, len(games)
 
 
 async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: Any, ply: Any, *,
@@ -208,7 +267,7 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
     default; None in a test means code only)."""
     now = now or datetime.now(timezone.utc)
     out: Dict[str, Any] = {"code": None, "kind_changed": [], "evidence_added": [], "proposed": [],
-                           "refused": []}
+                           "refused": [], "clock_record": None}
     try:
         code = explanation_code(answer, said)
         if code is None and str(said or "").strip() and classify is not None:
@@ -216,10 +275,25 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
         out["code"] = code
         if code not in EXPLAIN_CODES:
             return out
-        move = _move_evidence(game_id, ply)
+        # The one id form (coaching_objective.move_ref_id): the talk's ply
+        # and the stored move numbers name the same move.
+        move = (await co.normal_move_refs(db, user_id, [_move_evidence(game_id, ply)]))[0]
+        if code == "clock":
+            backs = await _clock_backs(db, user_id, move["id"])
+            out["clock_record"] = {True: "backs", False: "disagrees", None: "none"}[backs]
+            if backs is False:
+                # His clock had time left on this move: the record wins over
+                # the words. The move still counts for what it is about, like
+                # "I didn't see it"; nothing changes kind, nothing goes to the
+                # clock, and the talk says so gently.
+                code = "did_not_see"
         docs = await _objective_docs(db, user_id)
-        about = [d for d in docs if d.get("topic_key") == topic_key
-                 or any((r.get("id") == move["id"]) for r in (d.get("objective_plan") or {}).get("evidence") or [])]
+        ids = {}
+        for d in docs:
+            plan = d.get("objective_plan") or {}
+            ids[d.get("topic_key")] = {r.get("id") for r in await co.normal_move_refs(
+                db, user_id, plan.get("evidence") or [])}
+        about = [d for d in docs if d.get("topic_key") == topic_key or move["id"] in ids.get(d.get("topic_key"), ())]
         for d in about:
             obj = co.objective_of(d)
             if not obj or obj["status"] == "dropped":

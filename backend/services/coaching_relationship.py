@@ -1529,7 +1529,7 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         from services.objective_reading import ai_reading_enabled, read_new_games
 
         if ai_reading_enabled():
-            await read_new_games(db, user_id, now=now)
+            await read_new_games(db, user_id, now=now, game_ids=sorted(new_ids))
     if verdicts or finished:
         topics = await read_topics(db, user_id)
 

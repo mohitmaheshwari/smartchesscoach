@@ -850,6 +850,7 @@ async def write_objective(db, user_id: str, topic_key: str, *, strand: str, stat
         evidence=evidence, investigate=investigate, decide=decide, claims=claims,
         lead=lead, teach=teach)
     now = now or datetime.now(timezone.utc)
+    plan["evidence"] = await normal_move_refs(db, user_id, plan["evidence"])
     key = await detector_key_for(db, user_id, {**plan, "topic_key": topic_key})
     if key:
         plan["detector_key"] = key
@@ -930,15 +931,101 @@ async def add_evidence(db, user_id: str, topic_key: str, refs: Sequence[Mapping[
     plan = (doc or {}).get("objective_plan")
     if not plan:
         return 0
-    have = {(r.get("kind"), r.get("id")) for r in plan.get("evidence") or []}
-    new = [r for r in clean if (r["kind"], r["id"]) not in have]
-    if new:
-        evidence = list(plan.get("evidence") or []) + new
+    stored = list(plan.get("evidence") or [])
+    # One normalising pass over old and new, so a move written once as a ply
+    # and once as a move number is one move (and old ids are rewritten).
+    both = await normal_move_refs(db, user_id, stored + clean)
+    have_list = both[:len(stored)]
+    have = {(r.get("kind"), r.get("id")) for r in have_list}
+    new: List[Dict[str, str]] = []
+    for r in both[len(stored):]:
+        if (r["kind"], r["id"]) not in have:
+            have.add((r["kind"], r["id"]))
+            new.append(r)
+    if new or have_list != stored:
+        evidence = have_list + new
         key = await detector_key_for(db, user_id, {**plan, "evidence": evidence, "topic_key": topic_key})
         await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key},
                                            {"$set": {"objective_plan.evidence": evidence,
                                                      "objective_plan.detector_key": key}})
     return len(new)
+
+
+# --------------------------------------------------------------------------
+# One id for a move in the evidence (S11 journey, 17 Dec: "G-S11-02:37", a
+# coach-memory ply, sat next to "G-S11-11:m32", a move number).
+#   <game_id>:m<move number><w|b>      e.g. "G-S11-11:m32w"
+# The move number and the colour, because move_observations' own ply is
+# swapped (White 2N, Black 2N-1; move_observation_deriver) and kept as a key:
+# a ply means different moves to different readers. The writer normalises
+# every game_move ref it stores.
+# --------------------------------------------------------------------------
+_MOVE_ID_RX = re.compile(r"^(?P<game>.+):(?P<m>m?)(?P<n>\d{1,3})(?P<c>[wb]?)$")
+
+
+def move_ref_id(game_id: Any, move_number: Any, color: Any) -> Optional[str]:
+    """"<game_id>:m<N><w|b>", or None without a game, a move number or a colour."""
+    side = {"white": "w", "black": "b", "w": "w", "b": "b"}.get(str(color or "").lower())
+    try:
+        n = int(move_number)
+    except (TypeError, ValueError):
+        return None
+    if not game_id or not side or n < 1:
+        return None
+    return f"{game_id}:m{n}{side}"
+
+
+def parse_move_id(rid: Any) -> Optional[Dict[str, Any]]:
+    """{"game_id", "move_number", "color"} of a normalised id, else None."""
+    m = _MOVE_ID_RX.match(str(rid or ""))
+    if not m or not m.group("m") or not m.group("c"):
+        return None
+    return {"game_id": m.group("game"), "move_number": int(m.group("n")),
+            "color": "white" if m.group("c") == "w" else "black"}
+
+
+async def normal_move_refs(db, user_id: str, refs: Sequence[Mapping[str, Any]]) -> List[Dict[str, str]]:
+    """The refs with every game_move id in the one form (move_ref_id).
+
+    - "G:m32w": kept;
+    - "G:m32": a move number; the colour is his in that game (games.user_color);
+    - "G:37": a coach-memory ply (move_ref, from a move_observations row); the
+      row with that ply gives the move number and colour.
+    An id that cannot be resolved is kept as it was: nothing is guessed.
+    At most two indexed reads. Never raises."""
+    out = [dict(r) for r in refs or ()]
+    todo = []
+    for i, r in enumerate(out):
+        if r.get("kind") != "game_move" or parse_move_id(r.get("id")):
+            continue
+        m = _MOVE_ID_RX.match(str(r.get("id") or ""))
+        if m:
+            todo.append((i, m.group("game"), bool(m.group("m")), int(m.group("n"))))
+    if not todo:
+        return out
+    try:
+        games = sorted({g for _, g, _, _ in todo})
+        colours = {g.get("game_id"): g.get("user_color") async for g in db.games.find(
+            {"user_id": user_id, "game_id": {"$in": games}}, {"_id": 0, "game_id": 1, "user_color": 1})}
+        plies = sorted({n for _, _, is_move, n in todo if not is_move})
+        rows = {}
+        if plies:
+            async for row in db.move_observations.find(
+                    {"user_id": user_id, "game_id": {"$in": games}, "ply": {"$in": plies}},
+                    {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1}):
+                rows[(row.get("game_id"), row.get("ply"))] = row
+    except Exception as exc:                                   # noqa: BLE001
+        logger.debug("objectives: move ids not normalised: %s", exc)
+        return out
+    for i, game, is_move, n in todo:
+        if is_move:
+            rid = move_ref_id(game, n, colours.get(game))
+        else:
+            row = rows.get((game, n)) or {}
+            rid = move_ref_id(game, row.get("move_number"), row.get("color") or colours.get(game))
+        if rid:
+            out[i]["id"] = rid
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -951,7 +1038,6 @@ async def add_evidence(db, user_id: str, topic_key: str, refs: Sequence[Mapping[
 # copy every stored objective has one move, and S03's clock objective's one
 # move carries a missed mate, which is not what that objective is about.
 DETECTOR_KEY_MIN_MOVES = 2
-_MOVE_REF_RX = re.compile(r"^(?P<game>.+):m?(?P<move>\d{1,3})$")
 _KEY_PART_RX = re.compile(r"^[a-z0-9_]{1,60}$")
 
 
@@ -978,9 +1064,11 @@ async def detector_key_for(db, user_id: str, plan: Mapping[str, Any]) -> Optiona
         return None
     moves = []
     for ref in plan.get("evidence") or ():
-        m = _MOVE_REF_RX.match(str(ref.get("id") or "")) if ref.get("kind") == "game_move" else None
-        if m:
-            moves.append((m.group("game"), int(m.group("move"))))
+        # A move number is enough here (the colour is his): an id the writer
+        # could not give a colour still names its move.
+        m = _MOVE_ID_RX.match(str(ref.get("id") or "")) if ref.get("kind") == "game_move" else None
+        if m and m.group("m"):
+            moves.append((m.group("game"), int(m.group("n"))))
     if len(moves) < DETECTOR_KEY_MIN_MOVES:
         return None
     try:

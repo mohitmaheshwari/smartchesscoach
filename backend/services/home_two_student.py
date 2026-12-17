@@ -1028,15 +1028,50 @@ def _clock_choices(one: Optional[Mapping[str, Any]]) -> List[Dict[str, str]]:
     return []
 
 
-def follow_up(one: Optional[Mapping[str, Any]], code: str) -> Dict[str, Any]:
+def clock_backs_time(clock: Optional[Mapping[str, Any]]) -> Optional[bool]:
+    """Does this move's stored clock back "I had no time"? True: little time
+    left (LOW_CLOCK_SECONDS) or a fast/low-time flag; False: the clock shows
+    time left; None: no clock record, nothing to check. The same line
+    _clock_choices draws, so the talk and the objectives agree
+    (objective_reading.read_explanation reads it too)."""
+    clock = clock or {}
+    if clock.get("flag") in ("time_pressure_blunder", "snap_decision"):
+        return True
+    left = clock.get("left")
+    if isinstance(left, (int, float)):
+        return left < LOW_CLOCK_SECONDS
+    return None
+
+
+# His clock said otherwise (S11 journey, 17 Dec: "I had 40 seconds" with a
+# lot of time on the clock). Said gently; no number, no blame.
+CLOCK_SAYS_OTHERWISE = "Your clock still had time left on this move, so it may not have been the clock."
+# Choices that say he did not see it: never offered after "I saw it".
+DID_NOT_SEE_IDS = ("missed", "missed_threat")
+
+
+def follow_up(one: Optional[Mapping[str, Any]], code: str, said: str = "") -> Dict[str, Any]:
     """ONE question in words when his words name nothing the board can check
     (coordinator, 14 Dec): choices from what is known -- his clock on that
     move, then the answers this board supports. Never asks him to show a
-    feeling on the board."""
+    feeling on the board.
+
+    `said`: his words. After "I saw it" no choice says he did not see it; when
+    he names the clock and the move's clock had time left, the question says
+    so first instead of taking his word over the record."""
+    from services.objective_reading import said_he_saw
+
     clock = _clock_choices(one)
-    board = [c for c in choices_for(one) if c["id"] != "unsure"]
+    saw = said_he_saw(said)
+    board = [c for c in choices_for(one) if c["id"] != "unsure"
+             and not (saw and c["id"] in DID_NOT_SEE_IDS)]
     choices = (clock + board)[:3] + [dict(CHOICES[2])]
-    text = FOLLOW_CLOCK_ASK if code == "time" and clock else FOLLOW_ASK
+    if code == "time" and clock:
+        text = FOLLOW_CLOCK_ASK
+    elif code == "time" and clock_backs_time((one or {}).get("clock")) is False:
+        text = f"{CLOCK_SAYS_OTHERWISE} {FOLLOW_ASK}"
+    else:
+        text = FOLLOW_ASK
     return {"id": FOLLOW, "kind": "ask", "text": text, "input": "choice", "choices": choices}
 
 
@@ -1084,7 +1119,7 @@ def read_said(one: Optional[Mapping[str, Any]], said: str, turn_id: str,
     if last:
         return ([mine, {"id": "s1h4", "kind": "say", "lines": [KEPT]}]
                 + _lesson(one) + _then_a_game([habit(one)], one))
-    return [mine, follow_up(one, code)]
+    return [mine, follow_up(one, code, said)]
 
 
 def _after_their_capture(one: Optional[Mapping[str, Any]], said: str) -> Optional[str]:
@@ -1374,12 +1409,19 @@ async def talk(db: Any, user_id: str, write: bool = True,
         logger.warning("home_two_student: no moment for %s (%s)", user_id, str(exc)[:160])
         return None
     if not one:
-        if nxt.get("moment") or nxt.get("also"):
+        wanted = nxt.get("also") if nxt.get("pick") in TALK_ABOUT_ALSO else nxt.get("moment")
+        if wanted:
             # The read picked a move this page cannot find (tester, 14 Dec: a
             # move from a game with the coach). Say so in the log; the page
             # names today's step rather than go silent.
             logger.warning("home_two_student: picked move not found for %s (%s)",
                            user_id, nxt.get("pick"))
+        elif nxt.get("pick") in TALK_ABOUT_ALSO:
+            # Good news with no miss beside it (S11 journey, D4: every threat
+            # answered). This page only talks about the miss, so there is no
+            # move to talk about; nothing was lost.
+            logger.info("home_two_student: %s for %s has no miss to talk about",
+                        nxt.get("pick"), user_id)
         return _no_move(nxt) if with_day else None
     if one.get("praise"):
         from services import praise_talk
