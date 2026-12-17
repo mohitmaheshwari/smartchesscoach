@@ -366,6 +366,7 @@ def objective_of(doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         "what_to_do": words.get("what_to_do"), "since": _since(events),
         "evidence": list(plan.get("evidence") or []),
         "investigate": list(plan.get("investigate") or []),
+        "votes": list(plan.get("votes") or []),
         "proposed_by": plan.get("proposed_by"),
         # Scope item 7: an objective with no checking items is "not built";
         # its what_to_do names the smallest thing that would teach it.
@@ -544,6 +545,12 @@ def _clean_refs(refs: Any, what: str) -> List[Dict[str, str]]:
     return out
 
 
+# The curriculum-map idea a checking item tests ("skill:endgame_philidor").
+# When the objective is confirmed, the ideas of the items he missed go to the
+# picker as missed (daily_plan.objective_picks; agreed with 9D, 17 Dec).
+_IDEA_RX = re.compile(r"^(?:theme|skill|steps):[a-z0-9_]{1,80}$")
+
+
 def _clean_investigate(items: Any) -> List[Dict[str, Any]]:
     out = []
     for it in items or ():
@@ -552,7 +559,13 @@ def _clean_investigate(items: Any) -> List[Dict[str, Any]]:
         for k, v in votes.items():
             if v is not None and v not in _VOTES:
                 raise ObjectiveRefused(f"{k} must be confirm, drop or empty, not {v!r}")
-        out.append({"ref": ref, **votes})
+        item = {"ref": ref, **votes}
+        idea = (it or {}).get("idea")
+        if idea is not None:
+            if not _IDEA_RX.match(str(idea)):
+                raise ObjectiveRefused(f"bad idea id: {idea!r}")
+            item["idea"] = str(idea)
+        out.append(item)
     return out
 
 
