@@ -313,6 +313,84 @@ def curriculum_lesson_task(pick: Mapping[str, Any], rating: Optional[int]) -> Op
     return {**c, "text": text, "reason_code": pick.get("reason_code")}
 
 
+def idea_has_task(idea: str) -> bool:
+    """A map idea the day card can open as a task: a theme drill, a First
+    Steps class, or a skill-tree lesson (9C phase 2: "a built teaching
+    activity exists")."""
+    family, _, key = str(idea or "").partition(":")
+    if family == "theme":
+        from services.topic_practice_themes import daily_themes
+
+        return key in daily_themes()
+    if family == "steps":
+        return _class(key) is not None
+    if family == "skill":
+        return lesson_for_skill(key) is not None
+    return False
+
+
+def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
+                   done: Iterable[str] = (), today: Optional[date] = None,
+                   history: Sequence[Mapping[str, Any]] = ()) -> Optional[Dict[str, Any]]:
+    """The lead's next step as a day task, for its strand's slot (9C phase 2,
+    item 11), or None: no coach's lead, nothing built, or the step is done.
+
+    - checking items: the next one he has not answered, "Position n of m";
+    - a map idea: its lesson, with the focus reason in the objective's words.
+    The task carries `slot` (coaching_objective.STRAND_SLOT)."""
+    from services import curriculum_map as cm
+
+    if not lead or lead.get("chosen_from") != "coach_lead":
+        return None
+    act = lead.get("activity") or {}
+    title = str(lead.get("title") or "").strip()
+    reason = cm.REASONS["focus"].format(objective=cm._lower(title)) if title else ""
+    task = None
+    if act.get("kind") == "checking_items" and act.get("items"):
+        item = act["items"][0]
+        of = int(act.get("of") or len(act["items"]))
+        n = of - len(act["items"]) + 1
+        task = {"id": f"objective:{lead['topic_key']}:{item['id']}", "kind": "check", "action": "open",
+                "title": title or "A position to check.", "url": item["url"],
+                "text": f"Position {n} of {of}. {reason}".strip(), "reason_code": "objective"}
+    elif act.get("kind") == "develop" and act.get("develop") in DEVELOP_KINDS and today is not None:
+        # The Develop row, of the kind the objective names; once a week, like
+        # the row itself.
+        if develop_done_this_week(history, today):
+            return None
+        kind = act["develop"]
+        spec = DEVELOP_KINDS[kind]
+        task = {"id": f"develop:{kind}:{week_days(today)[0].isoformat()}", "kind": "develop", "develop": kind,
+                "action": "open", "ticks": DEVELOP_TICKS, "title": spec["title"],
+                "text": f"{reason} {spec['text']}".strip(), "url": spec["url"], "count": spec["count"],
+                "reason_code": "objective"}
+    elif act.get("kind") == "clock_habit" and act.get("line"):
+        # The clock note's habit, practised in his next game; the watch
+        # checks it. Same id as the coach game row, so it ticks the same way.
+        task = {"id": "play:coach", "kind": "play", "action": "open", "url": "/play-with-coach",
+                "title": "Play a game with a clock.", "text": f"{reason} {act['line']}".strip(),
+                "reason_code": "objective"}
+    elif act.get("kind") == "lesson" and act.get("idea"):
+        idea = str(act["idea"])
+        pick = {"id": idea, "reason_code": "focus", "reason_text": reason}
+        family = idea.split(":", 1)[0]
+        if family == "theme":
+            task = curriculum_theme_task(pick, rating)
+        elif family == "steps":
+            task = curriculum_basics_task(pick)
+        elif family == "skill":
+            task = curriculum_lesson_task(pick, rating)
+    # A game row is done every day it is played; the habit is for every game.
+    if not task or (task.get("id") in set(done) and act.get("kind") != "clock_habit"):
+        return None
+    return {**task, "slot": act.get("slot"), "objective": lead.get("topic_key")}
+
+
+def done_ids_all(history: Sequence[Mapping[str, Any]]) -> set:
+    """Every task id done on an earlier day, whatever its slot."""
+    return {t["id"] for doc in history for t in doc.get("tasks") or [] if t.get("done_at") and t.get("id")}
+
+
 def _class(class_id: str) -> Optional[Dict[str, Any]]:
     from services import first_steps as fs
 
@@ -828,10 +906,31 @@ async def develop_lead(db, user_id: str, lesson: Optional[Mapping[str, Any]]) ->
 def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: Sequence[Mapping[str, Any]],
                 today: date, game: Optional[Mapping[str, Any]] = None,
                 priority: Sequence[str] = (), plan: Optional[Mapping[str, Any]] = None,
-                due: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+                due: Optional[Mapping[str, Any]] = None,
+                lead_task: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
     """The long list for the day, in order: fix, new, look back, develop, play.
     `plan` / `due`: the curriculum's NEW picks and look back (see `curriculum`);
-    `due` is {} when the curriculum is in use and nothing is due."""
+    `due` is {} when the curriculum is in use and nothing is due.
+    `lead_task`: the lead objective's next step (`objective_task`); it takes
+    its own slot, and what that slot would have held waits for a later day
+    (9C phase 2, item 11)."""
+    tasks = _build_tasks(file, week_done, history, today, game, priority, plan, due)
+    slot = (lead_task or {}).get("slot")
+    if not slot or slot not in SLOT_ORDER:
+        return tasks
+    if slot == "play" and (plan or {}).get("stage") in ("rules", "first_game"):
+        return tasks
+    row = {k: v for k, v in lead_task.items()}
+    out = [t for t in tasks if t.get("slot") != slot and t.get("id") != row.get("id")]
+    at = next((i for i, t in enumerate(out) if SLOT_ORDER.index(t.get("slot")) > SLOT_ORDER.index(slot)), len(out))
+    out.insert(at, row)
+    return out
+
+
+def _build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: Sequence[Mapping[str, Any]],
+                 today: date, game: Optional[Mapping[str, Any]] = None,
+                 priority: Sequence[str] = (), plan: Optional[Mapping[str, Any]] = None,
+                 due: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
     done_ids = done_new_ids(history)
     tasks: List[Dict[str, Any]] = []
     fix = pick_fix(file, week_done)
@@ -1188,11 +1287,15 @@ async def _beginner_inputs(db, user_id: str) -> Tuple[Optional[str], frozenset, 
     try:
         said = ((await db.users.find_one({"user_id": user_id}, {"_id": 0, "self_assessed_level": 1})) or {}
                 ).get("self_assessed_level")
-        from services.coaching_objective import active_objective, objective_title
+        # The week's lead (9C phase 2, item 10: the day card is a moved reader).
+        from services.coaching_objective import lead_objective, objective_title
 
-        obj = await active_objective(db, user_id) or {}
+        obj = await lead_objective(db, user_id) or {}
         objective_key = obj.get("topic_key")
-        objective = objective_title(objective_key) if objective_key else None
+        if obj.get("chosen_from") == "coach_lead":
+            objective = obj.get("title")
+        else:
+            objective = objective_title(objective_key) if objective_key else None
         async for d in db[cr.COLLECTION].find({"user_id": user_id, "watch": {"$exists": True}},
                                               {"_id": 0, "topic_key": 1, "watch": 1, "events": {"$slice": -50}}):
             if cr.on_watchlist(d) and not str(d.get("topic_key") or "").startswith("lesson:"):
@@ -1657,10 +1760,23 @@ def _slim_game(game: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
             "idea": {"key": idea.get("key"), "title": idea.get("title")}}
 
 
+async def lead_for_day(db, user_id: str, now: datetime, write: bool = False) -> Optional[Dict[str, Any]]:
+    """The week's lead (coaching_objective.objectives, 9C phase 2). Never
+    raises: no lead only means the card has no lead step."""
+    try:
+        from services.coaching_objective import objectives
+
+        return (await objectives(db, user_id, now=now, write=write)).get("lead")
+    except Exception:                                          # noqa: BLE001
+        logger.exception("daily plan: lead unread for %s", user_id)
+        return None
+
+
 async def _picks(db, user_id: str, file: Mapping[str, Any], week_done: Mapping[str, Any], day: date,
-                 now: datetime, game: Any = _USE_PREP):
+                 now: datetime, game: Any = _USE_PREP, write: bool = False):
     """(history, game, plan, tasks): the day as the pickers make it. `game`:
-    the day's own teaching game; by default the one prepared in the background."""
+    the day's own teaching game; by default the one prepared in the background.
+    `write`: the student's own visit may record a change of lead."""
     history = await db[COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
                                         {"_id": 0, "day": 1, "size": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
     priority, prepared, rec = await _knowledge_and_game(db, user_id, file, history)
@@ -1669,7 +1785,11 @@ async def _picks(db, user_id: str, file: Mapping[str, Any], week_done: Mapping[s
     elif game and f"game:{game.get('puzzle_id')}" in done_new_ids(history):
         game = None
     plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game, now=now)
-    return history, game, plan, build_tasks(file, week_done, history, day, game, priority, plan, due)
+    lead = await lead_for_day(db, user_id, now, write)
+    level = (plan or {}).get("level") or file.get("rating")
+    lead_task = objective_task(lead, level, done_ids_all(history), day, history)
+    return history, game, plan, build_tasks(file, week_done, history, day, game, priority, plan, due,
+                                            lead_task=lead_task)
 
 
 async def _started_apply(db, user_id: str, day: str, tasks: Sequence[Mapping[str, Any]]) -> set:
@@ -1746,7 +1866,7 @@ async def _repicked(db, user_id: str, doc: Dict[str, Any], file: Mapping[str, An
         keep = touched_ids(doc, started)
         game = doc["plan_game"] if "plan_game" in doc else _USE_PREP
         built_at = _aware_time(doc.get("created_at")) or now
-        _, game, plan, fresh = await _picks(db, user_id, file, week_done, day, built_at, game)
+        _, game, plan, fresh = await _picks(db, user_id, file, week_done, day, built_at, game, write=store)
     except Exception:                                          # noqa: BLE001
         logger.exception("daily plan: re-pick failed for %s", user_id)
         return doc
@@ -1803,7 +1923,7 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
         # on every open (living plan, coordinator 15 Dec).
         doc = await _repicked(db, user_id, doc, file, week_done, day, now, store)
     if not doc:
-        history, game, plan, tasks = await _picks(db, user_id, file, week_done, day, now)
+        history, game, plan, tasks = await _picks(db, user_id, file, week_done, day, now, write=store)
         doc = {"user_id": user_id, "day": day.isoformat(), "tz": str(getattr(tz, "key", DEFAULT_TZ)),
                "size": (history[0].get("size") if history else None) or DEFAULT_SIZE,
                "tasks": tasks, "plan_game": _slim_game(game), "created_at": now}

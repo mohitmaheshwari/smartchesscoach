@@ -572,6 +572,18 @@ _CLOCK_GAME_PROJECTION = {"_id": 0, "game_id": 1, "pgn": 1, "user_color": 1,
                           "result": 1, "termination": 1, "time_control": 1}
 
 
+async def clock_habit_for(db, user_id: str) -> Optional[Dict[str, Any]]:
+    """The clock habit his newest games back (clock_note.choose_habit), or
+    None: the same read clock_note_for makes. 9C phase 2 reads it to know
+    whether the clock note can teach a clock objective."""
+    from services import clock_note
+
+    recent = await db.games.find(
+        {"user_id": user_id, **_HOME_GAME_FILTER}, _CLOCK_GAME_PROJECTION,
+    ).sort("played_at_utc", -1).limit(CLOCK_HABIT_GAMES).to_list(None)
+    return clock_note.choose_habit(clock_note.read_game(g) for g in recent)
+
+
 async def clock_note_for(db, user_id: str, game: Mapping[str, Any],
                          now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
     """The after-game clock note (9F scope, Version A: words only), or None.
