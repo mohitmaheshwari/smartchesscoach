@@ -242,16 +242,19 @@ async def find_topics(db, user_id: str, puzzle_id: str, fen: Any, pattern: Any) 
 def plan_step_topic(step_key: Any) -> str:
     """The coach-memory topic of a plan habit step, "habit:<kind>:<pattern>:<sub>"
     (player_coach_plan._problem_step), or "" for any other step. Same parse as
-    player_plan_week.cannot_count."""
+    player_plan_week.cannot_count.
+
+    No calculation_depth guard here: that guard (find_topics) is for a
+    puzzle's fallback label, which is not evidence. A plan step is the
+    coach's own choice, so its answers count under its pattern, calculation
+    included (coordinator, 17 Dec; no PROBLEMS step uses it today)."""
     from services import coaching_relationship as cr
 
     parts = str(step_key or "").split(":")
     if len(parts) < 4 or parts[0] != "habit":
         return ""
     topic = cr.counted_topic(parts[2])
-    if topic == UNVERIFIED_DEFAULT_TOPIC or not cr.valid_topic(topic):
-        return ""
-    return topic
+    return topic if cr.valid_topic(topic) else ""
 
 
 async def fix_step_topic(db, user_id: str, puzzle_id: str) -> str:

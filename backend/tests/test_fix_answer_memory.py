@@ -51,7 +51,8 @@ def _new_events(db, key=TOPIC):
 def test_the_step_topic_is_the_habit_topic():
     assert am.plan_step_topic(STEP) == TOPIC
     assert am.plan_step_topic("opening:white:e4 e5:Nf3") == ""
-    assert am.plan_step_topic("habit:gap:calculation_depth:x") == ""      # the unverified default
+    # The coach chose it: counted, unlike a puzzle's fallback label (find_topics).
+    assert am.plan_step_topic("habit:gap:calculation_depth:x") == "calculation_depth"
     assert am.plan_step_topic(None) == ""
 
 
