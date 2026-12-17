@@ -997,8 +997,15 @@ async def objective_picks(db, user_id: str, ideas: Mapping[str, Any]
       the checking items he missed (those voted "confirm"), each item's own
       `idea`. This is the ONE path from an objective into `missed`
       (agreed with 9D, 17 Dec: no second argument);
-    - a SUSPECTED Learn objective on a map idea joins `focus`, with its
-      title as `objective`, so it reads "part of what we are working on".
+    - ONE idea gets `focus`, with its objective's title as `objective`, so
+      it reads "part of what we are working on". Phase 2 (signed by Mohit
+      17 Dec, "the variant"): the top SEEN objective takes it, not only a
+      suspected Learn one. Order: seen Repair, else seen Learn, else
+      suspected Learn. A seen objective's idea is its map idea, or for an
+      investigation the first checking item he missed. Without this a seen
+      idea only reads "in your games", and a tie on that reason goes to the
+      idea with the lower window (S06: skewer over fork; S11: fork over the
+      defensive move).
     An objective whose topic is not a map idea (a detector topic, a need:)
     gives the picker nothing. No objective: ([], frozenset(), None), so the
     picks are exactly what they were. Never raises."""
@@ -1012,25 +1019,31 @@ async def objective_picks(db, user_id: str, ideas: Mapping[str, Any]
         ).to_list(length=OBJECTIVE_TOPICS_READ)
         strands = co.objectives_from(None, docs)["strands"]
         missed: List[str] = []
-        focus = set()
-        title = None
-        for strand in ("repair", "learn"):
+        # (rank, idea, title): the one focus idea is the lowest rank.
+        candidates: List[Tuple[int, str, Optional[str]]] = []
+        for rank_seen, strand in ((0, "repair"), (1, "learn")):
             obj = strands.get(strand) or {}
             key = str(obj.get("topic_key") or "")
             idea = key.split(":", 1)[1] if key.startswith("lesson:") else ""
             if obj.get("status") == "seen" and idea not in ideas:
                 confirmed = {v.get("item") for v in obj.get("votes") or [] if v.get("vote") == "confirm"}
-                missed += [i["idea"] for i in obj.get("investigate") or []
-                           if i.get("idea") in ideas and i["ref"]["id"] in confirmed and i["idea"] not in missed]
+                found = [i["idea"] for i in obj.get("investigate") or []
+                         if i.get("idea") in ideas and i["ref"]["id"] in confirmed and i["idea"] not in missed]
+                missed += found
+                if found:
+                    candidates.append((rank_seen, found[0], obj.get("title")))
                 continue
             if idea not in ideas:
                 continue
             if obj.get("status") == "seen":
                 missed.append(idea)
+                candidates.append((rank_seen, idea, obj.get("title")))
             elif strand == "learn" and obj.get("status") == "suspected":
-                focus.add(idea)
-                title = obj.get("title")
-        return missed, frozenset(focus), title
+                candidates.append((2, idea, obj.get("title")))
+        if not candidates:
+            return missed, frozenset(), None
+        _, idea, title = min(candidates, key=lambda c: c[0])
+        return missed, frozenset({idea}), title
     except Exception:
         import logging
 

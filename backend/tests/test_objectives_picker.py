@@ -1,7 +1,8 @@
-"""Step 9C phase 1b: objectives reach the picker as its own inputs.
+"""Step 9C phase 1b and 2: objectives reach the picker as its own inputs.
 
-A seen Repair or Learn objective on a map idea joins `missed`; a suspected
-Learn one joins `focus` with its title. Anything else gives the picker
+A seen Repair or Learn objective on a map idea joins `missed`. ONE idea gets
+`focus` with its title: seen Repair, else seen Learn, else suspected Learn
+(phase 2, "the variant", signed 17 Dec). Anything else gives the picker
 nothing, and no objective gives exactly the old inputs.
 """
 from datetime import timedelta
@@ -45,10 +46,33 @@ async def test_no_objective_gives_the_old_inputs():
 @pytest.mark.asyncio
 async def test_seen_repair_and_seen_learn_join_missed():
     db = _DB()
-    await _write(db, "lesson:theme:defensive_move", "repair", "seen", kind="does_not_notice")
+    await _write(db, "lesson:theme:defensive_move", "repair", "seen", kind="does_not_notice", title="Answer the threat")
     await _write(db, "lesson:skill:endgame_rule_of_square", "learn", "seen")
     assert await dp.objective_picks(db, UID, IDEAS) == (
-        ["theme:defensive_move", "skill:endgame_rule_of_square"], frozenset(), None)
+        ["theme:defensive_move", "skill:endgame_rule_of_square"], frozenset({"theme:defensive_move"}),
+        "Answer the threat")
+
+
+@pytest.mark.asyncio
+async def test_a_seen_learn_objective_takes_focus_over_a_suspected_one():
+    """Only one Learn objective is held per strand, seen before suspected;
+    a seen one takes focus, so the suspected one gives nothing."""
+    db = _DB()
+    await _write(db, "lesson:theme:fork", "learn", "suspected", title="Spotting a fork")
+    await _write(db, "lesson:skill:endgame_rule_of_square", "learn", "seen", title="The rule of the square")
+    assert await dp.objective_picks(db, UID, IDEAS) == (
+        ["skill:endgame_rule_of_square"], frozenset({"skill:endgame_rule_of_square"}), "The rule of the square")
+
+
+@pytest.mark.asyncio
+async def test_a_seen_repair_takes_focus_over_a_suspected_learn():
+    """S11-shaped (9C 1b table): the seen threat Repair leads the picker, not
+    the suspected Learn idea."""
+    db = _DB()
+    await _write(db, "lesson:theme:fork", "learn", "suspected", title="Spotting a fork")
+    await _write(db, "lesson:theme:defensive_move", "repair", "seen", kind="does_not_notice", title="Answer the threat")
+    assert await dp.objective_picks(db, UID, IDEAS) == (
+        ["theme:defensive_move"], frozenset({"theme:defensive_move"}), "Answer the threat")
 
 
 @pytest.mark.asyncio
@@ -120,7 +144,8 @@ async def test_a_confirmed_investigation_gives_the_ideas_he_missed():
         await am.record_answer(db, UID, "lesson:investigate:rook_endings", item_id=item, correct=right,
                                help_state="none", surface=am.FIND_SURFACE, ref_kind="solve_attempt",
                                now=T0 + timedelta(hours=h + 1))
-    assert await dp.objective_picks(db, UID, ideas) == (["skill:endgame_lucena"], frozenset(), None)
+    assert await dp.objective_picks(db, UID, ideas) == (["skill:endgame_lucena"],
+                                                        frozenset({"skill:endgame_lucena"}), "T")
 
 
 def test_an_idea_id_must_be_a_map_id():
