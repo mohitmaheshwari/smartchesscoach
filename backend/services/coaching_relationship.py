@@ -219,7 +219,8 @@ def make_event(event_type: str, at: datetime, surface: str, *,
                method: Optional[str] = None,
                answer: Optional[str] = None,
                concepts: Optional[Sequence[str]] = None,
-               help: Optional[str] = None) -> Dict[str, Any]:
+               help: Optional[str] = None,
+               habit: Optional[str] = None) -> Dict[str, Any]:
     """One event, built from whitelisted keys only, so no free text, answer
     or score can ride along. Raises ValueError on anything outside the
     vocabulary: a bad event is a bug in the caller, not something to keep."""
@@ -265,6 +266,13 @@ def make_event(event_type: str, at: datetime, surface: str, *,
         if not re.match(r"^[a-z_]{1,20}$", str(help)):
             raise ValueError(f"bad help code: {help!r}")
         ev["help"] = str(help)
+    if habit is not None:
+        # The clock habit an advice_given names (9F clock note), from
+        # clock_note.HABITS only. The watch reads it to judge the right chance.
+        from services.clock_note import HABITS
+        if habit not in HABITS:
+            raise ValueError(f"bad habit: {habit!r}")
+        ev["habit"] = str(habit)
     return ev
 
 
@@ -425,7 +433,7 @@ def _kept_forced_mate(row: Mapping[str, Any], later: Optional[Mapping[str, Any]]
 def chance_field_exists(topic_key: str) -> bool:
     key = str(topic_key or "")
     return key in ("fork", "missed_fork", "skewer") or \
-        counted_topic(key) in ("piece_safety", "opponent_threats", "missed_tactic")
+        counted_topic(key) in ("piece_safety", "opponent_threats", "missed_tactic", "time_management")
 
 
 def independent_game(game: Mapping[str, Any]) -> bool:
@@ -438,9 +446,16 @@ def independent_game(game: Mapping[str, Any]) -> bool:
 
 
 def chances(topic_key: str, games: Sequence[Mapping[str, Any]],
-            rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+            rows: Sequence[Mapping[str, Any]], habit: Optional[str] = None) -> List[Dict[str, Any]]:
     """Every chance for the topic in these games, oldest first. Only the
-    student's own moves count; each carries whether its game was independent."""
+    student's own moves count; each carries whether its game was independent.
+
+    time_management is counted per game from the PGN clocks, not per move:
+    one chance per game, judged by the clock habit the coach gave (`habit`,
+    services/clock_note.habit_outcome). A game loaded without its PGN gives
+    no chance."""
+    if counted_topic(topic_key) == "time_management":
+        return _clock_chances(games, habit)
     by_id = {str(g.get("game_id")): g for g in games or []}
     own: Dict[str, List[Mapping[str, Any]]] = {}
     for row in rows or []:
@@ -466,6 +481,25 @@ def chances(topic_key: str, games: Sequence[Mapping[str, Any]],
     return [c for _, _, c in out]
 
 
+def _clock_chances(games: Sequence[Mapping[str, Any]], habit: Optional[str]) -> List[Dict[str, Any]]:
+    """One clock chance per game that gives one (9F clock note), oldest first."""
+    from services import clock_note
+
+    out: List[Tuple[Any, int, Dict[str, Any]]] = []
+    for game in games or []:
+        read = clock_note.read_game(game)
+        outcome = clock_note.habit_outcome(read, habit)
+        if not outcome:
+            continue
+        move = clock_note.HABIT_MOVE if habit == "keep_a_third" else \
+            clock_note.ENDING_MOVE if habit == "twice_your_time" else clock_note.MIDDLE_MOVE
+        ply = clock_note.ref_ply(read, str(game.get("user_color")), move)
+        _add_chance(out, game, {"game_id": game.get("game_id"), "ply": ply}, outcome)
+    floor = datetime.min.replace(tzinfo=timezone.utc)
+    out.sort(key=lambda t: (t[0] or floor, t[1]))
+    return [c for _, _, c in out]
+
+
 def _ply_of(row: Mapping[str, Any]) -> int:
     ply = row.get("ply") if row.get("ply") is not None else row.get("move_number")
     try:
@@ -484,6 +518,8 @@ def _add_chance(out: List[Tuple[Any, int, Dict[str, Any]]], game: Mapping[str, A
         # another read. Not a judgement: the outcome above is the field's.
         "fen_before": row.get("fen_before"), "move_san": row.get("move_san"),
         "move_uci": row.get("move_uci"),
+        # The game page's ?move= is the move number (progress_two's href).
+        "move_number": row.get("move_number"),
     }))
 
 
@@ -1171,7 +1207,9 @@ async def pwc_completions(db, user_id: str, topics: Sequence[Mapping[str, Any]],
 # Kings - None"); with neither read, it let every game through.
 _GAME_FIELDS = {"_id": 0, "game_id": 1, "platform": 1, "rated": 1, "user_color": 1,
                 "played_at_utc": 1, "played_at": 1, "analyzed_at": 1, "variant": 1, "opening": 1,
-                "coach_session_id": 1, "coach_helped": 1, "pic_evidence.evidence_mode": 1}
+                "coach_session_id": 1, "coach_helped": 1, "pic_evidence.evidence_mode": 1,
+                # the clock chance (time_management) reads the PGN's %clk stamps
+                "pgn": 1, "result": 1, "termination": 1, "time_control": 1}
 _CHANCE_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
                   "fen_before": 1, "move_san": 1, "move_uci": 1,
                   "responded_to_threat": 1, "ignored_opponent_threat": 1,
@@ -1215,6 +1253,14 @@ def same_visit(selected: Optional[Mapping[str, Any]], new_games: int, now: datet
     return bool(at) and new_games == 0 and now - at < timedelta(hours=VISIT_HOURS)
 
 
+def _clock_habit(key: str, doc: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The clock habit the coach gave, for the time_management topic only."""
+    if counted_topic(key) != "time_management":
+        return None
+    from services import clock_note
+    return clock_note.habit_of_topic(doc)
+
+
 def split_for_watch(games: Sequence[Mapping[str, Any]], watch: Mapping[str, Any]
                     ) -> Tuple[List[Mapping[str, Any]], List[Mapping[str, Any]], List[Mapping[str, Any]]]:
     """(before the advice, since the advice, since and not yet checked)."""
@@ -1246,13 +1292,14 @@ async def watch_check(db, user_id: str, topics: Sequence[Mapping[str, Any]],
         before, since, unchecked = split_for_watch(games, doc.get("watch") or {})
         if not unchecked:
             continue
-        verdict = judge(chances(key, since, rows), chances(key, before, rows))
+        habit = _clock_habit(key, doc)
+        verdict = judge(chances(key, since, rows, habit), chances(key, before, rows, habit))
         out[key] = verdict
         if not write:
             continue
         state = state_of(doc.get("events") or [])
         ids = [str(g.get("game_id")) for g in unchecked]
-        fresh = [c for c in chances(key, unchecked, rows) if c["independent"]]
+        fresh = [c for c in chances(key, unchecked, rows, habit) if c["independent"]]
         counts = {k: verdict[k] for k in ("chances", "handled", "missed", "games")}
         counts.update({"new_chances": len(fresh),
                        "new_handled": sum(1 for c in fresh if c["outcome"] == "handled"),
@@ -1449,11 +1496,16 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         ref_id = str((sel.get("ref") or {}).get("id") or "")
         gid, _, ply = ref_id.rpartition(":")
         doc = next((d for d in topics if d.get("topic_key") == sel_key), None)
-        move = {"game_id": gid, "ply": _int_or_str(ply)} if gid else None
+        # The same move as on the first load, with its board and words: the
+        # selection stores only a pointer (no free text rides on an event), so
+        # the move is read again (playwithcoach, 16 Dec: a reload returned a
+        # bare {game_id, ply} and lost note, reason and fen).
+        move = await _move_again(db, user_id, sel["pick"], sel_key, gid, _int_or_str(ply),
+                                 games, rows, _clock_habit(sel_key, doc)) if gid else None
         # The selection points at the move the page talks about: for a follow-up
-        # that went well it is `also`, as on the first load; a good decision is
-        # itself the move (the praise talk, services/praise_talk).
-        if sel["pick"] == "follow_up_applied":
+        # that went well it is `also` (the miss) when there was one, as on the
+        # first load; a good decision is itself the move (the praise talk).
+        if sel["pick"] == "follow_up_applied" and (move or {}).get("outcome") != "handled":
             moment, also = None, move
         else:
             moment, also = move, None
@@ -1496,7 +1548,8 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         # misses in the new games, independent ones only, as the watch counts.
         v = verdicts.get(key)
         missed = int(v.get("missed") or 0) if v else sum(
-            1 for c in chances(key, new, rows) if c["independent"] and c["outcome"] == "missed")
+            1 for c in chances(key, new, rows, _clock_habit(key, doc))
+            if c["independent"] and c["outcome"] == "missed")
         method = _method_for(key, topics, missed)
     # The move the page will talk about: after a follow-up that went well it is
     # `also`; a good decision is the move itself (the praise talk).
@@ -1518,6 +1571,38 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
     return _payload(pick["pick"], key, doc, verdicts, pick.get("moment"), pick.get("also"),
                     method, objective_key, ids, new, pending, moments,
                     learning=_learning_of(key, topics, games, rows))
+
+
+_FOLLOW_UP_PICKS = ("follow_up_applied", "follow_up_repeated")
+
+
+async def _move_again(db, user_id: str, pick: str, key: Optional[str], game_id: str, ply: Any,
+                      games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]],
+                      habit: Optional[str] = None) -> Dict[str, Any]:
+    """The picked move as the first load gave it, read again from where that
+    load found it. A follow-up's move is one of the topic's chances, which
+    are already loaded here; any other pick's move is a moment or a praised
+    move, read the way Home 2 reads them (home_two_student.moment_at,
+    praise_talk.good_move_at). Never raises: a move not found is the bare
+    pointer, as before."""
+    pointer = {"game_id": game_id, "ply": ply}
+    try:
+        if pick in _FOLLOW_UP_PICKS and key:
+            for c in chances(key, games, rows, habit):
+                if str(c.get("game_id")) == str(game_id) and str(c.get("ply")) == str(ply):
+                    return dict(c)
+            return pointer
+        from services import praise_talk
+        if pick == "good_decision":
+            return await praise_talk.good_move_at(db, user_id, game_id, ply) or pointer
+        from services import home_two_student
+        found = await home_two_student.moment_at(db, user_id, game_id, ply)
+        if found is None and pick == "unfinished":
+            found = await praise_talk.good_move_at(db, user_id, game_id, ply)
+        return found or pointer
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("next_conversation: move not read again (%s)", str(exc)[:160])
+        return pointer
 
 
 def _learning_of(key: Any, topics: Sequence[Mapping[str, Any]], games: Sequence[Mapping[str, Any]],

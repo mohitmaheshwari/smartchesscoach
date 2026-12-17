@@ -21,6 +21,7 @@ import LastGameCard from "@/components/Home/LastGameCard";
 import BetweenGamesPanel from "@/components/Home/BetweenGamesPanel";
 import HomeCoachLines from "@/components/Home/HomeCoachLines";
 import DayCard from "@/components/Home/DayCard";
+import FollowUpLine from "@/components/Home/FollowUpLine";
 import CoachPlanCard from "@/components/Home/CoachPlanCard";
 import PreparedFocus from "@/components/Home/PreparedFocus";
 import HomeLoadingSkeleton from "@/components/HomeLoadingSkeleton";
@@ -591,6 +592,9 @@ export default function HomePageNew({ user }) {
                   </p>
                 </>
               )}
+              {/* "I'll tell you how it looks tomorrow", answered: did the
+                  advice hold in the new games (GET /home/follow-up). */}
+              <FollowUpLine />
               {canonicalContext ? (
                 <div ref={curriculumDecisionElementRef}>
                   <CanonicalFocusRail

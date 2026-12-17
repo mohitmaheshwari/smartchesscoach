@@ -1405,6 +1405,69 @@ async def talk(db: Any, user_id: str, write: bool = True,
             "lesson": lesson["label"] if lesson else None}
 
 
+# --------------------------------------------------------------------------
+# Home 1's "did it hold?" (9G journey, coordinator 17 Dec)
+# --------------------------------------------------------------------------
+# Home 1 (/home) promises "I'll tell you how it looks tomorrow" and had nothing
+# that did. The watch's verdict on new games is that answer: the same read
+# Home 2 uses (next_conversation), shown only when its pick is a follow-up.
+# Words are fixed, simple, and carry no numbers; the chess (which move) is the
+# stored chance itself, never written by a model.
+FOLLOW_UP_WORDS = {
+    "held": ("Yes.", "you got it right in a new game.", "See the move you got right"),
+    "partly": ("Partly.", "you got it right in a new game, and it also came back.", "See where it came back"),
+    "not_yet": ("Not yet.", "it came back in a new game. Let's look at it together.", "See where it came back"),
+}
+
+
+def follow_up_line(nxt: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """Home 1's follow-up line from a next_conversation answer, or None when
+    its pick is not a follow-up or names no move. Pure."""
+    from services.coaching_objective import objective_title
+
+    pick = nxt.get("pick")
+    if pick == "follow_up_applied":
+        state = "partly" if nxt.get("also") else "held"
+        move = nxt.get("also") or nxt.get("moment")
+    elif pick == "follow_up_repeated":
+        state, move = "not_yet", nxt.get("moment")
+    else:
+        return None
+    if not (move or {}).get("game_id"):
+        return None
+    key = (nxt.get("topic") or {}).get("key")
+    title = objective_title(key)
+    lead, rest, link = FOLLOW_UP_WORDS[state]
+    since = f"Since we talked about {title[:1].lower() + title[1:]}, " if title else "Since we last talked, "
+    number = move.get("move_number")
+    return {
+        "state": state, "pick": pick, "topic_key": key,
+        "question": "Did it hold?",
+        "text": f"{lead} {since}{rest}",
+        "link": link,
+        "href": f"/game/{move['game_id']}" + (f"?move={number}" if number else ""),
+        # The stored move, for a board later and for the journey's evidence.
+        "move": {k: move.get(k) for k in ("game_id", "ply", "move_number", "fen_before", "move_san", "outcome")},
+        "verdict": (nxt.get("evidence") or {}).get("verdict"),
+        "same_visit": bool(nxt.get("same_visit")),
+    }
+
+
+async def home_follow_up(db: Any, user_id: str, write: bool = True,
+                    tz: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Home 1's "did it hold?" line, or None. The read is Home 2's own
+    (next_conversation with the day card's time zone), so the two homes give
+    the same answer in one visit. `write=False` for view-as. Never raises."""
+    from services import coaching_relationship as cr
+
+    try:
+        nxt = await cr.next_conversation(db, user_id, write=write, tz_name=tz)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("home_two_student: follow-up unread for %s (%s)", user_id, str(exc)[:160])
+        return None
+    return follow_up_line(nxt)
+
+
 async def memory_of_move(db: Any, user_id: str, game_id: Any, ply: Any,
                          topic_key: Any = None) -> tuple:
     """(method, earlier talks) for a move, read from coach memory: the method
