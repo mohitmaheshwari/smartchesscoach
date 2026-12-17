@@ -95,7 +95,10 @@ def ai_reading_enabled() -> bool:
 EXPLAIN_CODES = ("clock", "did_not_see", "miscalculated")
 CLOCK_TOPIC = "time_management"
 # The Home talk's own answer codes (home_two_student.CLOCK_CHOICES, the
-# follow-up's "time", said_on_board's "missed").
+# follow-up's "time", said_on_board's "missed"). "I did not see it" is the
+# talk's own list, home_two_student.DID_NOT_SEE_IDS (read in
+# explanation_code): it holds "missed_threat", "I did not see their queen
+# was attacking my rook", which a copy here missed.
 _CLOCK_ANSWERS = ("time", "clock_low", "clock_fast")
 _MISSED_ANSWERS = ("missed",)
 # "I saw it could be taken, but went ahead" / "I thought about <best>, but
@@ -134,7 +137,9 @@ def explanation_code(answer: Optional[str], said: Optional[str]) -> Optional[str
     code = str(answer or "")
     if code in _CLOCK_ANSWERS:
         return "clock"
-    if code in _MISSED_ANSWERS:
+    from services.home_two_student import DID_NOT_SEE_IDS
+
+    if code in _MISSED_ANSWERS or code in DID_NOT_SEE_IDS:
         return "did_not_see"
     if code in _MISCALC_ANSWERS:
         return "miscalculated"

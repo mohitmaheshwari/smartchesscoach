@@ -32,9 +32,29 @@ async def _explain(db, answer, *, topic=LEAD, game="G-1", ply=61, said="", when=
 
 
 @pytest.mark.parametrize("answer,want", [("saw", "miscalculated"), ("considered", "miscalculated"),
-                                         ("missed", "did_not_see"), ("plan", None)])
+                                         ("missed", "did_not_see"), ("missed_threat", "did_not_see"),
+                                         ("plan", None)])
 def test_the_talks_answers_name_how_it_went_wrong(answer, want):
     assert orr.explanation_code(answer, None) == want
+
+
+def test_every_did_not_see_answer_the_talk_offers_is_read_as_not_seeing():
+    """S11's move talk on d4 offers "I did not see their queen was attacking
+    my rook" (missed_threat); a copy of the list read only "missed"."""
+    from services.home_two_student import DID_NOT_SEE_IDS
+    assert DID_NOT_SEE_IDS and all(orr.explanation_code(i, "") == "did_not_see" for i in DID_NOT_SEE_IDS)
+
+
+@pytest.mark.asyncio
+async def test_s11_i_did_not_see_their_threat_gives_the_probe():
+    from tests.test_objective_reading import _file, _set_file
+    db = _DB()
+    _set_file(db, _file([]))
+    await cr.record(db, UID, "missed_tactic", "discussed", "home", now=T0)
+    out = await _explain(db, "missed_threat", topic="missed_tactic")
+    assert out["method_changed"] == [{"topic_key": "missed_tactic", "method": "did_not_see", "on": "lead"}]
+    lead = (await co.objectives(db, UID, now=T0 + timedelta(hours=1)))["lead"]
+    assert lead["topic_key"] == "missed_tactic" and lead["activity"]["develop"] == "probe"
 
 
 def test_typed_i_saw_it_is_not_read_as_a_miscalculation():
