@@ -1329,6 +1329,9 @@ async def answer_probe_item(
         "accepted_answers": list(item.accept),
         "truth_source": item.truth_source,
         "was_a_control": item.is_control(),
+        # The truth was "nothing here": the page says so, since there is no
+        # accepted move to show.
+        "answer_was_none": bool(item.answer_is_none),
         "remaining": remaining,
     }
     from services.onboarding_moments import CONTEXT, load_moments

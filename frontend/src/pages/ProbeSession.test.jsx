@@ -149,6 +149,25 @@ test("the Develop row's ?row= asks only that row's questions", async () => {
   }
 });
 
+test("an opponent_reply control can be answered 'There is no reply'", async () => {
+  // S11, 17 Dec: "You played Qxg2#" was checkmate, so no reply existed, and
+  // the page offered no way to say so.
+  served = { ...REPLY_ITEM, item_id: "p1506c-004yJ", may_answer_none: true,
+             prompt: "You played Qxg2. What is the opponent's strongest reply?" };
+  await mount();
+  await clickText("There is no reply");
+  await clickText("Certain");
+  const answer = calls.find((c) => String(c.url).includes("/probe/answer"));
+  expect(answer.body.answered_none).toBe(true);
+  expect(answer.body.answer).toBeUndefined();
+});
+
+test("a move question that cannot be 'none' shows no such button", async () => {
+  served = REPLY_ITEM;                       // may_answer_none: false
+  await mount();
+  expect(buttonsByText().some((b) => b.textContent.includes("There is no reply"))).toBe(false);
+});
+
 test("the answer URL is exactly right too", async () => {
   await mount();
   await clickText("Yes");
