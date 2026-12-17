@@ -23,6 +23,7 @@ import json
 import logging
 import re
 from datetime import date, datetime, time, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -147,11 +148,21 @@ def theme_candidates(rating: Optional[int], done_ids: set, priority: Sequence[st
 
 def trap_candidates(traps: Optional[Mapping[str, Sequence[Mapping[str, Any]]]], done_ids: set) -> List[Dict[str, Any]]:
     out = []
+    # A trap he has already SET and sprung is not something to learn. The case
+    # lists are built per game, so one trap can sit under `sprang` for the game
+    # he won with it and under `could_set` for another game that only reached
+    # it -- and then the card said "Learn the line and set it" about a trap he
+    # had already won with (S11, Petroff Marshall, G-S11-22; board check
+    # 17 Dec). `caught` and `waiting` are the other side of the board, which is
+    # a different lesson, so they are left alone.
+    sprung = {t.get("key") for t in ((traps or {}).get("sprang") or ()) if t.get("key")}
     for case in ("caught", "waiting", "could_set"):
         for t in (traps or {}).get(case) or ():
             item_id = f"trap:{t.get('key')}"
             url = t.get("school_url") or t.get("practice_url")
             if not t.get("key") or not url or item_id in done_ids or any(o["id"] == item_id for o in out):
+                continue
+            if case == "could_set" and t.get("key") in sprung:
                 continue
             out.append({"id": item_id, "kind": "trap", "title": f"A trap: {t.get('name')}",
                         "text": TRAP_WORDS[case], "action": "open", "url": url,
@@ -159,10 +170,85 @@ def trap_candidates(traps: Optional[Mapping[str, Sequence[Mapping[str, Any]]]], 
     return out
 
 
-def lesson_candidates(rating: Optional[int], done_ids: set) -> List[Dict[str, Any]]:
+@lru_cache(maxsize=1)
+def _curriculum_keys_by_name() -> Dict[str, str]:
+    """slug(opening name) -> the curriculum key the lesson nodes point at.
+
+    family_of slugs the NAME ("Caro-Kann Defense" -> caro_kann_defense) while a
+    lesson node's content_ref is the curriculum's own key (caro_kann). They are
+    equal for some openings and not for others, so matching on the slug matched
+    nothing for exactly the openings whose names carry a suffix -- and a
+    no-match here is silent: the student just keeps getting the rating pick.
+    """
+    from services.opening_coach import _slug
+    from services.opening_unified_source import get_unified_source
+
+    out: Dict[str, str] = {}
+    try:
+        tree = get_unified_source().get_theory_tree()
+    except Exception:  # pragma: no cover - the ladder still works without it
+        return out
+    for key, node in (tree or {}).items():
+        if isinstance(node, Mapping) and node.get("name"):
+            out.setdefault(_slug(str(node["name"])), key)
+    return out
+
+
+def _curriculum_key(name: Optional[str]) -> Optional[str]:
+    if not name:
+        return None
+    from services.opening_coach import _slug
+
+    return _curriculum_keys_by_name().get(_slug(str(name)))
+
+
+def own_opening_refs(file: Mapping[str, Any]) -> Dict[str, set]:
+    """curriculum key -> the sides he plays it from, out of his own games.
+
+    STANDING RULE (feedback_adaptive_by_evidence_not_rating): teach what the
+    student's own games show. Rating is the fallback for a student with no
+    games, not the picker. Read from the coach file, so this costs no query.
+
+    This is a FLOOR, not his whole repertoire: `openings` holds the lines a
+    measured habit was found in, plus his last game. A student can play an
+    opening that shows up in neither, and then nothing here matches and the
+    ladder falls back to the rating order, as it does for a new student.
+    """
+    from services.opening_coach import family_of
+
+    out: Dict[str, set] = {}
+    rows = list(file.get("openings") or [])
+    last = file.get("last_game") or {}
+    if last.get("opening"):
+        rows.append({"line": last.get("opening"), "side": last.get("user_color")})
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        fam = family_of(str(row.get("line") or "")) or {}
+        key = _curriculum_key(fam.get("name")) or fam.get("family_key")
+        if not key:
+            continue
+        side = str(row.get("side") or "").strip().lower()
+        out.setdefault(key, set())
+        if side in ("white", "black"):
+            out[key].add(side)
+    return out
+
+
+def _lesson_side(skill_id: str) -> Optional[str]:
+    """The side an opening lesson teaches, off its id (opening_italian_black)."""
+    for side in ("white", "black"):
+        if skill_id.endswith(f"_{side}"):
+            return side
+    return None
+
+
+def lesson_candidates(rating: Optional[int], done_ids: set,
+                      own: Optional[Mapping[str, set]] = None) -> List[Dict[str, Any]]:
     from services.today_composer import _action_for_band
 
     level = rating or 1200
+    own = own or {}
     out = []
     for skill_id, node in skill_tree().items():
         kind = node.get("kind")
@@ -173,10 +259,22 @@ def lesson_candidates(rating: Optional[int], done_ids: set) -> List[Dict[str, An
             continue
         href = _action_for_band("intermediate", {"kind": kind, "content_ref": node.get("content_ref") or "",
                                                  "skill_id": skill_id})["href"]
+        # 0 = this is an opening he plays, from the side he plays it;
+        # 1 = he plays it, the lesson teaches the other side; 2 = not his.
+        ref = node.get("content_ref") or ""
+        sides = own.get(ref)
+        if sides is None:
+            fit = 2
+        else:
+            side = _lesson_side(skill_id)
+            fit = 0 if (side is None or not sides or side in sides) else 1
         out.append({"id": item_id, "kind": "lesson", "title": node.get("label") or skill_id,
                     "text": LESSON_WORDS[kind], "action": "open", "url": href,
-                    "tier": node.get("tier") or 0})
-    out.sort(key=lambda o: o["tier"])
+                    "tier": node.get("tier") or 0, "fit": fit})
+    # An opening he plays comes first, his own side before the other side.
+    # Everything else -- openings he does not play, and every endgame lesson,
+    # which carries no opening at all -- keeps the old tier order behind them.
+    out.sort(key=lambda o: (o["fit"], o["tier"]))
     return out
 
 
@@ -324,10 +422,13 @@ def practice_task(pick: Mapping[str, Any], cls: Mapping[str, Any]) -> Optional[D
 
 def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
              game: Optional[Mapping[str, Any]] = None, priority: Sequence[str] = (),
-             plan: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+             plan: Optional[Mapping[str, Any]] = None,
+             own: Optional[Mapping[str, set]] = None) -> Optional[Dict[str, Any]]:
     """One new item, from the first kind in `order` that has one. `plan`: the
     curriculum's picks ({"tactic": ..., "knowledge": ...}); when it has one,
     it decides the theme and the lesson, otherwise the old ladder does.
+    `own`: the openings his own games show (own_opening_refs), so the lesson
+    ladder offers one he actually plays before one picked by rating.
     A First Steps class ("basics") takes the slot while one is ready: for a
     beginner the ladder has nothing, or nothing he is ready for."""
     plan = plan or {}
@@ -351,7 +452,7 @@ def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
         "game": [game_task(game)] if game and f"game:{game['puzzle_id']}" not in done_ids else [],
         "theme": [theme] if theme else theme_candidates(rating, done_ids, priority),
         "trap": trap_candidates(traps, done_ids),
-        "lesson": [lesson] if lesson else lesson_candidates(rating, done_ids),
+        "lesson": [lesson] if lesson else lesson_candidates(rating, done_ids, own),
     }
     for kind in order:
         if pools.get(kind):
@@ -575,7 +676,8 @@ def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: 
     # The curriculum's level (level_of): with no rating, the one the drill
     # it links to will also use (motif_drill_service._rating_for).
     level = (plan or {}).get("level") or file.get("rating")
-    new = pick_new(level, file.get("traps"), done_ids, kind_order(history), game, priority, plan)
+    new = pick_new(level, file.get("traps"), done_ids, kind_order(history), game, priority,
+                   plan, own_opening_refs(file))
     if new:
         tasks.append({**new, "slot": "new"})
     look = pick_look_back(history, today, due)
