@@ -92,12 +92,19 @@ def ai_reading_enabled() -> bool:
     import os
 
     return os.environ.get(AI_READING_FLAG, "").strip().lower() in ("1", "true", "yes", "on")
-EXPLAIN_CODES = ("clock", "did_not_see")
+EXPLAIN_CODES = ("clock", "did_not_see", "miscalculated")
 CLOCK_TOPIC = "time_management"
 # The Home talk's own answer codes (home_two_student.CLOCK_CHOICES, the
 # follow-up's "time", said_on_board's "missed").
 _CLOCK_ANSWERS = ("time", "clock_low", "clock_fast")
 _MISSED_ANSWERS = ("missed",)
+# "I saw it could be taken, but went ahead" / "I thought about <best>, but
+# chose <move>" (home_two_student's danger and extra choices): he saw it and
+# judged it wrong. Only the tapped answers: typed words are not read for it.
+_MISCALC_ANSWERS = ("saw", "considered")
+# What an explanation says the gap is (Mohit, 17 Dec: keep the objective,
+# change the teaching method). Clock moves the kind as before.
+_KIND_OF_CODE = {"did_not_see": "does_not_notice", "miscalculated": "does_not_apply"}
 # "I saw it", "I knew", "I noticed it" with a clock word: he saw it, the
 # clock beat him. said_on_board reads "I saw the check" as a claim about a
 # check, so this pair is read first.
@@ -119,8 +126,8 @@ def said_he_saw(said: Optional[str]) -> bool:
 
 
 def explanation_code(answer: Optional[str], said: Optional[str]) -> Optional[str]:
-    """Pure: clock / did_not_see / None, from the talk's answer code and his
-    own words."""
+    """Pure: clock / did_not_see / miscalculated / None, from the talk's
+    answer code and his own words."""
     words = str(said or "")
     if words and _SAW.search(words) and _TIME.search(words):
         return "clock"
@@ -129,6 +136,8 @@ def explanation_code(answer: Optional[str], said: Optional[str]) -> Optional[str
         return "clock"
     if code in _MISSED_ANSWERS:
         return "did_not_see"
+    if code in _MISCALC_ANSWERS:
+        return "miscalculated"
     return None
 
 
@@ -822,7 +831,7 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
     default; None in a test means code only)."""
     now = now or datetime.now(timezone.utc)
     out: Dict[str, Any] = {"code": None, "kind_changed": [], "evidence_added": [], "proposed": [],
-                           "refused": [], "clock_record": None}
+                           "refused": [], "clock_record": None, "method_changed": []}
     try:
         code = explanation_code(answer, said)
         if code is None and str(said or "").strip() and classify is not None:
@@ -833,6 +842,7 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
         # The one id form (coaching_objective.move_ref_id): the talk's ply
         # and the stored move numbers name the same move.
         move = (await co.normal_move_refs(db, user_id, [_move_evidence(game_id, ply)]))[0]
+        backs = None
         if code == "clock":
             backs = await _clock_backs(db, user_id, move["id"])
             out["clock_record"] = {True: "backs", False: "disagrees", None: "none"}[backs]
@@ -842,6 +852,13 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
                 # "I didn't see it"; nothing changes kind, nothing goes to the
                 # clock, and the talk says so gently.
                 code = "did_not_see"
+        # The teaching method follows what he said (coaching_objective.
+        # activity_of): not seeing it, or seeing it and judging it wrong. The
+        # clock only when his clock record backs him; practice for it is not
+        # built, so the card keeps its step and says why. A clock the record
+        # disagrees with changes nothing, as before.
+        method = "clock" if (code == "clock" and backs is True) else \
+            (code if code in _KIND_OF_CODE and out["clock_record"] != "disagrees" else None)
         docs = await _objective_docs(db, user_id)
         ids = {}
         for d in docs:
@@ -857,6 +874,14 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
             if code == "clock" and obj.get("kind") in _NOT_THESE_AFTER_CLOCK:
                 if await co.change_kind(db, user_id, key, "does_not_apply", surface="explanation", now=now):
                     out["kind_changed"].append({"topic_key": key, "from": obj.get("kind"), "to": "does_not_apply"})
+            to = _KIND_OF_CODE.get(method or "")
+            # A suspected does_not_know objective is decided by its checking
+            # items (answer_voted), never by words.
+            if to and (obj["status"] == "seen" or obj.get("kind") in _GAME_KINDS):
+                if await co.change_kind(db, user_id, key, to, surface="explanation", now=now):
+                    out["kind_changed"].append({"topic_key": key, "from": obj.get("kind"), "to": to})
+            if method and await co.set_method(db, user_id, key, method, now=now):
+                out["method_changed"].append({"topic_key": key, "method": method})
             if obj["status"] == "suspected" and await co.add_evidence(db, user_id, key, [move]):
                 out["evidence_added"].append(key)
         if code == "clock":

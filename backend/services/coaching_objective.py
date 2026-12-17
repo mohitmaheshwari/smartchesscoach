@@ -311,6 +311,22 @@ PROPOSERS = ("coach_pass", "ai_reading", "code")
 # Which reading proposed it: "first" = the one reading of his analysed
 # history (objective_reading.first_reading); none = a reading of new games.
 READINGS = ("first",)
+# How he says the objective goes wrong, from his own explanation
+# (objective_reading.read_explanation; Mohit, 17 Dec: "Keeping the same goal
+# does not mean keeping the same training activity"). The method picks the
+# activity of a SEEN objective; the objective and the lead stay.
+METHODS = ("did_not_see", "miscalculated", "clock")
+# The Develop kind (daily_plan.DEVELOP_KINDS) each method is taught with:
+# not seeing it -> "What will they play?" (probe); seeing it and judging it
+# wrong -> "Work out a line in your head" (calculation). The clock has no
+# built practice (9H), so the current activity stays.
+METHOD_DEVELOP = {"did_not_see": "probe", "miscalculated": "calculation"}
+# The card's reason when the method changed: plain words, no numbers.
+METHOD_REASONS = {
+    "did_not_see": "You said you did not see it. So the practice changes: first look at what your opponent can play.",
+    "miscalculated": "You said you saw it but chose another move. So the practice changes: work out the line before you move.",
+    "clock": "You said the clock was the problem. Practice for that is not ready yet, so the practice stays the same.",
+}
 _STATUS_OF_EVENT = {"objective_suspected": "suspected", "objective_seen": "seen",
                     "objective_dropped": "dropped"}
 _EVENT_OF_STATUS = {v: k for k, v in _STATUS_OF_EVENT.items()}
@@ -379,6 +395,8 @@ def objective_of(doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         "decide": plan.get("decide"),
         "detector_key": plan.get("detector_key"),
         "reading": plan.get("reading"),
+        # His own explanation of how it goes wrong: {"why", "at"} (METHODS).
+        "method": plan.get("method"),
         # Scope item 7: an objective with no checking items is "not built";
         # its what_to_do names the smallest thing that would teach it.
         "taught_by": "checking_items" if plan.get("investigate") else "not_built",
@@ -590,6 +608,13 @@ def clock_linked(obj: Optional[Mapping[str, Any]]) -> bool:
 
 
 def activity_of(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The built teaching activity for an objective, or None ("not built"):
+    its own (_built_activity), then as his explanation says to teach it
+    (_method_activity)."""
+    return _method_activity(obj, _built_activity(obj))
+
+
+def _built_activity(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """The built teaching activity for an objective, or None ("not built").
 
     - suspected: its checking items, when at least one is ready (its
@@ -629,6 +654,42 @@ def activity_of(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     if idea and dp.idea_has_task(idea):
         return {"slot": slot, "kind": "lesson", "idea": idea}
     return None
+
+
+def _method_activity(obj: Mapping[str, Any], current: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """A seen objective's activity after his explanation (`method`): the
+    Develop kind the method is taught with (METHOD_DEVELOP), else the
+    current one, marked with the method so the card says why. Only an
+    objective that is already taught changes how: one with nothing built
+    stays not built, so the lead never moves because of what he said."""
+    from services import daily_plan as dp
+
+    why = (obj.get("method") or {}).get("why") if obj.get("status") == "seen" else None
+    if not current or why not in METHODS:
+        return current
+    develop = METHOD_DEVELOP.get(why)
+    if develop and develop in dp.DEVELOP_KINDS and "develop" in dp.SLOT_ORDER:
+        if current.get("kind") == "develop" and current.get("develop") == develop:
+            return {**current, "method": why}
+        return {"slot": "develop", "kind": "develop", "develop": develop, "method": why}
+    return {**current, "method": why}
+
+
+async def set_method(db, user_id: str, topic_key: str, why: str, *, now: Optional[datetime] = None) -> bool:
+    """Keep how he says the objective goes wrong (METHODS). The status, the
+    kind and the lead stay. False when nothing changed."""
+    from services import coaching_relationship as cr
+
+    if why not in METHODS:
+        raise ObjectiveRefused(f"bad method: {why!r}")
+    doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
+                                           {"_id": 0, "events": 1, "objective_plan": 1})
+    obj = objective_of(doc or {})
+    if not obj or obj["status"] == "dropped" or (obj.get("method") or {}).get("why") == why:
+        return False
+    await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key}, {"$set": {
+        "objective_plan.method": {"why": why, "at": now or datetime.now(timezone.utc)}}})
+    return True
 
 
 def _as_lead(obj: Mapping[str, Any], activity: Mapping[str, Any]) -> Dict[str, Any]:
@@ -870,10 +931,14 @@ async def write_objective(db, user_id: str, topic_key: str, *, strand: str, stat
                         now=now, strand=strand, kind=kind)
     plan["votes"] = list(((doc or {}).get("objective_plan") or {}).get("votes") or []) \
         if before == status else []
-    # Progress is what his games showed, whoever rewrites the words.
+    # Progress is what his games showed, and the method what he said,
+    # whoever rewrites the words.
     kept = list(((doc or {}).get("objective_plan") or {}).get("progress") or [])
     if kept:
         plan["progress"] = kept
+    said = ((doc or {}).get("objective_plan") or {}).get("method")
+    if said:
+        plan["method"] = said
     await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key},
                                        {"$set": {"objective_words": checked_words, "objective_plan": plan}})
     got = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key}, {"_id": 0})

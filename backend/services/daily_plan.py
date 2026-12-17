@@ -346,6 +346,12 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
     act = lead.get("activity") or {}
     title = str(lead.get("title") or "").strip()
     reason = cm.REASONS["focus"].format(objective=cm._lower(title)) if title else ""
+    if act.get("method"):
+        # The same objective, taught another way because of what he said
+        # (coaching_objective.METHOD_REASONS): the card says why.
+        from services.coaching_objective import METHOD_REASONS
+
+        reason = f"{reason} {METHOD_REASONS.get(act['method'], '')}".strip()
     task = None
     done = set(done)
     if act.get("kind") == "checking_items" and act.get("items"):
