@@ -149,15 +149,70 @@ async def test_new_games_are_read_from_their_own_moves_not_the_files_old_ones():
     db = _DB()
     _set_file(db, _file([_moment("O1", 32), _moment("O2", 20)]))
     _games(db, GAMES)
-    _miss(db, "N1", 15, "missed_tactic", cp=500)
-    _miss(db, "N1", 22, "missed_tactic", cp=200)          # the worst per game is the one cited
-    _miss(db, "O1", 32, "missed_tactic")                  # an old game: not cited
+    _miss(db, "N1", 15, "piece_safety", cp=500)
+    _miss(db, "N1", 22, "piece_safety", cp=200)           # the worst per game is the one cited
+    _miss(db, "N2", 9, "piece_safety")
+    _miss(db, "O1", 32, "piece_safety")                   # an old game: not cited
     log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
-    assert log["proposed"] == ["missed_tactic"]
-    obj = await _obj(db, "missed_tactic")
+    assert log["proposed"] == ["piece_safety"]
+    obj = await _obj(db, "piece_safety")
     assert obj["status"] == "suspected" and obj["proposed_by"] == "ai_reading"
-    assert [r["id"] for r in obj["evidence"]] == ["N1:m15w"]
-    assert obj["what_to_do"] == "Before every move, look at every check you can give."
+    assert [r["id"] for r in obj["evidence"]] == ["N1:m15w", "N2:m9w"]
+
+
+@pytest.mark.asyncio
+async def test_f3_the_leads_topic_never_gets_a_second_objective():
+    """Loop check F3: the lead (here today's answer, from the coach file's
+    habit, with no stored objective) is missed_tactic; new misses on it are
+    logged against the lead, never proposed as a second objective."""
+    db = _DB()
+    _set_file(db, _file([_moment("O1", 32)]))
+    _games(db, GAMES)
+    assert (await co.active_objective(db, UID))["topic_key"] == "missed_tactic"
+    _miss(db, "N1", 15, "missed_tactic", cp=500)
+    _miss(db, "N2", 22, "missed_tactic")
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["proposed"] == [] and await _obj(db, "missed_tactic") is None
+    assert log["on_lead"] == [{"topic_key": "missed_tactic", "held_by": "missed_tactic", "moves": 2, "added": 0}]
+
+
+@pytest.mark.asyncio
+async def test_f3_an_alias_of_the_leads_topic_adds_to_its_objective():
+    """Their threats and king safety are one topic (_SAME_AS): with king
+    safety as this week's step and a suspected king_safety objective, misses
+    filed under opponent_threats are its evidence, not a new objective."""
+    db = _DB()
+    doc = _file([])
+    doc["plan"] = {"steps": [{"key": "habit:gap:king_safety:x", "this_week": True, "title": "Your king"}]}
+    _set_file(db, doc)
+    _games(db, GAMES)
+    await co.write_objective(db, UID, "king_safety", strand="repair", status="suspected", kind="does_not_notice",
+                             words={"title": "Answering threats to your king"}, proposed_by="coach_pass",
+                             now=T0 - timedelta(days=9))
+    _miss(db, "N1", 15, "opponent_threats")
+    _miss(db, "N2", 22, "opponent_threats")
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["proposed"] == [] and await _obj(db, "opponent_threats") is None
+    assert log["on_lead"] == [{"topic_key": "opponent_threats", "held_by": "king_safety", "moves": 2, "added": 2}]
+    assert [r["id"] for r in (await _obj(db, "king_safety"))["evidence"]] == ["N1:m15w", "N2:m22w"]
+
+
+@pytest.mark.asyncio
+async def test_f3_this_weeks_plan_step_topic_is_not_proposed_again():
+    db = _DB()
+    doc = _file([])
+    doc["plan"] = {"steps": [{"key": "habit:gap:piece_safety:destination_safety_exact", "this_week": True,
+                              "title": "Keep your pieces safe"},
+                             {"key": "habit:gap:king_safety:x", "title": "Later"}]}
+    _set_file(db, doc)
+    _games(db, GAMES)
+    for gid in ("N1", "N2"):
+        _miss(db, gid, 15, "piece_safety")
+        _miss(db, gid, 30, "king_safety")
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["proposed"] == ["king_safety"]                 # not this week's step: proposed
+    assert [e["topic_key"] for e in log["on_lead"]] == ["piece_safety"]
+    assert await _obj(db, "piece_safety") is None
 
 
 @pytest.mark.asyncio
@@ -167,10 +222,10 @@ async def test_new_games_can_point_past_the_top_habit():
     _games(db, GAMES)
     _miss(db, "N1", 9, "piece_safety")
     _miss(db, "N2", 14, "piece_safety")
-    _miss(db, "N2", 30, "endgame_technique")              # one new game only: not enough for a new topic
+    _miss(db, "N2", 30, "king_safety")                    # one new game only: not enough for a new topic
     log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
     assert log["proposed"] == ["piece_safety"]
-    assert log["not_enough"] == [{"topic_key": "endgame_technique", "games": 1}]
+    assert log["not_enough"] == [{"topic_key": "king_safety", "games": 1}]
     obj = await _obj(db, "piece_safety")
     assert [r["id"] for r in obj["evidence"]] == ["N1:m9w", "N2:m14w"] and obj["what_to_do"] is None
     assert await _obj(db, "missed_tactic") is None        # the habit, not in the new games: nothing
@@ -209,33 +264,58 @@ async def test_a_dropped_objective_comes_back_on_new_moves():
     db = _DB()
     _set_file(db, _file([]))
     _games(db, GAMES)
-    _miss(db, "N2", 15, "missed_tactic")
-    await orr.read_new_games(db, UID, now=T0, game_ids=["N2"])
-    await cr.record(db, UID, "missed_tactic", "objective_dropped", "objectives", now=T0 + timedelta(days=1),
+    _miss(db, "N2", 15, "piece_safety")
+    _miss(db, "O1", 15, "piece_safety")
+    assert (await orr.read_new_games(db, UID, now=T0, game_ids=["N2", "O1"]))["proposed"] == ["piece_safety"]
+    await cr.record(db, UID, "piece_safety", "objective_dropped", "objectives", now=T0 + timedelta(days=1),
                     strand="repair", kind="does_not_notice")
     assert (await orr.read_new_games(db, UID, now=T0 + timedelta(days=2), game_ids=[]))["proposed"] == []
     # The worker re-reads a window of recent games: moves it already had
     # before the drop do not bring it back.
-    _miss(db, "O1", 22, "missed_tactic")
-    again = await orr.read_new_games(db, UID, now=T0 + timedelta(days=2), game_ids=["N2", "O1"])
+    _miss(db, "O2", 22, "piece_safety")
+    again = await orr.read_new_games(db, UID, now=T0 + timedelta(days=2), game_ids=["N2", "O1", "O2"])
     assert again["proposed"] == [] and again["not_enough"][0]["dropped"]
-    _miss(db, "N1", 40, "missed_tactic")
-    next(g for g in db.games.docs if g["game_id"] == "N1")["analyzed_at"] = T0 + timedelta(days=2)
-    log = await orr.read_new_games(db, UID, now=T0 + timedelta(days=3), game_ids=["N1"])
-    assert log["proposed"] == ["missed_tactic"]
-    obj = await _obj(db, "missed_tactic")
-    assert obj["status"] == "suspected" and [r["id"] for r in obj["evidence"]] == ["N1:m40w"]
+    for gid in ("N1", "O3"):
+        _miss(db, gid, 40, "piece_safety")
+        next(g for g in db.games.docs if g["game_id"] == gid)["analyzed_at"] = T0 + timedelta(days=2)
+    log = await orr.read_new_games(db, UID, now=T0 + timedelta(days=3), game_ids=["N1", "O3"])
+    assert log["proposed"] == ["piece_safety"]
+    obj = await _obj(db, "piece_safety")
+    assert obj["status"] == "suspected" and [r["id"] for r in obj["evidence"]][-2:] == ["N1:m40w", "O3:m40w"]
 
 
 @pytest.mark.asyncio
-async def test_a_refused_reading_is_logged_not_written():
+async def test_a_refused_reading_is_logged_not_written(monkeypatch):
+    """The writer's checks still stand behind the reading: a title the board
+    checker refuses is logged and nothing is written."""
     db = _DB()
-    _set_file(db, _file([], rule="Look for the mate in two."))
+    _set_file(db, _file([]))
     _games(db, GAMES)
-    _miss(db, "N1", 15, "missed_tactic")
-    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1"])
+    monkeypatch.setitem(co.OBJECTIVE_TITLES, "piece_safety", "Finding the mate in two")
+    for gid in ("N1", "N2"):
+        _miss(db, gid, 15, "piece_safety")
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
     assert log["proposed"] == [] and log["refused"] and "mate" in log["refused"][0]["why"]
-    assert await _obj(db, "missed_tactic") is None
+    assert await _obj(db, "piece_safety") is None
+
+
+@pytest.mark.asyncio
+async def test_f2_a_topic_with_no_title_of_its_own_is_not_proposed():
+    """Loop check F2: endgame_technique and opening_knowledge borrowed the
+    habit's label ("Missing checkmates") and the checker refused them."""
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    for gid in ("N1", "N2"):
+        _miss(db, gid, 30, "endgame_technique")
+        _miss(db, gid, 5, "opening_knowledge")
+    assert co.objective_title("endgame_technique") is None and co.objective_title("opening_knowledge") is None
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["proposed"] == []
+    assert sorted(log["refused"], key=lambda r: r["topic_key"]) == [
+        {"topic_key": "endgame_technique", "why": "no title of its own"},
+        {"topic_key": "opening_knowledge", "why": "no title of its own"}]
+    assert await _obj(db, "endgame_technique") is None and await _obj(db, "opening_knowledge") is None
 
 
 # ------------------------------------------------------------ one id for a move (9G item 9)
@@ -359,12 +439,15 @@ def test_the_ai_reading_is_off_unless_switched_on(monkeypatch):
 
 
 def test_next_conversation_reads_new_games_only_when_switched_on():
-    """Source check: the call sits behind the flag and a student's own visit
-    (write) with new games."""
+    """Source check: both readings sit behind the flag and a student's own
+    visit (write); the new-games reading also needs new games."""
     import inspect
     src = inspect.getsource(cr.next_conversation)
     at = src.index("read_new_games(db")
-    assert "if ai_reading_enabled():" in src[src.rindex("if write and new:", 0, at):at]
+    first = src.index("first_reading(db")
+    gate = src.rindex("if ai_reading_enabled():", 0, first)
+    assert src.rindex("if write:", 0, gate) < gate < first < at
+    assert "if new:" in src[first:at]
 
 
 # ---------------------------------------------- the coach reads every new game
@@ -452,7 +535,7 @@ def test_1_the_worker_calls_the_reading_after_it_writes_the_moves():
     from pathlib import Path
 
     src = Path(__file__).resolve().parents[1].joinpath("analysis_worker.py").read_text(encoding="utf-8")
-    call = "read_after_analysis_sync(user_id, game_id, game=game, job=job)"
+    call = "read_after_analysis_sync(user_id, game_id, game=game, job=job, sync_db=db)"
     assert call in src
     assert src.index("complete_analyzed_game_evidence_sync(") < src.index(call)
     # `game` is the game as the job found it: loaded once, at the top.
@@ -591,6 +674,39 @@ async def test_3_a_handled_chance_is_progress_on_the_objective():
 
 
 @pytest.mark.asyncio
+async def test_f1_progress_counts_only_games_analysed_after_the_objective():
+    """Loop check F1: piece_safety was proposed with 10 evidence moves and at
+    once got 80 progress moves from the same games. Only games analysed after
+    the objective was made are its progress."""
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)                         # N1 analysed at T0, N2 a day earlier
+    await co.write_objective(db, UID, "opponent_threats", strand="repair", status="seen", kind="does_not_notice",
+                             words={"title": "Answering his threats"}, proposed_by="coach_pass",
+                             evidence=[{"kind": "game_move", "id": "O3:m14w"}], now=T0 - timedelta(hours=12))
+    db.move_observations.docs += [_threat_row("N1", 18, True), _threat_row("N2", 9, True)]
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["progress_added"] == [{"topic_key": "opponent_threats", "added": 1}]
+    assert [r["id"] for r in (await _obj(db, "opponent_threats"))["progress"]] == ["N1:m18w"]
+
+
+@pytest.mark.asyncio
+async def test_f1_an_objective_proposed_now_gets_no_progress_from_the_games_that_proposed_it():
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    for gid in ("N1", "N2"):
+        _miss(db, gid, 30, "piece_safety")
+    base = {"user_id": UID, "color": "white", "execution_quality": "good", "cp_loss": 0}
+    db.move_observations.docs += [
+        {**base, "game_id": gid, "move_number": 12, "ply": 24,
+         "destination_safety_exact": {"eligible": True, "outcome": "handled"}} for gid in ("N1", "N2")]
+    log = await orr.read_new_games(db, UID, now=T0 + timedelta(minutes=1), game_ids=["N1", "N2"])
+    assert log["proposed"] == ["piece_safety"] and log["progress_added"] == []
+    assert (await _obj(db, "piece_safety"))["progress"] in (None, [])
+
+
+@pytest.mark.asyncio
 async def test_4_new_games_never_change_the_lead_or_the_plan_step():
     """A seen lead (with its lesson), new games that repeat it, show a new
     topic twice, and handle its chances: the lead, its kind and its activity
@@ -718,3 +834,271 @@ async def test_guard_the_window_picks_by_played_date_not_analysed_date():
     games["P3"].pop("played_at_utc")
     games["P3"].update(played_at_utc=None, date_played=(T0 - timedelta(days=2)).isoformat())
     assert await orr.recent_game_ids(db, UID, T0) == ["P1", "P3"]
+
+
+# ----------------------------------------------------- the first reading
+# Mohit, 17 Dec: "Existing students: Historical games should still inform the
+# initial student profile. The seven-day rule should apply only to ongoing
+# coaching updates."
+def _old_history(db, n=40, loose=12, days_ago=200):
+    """n old games, one piece-safety chance each: `loose` missed, the rest
+    handled (12 of 40 = 30%, over Mohit's 25% bar), two missed checks (the
+    coach file's habit), and pawn-structure misses (no calibrated rate)."""
+    ids = [f"H{i:02d}" for i in range(n)]
+    for i, gid in enumerate(ids):
+        db.games.docs.append({"user_id": UID, "game_id": gid, "is_analyzed": True, "platform": "lichess",
+                              "rated": True, "user_color": "white",
+                              "played_at_utc": T0 - timedelta(days=days_ago + i),
+                              "analyzed_at": T0 - timedelta(days=days_ago + i)})
+        missed = i < loose
+        db.move_observations.docs.append({
+            "user_id": UID, "game_id": gid, "move_number": 14, "color": "white", "ply": 28,
+            "destination_safety_exact": {"eligible": True, "outcome": "miss" if missed else "handled"},
+            "missed_pattern": "piece_safety" if missed else None, "cp_loss": 320 if missed else 0,
+            "execution_quality": "blunder" if missed else "good"})
+    for gid in ids[:2]:
+        _miss(db, gid, 22, "missed_tactic")
+    for gid in ids[2:5]:
+        _miss(db, gid, 30, "pawn_structure", cp=150)
+        _miss(db, gid, 34, "king_safety", cp=200)
+    return ids
+
+
+def _student(db):
+    db.users.docs.append({"user_id": UID, "email": "s@test.invalid"})
+
+
+def _marker(db):
+    return next(u for u in db.users.docs if u["user_id"] == UID).get(orr.FIRST_READING_FIELD)
+
+
+@pytest.mark.asyncio
+async def test_first_reading_turns_history_into_suspected_objectives_once(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    log = await orr.first_reading(db, UID, now=T0)
+    # missed_tactic is the lead (the coach file's habit): never a second objective (F3).
+    assert log["proposed"] == ["piece_safety"]
+    assert [e["topic_key"] for e in log["on_lead"]] == ["missed_tactic"]
+    assert log["progress_added"] == []           # history is not improvement (F1)
+    # pawn_structure has no title of its own (F2) -- nor a calibrated rate.
+    assert {"topic_key": "pawn_structure", "why": "no title of its own"} in log["refused"]
+    # king_safety has a title but no calibrated rate: three misses in forty
+    # games are not a weakness.
+    assert {"topic_key": "king_safety", "games": 3, "bar": "rate"} in log["not_enough"]
+    obj = await _obj(db, "piece_safety")
+    assert obj["status"] == "suspected" and obj["proposed_by"] == "ai_reading" and obj["reading"] == "first"
+    assert obj["title"] == "Keeping your pieces safe" and len(obj["evidence"]) == 12
+    assert await _obj(db, "missed_tactic") is None
+    mark = _marker(db)
+    assert mark["at"] == T0 and mark["games"] == 40 and mark["proposed"] == ["piece_safety"]
+    # A second call writes nothing.
+    before = (_events(db), _plans(db), repr(mark))
+    assert await orr.first_reading(db, UID, now=T0 + timedelta(days=1)) is None
+    assert (_events(db), _plans(db), repr(_marker(db))) == before
+
+
+@pytest.mark.asyncio
+async def test_first_reading_never_runs_twice_even_after_every_objective_is_dropped(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    await orr.first_reading(db, UID, now=T0)
+    for topic in ("piece_safety",):
+        await cr.record(db, UID, topic, "objective_dropped", "objectives", now=T0 + timedelta(days=2),
+                        strand="repair", kind="does_not_notice")
+        assert (await _obj(db, topic))["status"] == "dropped"
+    before = (_events(db), _plans(db))
+    assert await orr.first_reading(db, UID, now=T0 + timedelta(days=3)) is None
+    assert (_events(db), _plans(db)) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dropped", [False, True])
+async def test_a_student_with_objectives_gets_no_first_reading(monkeypatch, dropped):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    await co.write_objective(db, UID, "opponent_threats", strand="repair", status="suspected",
+                             kind="does_not_notice", words={"title": "Answering his threats"},
+                             proposed_by="coach_pass", now=T0 - timedelta(days=9))
+    if dropped:
+        await cr.record(db, UID, "opponent_threats", "objective_dropped", "objectives",
+                        now=T0 - timedelta(days=8), strand="repair", kind="does_not_notice")
+        assert (await _obj(db, "opponent_threats"))["status"] == "dropped"
+    out = await orr.first_reading(db, UID, now=T0)
+    assert out == {"skipped": ["had_objectives"]} and _marker(db)["skipped"] == "had_objectives"
+    assert await _obj(db, "piece_safety") is None and await _obj(db, "missed_tactic") is None
+
+
+@pytest.mark.asyncio
+async def test_first_reading_skips_variants_duplicates_and_coach_games(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    ids = _old_history(db)
+    site = '[Site "https://lichess.org/{}"]\n'
+    for g in db.games.docs:
+        g["pgn"] = site.format(g["game_id"]) + "1. e4 e5 *"
+    db.games.docs[0]["pgn"] = '[Variant "Crazyhouse"]\n' + db.games.docs[0]["pgn"]
+    db.games.docs[1]["platform"] = "coach"
+    db.games.docs.append({**db.games.docs[2], "game_id": "DUP"})
+    games, rows = await orr._history(db, UID)
+    got = [g["game_id"] for g in games]
+    assert ids[0] not in got and ids[1] not in got and "DUP" not in got and len(got) == 38
+
+
+@pytest.mark.asyncio
+async def test_first_reading_waits_until_his_games_are_all_analysed(monkeypatch):
+    """A first import comes through the worker one game at a time: the reading
+    waits for the last one, or the first old game would be read alone."""
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    db.analysis_queue.docs += [{"user_id": UID, "game_id": "H39", "status": "processing"},
+                               {"user_id": UID, "game_id": "H40", "status": "pending"}]
+    assert await orr.first_reading(db, UID, now=T0, finishing_game="H39") is None
+    assert _marker(db) is None and db[cr.COLLECTION].docs == []
+    db.analysis_queue.docs[1]["status"] = "completed"
+    # The worker finishing the last one: its own job is still "processing".
+    log = await orr.first_reading(db, UID, now=T0, finishing_game="H39")
+    assert log["proposed"] and _marker(db)
+
+
+@pytest.mark.asyncio
+async def test_old_games_still_skip_the_seven_day_reader_after_the_first_reading(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    ids = _old_history(db)
+    await orr.first_reading(db, UID, now=T0)
+    before = (_events(db), _plans(db))
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=ids)
+    assert log["read_as"] == [] and log["proposed"] == [] and log["evidence_added"] == []
+    out = await orr.read_after_analysis(db, UID, ids[0], now=T0,
+                                        game=_before(ids[0], T0 - timedelta(days=200)), job={"game_id": ids[0]})
+    assert out == {"skipped": ["old_game"]}
+    assert (_events(db), _plans(db)) == before
+
+
+@pytest.mark.asyncio
+async def test_the_worker_gives_a_never_read_student_his_first_reading_on_a_skipped_game(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    ids = _old_history(db)
+    out = await orr.read_after_analysis(db, UID, ids[0], now=T0,
+                                        game=_before(ids[0], T0 - timedelta(days=200)), job={"game_id": ids[0]})
+    assert out["skipped"] == ["old_game"] and out["first_reading"][0]["proposed"] == ["piece_safety"]
+
+
+def test_a_skipped_game_of_a_read_student_opens_no_client(monkeypatch):
+    """A rebuild re-analyses every old game: once his first reading is done,
+    each skipped game costs one read on the worker's own connection."""
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+
+    class _Users:
+        def find_one(self, query, projection=None):
+            return {orr.FIRST_READING_FIELD: {"at": T0}}
+
+    class _SyncDB:
+        users = _Users()
+
+    import motor.motor_asyncio as mm
+
+    def no_client(*a, **k):
+        raise AssertionError("a client was opened")
+    monkeypatch.setattr(mm, "AsyncIOMotorClient", no_client)
+    out = orr.read_after_analysis_sync(UID, "H01", game=_before("H01", T0, analyzed_at=T0), job={},
+                                       sync_db=_SyncDB())
+    assert out == {"skipped": ["reanalysis"]}
+
+
+@pytest.mark.asyncio
+async def test_switched_off_there_is_no_first_reading(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "false")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    assert await orr.first_reading(db, UID, now=T0) is None
+    assert _marker(db) is None and db[cr.COLLECTION].docs == []
+
+
+def _projecting(coll):
+    """Make a fake's find_one answer as Mongo does: only the projected keys
+    the document has ({} when it has none of them)."""
+    plain = coll.find_one
+
+    async def find_one(query, projection=None, *a, **k):
+        doc = await plain(query, *a, **k)
+        if doc is None or not projection:
+            return doc
+        keep = [f for f, on in projection.items() if on and f != "_id"]
+        return {f: doc[f] for f in keep if f in doc}
+    coll.find_one = find_one
+    return coll
+
+
+@pytest.mark.asyncio
+async def test_a_student_with_no_marker_is_not_read_as_no_student(monkeypatch):
+    """Found on the local worker run: {"_id": 0, marker: 1} gives {} for a
+    student with no marker, and {} was taken for no student."""
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    _projecting(db.users)
+    log = await orr.first_reading(db, UID, now=T0)
+    assert log and log["proposed"] and _marker(db)
+
+
+def test_the_worker_check_reads_a_student_with_no_marker(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    seen = []
+
+    class _Users:
+        def find_one(self, query, projection=None):
+            doc = {"user_id": UID, "email": "s@test.invalid"}
+            return {f: doc[f] for f, on in projection.items() if on and f in doc}
+
+    class _SyncDB:
+        users = _Users()
+
+    async def fake_read(db, uid, gid, **kw):
+        seen.append(uid)
+        return {"skipped": ["old_game"]}
+    monkeypatch.setattr(orr, "read_after_analysis", fake_read)
+    out = orr.read_after_analysis_sync(UID, "H01", game=_before("H01", T0 - timedelta(days=300)), job={},
+                                       sync_db=_SyncDB())
+    assert seen == [UID] and out == {"skipped": ["old_game"]}
+
+
+def test_the_first_readings_rate_uses_his_band_like_the_day_card(monkeypatch):
+    """The drill rule's peer rate is his band's (rating_band_of, as
+    daily_plan.habit_evidence reads it), not the pooled one."""
+    from services import curriculum_map as cm
+    from services.player_coach_plan import rating_band_of
+    seen = []
+
+    def say(habit, counts, games_read, band):
+        seen.append(band)
+        return cm.HABIT_NEEDS
+    monkeypatch.setattr(cm, "_games_say", say)
+    games = [{"game_id": f"G{i}", "user_rating": 1500, "user_color": "white", "platform": "lichess", "rated": True}
+             for i in range(5)]
+    assert orr._needs_by_rate("piece_safety", games, []) is True
+    assert seen == [rating_band_of(games)] and seen[0] is not None

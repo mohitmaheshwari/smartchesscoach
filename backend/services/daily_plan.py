@@ -709,11 +709,21 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
     The task carries `slot` (coaching_objective.STRAND_SLOT)."""
     from services import curriculum_map as cm
 
-    if not lead or lead.get("chosen_from") != "coach_lead":
+    if not lead:
         return None
     act = lead.get("activity") or {}
+    # Today's answer gets a step only when his explanation changed how it is
+    # taught (coaching_objective._with_lead_method: S11's shape).
+    if lead.get("chosen_from") != "coach_lead" and not act.get("method"):
+        return None
     title = str(lead.get("title") or "").strip()
     reason = cm.REASONS["focus"].format(objective=cm._lower(title)) if title else ""
+    if act.get("method"):
+        # The same objective, taught another way because of what he said
+        # (coaching_objective.METHOD_REASONS): the card says why.
+        from services.coaching_objective import METHOD_REASONS
+
+        reason = f"{reason} {METHOD_REASONS.get(act['method'], '')}".strip()
     task = None
     done = set(done)
     if act.get("kind") == "checking_items" and act.get("items"):

@@ -92,12 +92,19 @@ def ai_reading_enabled() -> bool:
     import os
 
     return os.environ.get(AI_READING_FLAG, "").strip().lower() in ("1", "true", "yes", "on")
-EXPLAIN_CODES = ("clock", "did_not_see")
+EXPLAIN_CODES = ("clock", "did_not_see", "miscalculated")
 CLOCK_TOPIC = "time_management"
 # The Home talk's own answer codes (home_two_student.CLOCK_CHOICES, the
 # follow-up's "time", said_on_board's "missed").
 _CLOCK_ANSWERS = ("time", "clock_low", "clock_fast")
 _MISSED_ANSWERS = ("missed",)
+# "I saw it could be taken, but went ahead" / "I thought about <best>, but
+# chose <move>" (home_two_student's danger and extra choices): he saw it and
+# judged it wrong. Only the tapped answers: typed words are not read for it.
+_MISCALC_ANSWERS = ("saw", "considered")
+# What an explanation says the gap is (Mohit, 17 Dec: keep the objective,
+# change the teaching method). Clock moves the kind as before.
+_KIND_OF_CODE = {"did_not_see": "does_not_notice", "miscalculated": "does_not_apply"}
 # "I saw it", "I knew", "I noticed it" with a clock word: he saw it, the
 # clock beat him. said_on_board reads "I saw the check" as a claim about a
 # check, so this pair is read first.
@@ -119,8 +126,8 @@ def said_he_saw(said: Optional[str]) -> bool:
 
 
 def explanation_code(answer: Optional[str], said: Optional[str]) -> Optional[str]:
-    """Pure: clock / did_not_see / None, from the talk's answer code and his
-    own words."""
+    """Pure: clock / did_not_see / miscalculated / None, from the talk's
+    answer code and his own words."""
     words = str(said or "")
     if words and _SAW.search(words) and _TIME.search(words):
         return "clock"
@@ -129,6 +136,8 @@ def explanation_code(answer: Optional[str], said: Optional[str]) -> Optional[str
         return "clock"
     if code in _MISSED_ANSWERS:
         return "did_not_see"
+    if code in _MISCALC_ANSWERS:
+        return "miscalculated"
     return None
 
 
@@ -202,11 +211,11 @@ def co_topics_read() -> int:
 
 async def _propose(db, user_id: str, topic_key: str, *, strand: str, kind: str, title: str,
                    what_to_do: str, evidence: List[Dict[str, str]], now: datetime,
-                   log: Dict[str, List[Any]]) -> None:
+                   log: Dict[str, List[Any]], reading: Optional[str] = None) -> None:
     try:
         await co.write_objective(db, user_id, topic_key, strand=strand, status="suspected", kind=kind,
                                  words={"title": title, "what_to_do": what_to_do},
-                                 proposed_by=PROPOSER, evidence=evidence, now=now)
+                                 proposed_by=PROPOSER, evidence=evidence, reading=reading, now=now)
         log["proposed"].append(topic_key)
     except co.ObjectiveRefused as exc:
         # Logged, never shown: a refused reading is not something to tell him.
@@ -275,64 +284,158 @@ async def _read_kind(db, user_id: str, topic: str, moves: List[Mapping[str, Any]
     return "does_not_notice", "never_taught", []
 
 
+def _empty_log() -> Dict[str, List[Any]]:
+    return {"proposed": [], "evidence_added": [], "left_alone": [], "refused": [],
+            "not_enough": [], "kind_changed": [], "read_as": [], "progress_added": [], "on_lead": []}
+
+
 async def read_new_games(db, user_id: str, now: Optional[datetime] = None,
                          game_ids: Optional[Iterable[Any]] = None) -> Dict[str, List[Any]]:
     """(a) After new games are analysed. `game_ids`: the games to read (the
     worker's recent games, or next_conversation's games new since his last
-    visit). Returns what it did: {"proposed", "evidence_added", "left_alone",
-    "refused", "not_enough", "kind_changed", "read_as", "progress_added"}."""
+    visit); only those PLAYED in the last READ_WINDOW_DAYS are read. Returns
+    what it did: {"proposed", "evidence_added", "left_alone", "refused",
+    "not_enough", "kind_changed", "read_as", "progress_added"}."""
     now = now or datetime.now(timezone.utc)
-    log: Dict[str, List[Any]] = {"proposed": [], "evidence_added": [], "left_alone": [], "refused": [],
-                                 "not_enough": [], "kind_changed": [], "read_as": [], "progress_added": []}
+    log = _empty_log()
     try:
-        from services import coaching_relationship as cr
-
         wanted = await played_recently(db, user_id, game_ids or (), now)
         by_topic, analysed = await new_game_moves(db, user_id, wanted)
-        topics = await cr.read_topics(db, user_id)
-        if by_topic:
-            from services.player_coach_file import read_student
-
-            habit = (await read_student(db, user_id) or {}).get("habit") or {}
-            habit_topic = str(habit.get("practice_key") or habit.get("kind") or "")
-        for topic, moves in by_topic.items():
-            doc = next((d for d in topics if d.get("topic_key") == topic), None)
-            obj = co.objective_of(doc or {})
-            if obj and obj["status"] == "seen":
-                log["left_alone"].append(topic)
-                continue
-            kind, why, clock_moves = await _read_kind(db, user_id, topic, moves, topics)
-            log["read_as"].append({"topic_key": topic, "kind": kind, "why": why})
-            await _clock_evidence(db, user_id, topics, clock_moves, log)
-            evidence = [{"kind": "game_move", "id": m["id"]} for m in moves]
-            if obj and obj["status"] == "suspected":
-                added = await co.add_evidence(db, user_id, topic, evidence)
-                if added:
-                    log["evidence_added"].append({"topic_key": topic, "added": added})
-                if obj.get("kind") in _GAME_KINDS and obj.get("kind") != kind \
-                        and await co.change_kind(db, user_id, topic, kind, surface="ai_reading", now=now):
-                    log["kind_changed"].append({"topic_key": topic, "from": obj.get("kind"), "to": kind})
-                continue
-            if obj and obj["status"] == "dropped":
-                moves = await _after(db, user_id, moves, _dropped_at(doc))
-                evidence = [{"kind": "game_move", "id": m["id"]} for m in moves]
-                if not moves:
-                    log["not_enough"].append({"topic_key": topic, "games": 0, "dropped": True})
-                    continue
-            is_habit = bool(habit_topic) and cr.same_topic(topic, habit_topic)
-            games = {m["game_id"] for m in moves}
-            if not is_habit and (len(games) < cr.NEW_CONCERN_MIN_GAMES
-                                 or analysed < cr.NEW_CONCERN_MIN_HISTORY):
-                log["not_enough"].append({"topic_key": topic, "games": len(games)})
-                continue
-            await _propose(db, user_id, topic, strand="repair", kind=kind,
-                           title=co.objective_title(topic) or str(habit.get("label") or "") or topic,
-                           what_to_do=str(habit.get("rule") or "") if is_habit else "",
-                           evidence=evidence, now=now, log=log)
-        await _progress(db, user_id, topics, wanted, log)
+        await _read_misses(db, user_id, now, by_topic, log, analysed=analysed)
+        await _progress(db, user_id, await _topics(db, user_id), wanted, log)
     except Exception:                                           # noqa: BLE001
         logger.exception("new games not read into objectives for %s", user_id)
     return log
+
+
+async def _topics(db, user_id: str) -> List[Dict[str, Any]]:
+    from services import coaching_relationship as cr
+
+    return await cr.read_topics(db, user_id)
+
+
+async def _read_misses(db, user_id: str, now: datetime, by_topic: Mapping[str, List[Mapping[str, Any]]],
+                       log: Dict[str, List[Any]], *, analysed: int = 0,
+                       history: Optional[tuple] = None) -> None:
+    """The compare, for each topic the games show a miss on (shared by the
+    new-games reading and the first reading). `history`: (games, rows) of the
+    first reading, whose bar is a rate (`_needs_by_rate`), not a game count."""
+    from services import coaching_relationship as cr
+
+    if not by_topic:
+        return
+    topics = await _topics(db, user_id)
+    from services.player_coach_file import read_student
+
+    habit = (await read_student(db, user_id) or {}).get("habit") or {}
+    habit_topic = str(habit.get("practice_key") or habit.get("kind") or "")
+    held: Optional[List[str]] = None
+    for topic, moves in by_topic.items():
+        doc = next((d for d in topics if d.get("topic_key") == topic), None)
+        obj = co.objective_of(doc or {})
+        if obj and obj["status"] == "seen":
+            log["left_alone"].append(topic)
+            continue
+        kind, why, clock_moves = await _read_kind(db, user_id, topic, moves, topics)
+        log["read_as"].append({"topic_key": topic, "kind": kind, "why": why})
+        await _clock_evidence(db, user_id, topics, clock_moves, log)
+        evidence = [{"kind": "game_move", "id": m["id"]} for m in moves]
+        if obj and obj["status"] == "suspected":
+            added = await co.add_evidence(db, user_id, topic, evidence)
+            if added:
+                log["evidence_added"].append({"topic_key": topic, "added": added})
+            if obj.get("kind") in _GAME_KINDS and obj.get("kind") != kind \
+                    and await co.change_kind(db, user_id, topic, kind, surface="ai_reading", now=now):
+                log["kind_changed"].append({"topic_key": topic, "from": obj.get("kind"), "to": kind})
+            continue
+        if obj and obj["status"] == "dropped":
+            moves = await _after(db, user_id, moves, _dropped_at(doc))
+            evidence = [{"kind": "game_move", "id": m["id"]} for m in moves]
+            if not moves:
+                log["not_enough"].append({"topic_key": topic, "games": 0, "dropped": True})
+                continue
+        # F3 (loop check, 17 Dec): never a second objective on the topic the
+        # lead or this week's plan step is already about. The moves go to the
+        # stored objective that holds it, if there is one.
+        if held is None:
+            held = await _held_topics(db, user_id, topics)
+        holder = next((h for h in held if cr.same_topic(topic, h)), None)
+        if holder:
+            stored = next((d for d in topics if cr.same_topic(d.get("topic_key"), holder)
+                           and (co.objective_of(d) or {}).get("status") in ("suspected", "seen")), None)
+            added = 0
+            if stored and (co.objective_of(stored) or {}).get("status") == "suspected":
+                added = await co.add_evidence(db, user_id, stored["topic_key"], evidence)
+                if added:
+                    log["evidence_added"].append({"topic_key": stored["topic_key"], "added": added})
+            log["on_lead"].append({"topic_key": topic, "held_by": holder, "moves": len(evidence),
+                                   "added": added})
+            continue
+        # F2 (loop check): the topic's own title, never a borrowed habit label
+        # ("Missing checkmates" on an endgame topic). No title, no proposal.
+        title = co.objective_title(topic)
+        if not title:
+            log["refused"].append({"topic_key": topic, "why": "no title of its own"})
+            continue
+        is_habit = bool(habit_topic) and cr.same_topic(topic, habit_topic)
+        games = {m["game_id"] for m in moves}
+        if history is not None:
+            if not is_habit and not _needs_by_rate(topic, *history):
+                log["not_enough"].append({"topic_key": topic, "games": len(games), "bar": "rate"})
+                continue
+        elif not is_habit and (len(games) < cr.NEW_CONCERN_MIN_GAMES
+                               or analysed < cr.NEW_CONCERN_MIN_HISTORY):
+            log["not_enough"].append({"topic_key": topic, "games": len(games)})
+            continue
+        await _propose(db, user_id, topic, strand="repair", kind=kind, title=title,
+                       what_to_do=str(habit.get("rule") or "") if is_habit else "",
+                       evidence=evidence, now=now, log=log,
+                       reading="first" if history is not None else None)
+
+
+async def _held_topics(db, user_id: str, topics: List[Mapping[str, Any]]) -> List[str]:
+    """The topics already being worked on: the week's lead
+    (coaching_objective.choose_lead, as the day card reads it; today's
+    answer when he has no stored objective) and this week's plan step
+    (the coach file's step marked this_week, home_three.plan_step_topic)."""
+    from services.home_three import plan_step_topic
+    from services.player_coach_file import COLLECTION as FILES
+
+    out: List[str] = []
+    try:
+        today = await co.active_objective(db, user_id)
+        lead, _ = co.choose_lead(today, topics, datetime.now(timezone.utc))
+        if (lead or {}).get("topic_key"):
+            out.append(str(lead["topic_key"]))
+    except Exception:                                           # noqa: BLE001
+        logger.exception("lead unread for %s", user_id)
+    file = await db[FILES].find_one({"user_id": user_id}, {"_id": 0, "plan.steps": 1}) or {}
+    for step in (file.get("plan") or {}).get("steps") or []:
+        if step.get("this_week"):
+            topic = plan_step_topic(step.get("key"))
+            if topic:
+                out.append(topic)
+    return out
+
+
+def _needs_by_rate(topic: str, games: List[Mapping[str, Any]], rows: List[Mapping[str, Any]]) -> bool:
+    """Over his history, does the calibrated drill rule say he needs this?
+    The curriculum's own decision (curriculum_map._games_say: Mohit's 25% bar
+    or worse than his level, MIN_CHANCES chances, and only where the
+    detector-quality gate lets games decide; his band as the day card reads
+    it), on the habit whose chance is
+    this topic (HABIT_CHANCE_TOPIC). A topic with no calibrated rate is never
+    proposed from history: two misses in sixty games are not a weakness."""
+    from services import curriculum_map as cm
+    from services.player_coach_plan import rating_band_of
+
+    habit = next((h for h, t in cm.HABIT_CHANCE_TOPIC.items() if t == topic), None)
+    if not habit:
+        return False
+    counts = cm.habit_chances(games, rows).get(habit)
+    # His band from the same games, as the day card's habit evidence reads it
+    # (daily_plan.habit_evidence; None = the pooled peer rate).
+    return cm._games_say(habit, counts, len(games), rating_band_of(games)) == cm.HABIT_NEEDS
 
 
 async def _clock_evidence(db, user_id: str, topics: List[Mapping[str, Any]],
@@ -391,10 +494,17 @@ async def _progress(db, user_id: str, topics: List[Mapping[str, Any]], wanted: L
         return
     by_move = {(str(r.get("game_id")), str(r.get("ply") if r.get("ply") is not None else r.get("move_number"))): r
                for r in rows}
+    # F1 (loop check, 17 Dec): only games analysed after the objective was
+    # made. A proposal got 80 "progress" moves from the very games that
+    # proposed it: that was his history, not improvement.
+    analysed = {str(g.get("game_id")): _aware(g.get("analyzed_at")) for g in games}
     for doc, obj in objs:
         key = obj["topic_key"]
+        since = _aware(obj.get("since"))
+        later = {gid for gid, at in analysed.items() if since and at and at > since}
         handled = [c for c in cr.chances(key, games, rows, cr._clock_habit(key, doc))
-                   if c.get("independent") and c.get("outcome") == "handled"
+                   if str(c.get("game_id")) in later
+                   and c.get("independent") and c.get("outcome") == "handled"
                    and _progress_move(key, by_move.get((str(c["game_id"]), str(c.get("ply")))) or {})]
         refs = []
         for c in handled:
@@ -428,6 +538,114 @@ def _progress_move(topic_key: str, row: Mapping[str, Any]) -> bool:
 
 def _colour(games: List[Mapping[str, Any]], game_id: Any) -> Optional[str]:
     return next((g.get("user_color") for g in games if str(g.get("game_id")) == str(game_id)), None)
+
+
+# --------------------------------------------------------------------------
+# The first reading (Mohit, 17 Dec: "Existing students: Historical games
+# should still inform the initial student profile. The seven-day rule should
+# apply only to ongoing coaching updates.")
+# --------------------------------------------------------------------------
+# The marker, on his user document: it exists for every student and no
+# rebuild touches it. A topic document would be read as a topic by every
+# reader of coach memory.
+FIRST_READING_FIELD = "objectives_first_reading"
+
+
+async def _history(db, user_id: str) -> tuple:
+    """(games, rows): his analysed games on his own, newest first, in the
+    coach file's behaviour window (player_coach_file.BEHAVIOUR_GAMES, what he
+    is doing now; OPENING_GAMES is the lifetime opening read), and their move
+    rows with the fields the compare and the chance rules read. Two bounded
+    reads (the coach file reads the same games)."""
+    from services import coaching_relationship as cr
+    from services.player_coach_file import BEHAVIOUR_GAMES, dedupe_games
+    from services.progress_two import COACH_PLATFORMS
+    from services.standard_chess import without_variants
+
+    # The PGN is read: the variant check and the duplicate check both need it.
+    # user_rating: his band for the drill rule's peer rate (rating_band_of).
+    found = await db.games.find({"user_id": user_id, "is_analyzed": True},
+                                {**cr._GAME_FIELDS, "user_rating": 1}) \
+        .sort("played_at_utc", -1).limit(BEHAVIOUR_GAMES + 8).to_list(None)
+    games = [g for g in dedupe_games(without_variants(found))
+             if g.get("platform") not in COACH_PLATFORMS][:BEHAVIOUR_GAMES]
+    if not games:
+        return [], []
+    rows = await db.move_observations.find(
+        {"user_id": user_id, "game_id": {"$in": [g["game_id"] for g in games]}},
+        {**cr._CHANCE_FIELDS, "missed_pattern": 1, "time_left_seconds": 1, "time_flag": 1}).to_list(None)
+    colour = {str(g["game_id"]): g.get("user_color") for g in games}
+    return games, [r for r in rows if r.get("color") in (None, colour.get(str(r.get("game_id"))))]
+
+
+async def _analysis_waiting(db, user_id: str, finishing: Any = None) -> bool:
+    """Games of his still waiting for analysis (other than the one finishing):
+    an import or a rebuild in progress. The first reading waits for the
+    whole history, or the first old game would be read alone and marked."""
+    rows = await db.analysis_queue.find(
+        {"user_id": user_id, "status": {"$in": ["pending", "processing"]}},
+        {"_id": 0, "game_id": 1}).limit(3).to_list(None)
+    return any(str(r.get("game_id")) != str(finishing or "") for r in rows)
+
+
+async def first_reading(db, user_id: str, now: Optional[datetime] = None, *,
+                        finishing_game: Any = None) -> Optional[Dict[str, List[Any]]]:
+    """Once per student: with no objective at all (a dropped one counts) and
+    no marker, read his analysed history through the same compare and the
+    same writer as new games. Proposals are suspected, by ai_reading, tagged
+    reading "first"; the bar is a rate over his history (_needs_by_rate) or
+    the coach file's top habit. The marker is set before the reading (an
+    atomic claim, so two callers never both read) and never removed: not a
+    rebuild, a re-analysis or a later drop runs it again.
+    Returns the reading's log, {"skipped": [why]} when it decided not to read
+    and marked, or None when there is nothing to do (switched off, marked,
+    or his games are still being analysed). Never raises."""
+    if not ai_reading_enabled() or not user_id:
+        return None
+    from services import coaching_relationship as cr
+
+    now = now or datetime.now(timezone.utc)
+    try:
+        # user_id is projected too: without it a student with no marker reads
+        # back as {} -- the same as no student.
+        user = await db.users.find_one({"user_id": user_id}, {"_id": 0, "user_id": 1, FIRST_READING_FIELD: 1})
+        if not user or user.get(FIRST_READING_FIELD):
+            return None
+        if await _analysis_waiting(db, user_id, finishing_game):
+            return None
+        has = await db[cr.COLLECTION].find(
+            {"user_id": user_id, "objective_plan": {"$exists": True}}, {"_id": 0, "topic_key": 1}
+        ).limit(1).to_list(None)
+        if has:
+            if await _claim(db, user_id, now, why="had_objectives"):
+                return {"skipped": ["had_objectives"]}
+            return None
+        games, rows = await _history(db, user_id)
+        if not games:
+            return None                    # nothing to read yet; his first games will be
+        if not await _claim(db, user_id, now):
+            return None
+        log = _empty_log()
+        await _read_misses(db, user_id, now, _worst_misses(games, rows), log, history=(games, rows))
+        # No progress here: every objective it made is made now, and progress
+        # counts only games analysed after an objective was made (F1).
+        await db.users.update_one({"user_id": user_id}, {"$set": {
+            f"{FIRST_READING_FIELD}.games": len(games), f"{FIRST_READING_FIELD}.proposed": log["proposed"]}})
+        logger.info("first reading for %s: %s games, proposed %s", user_id, len(games), log["proposed"])
+        return log
+    except Exception:                                           # noqa: BLE001
+        logger.exception("first reading failed for %s", user_id)
+        return None
+
+
+async def _claim(db, user_id: str, now: datetime, why: Optional[str] = None) -> bool:
+    """Set the marker if it is not set yet. True when this call set it."""
+    mark: Dict[str, Any] = {"at": now}
+    if why:
+        mark["skipped"] = why
+    res = await db.users.update_one({"user_id": user_id, FIRST_READING_FIELD: None},
+                                    {"$set": {FIRST_READING_FIELD: mark}})
+    return getattr(res, "modified_count", 1) != 0
 
 
 def played_at(game: Mapping[str, Any]) -> Optional[datetime]:
@@ -512,35 +730,47 @@ async def read_after_analysis(db, user_id: str, game_id: Any, now: Optional[date
     with his other recent games, with no page opened. `game`: the game as the
     job found it (before this analysis); `job`: the queue row. Only a first
     analysis of a game played in the last READ_WINDOW_DAYS is read
-    (skip_reason); anything else returns {"skipped": [reason]}. None when
-    the reading is switched off. Never raises."""
+    (skip_reason); anything else returns {"skipped": [reason]}. First, his
+    one first reading of history runs if it never has (first_reading: it
+    waits until his games are all analysed); its log is under
+    "first_reading". None when the reading is switched off. Never raises."""
     if not ai_reading_enabled() or not user_id:
         return None
     try:
         now = now or datetime.now(timezone.utc)
+        first = await first_reading(db, user_id, now, finishing_game=game_id)
         why = skip_reason(game, job, now)
         if why:
             logger.info("game %s not read into objectives: %s", game_id, why)
-            return {"skipped": [why]}
-        ids = await recent_game_ids(db, user_id, now)
-        if game_id and str(game_id) not in ids:
-            ids.insert(0, str(game_id))
-        return await read_new_games(db, user_id, now=now, game_ids=ids)
+            out: Dict[str, List[Any]] = {"skipped": [why]}
+        else:
+            ids = await recent_game_ids(db, user_id, now)
+            if game_id and str(game_id) not in ids:
+                ids.insert(0, str(game_id))
+            out = await read_new_games(db, user_id, now=now, game_ids=ids)
+        if first is not None:
+            out["first_reading"] = [{k: v for k, v in first.items() if v}]
+        return out
     except Exception:                                           # noqa: BLE001
         logger.exception("game %s not read into objectives for %s", game_id, user_id)
         return None
 
 
 def read_after_analysis_sync(user_id: str, game_id: Any, *, game: Optional[Mapping[str, Any]] = None,
-                             job: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, List[Any]]]:
+                             job: Optional[Mapping[str, Any]] = None,
+                             sync_db: Any = None) -> Optional[Dict[str, List[Any]]]:
     """read_after_analysis from the worker's synchronous job, on its own
-    client and loop (as the worker's other async steps do)."""
+    client and loop (as the worker's other async steps do). `sync_db`: the
+    worker's own connection, so a skipped game of a student whose first
+    reading is done costs one read and no client (a rebuild of old games)."""
     if not ai_reading_enabled() or not user_id:
         return None
     why = skip_reason(game, job, datetime.now(timezone.utc))
-    if why:
-        # Decided before a client is opened: a rebuild of old games costs nothing.
-        return {"skipped": [why]}
+    if why and sync_db is not None:
+        user = sync_db.users.find_one({"user_id": user_id},
+                                      {"_id": 0, "user_id": 1, FIRST_READING_FIELD: 1}) or {}
+        if user.get(FIRST_READING_FIELD) or not user:
+            return {"skipped": [why]}
     import asyncio
     import os
 
@@ -563,18 +793,26 @@ async def new_game_moves(db, user_id: str, game_ids: Iterable[Any]) -> tuple:
     game first. His own games only (progress_two.games_and_moves without the
     coach's games: a game at the coach's handicap is not his record). One
     bounded games read and one move_observations read."""
-    from services import coaching_relationship as cr
     from services.progress_two import games_and_moves
 
     wanted = {str(g) for g in game_ids}
     if not wanted:
         return {}, 0
     games, rows = await games_and_moves(db, user_id)
+    return _worst_misses(games, rows, wanted), len(games)
+
+
+def _worst_misses(games: List[Mapping[str, Any]], rows: List[Mapping[str, Any]],
+                  wanted: Optional[set] = None) -> Dict[str, List[Dict[str, Any]]]:
+    """Pure: {topic: [move, ...]}, the worst miss per topic per game (of
+    `wanted`, or every game given), newest game first."""
+    from services import coaching_relationship as cr
+
     worst: Dict[tuple, Mapping[str, Any]] = {}
     for row in rows:
         gid = str(row.get("game_id"))
         topic = cr.counted_topic(row.get("missed_pattern"))
-        if gid not in wanted or not topic or not cr.valid_topic(topic):
+        if (wanted is not None and gid not in wanted) or not topic or not cr.valid_topic(topic):
             continue
         k = (topic, gid)
         if k not in worst or (row.get("cp_loss") or 0) > (worst[k].get("cp_loss") or 0):
@@ -585,7 +823,7 @@ async def new_game_moves(db, user_id: str, game_ids: Iterable[Any]) -> tuple:
         rid = co.move_ref_id(gid, row.get("move_number"), row.get("color"))
         if rid:
             out.setdefault(topic, []).append({"id": rid, "game_id": gid, "cp_loss": row.get("cp_loss")})
-    return out, len(games)
+    return out
 
 
 async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: Any, ply: Any, *,
@@ -597,9 +835,11 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
     talked about under; `answer`: the talk's answer code; `said`: his own
     words. `classify`: how words a code cannot settle are read (the model by
     default; None in a test means code only)."""
+    from services import coaching_relationship as cr
+
     now = now or datetime.now(timezone.utc)
     out: Dict[str, Any] = {"code": None, "kind_changed": [], "evidence_added": [], "proposed": [],
-                           "refused": [], "clock_record": None}
+                           "refused": [], "clock_record": None, "method_changed": []}
     try:
         code = explanation_code(answer, said)
         if code is None and str(said or "").strip() and classify is not None:
@@ -610,6 +850,7 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
         # The one id form (coaching_objective.move_ref_id): the talk's ply
         # and the stored move numbers name the same move.
         move = (await co.normal_move_refs(db, user_id, [_move_evidence(game_id, ply)]))[0]
+        backs = None
         if code == "clock":
             backs = await _clock_backs(db, user_id, move["id"])
             out["clock_record"] = {True: "backs", False: "disagrees", None: "none"}[backs]
@@ -619,6 +860,13 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
                 # "I didn't see it"; nothing changes kind, nothing goes to the
                 # clock, and the talk says so gently.
                 code = "did_not_see"
+        # The teaching method follows what he said (coaching_objective.
+        # activity_of): not seeing it, or seeing it and judging it wrong. The
+        # clock only when his clock record backs him; practice for it is not
+        # built, so the card keeps its step and says why. A clock the record
+        # disagrees with changes nothing, as before.
+        method = "clock" if (code == "clock" and backs is True) else \
+            (code if code in _KIND_OF_CODE and out["clock_record"] != "disagrees" else None)
         docs = await _objective_docs(db, user_id)
         ids = {}
         for d in docs:
@@ -634,8 +882,26 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
             if code == "clock" and obj.get("kind") in _NOT_THESE_AFTER_CLOCK:
                 if await co.change_kind(db, user_id, key, "does_not_apply", surface="explanation", now=now):
                     out["kind_changed"].append({"topic_key": key, "from": obj.get("kind"), "to": "does_not_apply"})
+            to = _KIND_OF_CODE.get(method or "")
+            # A suspected does_not_know objective is decided by its checking
+            # items (answer_voted), never by words.
+            if to and (obj["status"] == "seen" or obj.get("kind") in _GAME_KINDS):
+                if await co.change_kind(db, user_id, key, to, surface="explanation", now=now):
+                    out["kind_changed"].append({"topic_key": key, "from": obj.get("kind"), "to": to})
+            if method and await co.set_method(db, user_id, key, method, now=now):
+                out["method_changed"].append({"topic_key": key, "method": method})
             if obj["status"] == "suspected" and await co.add_evidence(db, user_id, key, [move]):
                 out["evidence_added"].append(key)
+        if method and topic_key and not any(
+                cr.same_topic(d.get("topic_key"), topic_key)
+                and (co.objective_of(d) or {}).get("status") in ("suspected", "seen") for d in docs):
+            # The lead with no stored objective (it comes from focus; S11):
+            # his explanation still changes how it is taught. Kept on the
+            # topic's own coach-memory document; the lead stays.
+            today = await co.active_objective(db, user_id)
+            if today and cr.same_topic(topic_key, today.get("topic_key")) \
+                    and await co.set_lead_method(db, user_id, topic_key, method, now=now):
+                out["method_changed"].append({"topic_key": topic_key, "method": method, "on": "lead"})
         if code == "clock":
             clock = next((co.objective_of(d) for d in docs if d.get("topic_key") == CLOCK_TOPIC), None)
             if clock and clock["status"] != "dropped":
