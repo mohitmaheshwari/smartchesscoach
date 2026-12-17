@@ -1213,3 +1213,77 @@ async def test_a_fresh_students_first_job_runs_the_first_reading_before_the_new_
     order.clear()
     await orr.read_for_visit(db, UID, T0, ["F1"])
     assert order == ["first", "new"]
+
+
+# -------------------- new games compared with his history (coordinator, 17 Dec)
+def _loose_history(db, n, missed, days_ago=30):
+    """n older analysed games, one piece-safety chance each, `missed` of them missed."""
+    for i in range(n):
+        gid = f"P{i:02d}"
+        db.games.docs.append({"user_id": UID, "game_id": gid, "is_analyzed": True, "platform": "lichess",
+                              "rated": True, "user_color": "white",
+                              "played_at_utc": T0 - timedelta(days=days_ago + i),
+                              "analyzed_at": T0 - timedelta(days=days_ago + i)})
+        db.move_observations.docs.append({
+            "user_id": UID, "game_id": gid, "move_number": 14, "color": "white", "ply": 28,
+            "destination_safety_exact": {"eligible": True, "outcome": "miss" if i < missed else "handled"},
+            "missed_pattern": "piece_safety" if i < missed else None, "cp_loss": 320 if i < missed else 0,
+            "execution_quality": "blunder" if i < missed else "good"})
+
+
+def _two_new_loose(db):
+    for gid, hours in (("NA", 3), ("NB", 2)):
+        db.games.docs.append({"user_id": UID, "game_id": gid, "is_analyzed": True, "platform": "lichess",
+                              "rated": True, "user_color": "white",
+                              "played_at_utc": T0 - timedelta(hours=hours), "analyzed_at": T0})
+        db.move_observations.docs.append({
+            "user_id": UID, "game_id": gid, "move_number": 12, "color": "white", "ply": 24,
+            "destination_safety_exact": {"eligible": True, "outcome": "miss"},
+            "missed_pattern": "piece_safety", "cp_loss": 300, "execution_quality": "blunder"})
+
+
+def test_the_rate_words_match_the_curriculums():
+    from services import curriculum_map as cm
+    assert (orr._HABIT_NEEDS, orr._HABIT_KEEPS) == (cm.HABIT_NEEDS, cm.HABIT_KEEPS)
+
+
+@pytest.mark.asyncio
+async def test_s11_two_new_misses_against_a_fine_history_are_not_a_new_concern():
+    """S11: 3% over 209 chances, then two new games with a loose piece. With
+    the new games in, his rate is still fine: nothing is proposed."""
+    db = _window_db()
+    _set_file(db, _file([]))
+    _loose_history(db, 20, missed=1)
+    _two_new_loose(db)                                   # 3 of 22: still "keeps"
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["NA", "NB"])
+    assert log["proposed"] == [] and log["history_keeps"] == [{"topic_key": "piece_safety", "moves": 2}]
+    assert await _obj(db, "piece_safety") is None
+
+
+@pytest.mark.asyncio
+async def test_a_real_change_in_the_new_games_is_proposed():
+    """His history alone keeps it (4 of 20); with the two new misses he is
+    over the bar (6 of 22): proposed, with the new moves as evidence."""
+    db = _window_db()
+    _set_file(db, _file([]))
+    _loose_history(db, 20, missed=4)
+    games, rows = await orr._history(db, UID)
+    assert orr._rate_verdict("piece_safety", [g for g in games if g["game_id"] not in ("NA", "NB")], rows) == "keeps"
+    _two_new_loose(db)
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["NA", "NB"])
+    assert log["proposed"] == ["piece_safety"] and log["history_keeps"] == []
+    assert [r["id"] for r in (await _obj(db, "piece_safety"))["evidence"]] == ["NB:m12w", "NA:m12w"]
+
+
+@pytest.mark.asyncio
+async def test_a_fine_history_adds_no_evidence_to_a_suspected_objective():
+    db = _window_db()
+    _set_file(db, _file([]))
+    _loose_history(db, 20, missed=1)
+    await co.write_objective(db, UID, "piece_safety", strand="repair", status="suspected", kind="does_not_notice",
+                             words={"title": "Keeping your pieces safe"}, proposed_by="coach_pass",
+                             now=T0 - timedelta(days=9))
+    _two_new_loose(db)
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["NA", "NB"])
+    assert log["evidence_added"] == [] and log["history_keeps"][0]["topic_key"] == "piece_safety"
+    assert (await _obj(db, "piece_safety"))["evidence"] == []
