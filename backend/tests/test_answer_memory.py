@@ -257,8 +257,13 @@ def test_the_probe_route_keeps_the_answer(monkeypatch):
     from services import detector_probe
 
     db = _RouteDB()
+    # answer_is_none: develop-title-matches (b8178d999) added it to ProbeItem
+    # with a default of False and the route now reads it. The real item always
+    # has it; this hand-built stub did not, which is the only thing the merge
+    # broke here.
     item = types.SimpleNamespace(item_id="r1", row_ids=("CG-05-02",), task="opponent_reply",
-                                 truth_source="test", accept=("e2e4",), is_control=lambda: False)
+                                 truth_source="test", accept=("e2e4",), answer_is_none=False,
+                                 is_control=lambda: False)
 
     async def answered(user_id):
         return {"r1"}
