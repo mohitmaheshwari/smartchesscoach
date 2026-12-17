@@ -277,7 +277,7 @@ async def _read_kind(db, user_id: str, topic: str, moves: List[Mapping[str, Any]
 
 def _empty_log() -> Dict[str, List[Any]]:
     return {"proposed": [], "evidence_added": [], "left_alone": [], "refused": [],
-            "not_enough": [], "kind_changed": [], "read_as": [], "progress_added": []}
+            "not_enough": [], "kind_changed": [], "read_as": [], "progress_added": [], "on_lead": []}
 
 
 async def read_new_games(db, user_id: str, now: Optional[datetime] = None,
@@ -320,6 +320,7 @@ async def _read_misses(db, user_id: str, now: datetime, by_topic: Mapping[str, L
 
     habit = (await read_student(db, user_id) or {}).get("habit") or {}
     habit_topic = str(habit.get("practice_key") or habit.get("kind") or "")
+    held: Optional[List[str]] = None
     for topic, moves in by_topic.items():
         doc = next((d for d in topics if d.get("topic_key") == topic), None)
         obj = co.objective_of(doc or {})
@@ -344,6 +345,29 @@ async def _read_misses(db, user_id: str, now: datetime, by_topic: Mapping[str, L
             if not moves:
                 log["not_enough"].append({"topic_key": topic, "games": 0, "dropped": True})
                 continue
+        # F3 (loop check, 17 Dec): never a second objective on the topic the
+        # lead or this week's plan step is already about. The moves go to the
+        # stored objective that holds it, if there is one.
+        if held is None:
+            held = await _held_topics(db, user_id, topics)
+        holder = next((h for h in held if cr.same_topic(topic, h)), None)
+        if holder:
+            stored = next((d for d in topics if cr.same_topic(d.get("topic_key"), holder)
+                           and (co.objective_of(d) or {}).get("status") in ("suspected", "seen")), None)
+            added = 0
+            if stored and (co.objective_of(stored) or {}).get("status") == "suspected":
+                added = await co.add_evidence(db, user_id, stored["topic_key"], evidence)
+                if added:
+                    log["evidence_added"].append({"topic_key": stored["topic_key"], "added": added})
+            log["on_lead"].append({"topic_key": topic, "held_by": holder, "moves": len(evidence),
+                                   "added": added})
+            continue
+        # F2 (loop check): the topic's own title, never a borrowed habit label
+        # ("Missing checkmates" on an endgame topic). No title, no proposal.
+        title = co.objective_title(topic)
+        if not title:
+            log["refused"].append({"topic_key": topic, "why": "no title of its own"})
+            continue
         is_habit = bool(habit_topic) and cr.same_topic(topic, habit_topic)
         games = {m["game_id"] for m in moves}
         if history is not None:
@@ -354,11 +378,35 @@ async def _read_misses(db, user_id: str, now: datetime, by_topic: Mapping[str, L
                                or analysed < cr.NEW_CONCERN_MIN_HISTORY):
             log["not_enough"].append({"topic_key": topic, "games": len(games)})
             continue
-        await _propose(db, user_id, topic, strand="repair", kind=kind,
-                       title=co.objective_title(topic) or str(habit.get("label") or "") or topic,
+        await _propose(db, user_id, topic, strand="repair", kind=kind, title=title,
                        what_to_do=str(habit.get("rule") or "") if is_habit else "",
                        evidence=evidence, now=now, log=log,
                        reading="first" if history is not None else None)
+
+
+async def _held_topics(db, user_id: str, topics: List[Mapping[str, Any]]) -> List[str]:
+    """The topics already being worked on: the week's lead
+    (coaching_objective.choose_lead, as the day card reads it; today's
+    answer when he has no stored objective) and this week's plan step
+    (the coach file's step marked this_week, home_three.plan_step_topic)."""
+    from services.home_three import plan_step_topic
+    from services.player_coach_file import COLLECTION as FILES
+
+    out: List[str] = []
+    try:
+        today = await co.active_objective(db, user_id)
+        lead, _ = co.choose_lead(today, topics, datetime.now(timezone.utc))
+        if (lead or {}).get("topic_key"):
+            out.append(str(lead["topic_key"]))
+    except Exception:                                           # noqa: BLE001
+        logger.exception("lead unread for %s", user_id)
+    file = await db[FILES].find_one({"user_id": user_id}, {"_id": 0, "plan.steps": 1}) or {}
+    for step in (file.get("plan") or {}).get("steps") or []:
+        if step.get("this_week"):
+            topic = plan_step_topic(step.get("key"))
+            if topic:
+                out.append(topic)
+    return out
 
 
 def _needs_by_rate(topic: str, games: List[Mapping[str, Any]], rows: List[Mapping[str, Any]]) -> bool:
@@ -433,10 +481,17 @@ async def _progress(db, user_id: str, topics: List[Mapping[str, Any]], wanted: L
         return
     by_move = {(str(r.get("game_id")), str(r.get("ply") if r.get("ply") is not None else r.get("move_number"))): r
                for r in rows}
+    # F1 (loop check, 17 Dec): only games analysed after the objective was
+    # made. A proposal got 80 "progress" moves from the very games that
+    # proposed it: that was his history, not improvement.
+    analysed = {str(g.get("game_id")): _aware(g.get("analyzed_at")) for g in games}
     for doc, obj in objs:
         key = obj["topic_key"]
+        since = _aware(obj.get("since"))
+        later = {gid for gid, at in analysed.items() if since and at and at > since}
         handled = [c for c in cr.chances(key, games, rows, cr._clock_habit(key, doc))
-                   if c.get("independent") and c.get("outcome") == "handled"
+                   if str(c.get("game_id")) in later
+                   and c.get("independent") and c.get("outcome") == "handled"
                    and _progress_move(key, by_move.get((str(c["game_id"]), str(c.get("ply")))) or {})]
         refs = []
         for c in handled:
@@ -557,7 +612,8 @@ async def first_reading(db, user_id: str, now: Optional[datetime] = None, *,
             return None
         log = _empty_log()
         await _read_misses(db, user_id, now, _worst_misses(games, rows), log, history=(games, rows))
-        await _progress(db, user_id, await _topics(db, user_id), [str(g["game_id"]) for g in games], log)
+        # No progress here: every objective it made is made now, and progress
+        # counts only games analysed after an objective was made (F1).
         await db.users.update_one({"user_id": user_id}, {"$set": {
             f"{FIRST_READING_FIELD}.games": len(games), f"{FIRST_READING_FIELD}.proposed": log["proposed"]}})
         logger.info("first reading for %s: %s games, proposed %s", user_id, len(games), log["proposed"])
