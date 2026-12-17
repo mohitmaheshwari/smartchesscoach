@@ -4576,7 +4576,7 @@
             }
           }
         },
-        "line_note": "Line ends at 8.Be3. Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the next authored move 8...Bd6 cost 763 cp and 9.f4 cost 618 cp, so the tail was cut rather than taught."
+        "line_note": "Line ends at 8.Be3. Engine check 17 Dec 2026 (Stockfish 17.1, the engine prod analysis runs, depth 18, one thread): the next authored move 8...Bd6 costs 442 cp and 9.f4 costs 369 cp, so the tail was cut rather than taught. Depth 18 is the graded depth (services/lesson_line_validation.py). A 16 Dec check on Stockfish 19 put these at 763 and 618 cp: the numbers moved a long way, the verdict did not."
       }
     },
     "critical_positions": {
@@ -8297,7 +8297,7 @@
             }
           }
         },
-        "line_note": "Line ends at 8...Ne7, the engine's move. Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the authored 8...Bg4 cost 790 cp and 9...Bd6 cost 764 cp, so the tail was replaced with the sound move."
+        "line_note": "Line ends at 8...Ne7, the engine's move. Engine check 17 Dec 2026 (Stockfish 17.1, the engine prod analysis runs, depth 18, one thread): the authored 8...Bg4 costs 496 cp and 9...Bd6 costs 538 cp, both far over the 150 cp bar for a student move, so the tail was replaced with the sound move. Depth 18 is the graded depth (services/lesson_line_validation.py). A 16 Dec check on Stockfish 19 put these at 790 and 764 cp: the numbers moved, the verdict did not."
       },
       "nimzo_nf3": {
         "name": "Nimzowitsch vs Nf3",
@@ -8326,7 +8326,7 @@
             }
           }
         },
-        "line_note": "Line ends at 5...Nf6. Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the authored 6.Bc4 is 113 cp off with no text explaining it, and 7...e6 cost 475 cp, so the tail was cut."
+        "line_note": "Line ends at 5...Nf6. Engine check 17 Dec 2026 (Stockfish 17.1, the engine prod analysis runs, depth 18, one thread): the cut is carried by the authored 7...e6, which costs 208 cp, over the 150 cp bar for a student move. The authored 6.Bc4 is 133 cp off here, but that claim alone would not hold the cut: at depth 22 it measures 91 cp, under the 100 cp bar. 7...e6 does not move (208 cp at depth 18, 224 at depth 22), so the tail stays cut on that move. Depth 18 is the graded depth (services/lesson_line_validation.py). A 16 Dec check on Stockfish 19 put these at 113 and 475 cp."
       }
     },
     "critical_positions": {
@@ -10411,7 +10411,7 @@
             }
           }
         },
-        "line_note": "Line ends at 9...Nbd7. Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the authored 10.Bf4 is 116 cp off the engine's move with no text explaining it, over the agreed 100 cp bar, so the tail was cut."
+        "line_note": "Line ends at 9...Nbd7. Engine check 17 Dec 2026 (Stockfish 17.1, the engine prod analysis runs, depth 18, one thread): the authored 10.Bf4 is 114 cp off the engine's move with no text explaining it, over the agreed 100 cp bar for an opponent setup move, so the tail was cut. This is the narrowest surviving call in this file: at depth 22 the same move measures 102 cp, still over the bar but only by two. Depth 18 is the graded depth (services/lesson_line_validation.py). A 16 Dec check on Stockfish 19 put it at 116 cp."
       }
     },
     "common_learnings": [
@@ -11045,7 +11045,7 @@
           }
         },
         "publication_status": "quarantined",
-        "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread, graded as the validator grades: one game id per position, so the hash is not cleared between the best move and the played move): the opponent's 9.f4 is 108 cp off the engine's move, over the agreed 100 cp bar for an opponent setup move, and no text explains it. It measured 116 cp on Stockfish 17.1. f4 is the main plan of this variation, so the bar, not the move, is what needs a decision."
+        "quarantine_reason": "Engine check 17 Dec 2026 (Stockfish 17.1, the engine prod analysis runs, depth 18, one thread, graded as the validator grades: one game id per position, so the hash is not cleared between the best move and the played move): the opponent's 9.f4 is 116 cp off the engine's move, over the agreed 100 cp bar for an opponent setup move, and no text explains it. f4 is the main plan of this variation, so the bar, not the move, is what needs a decision. THE VERDICT IS DEPTH-DEPENDENT, so do not re-open it on a deeper run: at depth 22 the same move measures 99 cp and the whole line grades clean. It stays quarantined because it passes by a single centipoint, and because depth 18 is the graded depth for every other line in the corpus (services/lesson_line_validation.py) - a lesson cleared at a depth no other line was graded at is not comparable with any of them. Deeper search lowers these numbers systematically, so a deeper re-run re-opens past decisions in one direction only. A 16 Dec check on Stockfish 19 put it at 108 cp."
       }
     }
   },
