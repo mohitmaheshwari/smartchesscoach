@@ -214,7 +214,13 @@ async def test_a_dropped_objective_comes_back_on_new_moves():
     await cr.record(db, UID, "missed_tactic", "objective_dropped", "objectives", now=T0 + timedelta(days=1),
                     strand="repair", kind="does_not_notice")
     assert (await orr.read_new_games(db, UID, now=T0 + timedelta(days=2), game_ids=[]))["proposed"] == []
+    # The worker re-reads a window of recent games: moves it already had
+    # before the drop do not bring it back.
+    _miss(db, "O1", 22, "missed_tactic")
+    again = await orr.read_new_games(db, UID, now=T0 + timedelta(days=2), game_ids=["N2", "O1"])
+    assert again["proposed"] == [] and again["not_enough"][0]["dropped"]
     _miss(db, "N1", 40, "missed_tactic")
+    next(g for g in db.games.docs if g["game_id"] == "N1")["analyzed_at"] = T0 + timedelta(days=2)
     log = await orr.read_new_games(db, UID, now=T0 + timedelta(days=3), game_ids=["N1"])
     assert log["proposed"] == ["missed_tactic"]
     obj = await _obj(db, "missed_tactic")
@@ -359,3 +365,269 @@ def test_next_conversation_reads_new_games_only_when_switched_on():
     src = inspect.getsource(cr.next_conversation)
     at = src.index("read_new_games(db")
     assert "if ai_reading_enabled():" in src[src.rindex("if write and new:", 0, at):at]
+
+
+# ---------------------------------------------- the coach reads every new game
+# Mohit, 17 Dec (via the coordinator): review new games automatically, compare
+# them with previous observations, lessons and explanations, see improvement
+# as well as repeats, and never restart the training objective.
+from datetime import datetime  # noqa: E402
+
+from tests.test_objectives_picker import _ExistsColl  # noqa: E402
+
+
+class _GamesColl(_ExistsColl):
+    """The shared fake, plus {"analyzed_at": {"$gte": t}} (the worker's window)."""
+    def find(self, query, projection=None):
+        gte = {k: v["$gte"] for k, v in query.items() if isinstance(v, dict) and "$gte" in v}
+        rest = {k: v for k, v in query.items() if k not in gte}
+        cur = super().find(rest, projection)
+        cur.docs = [d for d in cur.docs if all(isinstance(d.get(k), datetime) and d[k] >= t for k, t in gte.items())]
+        return cur
+
+
+def _window_db():
+    db = _DB()
+    db["games"] = _GamesColl()
+    return db
+
+
+def _events(db):
+    return sum(len(d.get("events") or []) for d in db[cr.COLLECTION].docs)
+
+
+def _plans(db):
+    return [repr(d.get("objective_plan")) for d in db[cr.COLLECTION].docs]
+
+
+def _threat_row(gid, move, handled, colour="white", cp=10, graded=True):
+    row = {"user_id": UID, "game_id": gid, "move_number": move, "color": colour,
+           "ply": move * 2 - (0 if colour == "white" else 1), "cp_loss": cp,
+           "responded_to_threat": handled, "ignored_opponent_threat": not handled}
+    if graded:
+        row["execution_quality"] = "good" if cp <= 50 else "blunder"
+    return row
+
+
+@pytest.mark.asyncio
+async def test_1_the_worker_reads_a_finished_game_with_no_page_opened(monkeypatch):
+    """When a game finishes analysis the coach reads it with his other recent
+    games (the new-concern bar needs more than one), with no page opened.
+    Reading it again writes nothing more; switched off, nothing at all."""
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _games(db, GAMES)                         # analysed T0, T0-1d, ... T0-5d
+    _miss(db, "N1", 20, "piece_safety")
+    _miss(db, "N2", 31, "piece_safety")
+    _miss(db, "O4", 12, "piece_safety")       # analysed 8 days before the read: outside the window
+    next(g for g in db.games.docs if g["game_id"] == "O4")["analyzed_at"] = T0 - timedelta(days=8)
+    log = await orr.read_after_analysis(db, UID, "N1", now=T0 + timedelta(hours=1))
+    assert log["proposed"] == ["piece_safety"]
+    obj = await _obj(db, "piece_safety")
+    assert obj["status"] == "suspected" and obj["proposed_by"] == "ai_reading"
+    assert sorted(r["id"] for r in obj["evidence"]) == ["N1:m20w", "N2:m31w"]
+    before = (_events(db), _plans(db))
+    again = await orr.read_after_analysis(db, UID, "N1", now=T0 + timedelta(hours=2))
+    assert again["proposed"] == [] and again["evidence_added"] == [] and again["kind_changed"] == []
+    assert (_events(db), _plans(db)) == before
+    monkeypatch.setenv(orr.AI_READING_FLAG, "false")
+    off = _window_db()
+    _games(off, GAMES)
+    _miss(off, "N1", 20, "piece_safety")
+    assert await orr.read_after_analysis(off, UID, "N1", now=T0) is None
+    assert off[cr.COLLECTION].docs == []
+
+
+def test_1_the_worker_calls_the_reading_after_it_writes_the_moves():
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1].joinpath("analysis_worker.py").read_text(encoding="utf-8")
+    assert "read_after_analysis_sync(user_id, game_id)" in src
+    assert src.index("complete_analyzed_game_evidence_sync(") < src.index("read_after_analysis_sync(user_id, game_id)")
+
+
+def test_1_compose_switches_the_reading_on_for_the_backend_and_the_workers():
+    from pathlib import Path
+
+    import yaml
+
+    compose = yaml.safe_load(Path(__file__).resolve().parents[2].joinpath("docker-compose.yml")
+                             .read_text(encoding="utf-8"))
+    want = "OBJECTIVES_AI_READING_ENABLED=${OBJECTIVES_AI_READING_ENABLED:-true}"
+    for service in ("backend", "analysis-worker"):
+        assert want in compose["services"][service]["environment"], service
+    # The express worker extends the worker, so it inherits the switch.
+    assert compose["services"]["analysis-express"]["extends"]["service"] == "analysis-worker"
+
+
+@pytest.mark.asyncio
+async def test_2_a_miss_on_a_taught_topic_is_knows_it_did_not_use_it():
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    _miss(db, "N1", 20, "piece_safety")
+    _miss(db, "N2", 31, "piece_safety")
+    await cr.record(db, UID, "piece_safety", "practice_completed", "home_2", now=T0 - timedelta(days=3))
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["read_as"] == [{"topic_key": "piece_safety", "kind": "does_not_apply", "why": "taught"}]
+    assert (await _obj(db, "piece_safety"))["kind"] == "does_not_apply"
+
+
+@pytest.mark.asyncio
+async def test_2_a_miss_on_a_topic_never_taught_is_not_noticing():
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    _miss(db, "N1", 20, "piece_safety")
+    _miss(db, "N2", 31, "piece_safety")
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["read_as"] == [{"topic_key": "piece_safety", "kind": "does_not_notice", "why": "never_taught"}]
+    assert (await _obj(db, "piece_safety"))["kind"] == "does_not_notice"
+
+
+@pytest.mark.asyncio
+async def test_2_his_explanation_before_reads_the_new_miss():
+    # Taught, but he said "I did not see it" on this topic: not noticing.
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    _miss(db, "N1", 20, "piece_safety")
+    _miss(db, "N2", 31, "piece_safety")
+    await cr.record(db, UID, "piece_safety", "practice_completed", "home_2", now=T0 - timedelta(days=3))
+    await cr.record(db, UID, "piece_safety", "responded", "home_2", now=T0 - timedelta(days=2),
+                    ref={"kind": "reflection", "id": "r1"}, answer="missed")
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["read_as"][0]["why"] == "explained_did_not_see" and log["read_as"][0]["kind"] == "does_not_notice"
+
+
+@pytest.mark.asyncio
+async def test_2_the_clock_explanation_holds_only_where_the_clock_backs_it():
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    _miss(db, "N1", 20, "piece_safety")
+    _miss(db, "N2", 31, "piece_safety")
+    await cr.record(db, UID, "piece_safety", "responded", "home_2", now=T0 - timedelta(days=2),
+                    ref={"kind": "reflection", "id": "r1"}, answer="clock_low")
+    await co.write_objective(db, UID, "time_management", strand="retain", status="suspected",
+                             kind="does_not_apply", words={"title": "Using your clock"},
+                             proposed_by="coach_pass", now=T0 - timedelta(days=2))
+    # N1's move was played with 12 seconds left; N2's with 300.
+    for row in db.move_observations.docs:
+        row["time_left_seconds"] = 12 if row["game_id"] == "N1" else 300
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["read_as"][0] == {"topic_key": "piece_safety", "kind": "does_not_apply", "why": "explained_clock"}
+    assert [r["id"] for r in (await _obj(db, "time_management"))["evidence"]] == ["N1:m20w"]
+    # With time on the clock on every new move, his words do not decide it.
+    db2 = _DB()
+    _set_file(db2, _file([]))
+    _games(db2, GAMES)
+    _miss(db2, "N1", 20, "piece_safety")
+    _miss(db2, "N2", 31, "piece_safety")
+    for row in db2.move_observations.docs:
+        row["time_left_seconds"] = 300
+    await cr.record(db2, UID, "piece_safety", "responded", "home_2", now=T0 - timedelta(days=2),
+                    ref={"kind": "reflection", "id": "r1"}, answer="clock_low")
+    log = await orr.read_new_games(db2, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["read_as"][0]["why"] == "never_taught"
+
+
+@pytest.mark.asyncio
+async def test_2_a_suspected_objectives_kind_follows_the_reading_but_never_a_does_not_know():
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    _miss(db, "N1", 20, "piece_safety")
+    _miss(db, "N1", 25, "opponent_threats")
+    for topic, kind in (("piece_safety", "does_not_notice"), ("opponent_threats", "does_not_know")):
+        await co.write_objective(db, UID, topic, strand="repair", status="suspected", kind=kind,
+                                 words={"title": "T"}, proposed_by="coach_pass", now=T0 - timedelta(days=4))
+        await cr.record(db, UID, topic, "practice_completed", "home_2", now=T0 - timedelta(days=3))
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1"])
+    assert log["kind_changed"] == [{"topic_key": "piece_safety", "from": "does_not_notice", "to": "does_not_apply"}]
+    assert (await _obj(db, "opponent_threats"))["kind"] == "does_not_know"
+    assert [r["id"] for r in (await _obj(db, "opponent_threats"))["evidence"]] == ["N1:m25w"]
+
+
+@pytest.mark.asyncio
+async def test_3_a_handled_chance_is_progress_on_the_objective():
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    await co.write_objective(db, UID, "opponent_threats", strand="repair", status="seen", kind="does_not_notice",
+                             words={"title": "Answering his threats"}, proposed_by="coach_pass",
+                             evidence=[{"kind": "game_move", "id": "O3:m14w"}], now=T0 - timedelta(days=4))
+    db.move_observations.docs += [_threat_row("N1", 18, True), _threat_row("N2", 9, True),
+                                  _threat_row("O2", 22, True),          # O2 is not a new game
+                                  # Answered the threat but lost the game doing it (the local
+                                  # worker run's Nxf7, 468): not progress. No engine grade: cannot tell.
+                                  _threat_row("N1", 5, True, cp=468), _threat_row("N2", 14, True, graded=False)]
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["progress_added"] == [{"topic_key": "opponent_threats", "added": 2}]
+    obj = await _obj(db, "opponent_threats")
+    assert sorted(r["id"] for r in obj["progress"]) == ["N1:m18w", "N2:m9w"]
+    assert obj["evidence"] == [{"kind": "game_move", "id": "O3:m14w"}] and obj["status"] == "seen"
+    again = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert again["progress_added"] == []
+    # A rewrite of the objective's words keeps what the games showed.
+    await co.write_objective(db, UID, "opponent_threats", strand="repair", status="seen", kind="does_not_notice",
+                             words={"title": "Answering threats"}, proposed_by="coach_pass",
+                             evidence=[{"kind": "game_move", "id": "O3:m14w"}], now=T0)
+    assert len((await _obj(db, "opponent_threats"))["progress"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_4_new_games_never_change_the_lead_or_the_plan_step():
+    """A seen lead (with its lesson), new games that repeat it, show a new
+    topic twice, and handle its chances: the lead, its kind and its activity
+    are the same before and after; the new topic is only suspected."""
+    from services import daily_plan as dp
+
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    idea = next(i for i in ("theme:fork", "theme:defensive_move", "theme:mate_in_one") if dp.idea_has_task(i))
+    await co.write_objective(db, UID, "opponent_threats", strand="repair", status="seen", kind="does_not_notice",
+                             words={"title": "Answering his threats"}, proposed_by="coach_pass", lead=True,
+                             teach={"idea": idea}, evidence=[{"kind": "game_move", "id": "O3:m14w"}],
+                             now=T0 - timedelta(days=4))
+    topics = await cr.read_topics(db, UID)
+    lead_before, change_before = co.choose_lead(None, topics, T0)
+    assert lead_before and lead_before["topic_key"] == "opponent_threats"
+    db.move_observations.docs += [_threat_row("N1", 18, True), _threat_row("N2", 9, False)]
+    _miss(db, "N1", 25, "opponent_threats")
+    _miss(db, "N1", 30, "piece_safety")
+    _miss(db, "N2", 12, "piece_safety")
+    await cr.record(db, UID, "opponent_threats", "practice_completed", "home_2", now=T0 - timedelta(days=3))
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert "opponent_threats" in log["left_alone"] and log["kind_changed"] == []
+    assert log["proposed"] == ["piece_safety"] and (await _obj(db, "piece_safety"))["status"] == "suspected"
+    lead_after, change_after = co.choose_lead(None, await cr.read_topics(db, UID), T0)
+    keep = ("topic_key", "kind", "status", "strand", "activity")
+    assert {k: lead_after.get(k) for k in keep} == {k: lead_before.get(k) for k in keep}
+    assert change_after == change_before
+    assert (await _obj(db, "opponent_threats"))["kind"] == "does_not_notice"
+
+
+@pytest.mark.asyncio
+async def test_3_on_a_tactics_topic_progress_needs_the_chance_taken():
+    """The local worker run, 17 Dec: Rf1 skipped a proved free piece at a cost
+    of 46. The watch calls that handled (it did as well as the chance); as
+    progress on a tactics objective it is not."""
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    await co.write_objective(db, UID, "missed_tactic", strand="repair", status="suspected", kind="does_not_notice",
+                             words={"title": "Spotting what you can win"}, proposed_by="coach_pass",
+                             now=T0 - timedelta(days=4))
+    base = {"user_id": UID, "color": "white", "execution_quality": "good"}
+    db.move_observations.docs += [
+        {**base, "game_id": "N1", "move_number": 6, "ply": 12, "cp_loss": 46,
+         "tactic_opportunity": {"free_material": {"eligible": True, "fires": True}}},       # skipped, cheap
+        {**base, "game_id": "N2", "move_number": 11, "ply": 22, "cp_loss": 0,
+         "tactic_opportunity": {"fork": {"eligible": True, "fires": False}}},              # took the fork
+    ]
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["progress_added"] == [{"topic_key": "missed_tactic", "added": 1}]
+    assert [r["id"] for r in (await _obj(db, "missed_tactic"))["progress"]] == ["N2:m11w"]

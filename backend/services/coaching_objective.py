@@ -365,6 +365,9 @@ def objective_of(doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         "kind": plan.get("kind"), "title": words.get("title"), "why": words.get("why"),
         "what_to_do": words.get("what_to_do"), "since": _since(events),
         "evidence": list(plan.get("evidence") or []),
+        # Moves in his games where the topic's chance was handled (the
+        # coach's reading of new games): progress, never evidence of the gap.
+        "progress": list(plan.get("progress") or []),
         "investigate": list(plan.get("investigate") or []),
         "votes": list(plan.get("votes") or []),
         "proposed_by": plan.get("proposed_by"),
@@ -862,6 +865,10 @@ async def write_objective(db, user_id: str, topic_key: str, *, strand: str, stat
                         now=now, strand=strand, kind=kind)
     plan["votes"] = list(((doc or {}).get("objective_plan") or {}).get("votes") or []) \
         if before == status else []
+    # Progress is what his games showed, whoever rewrites the words.
+    kept = list(((doc or {}).get("objective_plan") or {}).get("progress") or [])
+    if kept:
+        plan["progress"] = kept
     await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key},
                                        {"$set": {"objective_words": checked_words, "objective_plan": plan}})
     got = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key}, {"_id": 0})
@@ -921,17 +928,26 @@ def check_objective(topic_key: str, *, strand: str, status: str, words: Mapping[
 # more evidence, and a changed kind. Neither carries chess, so neither needs
 # the board checks; both keep everything else the objective holds.
 # --------------------------------------------------------------------------
-async def add_evidence(db, user_id: str, topic_key: str, refs: Sequence[Mapping[str, Any]]) -> int:
-    """Add evidence pointers to a stored objective. Returns how many were new."""
+PLAN_REF_FIELDS = ("evidence", "progress")
+
+
+async def add_evidence(db, user_id: str, topic_key: str, refs: Sequence[Mapping[str, Any]],
+                       field: str = "evidence") -> int:
+    """Add evidence pointers to a stored objective. Returns how many were new.
+    `field="progress"`: moves where his games handled the topic's chance (the
+    coach's reading of new games), kept apart from the evidence of the gap and
+    never read for the detector key."""
     from services import coaching_relationship as cr
 
-    clean = _clean_refs(refs, "evidence")
+    if field not in PLAN_REF_FIELDS:
+        raise ObjectiveRefused(f"bad field: {field!r}")
+    clean = _clean_refs(refs, field)
     doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
                                            {"_id": 0, "objective_plan": 1})
     plan = (doc or {}).get("objective_plan")
     if not plan:
         return 0
-    stored = list(plan.get("evidence") or [])
+    stored = list(plan.get(field) or [])
     # One normalising pass over old and new, so a move written once as a ply
     # and once as a move number is one move (and old ids are rewritten).
     both = await normal_move_refs(db, user_id, stored + clean)
@@ -943,10 +959,14 @@ async def add_evidence(db, user_id: str, topic_key: str, refs: Sequence[Mapping[
             have.add((r["kind"], r["id"]))
             new.append(r)
     if new or have_list != stored:
-        evidence = have_list + new
-        key = await detector_key_for(db, user_id, {**plan, "evidence": evidence, "topic_key": topic_key})
+        kept = have_list + new
+        if field == "progress":
+            await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key},
+                                               {"$set": {"objective_plan.progress": kept}})
+            return len(new)
+        key = await detector_key_for(db, user_id, {**plan, "evidence": kept, "topic_key": topic_key})
         await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key},
-                                           {"$set": {"objective_plan.evidence": evidence,
+                                           {"$set": {"objective_plan.evidence": kept,
                                                      "objective_plan.detector_key": key}})
     return len(new)
 
