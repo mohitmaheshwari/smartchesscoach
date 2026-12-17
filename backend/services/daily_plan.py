@@ -362,20 +362,130 @@ def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
 # --------------------------------------------------------------------------
 # The other tasks
 # --------------------------------------------------------------------------
-def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    """The next undone piece of this week's plan work, else the last game."""
+# --------------------------------------------------------------------------
+# The FIX row reads yesterday's answer (Mohit, correction 2: a right answer,
+# a wrong one and one that took help lead to different next steps).
+# --------------------------------------------------------------------------
+# The answer codes coach memory keeps on a FIX answer (answer_memory).
+FIX_WRONG, FIX_HELPED, FIX_ALONE = "wrong", "right_with_help", "right_alone"
+# right_unmeasured counts as helped there, so it does here.
+FIX_HELP_CODES = ("right_with_help", "right_unmeasured")
+FIX_AFTER_WRONG, FIX_AFTER_HELP, FIX_AFTER_ALONE = "fix_after_wrong", "fix_after_help", "fix_after_alone"
+# A plan step -> (the curriculum idea whose lesson teaches it, the word for
+# it on the card). The lesson comes from LESSON_FOR_IDEA when this student
+# has positions for it (lesson_link); otherwise the step's own learn page.
+STEP_IDEA = {
+    "habit:gap:missed_tactic:missed_mate": ("theme:mate_in_one", "mate"),
+    "habit:gap:missed_tactic:missed_fork": ("theme:fork", "fork"),
+    "habit:gap:missed_tactic:missed_pin": ("theme:pin", "pin"),
+    "habit:gap:missed_tactic:missed_skewer": ("theme:skewer", "skewer"),
+    "habit:gap:piece_safety:destination_safety_exact": (None, "safe square"),
+    "habit:gap:king_safety:ignored_king_attack": (None, "attack on your king"),
+    "habit:knowledge:development": (None, "opening move"),
+}
+FIX_WORDS = {
+    FIX_AFTER_WRONG: ("First the idea, then one from your games.",
+                      "Last time's {idea} got away from you. Let's go over the idea first, "
+                      "then find another one in your own games."),
+    "wrong_no_fresh": ("Let's go over this idea again.",
+                       "Last time's {idea} got away from you. Let's go over the idea again."),
+    FIX_AFTER_HELP: ("Find the better move in one of your games, on your own.",
+                     "Last time's {idea} took a hint. Here is another one from your games, on your own."),
+    "help_no_fresh": ("Practise this idea on your own.",
+                      "Last time's {idea} took a hint. Here are some more, on your own."),
+    FIX_AFTER_ALONE: (None,
+                      "You found last time's {idea} on your own. Here is the next one. "
+                      "We will come back to it in a few days."),
+}
+
+
+def step_word(step_key: Any) -> str:
+    return (STEP_IDEA.get(str(step_key or "")) or (None, "position"))[1]
+
+
+def _find_task(step: Mapping[str, Any], item: Mapping[str, Any]) -> Dict[str, Any]:
+    topic = step.get("title") or ""
+    return {"id": f"fix:find:{item['ref']}", "kind": "fix", "action": "open",
+            "title": "Find the better move in one of your games.",
+            "text": f"This week's step: {topic[:1].lower() + topic[1:]}.",
+            "url": item.get("url"), "step_key": step.get("key"), "plan_action": "find",
+            "ref": item.get("ref")}
+
+
+def last_fix_answer(history: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The most recent FIX "find" row he answered, with the answer coach
+    memory kept for it (fix_answers put it on the row), or None."""
+    for doc in sorted(history, key=lambda d: d.get("day") or "", reverse=True):
+        rows = [t for t in doc.get("tasks") or [] if find_puzzle_id(t) and t.get("done_at")]
+        if rows:
+            t = rows[-1]
+            if not t.get("answer"):
+                return None
+            return {"step_key": t.get("step_key"), "ref": t.get("ref"), "answer": t["answer"],
+                    "day": doc.get("day")}
+    return None
+
+
+def _after_answer(steps: Sequence[Mapping[str, Any]], done: Mapping[str, Any],
+                  last: Mapping[str, Any], lesson: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The next FIX row after a wrong or helped answer: the same idea, a
+    position from his games he has not had (never the same one again)."""
+    code = last.get("answer")
+    if code != FIX_WRONG and code not in FIX_HELP_CODES:
+        return None
+    step = next((s for s in steps if s.get("key") and s.get("key") == last.get("step_key")), None)
+    if not step:
+        return None
+    work = step.get("work") or {}
+    tried = set((done.get(step["key"]) or {}).get("find") or []) | {last.get("ref")}
+    fresh = next((i for i in work.get("find") or [] if i.get("ref") and i["ref"] not in tried), None)
+    idea = step_word(step["key"])
+    after = {"ref": last.get("ref"), "answer": code, "day": last.get("day")}
+    if code == FIX_WRONG:
+        learn = (lesson or {}).get("url") or (work.get("learn") or {}).get("url") or "/learn"
+        key = FIX_AFTER_WRONG if fresh else "wrong_no_fresh"
+        base = _find_task(step, fresh) if fresh else {
+            "id": f"fix:learn:{step['key']}:{last.get('ref')}", "kind": "fix", "action": "open",
+            "url": learn, "step_key": step["key"], "plan_action": "learn"}
+        title, text = FIX_WORDS[key]
+        return {**base, "title": title, "text": text.format(idea=idea),
+                "lesson": {"url": learn, **({"topic": lesson["topic"]} if (lesson or {}).get("topic") else {})},
+                "reason_code": FIX_AFTER_WRONG, "after": after}
+    key = FIX_AFTER_HELP if fresh else "help_no_fresh"
+    base = _find_task(step, fresh) if fresh else {
+        "id": f"fix:alone:{step['key']}:{last.get('ref')}", "kind": "fix", "action": "open",
+        "url": step.get("practice_url") or (work.get("learn") or {}).get("url") or "/learn",
+        "step_key": step["key"], "plan_action": "practise"}
+    title, text = FIX_WORDS[key]
+    return {**base, "title": title, "text": text.format(idea=idea), "reason_code": FIX_AFTER_HELP, "after": after}
+
+
+def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any],
+             last: Optional[Mapping[str, Any]] = None,
+             lesson: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The next undone piece of this week's plan work, else the last game.
+
+    `last`: his last FIX answer (last_fix_answer). Wrong: the idea's lesson,
+    then a fresh position of the same idea. Helped: a fresh position, on his
+    own. Alone: the next item, as before, and a look back later
+    (pick_look_back). `lesson`: the idea's lesson link (lesson_link)."""
     done = (week_done or {}).get("done") or {}
-    for step in ((file.get("plan") or {}).get("steps") or []):
+    steps = list((file.get("plan") or {}).get("steps") or [])
+    if last:
+        after = _after_answer(steps, done, last, lesson)
+        if after:
+            return after
+    row = None
+    for step in steps:
         work = step.get("work") or {}
         step_done = done.get(step.get("key")) or {}
         topic = step.get("title") or ""
         for item in work.get("find") or []:
             if item.get("ref") not in (step_done.get("find") or []):
-                return {"id": f"fix:find:{item['ref']}", "kind": "fix", "action": "open",
-                        "title": "Find the better move in one of your games.",
-                        "text": f"This week's step: {topic[:1].lower() + topic[1:]}.",
-                        "url": item.get("url"), "step_key": step.get("key"), "plan_action": "find",
-                        "ref": item.get("ref")}
+                row = _find_task(step, item)
+                break
+        if row:
+            break
         for item in work.get("play") or []:
             if item.get("ref") not in (step_done.get("play") or []):
                 return {"id": f"fix:play:{item['ref']}", "kind": "fix", "action": "play_position",
@@ -384,12 +494,59 @@ def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any]) -> Optional[
                                 f"{topic[:1].lower() + topic[1:]}.",
                         "position": {k: item.get(k) for k in ("fen", "user_color", "source_game_id")},
                         "step_key": step.get("key"), "plan_action": "play", "ref": item.get("ref")}
-    last = file.get("last_game") or {}
-    if last.get("review_url") and not last.get("clean"):
-        return {"id": f"fix:last:{last.get('game_id')}", "kind": "fix", "action": "open",
+    if row:
+        if last and last.get("answer") == FIX_ALONE:
+            row = {**row, "text": FIX_WORDS[FIX_AFTER_ALONE][1].format(idea=step_word(last.get("step_key"))),
+                   "reason_code": FIX_AFTER_ALONE,
+                   "after": {"ref": last.get("ref"), "answer": FIX_ALONE, "day": last.get("day")}}
+        return row
+    last_game = file.get("last_game") or {}
+    if last_game.get("review_url") and not last_game.get("clean"):
+        return {"id": f"fix:last:{last_game.get('game_id')}", "kind": "fix", "action": "open",
                 "title": "Look at your last game at the move that decided it.",
-                "text": "Find the better move before you look at the answer.", "url": last["review_url"]}
+                "text": "Find the better move before you look at the answer.", "url": last_game["review_url"]}
     return None
+
+
+async def fix_answers(db, user_id: str, history: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """The history with each answered FIX "find" row carrying the code coach
+    memory kept for its first answer ("answer"). One indexed read of the
+    step topics (coaching_topics user_id + topic_key). Any failure: no codes,
+    so the FIX row is picked as before."""
+    try:
+        from services import answer_memory as am
+        from services import coaching_relationship as cr
+
+        wanted: Dict[str, str] = {}
+        for doc in history:
+            for t in doc.get("tasks") or []:
+                pid = find_puzzle_id(t) if t.get("done_at") else None
+                topic = am.plan_step_topic(t.get("step_key")) if pid else ""
+                if topic:
+                    wanted[pid] = topic
+        if not wanted:
+            return list(history)
+        docs = await db[cr.COLLECTION].find({"user_id": user_id, "topic_key": {"$in": sorted(set(wanted.values()))}},
+                                            {"_id": 0, "topic_key": 1, "events": 1}).to_list(None)
+        first: Dict[str, Tuple[Any, str]] = {}
+        for d in docs:
+            for ev in d.get("events") or []:
+                pid = str((ev.get("ref") or {}).get("id") or "")
+                code = ev.get("answer")
+                if ev.get("surface") != am.FIND_SURFACE or pid not in wanted or code not in am.ANSWER_CODES:
+                    continue
+                when = ev.get("at")
+                if pid not in first or (when is not None and first[pid][0] is not None and when < first[pid][0]):
+                    first[pid] = (when, code)
+        out = []
+        for doc in history:
+            tasks = [({**t, "answer": first[find_puzzle_id(t)][1]}
+                      if t.get("done_at") and find_puzzle_id(t) in first else t) for t in doc.get("tasks") or []]
+            out.append({**doc, "tasks": tasks})
+        return out
+    except Exception:                                          # noqa: BLE001
+        logger.exception("fix answers not read for %s", user_id)
+        return list(history)
 
 
 def look_back_days(history: Sequence[Mapping[str, Any]]) -> Dict[str, List[date]]:
@@ -507,6 +664,10 @@ def pick_look_back(history: Sequence[Mapping[str, Any]], today: date,
                 continue
             if t.get("slot") == "new" and t.get("kind") in ("theme", "trap"):
                 learned.setdefault(t["id"], (d, t))
+            elif t.get("slot") == "fix" and t.get("answer") == FIX_ALONE and find_puzzle_id(t):
+                # Found on his own: the same position comes back later, the
+                # look back that shows it stuck (correction 2, 17 Dec).
+                learned.setdefault(t["id"], (d, t))
             elif t.get("slot") == "look_back":
                 looks[t.get("of")] = looks.get(t.get("of"), 0) + 1
     due = []
@@ -518,6 +679,13 @@ def pick_look_back(history: Sequence[Mapping[str, Any]], today: date,
         return None
     _, d, t = max(due, key=lambda x: x[0])
     when = d.strftime("%A")
+    if t["kind"] == "fix":
+        url = str(t.get("url") or "")
+        url += "" if "find=1" in url else ("&" if "?" in url else "?") + "find=1"
+        return {"id": f"look:{t['id']}:{today.isoformat()}", "of": t["id"], "kind": "fix", "action": "open",
+                "title": "Look back: a move you found in one of your games.",
+                "text": f"You found it on {when}, on your own. Find it again before you look.",
+                "url": url, "reason_code": FIX_AFTER_ALONE}
     if t["kind"] == "theme":
         return {"id": f"look:{t['id']}:{today.isoformat()}", "of": t["id"], "kind": "theme", "action": "puzzles",
                 "title": f"Look back: {t['title'].lower()}.",
@@ -563,13 +731,16 @@ def done_new_ids(history: Sequence[Mapping[str, Any]]) -> set:
 def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: Sequence[Mapping[str, Any]],
                 today: date, game: Optional[Mapping[str, Any]] = None,
                 priority: Sequence[str] = (), plan: Optional[Mapping[str, Any]] = None,
-                due: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+                due: Optional[Mapping[str, Any]] = None,
+                fix_lesson: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
     """The long list for the day, in order: fix, new, look back, play.
     `plan` / `due`: the curriculum's NEW picks and look back (see `curriculum`);
-    `due` is {} when the curriculum is in use and nothing is due."""
+    `due` is {} when the curriculum is in use and nothing is due.
+    `history` carries FIX answers when fix_answers read them; `fix_lesson`:
+    the lesson for the last FIX step's idea."""
     done_ids = done_new_ids(history)
     tasks: List[Dict[str, Any]] = []
-    fix = pick_fix(file, week_done)
+    fix = pick_fix(file, week_done, last_fix_answer(history), fix_lesson)
     if fix:
         tasks.append({**fix, "slot": "fix"})
     # The curriculum's level (level_of): with no rating, the one the drill
@@ -1282,7 +1453,14 @@ async def _picks(db, user_id: str, file: Mapping[str, Any], week_done: Mapping[s
     elif game and f"game:{game.get('puzzle_id')}" in done_new_ids(history):
         game = None
     plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game, now=now)
-    return history, game, plan, build_tasks(file, week_done, history, day, game, priority, plan, due)
+    answered = await fix_answers(db, user_id, history)
+    last = last_fix_answer(answered)
+    fix_lesson = None
+    if last and last.get("answer") == FIX_WRONG:
+        idea = (STEP_IDEA.get(str(last.get("step_key") or "")) or (None, ""))[0]
+        if idea:
+            fix_lesson = ((await lesson_link(db, user_id, {"id": idea})) or {}).get("lesson")
+    return history, game, plan, build_tasks(file, week_done, answered, day, game, priority, plan, due, fix_lesson)
 
 
 async def _started_apply(db, user_id: str, day: str, tasks: Sequence[Mapping[str, Any]]) -> set:
@@ -1458,7 +1636,7 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
 
 def payload(doc: Mapping[str, Any], week: Sequence[Tuple[date, str]], day: date) -> Dict[str, Any]:
     keep = ("id", "slot", "kind", "action", "title", "text", "url", "position", "count", "clock", "reason_code",
-            "ticks")
+            "ticks", "lesson")
     tasks = [{**{k: t.get(k) for k in keep if t.get(k) is not None}, "done": bool(t.get("done_at"))}
              for t in map(served, shown(doc))]
     return {

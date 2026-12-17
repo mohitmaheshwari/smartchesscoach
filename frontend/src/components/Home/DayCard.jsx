@@ -67,6 +67,22 @@ function TaskAction({ task, onOpen }) {
     return <p className="mt-2 text-meta text-muted-foreground">Ticked when the games reach your account.</p>;
   }
   if (!task.url) return null;
+  // A FIX row after a wrong answer: the idea's lesson first, then a fresh
+  // position from his games (daily_plan.pick_fix, reason fix_after_wrong).
+  if (task.lesson?.url && task.lesson.url !== task.url) {
+    return (
+      <span className="mt-2 inline-flex flex-wrap gap-x-4 gap-y-1">
+        <Link to={task.lesson.url} data-testid="day-task-lesson"
+          className="text-note font-medium text-primary hover:underline">
+          Learn the idea first
+        </Link>
+        <Link to={task.url} onClick={() => onOpen(task)}
+          className="text-note font-medium text-primary hover:underline">
+          Then find it in your game
+        </Link>
+      </span>
+    );
+  }
   const label = task.action === "puzzles" ? (task.count > 1 ? "Start" : "Solve") : "Open";
   return (
     <Link to={task.url} onClick={() => onOpen(task)}
