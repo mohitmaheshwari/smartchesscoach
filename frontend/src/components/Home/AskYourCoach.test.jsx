@@ -16,8 +16,10 @@ jest.mock("lucide-react", () => new Proxy({}, { get: () => () => null }), { virt
 // Home 2's own talk component, as Home 3 uses it: here only where it is wired.
 jest.mock("@/components/Home/conversation/HomeConversation", () => ({
   __esModule: true,
-  default: ({ talk, answerPath, surface }) => (
-    <div data-testid="talk-stub" data-id={talk.id} data-path={answerPath} data-surface={surface} />
+  default: ({ talk, answerPath, surface, onDone }) => (
+    <div data-testid="talk-stub" data-id={talk.id} data-path={answerPath} data-surface={surface}>
+      <button type="button" data-testid="talk-stub-done" onClick={onDone}>done</button>
+    </div>
   ),
 }), { virtual: true });
 
@@ -183,5 +185,29 @@ test("the move went away before he tapped: he is told plainly", async () => {
   await tapQuickAsk(EXPLAIN_MOVE);
   expect(q("talk-stub")).toBeNull();
   expect(q("home-ask-move-none").textContent).toContain("no move of yours");
+});
+
+
+test("one box to type in: the chat's input hides while the move talk is open", async () => {
+  peekReply = { conversation: TALK };
+  openReply = { conversation: TALK };
+  await mount();
+  expect(q("home-ask-input")).not.toBeNull();
+  await tapQuickAsk(EXPLAIN_MOVE);
+  expect(q("home-ask-input")).toBeNull();
+  // the talk ends: the input comes back, the talk stays on screen
+  await act(async () => q("talk-stub-done").dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(q("home-ask-input")).not.toBeNull();
+  expect(q("talk-stub")).not.toBeNull();
+  expect(q("home-ask-something-else")).toBeNull();
+});
+
+test("he can leave the move talk for a question of his own at any time", async () => {
+  peekReply = { conversation: TALK };
+  openReply = { conversation: TALK };
+  await mount();
+  await tapQuickAsk(EXPLAIN_MOVE);
+  await act(async () => q("home-ask-something-else").dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(q("home-ask-input")).not.toBeNull();
 });
 

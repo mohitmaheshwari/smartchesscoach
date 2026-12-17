@@ -72,6 +72,10 @@ export default function AskYourCoach({ className = "" }) {
     return () => { live = false; };
   }, []);
 
+  const endMoveTalk = useCallback(() => {
+    setMove((m) => (m?.talk ? { ...m, ended: true } : m));
+  }, []);
+
   const openMoveTalk = useCallback(async () => {
     setMove("loading");
     try {
@@ -131,7 +135,19 @@ export default function AskYourCoach({ className = "" }) {
       {move?.talk && (
         <div data-testid="home-ask-move" className="mt-4">
           <HomeConversation talk={move.talk} answerPath="/home-2/move-talk/answer" surface="home_chat"
-            onDone={() => {}} />
+            onDone={endMoveTalk} />
+          {/* One box to type in at a time (coordinator, 17 Dec): the talk has
+              its own "say it in your own words" while it is open. */}
+          {!move.ended && (
+            <button
+              type="button"
+              data-testid="home-ask-something-else"
+              onClick={endMoveTalk}
+              className="mt-3 text-note text-muted-foreground hover:underline"
+            >
+              Ask something else
+            </button>
+          )}
         </div>
       )}
       {(move?.none || move?.failed) && (
@@ -212,6 +228,7 @@ export default function AskYourCoach({ className = "" }) {
         </div>
       )}
 
+      {!(move?.talk && !move.ended) && (
       <form
         className="mt-4 flex gap-2"
         onSubmit={(e) => {
@@ -236,6 +253,7 @@ export default function AskYourCoach({ className = "" }) {
           Ask
         </button>
       </form>
+      )}
     </section>
   );
 }
