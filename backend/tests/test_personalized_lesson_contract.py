@@ -49,7 +49,9 @@ def test_every_published_canonical_lesson_passes_workspace_contract():
         kind: sum(item["kind"] == kind for item in descriptors)
         for kind in ("opening", "trap", "endgame")
     }
-    assert counts == {"opening": 41, "trap": 36, "endgame": 20}
+    # 20 until Step 8A (16 Dec 2026) quarantined practical_endgames/zugzwang:
+    # its lost positions ask for the longest resistance, which cannot be graded.
+    assert counts == {"opening": 41, "trap": 36, "endgame": 19}
     for descriptor in descriptors:
         result = validate_personalized_lesson_descriptor(descriptor)
         assert result.publishable, result.as_dict()

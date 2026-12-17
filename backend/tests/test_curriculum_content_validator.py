@@ -87,8 +87,11 @@ def test_complete_endgame_catalog_is_publishable():
     subject = validate_all_content()["subjects"]["endgames"]
 
     assert subject["total"] == 20
-    assert subject["publishable"] == 20
-    assert subject["quarantined"] == 0
+    # 20 until Step 8A (16 Dec 2026) quarantined practical_endgames/zugzwang:
+    # its lost positions ask for the longest resistance, which cannot be graded.
+    assert subject["publishable"] == 19
+    assert subject["quarantined"] == 1
+    assert not subject["records"]["practical_endgames/zugzwang"]["publishable"]
 
 
 def test_opening_without_a_teaching_line_is_not_a_visible_lesson():

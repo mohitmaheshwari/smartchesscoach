@@ -506,9 +506,6 @@ async def process_endgame_move(db, session_id: str, move: str) -> Dict:
         and board is not None
         and user_move is not None
         and written_move is not None
-        # "objective": "technique" positions keep the written moves only
-        # (see endgame_theory_service.check_move).
-        and pos.get("objective") != "technique"
     ):
         from services import endgame_goal_check
 

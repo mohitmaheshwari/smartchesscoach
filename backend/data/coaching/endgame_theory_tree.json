@@ -192,7 +192,6 @@
             "correct_move_san": "Kd3",
             "correct_move_uci": "c2d3",
             "wrong_example_san": "b3",
-            "objective": "technique",
             "prompt": "White has a pawn on b2. Where should the King go?",
             "teaching_focus": "Your King is aiming for a4, b4, or c4. Get in front of the b-pawn, then let the pawn follow.",
             "idea": "Your target squares are a4, b4, and c4. Kd3 starts the walk toward c4.",
@@ -1054,6 +1053,8 @@
         "name": "Test for Zugzwang",
         "rule": "Zugzwang exists only when every legal move worsens the opponent's result. Trace both King's routes before assuming a waiting move changes the outcome.",
         "description": "These contrast positions teach the honest question: is this real zugzwang, or does the defender still have a waiting route? Some positions cannot be saved even with the most stubborn move.",
+        "publication_status": "quarantined",
+        "quarantine_reason": "Engine check 16 Dec 2026 (Step 8A). Positions 0 and 2 are lost for White and ask for the move that resists longest, but no check here can grade that. Position 0 (8/8/1p1k4/1P1p4/3K4/8/8/8 w): every White move loses (Syzygy). Stockfish 17.1 with Syzygy, depth 30, one thread, fresh hash: Kd3 M-24, Kc3 M-24, Ke3 M-20. A second run without Syzygy at depth 34 gave Kd3 #-18, Kc3 #-17, Ke3 #-17. The two runs disagree, and Syzygy has no distance to mate, so the single right answer Kc3 cannot be proved, and Kd3 is rejected. The structure is no zugzwang with the move turned either: with Black to move, Black still wins (...Ke6). Position 2 (8/8/4kpp1/4p3/4P1P1/5K2/8/8 w, seven men, engine only): at depth 30 the wrong example Ke2 scores as long as Ke3 and longer than the written Kf2. Position 1 is sound. Needs re-authoring with positions graded by result, not by length of resistance.",
         "positions": [
           {
             "fen": "8/8/1p1k4/1P1p4/3K4/8/8/8 w - - 0 1",
