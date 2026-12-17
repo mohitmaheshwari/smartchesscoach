@@ -29,7 +29,8 @@ GOAL_LOWEST = 400
 GOAL_HIGHEST = 3000
 GOAL_STEPS = (200, 400, 600)
 
-SLOT_LABEL = {"reflect": "Reflect", "fix": "Fix", "new": "New", "look_back": "Look back", "play": "Apply"}
+SLOT_LABEL = {"reflect": "Reflect", "fix": "Fix", "new": "New", "look_back": "Look back", "develop": "Develop",
+              "play": "Apply"}
 # REFLECT and FIX about the same topic are one row (brief section 5: "do not
 # duplicate the work"; HOME_AND_MY_COACH scope, piece 2).
 REFLECT_AND_FIX = "Reflect and fix"
@@ -142,8 +143,8 @@ def _step_play(file: Mapping[str, Any], skip_ref: Optional[str]) -> Optional[Dic
         for item in ((step.get("work") or {}).get("play") or []):
             if item.get("fen") and item.get("ref") != skip_ref:
                 return {"kind": "play_position", "action": "play_position",
-                        "title": "Play on from a position in one of your games.",
-                        "text": "Use what you are working on this week.",
+                        "title": "Practise from a position in one of your games, with your coach.",
+                        "text": "Use what you are working on this week. Your next rated games show if it stuck.",
                         "position": {k: item.get(k) for k in ("fen", "user_color", "source_game_id")},
                         "step_key": step.get("key"), "ref": item.get("ref")}
     return None
@@ -167,10 +168,10 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
     Approved proposal (combined_home_step1.md, section 4):
       short   Fix, plus ONE of New or Apply: whichever the student did less
               recently, New when tied.
-      normal  Fix, New, Look back (Apply when there is nothing to look back
-              on yet).
-      long    all four, and Apply goes one step deeper: this week's idea
-              played from the student's own game when one exists.
+      normal  Fix, New, Look back (else the week's Develop, else Apply).
+      long    all of them, Develop included, and Apply goes one step deeper:
+              this week's idea played from the student's own game when one
+              exists.
 
     REFLECT (piece 2 of HOME_AND_MY_COACH/scope.md): the coach's talk about
     a move, when there is one, takes Fix's place in the sizes above. When the
@@ -184,6 +185,9 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
     by_slot = {t.get("slot"): dict(t) for t in tasks if t.get("slot")}
     practice = by_slot.get("fix")
     new, look, play = by_slot.get("new"), by_slot.get("look_back"), by_slot.get("play")
+    # Develop (once a week, daily_plan.pick_develop) is chosen like a look
+    # back on Normal: it is there for this week only, a play game is not.
+    develop = by_slot.get("develop")
 
     out: List[Dict[str, Any]] = []
     merged = has_talk and practice is not None and same_topic(talk_topic, practice)
@@ -207,7 +211,7 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
         # Beside a practice on another topic, one more: a look back that is
         # due today, else New. A look back has a date and loses value if it
         # waits; a new idea loses nothing by waiting a day (coordinator, 14 Dec).
-        out += [t for t in ((look or new,) if beside else (new, look or play)) if t]
+        out += [t for t in ((look or new,) if beside else (new, look or develop or play)) if t]
     else:
         # Skip the practice's own position only when the practice is shown;
         # behind a conversation on its topic it is not, so not a repeat.
@@ -215,7 +219,7 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
         deeper = _step_play(file or {}, shown_practice)
         if deeper:
             deeper = {**deeper, "slot": "play", "id": (play or {}).get("id") or deeper.get("id")}
-        out += [t for t in (new, look, deeper or play) if t]
+        out += [t for t in (new, look, develop, deeper or play) if t]
     for one in out:
         one["label"] = one.get("label") or SLOT_LABEL.get(one.get("slot"), "")
     return out

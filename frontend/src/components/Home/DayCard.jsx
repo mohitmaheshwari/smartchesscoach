@@ -15,7 +15,7 @@ import { API } from "@/App";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { playFrom } from "@/lib/coachFile";
 
-const SLOT_WORDS = { fix: "Fix", new: "New", look_back: "Look back", play: "Play" };
+const SLOT_WORDS = { fix: "Fix", new: "New", look_back: "Look back", develop: "Develop", play: "Play" };
 const SIZE_WORDS = { short: "Short", normal: "Normal", long: "Long" };
 
 function timeZone() {
