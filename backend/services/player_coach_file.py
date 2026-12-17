@@ -814,6 +814,26 @@ def _game_key(game: Mapping[str, Any]) -> str:
     return str(game.get("game_id"))
 
 
+
+def _shows_the_habit(habit: Mapping[str, Any], moment: Mapping[str, Any]) -> bool:
+    """Whether a stored moment may be told as an instance of the habit.
+
+    The coach reads it as "a real instance from his own game: he played
+    Qa4". For the king-attack habit that sentence says his king was under
+    attack, so the board has to show it (student_evidence.king_under_attack,
+    the check the chat's own examples use). Cohort check, 17 Dec: G-S09-26
+    36...Qa4, stored ignored_king_attack, had nothing aimed at his king, and
+    the chat still named it as an instance of the habit.
+    The other habits' moments are told as they are."""
+    if habit.get("kind") != "king_attack":
+        return True
+    from services.student_evidence import king_under_attack
+
+    try:
+        return king_under_attack(chess.Board(moment["fen_before"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+
 def dedupe_games(games: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
     """Keep the first copy of each platform game. Duplicate imports exist in
     prod (two records of one game); counted twice they look like two games
@@ -1505,7 +1525,7 @@ def student_read(doc: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         moments = [m for m in (habit.get("moments") or []) if isinstance(m, Mapping)]
         example = None
         for m in moments:
-            if m.get("san") and m.get("fen_before"):
+            if m.get("san") and m.get("fen_before") and _shows_the_habit(habit, m):
                 example = {"san": m.get("san"), "date": m.get("date"),
                            "colour": m.get("color"), "fen": m.get("fen_before")}
                 break

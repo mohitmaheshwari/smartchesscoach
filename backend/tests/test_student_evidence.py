@@ -535,3 +535,28 @@ def test_the_king_example_is_the_newest_one_that_shows_it():
     assert mine["king_safety"]["in_games"] == 2                     # every game counts
     only_quiet = se.evidence_from(games[:1], [QUIET_KING]).get("own_games") or {}
     assert "king_safety" not in only_quiet                          # no example, no claim
+
+
+# ------------------- the coach file's habit instance has to show it, too
+# Cohort check, 17 Dec: with no king example left in the chat's evidence,
+# S09 still heard "you played Qa4 as Black without answering an attack on
+# your king": the coach file's habit instance (student_read -> "A real
+# instance from his own game"), G-S09-26 36...Qa4, with nothing at his king.
+from services.player_coach_file import student_read  # noqa: E402
+
+
+def _habit_doc(kind, *fens_and_sans):
+    moments = [{"san": san, "fen_before": fen, "color": "white", "date": None}
+               for fen, san in fens_and_sans]
+    return {"habit": {"label": "Not answering an attack on the king", "kind": kind,
+                      "moments": moments, "measured": {"moments": 3}}}
+
+
+def test_a_king_habit_instance_needs_the_king_under_attack():
+    quiet = (QUIET_KING["fen_before"], "Bb7")
+    threat = (MATE_THREAT["fen_before"], "Kf1")
+    assert student_read(_habit_doc("king_attack", quiet))["habit"]["example"] is None
+    ex = student_read(_habit_doc("king_attack", quiet, threat))["habit"]["example"]
+    assert ex["san"] == "Kf1"                       # the first one that shows it
+    other = student_read(_habit_doc("piece_left", quiet))["habit"]["example"]
+    assert other["san"] == "Bb7"                    # other habits are told as they are
