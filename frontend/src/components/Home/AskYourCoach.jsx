@@ -201,7 +201,10 @@ export default function AskYourCoach({ className = "" }) {
         </div>
       )}
 
-      {turns.length === 0 && (move === null || move === "offer") && (
+      {/* The ready questions show before the first question; the move to
+          explain stays offered after a question too, so he can ask first
+          and explain his move next without leaving Home. */}
+      {(move === "offer" || (turns.length === 0 && move === null)) && (
         <div className="mt-3 flex flex-wrap gap-2">
           {move === "offer" && (
             <button
@@ -214,7 +217,7 @@ export default function AskYourCoach({ className = "" }) {
               {EXPLAIN_MOVE}
             </button>
           )}
-          {QUICK_ASKS.map((q) => (
+          {turns.length === 0 && QUICK_ASKS.map((q) => (
             <button
               key={q}
               type="button"

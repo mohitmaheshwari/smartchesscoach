@@ -179,6 +179,20 @@ test("a move to ask about: the button opens Home 2's own talk, answered through 
   expect(calls).toHaveLength(0);                            // the free chat never judges the move
 });
 
+test("after a question of his own, the move to explain is still offered (not the ready questions)", async () => {
+  peekReply = { conversation: TALK };
+  openReply = { conversation: TALK };
+  await mount();
+  await tapQuickAsk("Why do I keep losing?");
+  await act(async () => release());
+  expect(q("home-ask-answer")).not.toBeNull();
+  const texts = [...container.querySelectorAll("button")].map((b) => b.textContent);
+  expect(texts).not.toContain("Why do I keep losing?");   // the ready questions are gone
+  expect(q("home-ask-explain-move").textContent).toBe(EXPLAIN_MOVE);
+  await tapQuickAsk(EXPLAIN_MOVE);
+  expect(q("talk-stub").getAttribute("data-id")).toBe("mine:gq:10");
+});
+
 test("the move went away before he tapped: he is told plainly", async () => {
   peekReply = { conversation: TALK };
   await mount();
