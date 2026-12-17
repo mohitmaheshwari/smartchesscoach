@@ -1702,15 +1702,18 @@ async def _move_again(db, user_id: str, pick: str, key: Optional[str], game_id: 
     load found it. A follow-up's move is one of the topic's chances, which
     are already loaded here; any other pick's move is a moment or a praised
     move, read the way Home 2 reads them (home_two_student.moment_at,
-    praise_talk.good_move_at). Never raises: a move not found is the bare
-    pointer, as before."""
+    praise_talk.good_move_at). A good follow-up's `also` can be another
+    topic's miss (the new games' first moment, when the topic had no miss of
+    its own): not one of the chances, so it is read as a moment. Never
+    raises: a move not found is the bare pointer, as before."""
     pointer = {"game_id": game_id, "ply": ply}
     try:
         if pick in _FOLLOW_UP_PICKS and key:
             for c in chances(key, games, rows, habit):
                 if str(c.get("game_id")) == str(game_id) and str(c.get("ply")) == str(ply):
                     return dict(c)
-            return pointer
+            if pick != "follow_up_applied":
+                return pointer
         from services import praise_talk
         if pick == "good_decision":
             return await praise_talk.good_move_at(db, user_id, game_id, ply) or pointer

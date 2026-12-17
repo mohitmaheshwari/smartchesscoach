@@ -531,7 +531,7 @@ async def test_d4_good_news_then_a_new_miss_under_its_own_topic(stubs):
     assert key == "opponent_threats" and sel["pick"] == "follow_up_applied"
     before = sum(len(d["events"]) for d in db["coaching_topics"].docs)
     again = await cr.next_conversation(db, UID, now=visit + timedelta(minutes=5))
-    assert again["pick"] == "follow_up_applied" and again["also"]["game_id"] == "g2"
+    assert again["pick"] == "follow_up_applied" and again["also"] == out["also"]   # words and all
     assert sum(len(d["events"]) for d in db["coaching_topics"].docs) == before
 
 
