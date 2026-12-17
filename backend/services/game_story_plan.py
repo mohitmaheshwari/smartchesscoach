@@ -224,10 +224,13 @@ def _mistake_text(e: Mapping[str, Any], name: Optional[str]) -> str:
         # often a quiet move such as Kg7, and "punished it with Kg7" reads as
         # an attack that did not happen.
         return f"{san} was a mistake, and they found the best reply, {reply}."
-    # "Decisive" means the move took the player out of a winning position
-    # (severity.classify_severity_practical), so only then is the win gone.
-    # A punished mistake in a still-winning position is only "a mistake".
-    if e.get("decisive"):
+    # Saying a WIN was thrown away needs a winning score on record. "Decisive"
+    # does not carry that: severity.decisiveness_changed is any drop across a
+    # boundary, balanced -> losing included, so a game that never got above
+    # level was told "your winning position was gone" (G-S11-01, best stored
+    # score -0.02). `was_winning` is the ledger's own state_before == "winning",
+    # i.e. at least DECISIVENESS_WINNING_CP ahead -- the existing threshold.
+    if e.get("decisive") and e.get("was_winning"):
         return f"{san} was a mistake, and your winning position was gone."
     return f"{san} was a mistake."
 

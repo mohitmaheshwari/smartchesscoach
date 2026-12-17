@@ -71,11 +71,19 @@ def test_schema_bumps_for_additive_d_live_fact():
     # changed meaning, so a stored v26 value stays comparable; a v26 row
     # simply has no detector verdicts and must be re-derived to get them.
     #
+    # v28 (2026-12-17) ignored_king_attack has to show the king in the moment.
+    # It used to fire on "3 or more squares near my king are attacked", which
+    # nearly every middlegame satisfies, and never asked whether the opponent
+    # threatened the king at all -- so it went on a move whose real threat was
+    # winning a loose bishop on the far wing, and on a student's OWN missed
+    # mate. NOT additive for king_safety: a stored v27 subtype can be wrong and
+    # has to be re-derived. No field changed shape.
+    #
     # This assertion is a deliberate pin on the record shape, so it firing
     # is the point -- bump it only alongside a real, described change. It had
     # been left at 19 through five bumps, so it was firing for no one; the
     # descriptions above are the debt it was meant to collect.
-    assert SCHEMA_VERSION == 27
+    assert SCHEMA_VERSION == 28
 
 
 def test_legally_capturable_losing_piece_is_miss_when_both_gates_pass():
@@ -166,6 +174,11 @@ def test_deriver_identity_is_deterministic_complete_and_defensively_copied():
         # cannot be traced to the code that made the row.
         # aligned_tactic_puzzle_proof, which proves a created skewer, is
         # already here as prover_aligned_tactic.
+        # v28: the cognitive_gap SUBTYPE classifiers, which decide the subtype
+        # stored on the row. Same hole as the two above: tightening
+        # ignored_king_attack moves stored subtypes, and without this entry the
+        # identity stayed byte-identical and nothing signalled the re-derive.
+        "cognitive_gap_subtypes",
         "tactic_opportunity",
         "tactic_payoff",
         "shape_detectors",

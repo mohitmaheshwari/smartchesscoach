@@ -524,6 +524,11 @@ def build_ledger(
             "eval_after": point["eval_after"],
             "tier": practical.practical_tier,
             "decisive": bool(practical.decisiveness_changed),
+            # Whether he was actually WINNING before the move, which `decisive`
+            # does not tell you: decisiveness_changed is any drop across a
+            # boundary, balanced -> losing included (severity.py). A caption
+            # that says a win was thrown away needs this, not that.
+            "was_winning": practical.state_before == "winning",
             "fen_before": point["fen_before"],
             "uci": point["uci"],
         }

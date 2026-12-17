@@ -23,7 +23,14 @@ import statistics
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-SCHEMA_VERSION = 27  # v27 (2026-11-30): every observation now carries
+SCHEMA_VERSION = 28  # v28 (2026-12-17): ignored_king_attack now has to show
+# the king in the moment. It used to fire on "3+ squares near my king are
+# attacked", which nearly every middlegame satisfies, with no test that the
+# opponent threatened the king at all -- so it went on a move whose real threat
+# was winning a loose bishop on the far side, and on a student's OWN missed
+# mate. A v27 row's king_safety subtype can therefore be wrong and must be
+# re-derived; no field changed meaning.
+# v27 (2026-11-30): every observation now carries
 # `detectors`, the verdict of every detector registered on the bus, with
 # fired / skipped / errors kept apart. Additive: no existing field changed
 # meaning, so a v26 row stays comparable, but a v26 row has no detector
@@ -85,7 +92,7 @@ D_LIVE_CP_LOSS_FLOOR = 150
 # moved to 22, 23 and 24, so the identity named a deriver that no longer
 # existed. Nothing outside this module and its test reads it -- grepped --
 # so no stored comparison breaks; it is kept level with SCHEMA_VERSION.
-DERIVER_SEMANTIC_VERSION = "move_observation_deriver.27.0"
+DERIVER_SEMANTIC_VERSION = "move_observation_deriver.28.0"
 
 
 @lru_cache(maxsize=1)
@@ -116,6 +123,13 @@ def _deriver_identity_json() -> str:
         # already covered below as prover_aligned_tactic.)
         "tactic_payoff": backend_root / "services" / "tactic_payoff.py",
         "shape_detectors": backend_root / "services" / "shape_detectors.py",
+        # v28: the cognitive_gap SUBTYPE classifiers, dispatched below. Same
+        # "identity is a lie" hole as v24: this module decides the subtype
+        # stored on the row, so tightening ignored_king_attack (it used to fire
+        # on any 3 attacked squares near the king, with no test that the
+        # opponent threatened the king at all) moves stored rows while leaving
+        # the manifest byte-identical, and nothing signals the re-derive.
+        "cognitive_gap_subtypes": backend_root / "services" / "cognitive_gap_subtypes.py",
         **{
             f"prover_{name}": backend_root / "services" / f"{name}_puzzle_proof.py"
             for name in ("forced_mate", "back_rank_mate", "fork",

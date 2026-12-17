@@ -683,13 +683,34 @@ async def get_trap_school(user: User = Depends(get_current_user)):
 
 @router.get("/trap-school/{slug}")
 async def get_trap_school_trap(slug: str, user: User = Depends(get_current_user)):
-    """One trap: the line move by move with its explanation, and real games."""
+    """One trap: the line move by move with its explanation, and real games.
+
+    Opening the page introduces the idea, on the same coaching_topics ladder as
+    every other lesson. Before this the trap school wrote nothing at all, so a
+    trap the student had already been taught came back as if it were new.
+    """
+    from services import coaching_relationship as cr
     from services import trap_school as ts
 
     trap = ts.by_slug(slug)
     if trap is None:
         raise HTTPException(status_code=404, detail="No such trap.")
+    await cr.trap_opened(db, user.user_id, slug)
     return trap
+
+
+@router.post("/trap-school/{slug}/finished")
+async def post_trap_school_finished(slug: str, user: User = Depends(get_current_user)):
+    """He reached the end of this trap's line. Practice WITH HELP: the page
+    showed him every move. 404 for a trap that is not in the school, so a bad
+    slug cannot invent a topic."""
+    from services import coaching_relationship as cr
+    from services import trap_school as ts
+
+    if ts.by_slug(slug) is None:
+        raise HTTPException(status_code=404, detail="No such trap.")
+    await cr.trap_finished(db, user.user_id, slug)
+    return {"ok": True}
 
 
 @router.get("/home/prepared-focus")

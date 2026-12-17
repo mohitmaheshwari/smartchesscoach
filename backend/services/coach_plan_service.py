@@ -414,6 +414,17 @@ def build_moment(obs: Mapping[str, Any], game: Mapping[str, Any], engine) -> Opt
         m["practice"] = {"from": None, "moves": moves}
         if not attackers:
             return None
+        # Attackers in the ring only prove pressure EXISTS. The step says "not
+        # answering an attack on the king", so the opponent has to actually be
+        # able to go at the king from here -- a check or a capture in its own
+        # ring. Checked on THIS board rather than trusted from the stored
+        # king_safety tag, because the tag was written by a classifier that
+        # never asked (cognitive_gap_subtypes.threatens_the_king, fixed in the
+        # same change): rows derived before v28 are still wrong, and this makes
+        # the step honest for them too without waiting for the re-derive.
+        from services.cognitive_gap_subtypes import threatens_the_king
+        if not threatens_the_king(after, me):
+            return None
     elif kind == "development":
         # The claim is "a knight or bishop should have come out here". It is
         # checked on this board, now: the best developing move must beat the
