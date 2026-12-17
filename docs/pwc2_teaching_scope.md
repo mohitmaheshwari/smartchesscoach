@@ -7,10 +7,81 @@ coach1 entirely where it is referenced."*
 
 Read at `working-code` 673ce7b6a. Re-checked against 5a41668cc (Release 146):
 `git diff --stat` over every file named here printed nothing, so R146 changes
-none of it.
+none of it. Re-checked again at `e18676bc0` (Release 147, live 17 Dec) — see
+**What changed since 16 Dec** below, which is the part to read first if you read
+this document before.
 
-Status: **Section 0 only. Sections 1-7 are not written yet, and no code starts,
-until Mohit has seen this audit and picked a path.**
+Status: **Sections 0-7 are written, against Mohit's three decisions of 16 Dec
+(below). No code has started and none starts until he signs off.**
+
+If you are reading this to judge it, the four things Mohit said he would judge
+sit here: teaching quality in **What changed since 16 Dec, item 4** and section
+3; natural interaction in section 2; personalization in decision 3 and section
+3; integration with coach memory in item 3 and section 3.
+
+---
+
+## What changed since 16 Dec
+
+Four things moved under this document. Checked in the code, 17 Dec.
+
+**1. Piece 1 gets easier, and is no longer a code change.** R147 is live
+(`e18676bc0`). `page_two_on_for_email` now accepts `all` in `PAGE_TWO_EMAILS`
+and reads it through the same helper as the role rollouts
+(`focus_bridge._role_matches:101`), so "everyone" is spelled one way on every
+gate. But the default list is still the two accounts, and that function's own
+docstring records the decision that the gate stays shut for now. So piece 1's
+rollout becomes **setting one value**, not editing a route — and the thing
+standing between every student and the coaching page is still one env value,
+not this build.
+
+**2. The door must serve the lead objective, not compete with it.** Step 9
+(`objectives-layer 2db16939b`, not merged) gives each student a **lead
+objective** — `coaching_objective.lead_objective:542`, held for a week, moved
+only by an `objective_lead` event, with the guard that an unmoved reader keeps
+the old answer. `coach_selected_review_service.py:354` already calls it so that
+surface names the same objective.
+
+   **My answer: yes, the door should prefer candidates that serve the lead,
+   and must never displace its day-card step.** Concretely: rank the candidate
+   set (section 3) by whether the candidate's topic matches the lead's topic,
+   and raise a non-lead candidate only when nothing serves the lead. A coach
+   that names the Fried Liver on the door while the lead objective is king
+   safety is two coaches, which is the thing the constitution forbids.
+
+**3. Answers already file themselves into the same store, on one ladder.**
+`answer_memory.record_answer:108` (`fix-answer-memory 82ecaeaf5`) writes to
+`coaching_relationship.COLLECTION` — `coaching_topics`, the same store section 3
+names — grading each answer with `evidence_level(correct, help_state):67`:
+right alone, right with help, wrong, completed. The join is already handled:
+at `:134` it drops `introduced` from the steps when any learning event exists,
+"introduced once per topic, whoever introduced it first". So the door writing
+`presented` and `introduced` through `cr.record_once()` and the lesson's answers
+writing through `record_answer()` are the **same ladder**, not two. The door must
+not invent its own event path.
+
+**4. "Identifying a weakness is not teaching it." He is right, and one leg is
+missing.** Taking Mohit's test literally — practice, feedback, and a later check
+in his own games:
+
+| Leg | In coach2 today | Status |
+|---|---|---|
+| Practice | the lesson itself: `POST /api/coach/play/teaching/start` with `trap_key`, student plays the moves | **exists** |
+| Feedback | `teaching/move` validates each move and the coach answers | **exists** |
+| Later check in his games | `coaching_relationship.watch_check()` → `chances()` → `chance_outcome()` | **MISSING FOR TRAPS** |
+
+`chance_field_exists:425` returns true for only six topics — `fork`,
+`missed_fork`, `skewer`, `piece_safety`, `opponent_threats`, `missed_tactic`.
+**A trap is not one of them.** So a trap lesson would be taught and practised and
+then never checked in a real game: the loop Mohit cares about would not close,
+and the coach could never say "you stopped falling for it."
+
+   The fix is small and the data already exists — a trap walked into is exactly
+   what `trap_exposure.by_trap` records, which is what feeds the door in the
+   first place. It needs wiring into `chance_field_exists` / `chances()` as a
+   trap chance. **I am adding this to section 3 as part of V1, not filing it:**
+   without it the door is naming, not teaching, and this document would be
+   promising a loop it does not build.
 
 ---
 
@@ -286,6 +357,17 @@ it is shown.
 - **The pick reads that store.** `read_topics()` (`:741`) and `knows_idea()`
   (`:541`) already answer "have we taught this, and did they do it alone?"
   The door calls them before it chooses.
+- **The pick serves the lead objective.** The candidate set is ranked by whether
+  a candidate's topic matches `coaching_objective.lead_objective()`; a candidate
+  that does not serve the lead is raised only when none does, and the door never
+  displaces the lead's day-card step. One coach, one objective.
+- **A trap gets a chance field, so the loop closes.** `chance_field_exists()`
+  (`coaching_relationship.py:425`) covers six topics and no trap, so today a
+  trap could be taught, practised, and never checked in a real game. V1 adds
+  the trap case, fed by the `trap_exposure.by_trap` rows the door already reads,
+  so `watch_check()` can count chances in later independent games and the coach
+  can eventually say "you stopped falling for it." **Without this the door is
+  naming a weakness, not teaching it** (Mohit, 17 Dec).
 - The coach's sentence naming that trap, written by the LLM in English, with
   the trap name, the square and the count supplied by the data — never by the
   LLM (standing rule).
@@ -327,6 +409,11 @@ it is shown.
   and the second visit either raises something else or refers to what was taught.
   Proved by the `coaching_topics` events written between the two visits, not by
   reading the two sentences.
+- **The loop closes on a trap.** For at least one student: the trap is taught,
+  practised, and then counted in a later independent game — a chance found by
+  `watch_check()` and marked handled or missed. This is the criterion that
+  separates teaching from naming, so it is a gate, not a target. If no student's
+  later games contain a chance, that is "no chance yet", never improvement.
 - **0 of the lines name a trap the board does not support.** This is a gate, not
   a target: one wrong line fails the release.
 - Every student reaches Play with Coach after the route change — measured as
