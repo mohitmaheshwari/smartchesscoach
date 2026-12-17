@@ -219,7 +219,8 @@ def make_event(event_type: str, at: datetime, surface: str, *,
                method: Optional[str] = None,
                answer: Optional[str] = None,
                concepts: Optional[Sequence[str]] = None,
-               help: Optional[str] = None) -> Dict[str, Any]:
+               help: Optional[str] = None,
+               habit: Optional[str] = None) -> Dict[str, Any]:
     """One event, built from whitelisted keys only, so no free text, answer
     or score can ride along. Raises ValueError on anything outside the
     vocabulary: a bad event is a bug in the caller, not something to keep."""
@@ -265,6 +266,13 @@ def make_event(event_type: str, at: datetime, surface: str, *,
         if not re.match(r"^[a-z_]{1,20}$", str(help)):
             raise ValueError(f"bad help code: {help!r}")
         ev["help"] = str(help)
+    if habit is not None:
+        # The clock habit an advice_given names (9F clock note), from
+        # clock_note.HABITS only. The watch reads it to judge the right chance.
+        from services.clock_note import HABITS
+        if habit not in HABITS:
+            raise ValueError(f"bad habit: {habit!r}")
+        ev["habit"] = str(habit)
     return ev
 
 
