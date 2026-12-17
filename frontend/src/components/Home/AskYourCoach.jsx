@@ -109,7 +109,8 @@ export default function AskYourCoach({ className = "" }) {
         if (res.ok) {
           const body = await res.json();
           if (body?.response) {
-            reply = { answer: body.response, link: body.link || null, step: body.next_step || null };
+            reply = { answer: body.response, link: body.link || null, linkLabel: body.link_label || null,
+                      step: body.next_step || null };
           }
         }
       } catch {
@@ -189,7 +190,7 @@ export default function AskYourCoach({ className = "" }) {
                         data-testid="home-ask-game"
                         className="inline-flex items-center gap-1 text-note text-muted-foreground hover:underline"
                       >
-                        See the game
+                        {t.linkLabel || "See the game"}
                         <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
                       </Link>
                     )}

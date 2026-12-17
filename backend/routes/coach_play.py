@@ -2563,6 +2563,9 @@ async def coach_chat_message(
     out = {"success": True, "response": answer["text"],
            "source": answer["source"], "subject": answer["subject"],
            "link": answer.get("link")}
+    if answer.get("link_label"):
+        # The link is not a game ("Which game was it?" links his games list).
+        out["link_label"] = answer["link_label"]
     if request.get("surface") == "home" and session_doc is None:
         # Ask your coach on Home 1: today's practice for the weakness the
         # answer names, and what coach memory keeps of it. Never raises.

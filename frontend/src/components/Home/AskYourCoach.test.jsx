@@ -108,6 +108,27 @@ test("the coach is thinking at once, then the answer with today's practice", asy
   expect(q("home-ask-game").getAttribute("href")).toBe("/game/g1?move=20");
 });
 
+test("a game link says see the game; his games list says its own name", async () => {
+  await mount();
+  await tapQuickAsk("What should I work on?");
+  await act(async () => release());
+  expect(q("home-ask-game").textContent).toBe("See the game");
+  // Loop check F10: a move he named that is in none or several of his games.
+  reply = { success: true, response: "Which game was it?", link: "/games",
+            link_label: "Your games", next_step: null };
+  const input = q("home-ask-input");
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    setter.call(input, "Was Nf3 a mistake?");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => container.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await act(async () => release());
+  const links = container.querySelectorAll('[data-testid="home-ask-game"]');
+  expect(links[links.length - 1].textContent).toBe("Your games");
+  expect(links[links.length - 1].getAttribute("href")).toBe("/games");
+});
+
 test("with no weakness picked yet, the answer still ends on a next step", async () => {
   reply = { success: true, link: null,
             response: "I've only seen a little of your chess so far, so I haven't picked one thing for you yet.",

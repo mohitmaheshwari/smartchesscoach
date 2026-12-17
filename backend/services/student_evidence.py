@@ -297,13 +297,46 @@ def own_games(games: Sequence[Mapping[str, Any]],
     return out
 
 
-async def read_evidence(db: Any, user_id: str) -> Dict[str, Any]:
-    """{"losses", "own_games"} from his newest games that have been read."""
+async def recent_games(db: Any, user_id: str) -> List[Dict[str, Any]]:
+    """His newest analysed games, newest first: the games the coach reads
+    (HABIT_GAMES of them, no variants, no repeats, no coach games)."""
     games = await db.games.find(
         {"user_id": user_id, "is_analyzed": True}, _GAME,
     ).sort("played_at_utc", -1).limit(HABIT_GAMES + 10).to_list(None)
-    games = [g for g in dedupe_games(without_variants(games))
-             if g.get("platform") not in ("coach", "chessguru")][:HABIT_GAMES]
+    return [g for g in dedupe_games(without_variants(games))
+            if g.get("platform") not in ("coach", "chessguru")][:HABIT_GAMES]
+
+
+def his_moves_named(games: Sequence[Mapping[str, Any]], sans: Iterable[str],
+                    number: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Every move of his in `games` written as one of `sans` (check signs
+    ignored), at full move `number` when one is given: [{"game_id", "move"}],
+    newest game first. Only his own moves, read off each game's PGN."""
+    import io
+
+    import chess.pgn
+
+    wanted = {str(s).rstrip("+#") for s in sans}
+    found: List[Dict[str, Any]] = []
+    for game in games:
+        try:
+            parsed = chess.pgn.read_game(io.StringIO(game.get("pgn") or ""))
+        except Exception:                                       # noqa: BLE001
+            continue
+        if parsed is None:
+            continue
+        board, white = parsed.board(), game.get("user_color") == "white"
+        for move in parsed.mainline_moves():
+            if (board.turn == chess.WHITE) == white and board.san(move).rstrip("+#") in wanted \
+                    and number in (None, board.fullmove_number):
+                found.append({"game_id": game.get("game_id"), "move": board.fullmove_number})
+            board.push(move)
+    return found
+
+
+async def read_evidence(db: Any, user_id: str) -> Dict[str, Any]:
+    """{"losses", "own_games"} from his newest games that have been read."""
+    games = await recent_games(db, user_id)
     if not games:
         return {}
     ids = [g["game_id"] for g in games]
