@@ -289,6 +289,18 @@ async def _read_kind(db, user_id: str, topic: str, moves: List[Mapping[str, Any]
     return "does_not_notice", "never_taught", []
 
 
+async def read_for_visit(db, user_id: str, now: datetime, new_ids: Iterable[Any]) -> Optional[Dict[str, List[Any]]]:
+    """His visit (coaching_relationship.next_conversation): his one first
+    reading if it never ran, then the games new since his last visit --
+    unless the first reading is waiting for his games, which it will read
+    itself. Returns the first reading's result. Never raises."""
+    first = await first_reading(db, user_id, now=now)
+    new = sorted(str(g) for g in new_ids or ())
+    if new and not (first or {}).get("waiting"):
+        await read_new_games(db, user_id, now=now, game_ids=new)
+    return first
+
+
 def _empty_log() -> Dict[str, List[Any]]:
     return {"proposed": [], "evidence_added": [], "left_alone": [], "refused": [],
             "not_enough": [], "kind_changed": [], "read_as": [], "progress_added": [], "on_lead": []}
@@ -603,8 +615,9 @@ async def first_reading(db, user_id: str, now: Optional[datetime] = None, *,
     atomic claim, so two callers never both read) and never removed: not a
     rebuild, a re-analysis or a later drop runs it again.
     Returns the reading's log, {"skipped": [why]} when it decided not to read
-    and marked, or None when there is nothing to do (switched off, marked,
-    or his games are still being analysed). Never raises."""
+    and marked, {"waiting": [...]} while his games are still being analysed
+    (nothing is read and nothing is marked), or None when there is nothing to
+    do (switched off, marked, or no analysed game yet). Never raises."""
     if not ai_reading_enabled() or not user_id:
         return None
     from services import coaching_relationship as cr
@@ -616,8 +629,6 @@ async def first_reading(db, user_id: str, now: Optional[datetime] = None, *,
         user = await db.users.find_one({"user_id": user_id}, {"_id": 0, "user_id": 1, FIRST_READING_FIELD: 1})
         if not user or user.get(FIRST_READING_FIELD):
             return None
-        if await _analysis_waiting(db, user_id, finishing_game):
-            return None
         has = await db[cr.COLLECTION].find(
             {"user_id": user_id, "objective_plan": {"$exists": True}}, {"_id": 0, "topic_key": 1}
         ).limit(1).to_list(None)
@@ -625,6 +636,12 @@ async def first_reading(db, user_id: str, now: Optional[datetime] = None, *,
             if await _claim(db, user_id, now, why="had_objectives"):
                 return {"skipped": ["had_objectives"]}
             return None
+        if await _analysis_waiting(db, user_id, finishing_game):
+            # The new-games reading waits with it (read_new_games_or_wait):
+            # an objective it made now would read as "had objectives" when
+            # the last game lands, and his history would never be read
+            # (CURRICULUM session, 17 Dec: S11, two games in one sync).
+            return {"waiting": ["analysis_queue"]}
         games, rows = await _history(db, user_id)
         if not games:
             return None                    # nothing to read yet; his first games will be
@@ -744,7 +761,7 @@ async def read_after_analysis(db, user_id: str, game_id: Any, now: Optional[date
     try:
         now = now or datetime.now(timezone.utc)
         first = await first_reading(db, user_id, now, finishing_game=game_id)
-        why = skip_reason(game, job, now)
+        why = "first_reading_waiting" if (first or {}).get("waiting") else skip_reason(game, job, now)
         if why:
             logger.info("game %s not read into objectives: %s", game_id, why)
             out: Dict[str, List[Any]] = {"skipped": [why]}
