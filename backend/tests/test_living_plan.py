@@ -89,7 +89,9 @@ def fake(monkeypatch, coll, fresh, plan=None, started=(), during=None):
     """_picks returns `fresh`; `during` runs inside it, between the read and the write."""
     seen = {}
 
-    async def picks(db, user_id, file, week_done, day, now, game=dp._USE_PREP):
+    async def picks(db, user_id, file, week_done, day, now, game=dp._USE_PREP, write=False):
+        # `write`: the student's own visit may record a change of lead (9C phase 2).
+        seen["write"] = write
         seen.setdefault("clocks", []).append(now)
         seen["game"] = game
         if during:
@@ -202,10 +204,11 @@ def test_when_the_curriculum_cannot_be_read_the_day_is_kept(monkeypatch):
 
 def test_view_as_shows_the_new_picks_but_writes_nothing(monkeypatch):
     coll = Coll(stored_day([FIX_DONE, CAPTURES, PLAY]))
-    db, _ = fake(monkeypatch, coll, [FIX_DONE, PIN, PLAY])
+    db, seen = fake(monkeypatch, coll, [FIX_DONE, PIN, PLAY])
     out = repick(db, copy.deepcopy(coll.doc), store=False)
     assert out["tasks"][1]["id"] == "theme:pin"
     assert coll.writes == [] and coll.doc["tasks"][1]["id"] == "steps:captures"
+    assert seen["write"] is False                    # view-as never records a change of lead
 
 
 # ---------------------------------------------------------------------------

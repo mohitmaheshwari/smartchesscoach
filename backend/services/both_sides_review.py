@@ -1,4 +1,4 @@
-"""Who was the better player in the game he just finished.
+"""Who played better in the game he just finished.
 
 Everything the product knows about a game today comes from one side of the
 board: `move_evaluations` holds his moves and nobody has ever run the engine

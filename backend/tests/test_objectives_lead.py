@@ -410,3 +410,36 @@ def test_the_review_header_names_the_lead_in_its_words():
         "I picked this game for your current lesson."
     assert csr.public_prescription(doc, {**candidate, "focus_match": False})["reason"]["headline"] == \
         "I found a game worth understanding."
+
+
+# ------------------------------------------------------------ the check goes on past item 1 (CURRICULUM, 17 Dec)
+@pytest.mark.asyncio
+async def test_answer_item_one_then_the_card_serves_item_two():
+    """Item 1 answered with help leaves no vote (only an answer alone votes),
+    and its row was done yesterday: the card must serve item 2, not stop."""
+    from services import answer_memory as am
+    db = _DB()
+    await _write(db, "lesson:investigate:rook_endings", "learn", "suspected", kind="does_not_know",
+                 lead=True, investigate=ITEMS, decide={"confirm_at": 2, "drop_at": 2}, title="Rook endings")
+    lead, _ = co.choose_lead(TODAY, await _topics(db), T0)
+    first = dp.objective_task(lead, 1895)
+    assert first["id"] == "objective:lesson:investigate:rook_endings:rook_endings:own_game"
+    await am.record_answer(db, UID, "lesson:investigate:rook_endings", item_id="rook_endings:own_game",
+                           correct=True, help_state="hint", surface=am.FIND_SURFACE, ref_kind="solve_attempt",
+                           now=T0 + timedelta(hours=1))
+    lead, _ = co.choose_lead(TODAY, await _topics(db), T0 + timedelta(days=1))
+    assert [i["id"] for i in lead["activity"]["items"]][0] == "rook_endings:own_game"     # no vote kept
+    history = [{"day": "2026-12-16", "tasks": [{**first, "done_at": T0 + timedelta(hours=1)}]}]
+    task = dp.objective_task(lead, 1895, dp.done_ids_all(history))
+    assert task["url"] == "/check/rook_endings/philidor_defence"
+    assert task["text"].startswith("Position 2 of 3.")
+    assert task["slot"] == "new"
+
+
+def test_every_item_done_with_no_verdict_gives_the_slot_back():
+    lead = {"chosen_from": "coach_lead", "topic_key": "lesson:investigate:x", "title": "X",
+            "activity": {"slot": "new", "kind": "checking_items", "of": 2,
+                         "items": [{"id": "a", "url": "/check/x/a"}, {"id": "b", "url": "/check/x/b"}]}}
+    assert dp.objective_task(lead, 1500, {"objective:lesson:investigate:x:a"})["url"] == "/check/x/b"
+    assert dp.objective_task(lead, 1500, {"objective:lesson:investigate:x:a",
+                                          "objective:lesson:investigate:x:b"}) is None

@@ -634,7 +634,8 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
     """The lead's next step as a day task, for its strand's slot (9C phase 2,
     item 11), or None: no coach's lead, nothing built, or the step is done.
 
-    - checking items: the next one he has not answered, "Position n of m";
+    - checking items: the next one with no vote whose row he has not done,
+      "Position n of m";
     - a map idea: its lesson, with the focus reason in the objective's words.
     The task carries `slot` (coaching_objective.STRAND_SLOT)."""
     from services import curriculum_map as cm
@@ -645,11 +646,20 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
     title = str(lead.get("title") or "").strip()
     reason = cm.REASONS["focus"].format(objective=cm._lower(title)) if title else ""
     task = None
+    done = set(done)
     if act.get("kind") == "checking_items" and act.get("items"):
-        item = act["items"][0]
+        # The next item he has not done yet. An item done on an earlier day
+        # that left no vote (opened, or answered with help) stays unvoted,
+        # so it is skipped here rather than ending the check: the next one
+        # is served until the objective's decide rule moves it.
+        ids = [f"objective:{lead['topic_key']}:{i['id']}" for i in act["items"]]
+        at = next((k for k, tid in enumerate(ids) if tid not in done), None)
+        if at is None:
+            return None
+        item = act["items"][at]
         of = int(act.get("of") or len(act["items"]))
-        n = of - len(act["items"]) + 1
-        task = {"id": f"objective:{lead['topic_key']}:{item['id']}", "kind": "check", "action": "open",
+        n = of - len(act["items"]) + 1 + at
+        task = {"id": ids[at], "kind": "check", "action": "open",
                 "title": title or "A position to check.", "url": item["url"],
                 "text": f"Position {n} of {of}. {reason}".strip(), "reason_code": "objective"}
     elif act.get("kind") == "develop" and act.get("develop") in DEVELOP_KINDS and today is not None:
@@ -673,7 +683,7 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
             task = curriculum_basics_task(pick)
         elif family == "skill":
             task = curriculum_lesson_task(pick, rating)
-    if not task or task.get("id") in set(done):
+    if not task or task.get("id") in done:
         return None
     return {**task, "slot": act.get("slot"), "objective": lead.get("topic_key")}
 
