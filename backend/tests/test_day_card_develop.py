@@ -2,6 +2,7 @@
 out without moving the pieces (/calculation-test) or the opponent's next move
 (/probe). Done by his answers on the page, never by opening it."""
 import asyncio
+import re
 import copy
 import os
 import sys
@@ -233,3 +234,13 @@ def test_the_plan_s_lead_reaches_the_row():
     plan = {"level": 2065, "stage": None, "develop_lead": ("probe", "pressure")}
     tasks = dp.build_tasks({"rating": 2065}, {}, [], WED, plan=plan, due={})
     assert next(t for t in tasks if t["slot"] == "develop")["develop"] == "probe"
+
+
+NUMBER_WORDS = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b", re.I)
+
+
+def test_the_develop_rows_say_no_number():
+    # Mohit: no numbers in student text, as digits or as words.
+    for kind, spec in dp.DEVELOP_KINDS.items():
+        for field in ("title", "text"):
+            assert not NUMBER_WORDS.search(spec[field]), (kind, field, spec[field])

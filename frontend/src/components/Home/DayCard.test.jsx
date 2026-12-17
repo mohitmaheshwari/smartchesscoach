@@ -59,7 +59,7 @@ test("opening a task that is done by opening ticks it; a puzzle task waits for i
 
 test("the Develop row is named Develop and opening it does not tick it: his answers do", async () => {
   const develop = { id: "develop:calculation:2026-11-16", slot: "develop", action: "open", ticks: "answers",
-    title: "Work out a line in your head.", text: "Three positions from your own games.", url: "/calculation-test", done: false };
+    title: "Work out a line in your head.", text: "A few positions from your own games.", url: "/calculation-test", done: false };
   const host = await render({ ...DAY, tasks: [DAY.tasks[0], develop] });
   const row = host.querySelector('[data-testid="day-task-develop"]');
   expect(row.textContent).toContain("Develop");

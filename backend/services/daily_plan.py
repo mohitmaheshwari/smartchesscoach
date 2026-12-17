@@ -580,10 +580,10 @@ def done_new_ids(history: Sequence[Mapping[str, Any]]) -> set:
 DEVELOP_KINDS = {
     "calculation": {"url": "/calculation-test", "count": 3,
                     "title": "Work out a line in your head.",
-                    "text": "Three positions from your own games. Write the moves you would play, without moving the pieces."},
+                    "text": "A few positions from your own games. Write the moves you would play, without moving the pieces."},
     "probe": {"url": "/probe", "count": 5,
               "title": "What will they play?",
-              "text": "Five positions. Say what your opponent will play next, before you choose your own move."},
+              "text": "A few positions. Say what your opponent will play next, before you choose your own move."},
 }
 DEVELOP_TICKS = "answers"
 # Which kind leads is decided by evidence, in this order (coordinator, 16 Dec:
