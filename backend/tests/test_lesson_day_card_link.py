@@ -79,6 +79,7 @@ async def test_with_own_game_rows_the_card_opens_the_lesson(supply):
     task = dp.curriculum_theme_task(pick, 1895)
     assert task["url"] == "/lessons/defensive-move"
     assert task["action"] == "lesson" and task["topic"] == dm.TOPIC_KEY and task["count"] == 3
+    assert task["ticks"] == "answers"          # opening it never ticks it (DayCard, tick())
     assert task["id"] == "theme:defensive_move"
     assert task["drill_url"] == "/training/theme/theme-defensive_move?count=6&from=today"
 

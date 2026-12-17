@@ -215,6 +215,10 @@ LESSON_FOR_IDEA = {
     "theme:mate_in_one": "services.checks_first_lesson",
 }
 LESSON_TASK_COUNT = 3
+# Done by his answers on the page, never by opening it: the same value and
+# meaning as the Develop row's ticks (branch day-card-develop-and-ai-lesson),
+# which DayCard and tick() already read.
+LESSON_TICKS = "answers"
 
 
 def theme_drill_url(key: str, count: int = THEME_PUZZLES) -> str:
@@ -251,7 +255,7 @@ def curriculum_theme_task(pick: Mapping[str, Any], rating: Optional[int]) -> Opt
     lesson = pick.get("lesson") or {}
     if row and lesson.get("url"):
         return {"id": f"theme:{key}", "kind": "theme", "title": row["title"],
-                "text": f"{pick['reason_text']} {row['idea']}", "action": "lesson",
+                "text": f"{pick['reason_text']} {row['idea']}", "action": "lesson", "ticks": LESSON_TICKS,
                 "topic": lesson["topic"], "count": LESSON_TASK_COUNT, "reason_code": pick.get("reason_code"),
                 "url": lesson["url"], "drill_url": theme_drill_url(key)}
     low, high = rating_window(rating)
