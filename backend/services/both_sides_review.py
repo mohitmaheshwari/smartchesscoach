@@ -347,6 +347,7 @@ _HOME_GAME_PROJECTION = {
     "played_at_utc": 1,
     "opponent_name": 1,
     "url": 1,
+    "time_control": 1,   # the clock note reads the base time (PGN tag first)
 }
 
 # Said under the lead line when the opponent's biggest error came after the
@@ -565,7 +566,57 @@ def warm_latest_game_sync(db, user_id: str, game_id: str) -> bool:
     return True
 
 
-async def last_game_card(db, user_id: str) -> Optional[Dict[str, Any]]:
+# The clock note's habit is chosen from this many of the student's newest games.
+CLOCK_HABIT_GAMES = 40
+_CLOCK_GAME_PROJECTION = {"_id": 0, "game_id": 1, "pgn": 1, "user_color": 1,
+                          "result": 1, "termination": 1, "time_control": 1}
+
+
+async def clock_note_for(db, user_id: str, game: Mapping[str, Any],
+                         now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """The after-game clock note (9F scope, Version A: words only), or None.
+
+    The line says how their clock compared with the opponent's in this game.
+    The habit line is added only when their own newest games back a habit
+    (services/clock_note.choose_habit); then coach memory records the advice
+    on `time_management` once per game, which starts the watch that checks
+    the next games' clocks. Never `presented`: a presented game_move would
+    reopen as an unfinished talk about one move.
+    """
+    from services import clock_note
+
+    line = clock_note.note_line(clock_note.read_game(game))
+    if not line:
+        return None
+    recent = await db.games.find(
+        {"user_id": user_id, **_HOME_GAME_FILTER}, _CLOCK_GAME_PROJECTION,
+    ).sort("played_at_utc", -1).limit(CLOCK_HABIT_GAMES).to_list(None)
+    habit = clock_note.choose_habit(clock_note.read_game(g) for g in recent)
+    note: Dict[str, Any] = {
+        "line": line["line"],
+        "moment": line["key"],
+        "habit": habit["habit"] if habit else None,
+        "habit_line": habit["line"] if habit else None,
+        "panel_url": "/training/pattern/time_management",
+        # For a reviewer and for tests. The UI does not render these.
+        "measured": {"move": line["move"], "habit_backed_by": (habit or {}).get("backed_by"),
+                     "games_read": len(recent)},
+    }
+    if habit:
+        try:
+            from services.coaching_relationship import move_ref, record_once
+
+            ply = clock_note.ref_ply({}, str(game.get("user_color")), line["move"])
+            await record_once(db, user_id, clock_note.TOPIC, "advice_given", "home",
+                              ref=move_ref(game.get("game_id"), ply), now=now,
+                              habit=habit["habit"])
+        except Exception:
+            # Not remembering is not a reason to stop talking.
+            logger.warning("clock note advice was not recorded", exc_info=True)
+    return note
+
+
+async def last_game_card(db, user_id: str, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
     """The home card: the coach's review pick, or his last finished game."""
     game, chosen_by, review_url = await _home_game(db, user_id)
     if not game:
@@ -647,6 +698,13 @@ async def last_game_card(db, user_id: str) -> Optional[Dict[str, Any]]:
     except Exception:
         logger.warning("home card could not load the game story", exc_info=True)
     card.update(story_card_fields(story, review, user_colour=colour))
+
+    # The clock note is extra too: without it the card is what it was.
+    try:
+        card["clock_note"] = await clock_note_for(db, user_id, game, now=now)
+    except Exception:
+        logger.warning("home card could not build the clock note", exc_info=True)
+        card["clock_note"] = None
 
     # The title and teaching line, from the game's verified story facts
     # (services/game_headline.py). Mohit, 2026-10-23: "You were the steadier
