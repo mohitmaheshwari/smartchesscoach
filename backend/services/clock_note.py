@@ -137,17 +137,23 @@ def _twice(pair: tuple) -> bool:
 def note_line(read: Optional[Mapping[str, Any]]) -> Optional[Dict[str, str]]:
     """The clock line for this game, or None when they were not behind.
 
-    The ending is told when the game reached it and they were behind there;
-    otherwise the middle of the game, when they were behind there.
+    The ending is told when the game reached it and they were behind there,
+    or the opponent had more than twice their time there: late in a game the
+    share of the base can be small while the ratio is not (G-S11-03: 31
+    seconds against 2:34 at move 35 is 20% of the base and five times less
+    time). Otherwise the middle of the game, when they were behind there.
     """
     if not read:
         return None
     at, base = read["at"], read["base"]
-    for n, name in ((ENDING_MOVE, "ending"), (MIDDLE_MOVE, "middle")):
-        pair = at.get(n)
-        if pair and _behind(pair, base):
-            key = f"{name}_twice" if _twice(pair) else name
-            return {"key": key, "line": _LINES[key], "move": n}
+    pair = at.get(ENDING_MOVE)
+    if pair and (_behind(pair, base) or _twice(pair)):
+        key = "ending_twice" if _twice(pair) else "ending"
+        return {"key": key, "line": _LINES[key], "move": ENDING_MOVE}
+    pair = at.get(MIDDLE_MOVE)
+    if pair and _behind(pair, base):
+        key = "middle_twice" if _twice(pair) else "middle"
+        return {"key": key, "line": _LINES[key], "move": MIDDLE_MOVE}
     return None
 
 

@@ -94,6 +94,14 @@ def test_twice_at_the_ending_is_told_first():
     assert note["key"] == "ending_twice" and note["move"] == 35
 
 
+def test_twice_at_the_ending_is_told_even_when_the_share_is_small():
+    # G-S11-03 shape: 31 seconds against 2:34 at move 35 is 20% of a 600 base.
+    r = {"base": 600, "at": {25: (300, 320), 35: (31.6, 154.1)}, "score": 0, "lost_on_time": False}
+    assert cn.note_line(r)["key"] == "ending_twice"
+    r["at"][35] = (100, 150)
+    assert cn.note_line(r) is None
+
+
 def _read(at, score, lost_on_time=False, base=600):
     return {"base": base, "at": at, "score": score, "lost_on_time": lost_on_time}
 
