@@ -26,12 +26,13 @@ async def test_a_clock_follow_up_reload_keeps_its_move(stubs):  # noqa: F811
     await cr.record(db, UID, "time_management", "advice_given", "home", now=T0, habit="keep_a_third")
     g = _clock_game("a", T0 + timedelta(days=1))
     db["games"].docs.append(g)
-    # The two readings differ, which is what the habit is for.
+    # Only the habit makes this game a chance: without one the clock gap is
+    # shown, never scored (Mohit, 17 Dec, 9F Q5; clock-note 278b75950). So a
+    # reload that forgot the habit would find no move to show.
     with_habit = cr.chances("time_management", [g], [], "keep_a_third")
     without = cr.chances("time_management", [g], [])
     assert [c["outcome"] for c in with_habit] == ["handled"]
-    assert [c["outcome"] for c in without] == ["missed"]
-    assert with_habit[0]["ply"] != without[0]["ply"]
+    assert without == []
 
     later = T0 + timedelta(days=2)
     first = await cr.next_conversation(db, UID, now=later)
