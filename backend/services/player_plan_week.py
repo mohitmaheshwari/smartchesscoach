@@ -47,6 +47,10 @@ VERDICT_WORDS = {
     "not_yet": "Last week's step showed up again. One more week, with fresh positions.",
     "no_chance": "Last week your games did not give that step enough chances. Same step this week.",
 }
+# A "kept" found mid-week, when last week's games finished being read after
+# this week's row was made with the same step (refreshed_verdict). The step
+# does not change mid-week, so "On to the next one" would not be true yet.
+KEPT_MID_WEEK_WORDS = "Last week's step: kept. Your next step comes with the new week."
 # Said instead of the verdict's words when last week's step no longer exists.
 REPLACED_WORDS = "Last week's step is no longer in your plan, so this week has a new one."
 # A habit step has no count of chances, only of games since it began
@@ -82,6 +86,8 @@ def verdict_words(week_row: Mapping[str, Any]) -> str:
         return CANNOT_COUNT_WORDS
     if v["status"] == "no_chance" and str(week_row.get("previous_step_key") or "").startswith("habit:"):
         return HABIT_TOO_FEW_WORDS
+    if v["status"] == "kept" and v.get("mid_week"):
+        return KEPT_MID_WEEK_WORDS
     return VERDICT_WORDS[v["status"]]
 
 
@@ -287,8 +293,14 @@ def refreshed_verdict(row: Mapping[str, Any], prev: Optional[Mapping[str, Any]],
     are analysed. 2026-11-16: Mohit's row was written at 08:43 UTC while
     analysis was paused, so four of his eight games counted and the card said
     there were not enough; with seven analysed the same rule says the step
-    showed up again. Only "not_yet" replaces it: that keeps the same step, so
-    the week's step never changes mid-week."""
+    showed up again.
+
+    "not_yet" and "kept" replace it (R148: a habit that became "resolved" or
+    "improving" mid-week kept saying "too few games" until the week ended,
+    against the rule that the plan updates live). Only the verdict and its
+    words change: the week's step stays as it was made, so a "kept" found
+    here is marked `mid_week` and says the next step comes with the new
+    week. Another "no_chance" changes nothing."""
     v = row.get("verdict") or {}
     if v.get("status") != "no_chance" or v.get("replaced") or not prev:
         return None
@@ -297,6 +309,8 @@ def refreshed_verdict(row: Mapping[str, Any], prev: Optional[Mapping[str, Any]],
     new = _verdict_for(prev, games, first_rows, observations, chance_rows)
     if new and new.get("status") == "not_yet":
         return new
+    if new and new.get("status") == "kept":
+        return {**new, "mid_week": True}
     return None
 
 
