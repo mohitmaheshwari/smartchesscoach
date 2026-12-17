@@ -260,6 +260,9 @@ OBJECTIVE_WORDS = {
 EVIDENCE_READ = 5
 
 
+CHECK_URL = "/lessons/rook-endings-check"
+
+
 def suspicion_spec(evidence: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
     """The write_objective arguments for this suspicion (topic_key apart).
     Right = a vote to drop, wrong = a vote to confirm; a theory position
@@ -269,6 +272,10 @@ def suspicion_spec(evidence: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]
         it: Dict[str, Any] = {"ref": {"kind": REF_KIND, "id": item_id(key)}, "if_right": "drop", "if_wrong": "confirm"}
         if key in IDEA_FOR:
             it["idea"] = IDEA_FOR[key]
+        # The page that asks it (9C phase 2 counts a suspected lead as ready
+        # only when its checking items carry a url). One page asks all three
+        # in ORDER, so every item points at it.
+        it["url"] = CHECK_URL
         investigate.append(it)
     return {"strand": STRAND, "status": "suspected", "kind": KIND, "words": dict(OBJECTIVE_WORDS),
             "evidence": list(evidence), "investigate": investigate, "decide": dict(DECIDE)}
