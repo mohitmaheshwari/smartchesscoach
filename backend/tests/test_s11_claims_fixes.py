@@ -232,23 +232,72 @@ def test_row9_being_caught_by_it_is_a_different_lesson_and_survives():
     assert [c["id"] for c in dp.trap_candidates(traps, set())] == ["trap:petroff#marshall"]
 
 
-def test_row11_a_lesson_written_for_the_other_side_is_not_a_perfect_match():
+def test_row11_a_lesson_for_the_other_side_is_never_served_as_his_opening():
     """S11 is White against both the Petroff and the King's Indian, and both
-    curriculum entries are written for Black. Ranking them as his own side
-    would hand a White player Black's repertoire."""
+    curriculum entries are written for Black. Serving those as "an opening
+    lesson" hands a White player his opponent's repertoire."""
     assert dp._lesson_side("opening_petrov_defense", "petrov_defense") == "black"
     assert dp._lesson_side("opening_italian_black", "italian_game_black") == "black"
     assert dp._lesson_side("opening_ruy_lopez", "ruy_lopez") == "white"
     own = {"petrov_defense": {"white"}}
     got = {c["id"]: c["fit"] for c in dp.lesson_candidates(1800, set(), own)}
-    assert got["lesson:opening_petrov_defense"] == 1       # his opening, other side
-    assert got["lesson:opening_ruy_lopez"] == 2            # not his at all
-    # Still ahead of an opening he does not play at all.
-    first = [c["id"] for c in dp.lesson_candidates(1800, set(), own)][0]
-    assert first == "lesson:opening_petrov_defense"
+    assert got["lesson:opening_petrov_defense"] == 1, "his opening, but Black's lesson"
+    # Not removed from the ladder: it keeps its rating position, so the
+    # fallback for a student with no games is unchanged.
+    assert "lesson:opening_petrov_defense" in got
 
 
-def test_row11_same_side_beats_other_side():
+def test_row11_same_side_is_his_and_the_other_side_is_not():
     own = {"ruy_lopez": {"white"}, "petrov_defense": {"white"}}
-    ids = [c["id"] for c in dp.lesson_candidates(1800, set(), own)]
-    assert ids.index("lesson:opening_ruy_lopez") < ids.index("lesson:opening_petrov_defense")
+    rows = {c["id"]: c["fit"] for c in dp.lesson_candidates(1800, set(), own)}
+    assert rows["lesson:opening_ruy_lopez"] == 0
+    assert rows["lesson:opening_petrov_defense"] == 1
+
+
+# S11's measured shape: 19 White games, 14 opening 1.d4 and named after the
+# systems BLACK chooses, five on 1.e4. Never the Ruy Lopez.
+S11_WHITE_GAMES = [{"user_color": "white", "opening": n} for n in
+                   ["King's Indian Defense"] * 6 + ["Nimzo-Indian Defense"] * 4
+                   + ["Slav Defense"] * 4
+                   + ["Petrov Defense", "Bishops Opening", "Vienna Game", "Italian Game"]]
+
+
+def test_row11_the_opening_move_is_read_off_the_name():
+    """The name does not say what he opened with: every one of his 1.d4 games
+    is named after a system Black chooses."""
+    assert dp.opening_move_of("King's Indian Defense") == "d4"
+    assert dp.opening_move_of("Nimzo-Indian Defense") == "d4"
+    assert dp.opening_move_of("Slav Defense") == "d4"
+    assert dp.opening_move_of("Petrov Defense") == "e4"
+    assert sum(1 for g in S11_WHITE_GAMES if dp.opening_move_of(g["opening"]) == "d4") == 14
+
+
+def test_row11_a_d4_player_gets_a_white_d4_lesson_not_the_petroff():
+    own = dp.repertoire_refs(S11_WHITE_GAMES)
+    # Read off his opening MOVE, not off any game's opening name.
+    assert own.get("london_system") == {"white"}
+    assert own.get("queens_gambit") == {"white"}
+    rows = dp.lesson_candidates(1800, set(), own)
+    first = rows[0]
+    assert first["id"] == "lesson:opening_london_white", first["id"]
+    assert dp._lesson_side("opening_london_white", "london_system") == "white"
+    fits = {c["id"]: c["fit"] for c in rows}
+    assert fits["lesson:opening_petrov_defense"] == 1
+    assert fits.get("lesson:opening_kings_indian_defense") == 1
+
+
+def test_row11_his_games_beat_his_rating_band():
+    """The white-side 1.d4 lessons sit at 1000-1499 and 1400-1799, so for an
+    1800+ player a window-first ladder can only answer with someone else's
+    opening. An opening his games show is admitted outside his band."""
+    assert not dp.in_window(dp.skill_tree()["opening_london_white"], 1800)
+    assert [c["id"] for c in dp.lesson_candidates(1800, set())][0] == "lesson:opening_ruy_lopez"
+    own = dp.repertoire_refs(S11_WHITE_GAMES)
+    assert [c["id"] for c in dp.lesson_candidates(1800, set(), own)][0] == "lesson:opening_london_white"
+
+
+def test_row11_nothing_same_side_falls_back_to_the_rating_order():
+    plain = [c["id"] for c in dp.lesson_candidates(1800, set())]
+    # An opening he only ever meets from the other side is not a match.
+    assert [c["id"] for c in dp.lesson_candidates(1800, set(), {"petrov_defense": {"white"}})] == plain
+    assert [c["id"] for c in dp.lesson_candidates(1800, set(), {})] == plain
