@@ -985,6 +985,64 @@ async def next_new_task(db, user_id: str, now: Optional[datetime] = None) -> Opt
     return pick_new(plan.get("level"), {}, done, kind_order(history), None, (), plan)
 
 
+async def objective_picks(db, user_id: str, ideas: Mapping[str, Any]
+                          ) -> Tuple[List[str], frozenset, Optional[str]]:
+    """What his objectives tell the picker (Step 9C phase 1b), as the
+    picker's own inputs: (missed, focus, objective title).
+
+    - a SEEN Repair or Learn objective on a map idea joins `missed`: his
+      games or his answers showed he lacks it, so it is not presumed known
+      and it reads "in your games". A seen objective whose topic is not a
+      map idea (an investigation, lesson:investigate:...) gives the ideas of
+      the checking items he missed (those voted "confirm"), each item's own
+      `idea`. This is the ONE path from an objective into `missed`
+      (agreed with 9D, 17 Dec: no second argument);
+    - a SUSPECTED Learn objective on a map idea joins `focus`, with its
+      title as `objective`, so it reads "part of what we are working on".
+    An objective whose topic is not a map idea (a detector topic, a need:)
+    gives the picker nothing. No objective: ([], frozenset(), None), so the
+    picks are exactly what they were. Never raises."""
+    try:
+        from services import coaching_objective as co
+        from services import coaching_relationship as cr
+
+        docs = await db[cr.COLLECTION].find(
+            {"user_id": user_id, "objective_plan": {"$exists": True}},
+            {"_id": 0, "topic_key": 1, "events": 1, "objective_plan": 1, "objective_words": 1}
+        ).to_list(length=OBJECTIVE_TOPICS_READ)
+        strands = co.objectives_from(None, docs)["strands"]
+        missed: List[str] = []
+        focus = set()
+        title = None
+        for strand in ("repair", "learn"):
+            obj = strands.get(strand) or {}
+            key = str(obj.get("topic_key") or "")
+            idea = key.split(":", 1)[1] if key.startswith("lesson:") else ""
+            if obj.get("status") == "seen" and idea not in ideas:
+                confirmed = {v.get("item") for v in obj.get("votes") or [] if v.get("vote") == "confirm"}
+                missed += [i["idea"] for i in obj.get("investigate") or []
+                           if i.get("idea") in ideas and i["ref"]["id"] in confirmed and i["idea"] not in missed]
+                continue
+            if idea not in ideas:
+                continue
+            if obj.get("status") == "seen":
+                missed.append(idea)
+            elif strand == "learn" and obj.get("status") == "suspected":
+                focus.add(idea)
+                title = obj.get("title")
+        return missed, frozenset(focus), title
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("objectives unread for the picker, %s", user_id)
+        return [], frozenset(), None
+
+
+# Objective topics read per student for the picker: five strands, each a few
+# topics over time; a cap on the read, not a judgement.
+OBJECTIVE_TOPICS_READ = 50
+
+
 async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[Mapping[str, Any]],
                      today_: date, rec: Mapping[str, Any], priority: Sequence[str],
                      game: Optional[Mapping[str, Any]] = None, now: Optional[datetime] = None
@@ -1037,13 +1095,19 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
             import logging
 
             logging.getLogger(__name__).exception("last coach game unread for %s", user_id)
+        # Step 9C 1b: his objectives reach the tactic and knowledge picks as
+        # the picker's own inputs; its rules are untouched.
+        obj_missed, obj_focus, obj_title = await objective_picks(db, user_id, ideas)
         plan = {
             "level": level,
             "tactic": cm.next_new(ideas, standings, level, now=now, family_order=("tactic",),
-                                  opening_ideas=opening_ideas, missed=[f"theme:{k}" for k in priority],
-                                  from_game=from_game, needs=needs),
+                                  opening_ideas=opening_ideas,
+                                  missed=[f"theme:{k}" for k in priority] + obj_missed,
+                                  from_game=from_game, needs=needs,
+                                  focus=obj_focus, objective=obj_title),
             "knowledge": cm.next_new(ideas, standings, level, now=now, family_order=("knowledge",),
-                                     skip=done_lessons, from_game=from_game, needs=needs),
+                                     skip=done_lessons, from_game=from_game, needs=needs,
+                                     missed=obj_missed, focus=obj_focus, objective=obj_title),
         }
         offered = practice_offered(history)
         plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),

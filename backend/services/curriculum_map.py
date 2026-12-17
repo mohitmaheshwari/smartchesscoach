@@ -66,6 +66,10 @@ REASONS = {
     "another_way": "This one has been hard. Let's try it another way, in a real game.",
     "step_back": "Before we go on with {stalled}, let's make sure of this first.",
     "next_step": "You solve {prereq} puzzles on your own now. This builds on it.",
+    # Step 9C 1b: a tactic or lesson his objective is about. REASON_ORDER
+    # already ranked "focus" for every family; only First Steps had words for
+    # it, so a focus tactic raised KeyError and the day lost its curriculum.
+    "focus": "This is part of what we are working on: {objective}.",
     "opening": "Here it is in a real game in the {opening}, an opening you play.",
     "in_games": "This idea has come up in your own games.",
     "this_game": "It came up in our last game.",
