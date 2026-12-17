@@ -358,7 +358,9 @@ async def test_an_answered_talk_survives_a_reload(stubs):
                            TURNS, now=T0 + timedelta(minutes=1))
     again = await cr.next_conversation(db, UID, now=T0 + timedelta(minutes=5))
     assert again["same_visit"] and again["pick"] == "teaching_moment"
-    assert again["moment"] == {"game_id": "g1", "ply": 24}
+    # The same move as the first load, words and all (playwithcoach, 16 Dec:
+    # a reload used to return a bare {game_id, ply}).
+    assert again["moment"] == first["moment"] and again["moment"]["pattern"] == "piece_safety"
     responded = [e for e in db["coaching_topics"].docs[0]["events"] if e["type"] == "responded"][0]
     assert responded["answer"] == "aim_take"
     # The next day, with no new game, the discussed move is not asked again.
@@ -458,6 +460,43 @@ async def test_a_good_decision_is_selected_as_the_good_move_itself(stubs):
     again = await cr.next_conversation(db, UID, now=T0 + timedelta(days=3, minutes=5))
     assert again["pick"] == "good_decision"
     assert (again["moment"]["game_id"], str(again["moment"]["ply"])) == ("g1", "17")
+
+
+def _threat_move(gid, ply, handled, number):
+    return {**_threat(gid, ply, handled), "move_number": number,
+            "fen_before": "4k3/8/8/8/8/8/8/4K3 w - - 0 1", "move_san": "Kd2", "move_uci": "e1d2"}
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_reload_keeps_its_board(stubs):
+    """A follow-up reloaded in the same visit returns the same chance, with its
+    board and move, not a bare pointer."""
+    db = _DB()
+    await cr.record(db, UID, "opponent_threats", "advice_given", "home_2", now=T0)
+    db["games"].docs += [_game("g1", T0 + timedelta(days=1))]
+    db["move_observations"].docs += [_threat_move("g1", 14, True, 7)]
+    later = T0 + timedelta(days=2)
+    first = await cr.next_conversation(db, UID, now=later)
+    assert first["pick"] == "follow_up_applied" and first["also"] is None
+    assert first["moment"]["fen_before"] and first["moment"]["move_number"] == 7
+    again = await cr.next_conversation(db, UID, now=later + timedelta(minutes=5))
+    assert again["same_visit"] and again["pick"] == "follow_up_applied"
+    # A good follow-up with no miss stays in `moment`, as on the first load.
+    assert again["moment"] == first["moment"] and again["also"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_follow_up_reload_keeps_its_board(stubs):
+    db = _DB()
+    await cr.record(db, UID, "opponent_threats", "advice_given", "home_2", now=T0)
+    db["games"].docs += [_game("g1", T0 + timedelta(days=1))]
+    db["move_observations"].docs += [_threat_move("g1", 20, False, 10)]
+    later = T0 + timedelta(days=2)
+    first = await cr.next_conversation(db, UID, now=later)
+    assert first["pick"] == "follow_up_repeated"
+    again = await cr.next_conversation(db, UID, now=later + timedelta(minutes=5))
+    assert again["same_visit"] and again["moment"] == first["moment"]
+    assert again["moment"]["outcome"] == "missed" and again["moment"]["move_san"] == "Kd2"
 
 
 # ------------------------------------------------------------ S11 journey D4/D5

@@ -373,6 +373,19 @@ async def get_home_coach_conversation(user: User = Depends(get_current_user)):
     return {"has_conversation": True, "punish_line": punish_line, **conversation}
 
 
+@router.get("/home/follow-up")
+async def get_home_follow_up(request: Request, tz: Optional[str] = None,
+                             user: User = Depends(get_current_user)):
+    """Home 1's "did it hold?" line: the watch's verdict on new games for the
+    topic the coach gave advice on (coaching_relationship.next_conversation,
+    the read Home 2 uses). {"follow_up": None} when the coach has nothing to
+    follow up yet. View-as reads and records nothing."""
+    from services.home_two_student import home_follow_up
+
+    viewing_as = bool(getattr(getattr(request, "state", None), "view_as", None))
+    return {"follow_up": await home_follow_up(db, user.user_id, write=not viewing_as, tz=tz)}
+
+
 @router.get("/progress/area-grades")
 async def get_area_grades(user: User = Depends(get_current_user)):
     """Where the player stands in every part of their game.
