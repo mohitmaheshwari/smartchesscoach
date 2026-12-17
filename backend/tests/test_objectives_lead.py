@@ -101,44 +101,38 @@ def test_a_develop_pointer_must_name_a_row_kind():
 
 
 @pytest.mark.asyncio
-async def test_a_clock_lead_is_taught_by_the_clock_note_when_his_games_back_a_habit():
-    """S11-shaped: the clock objective, the clock note's habit (9F), checked
-    game by game by the watch; its step is the play row."""
-    db = _DB()
-    await _write(db, "need:endgame_clock", "repair", "seen", kind="does_not_apply", lead=True,
-                 title="Reach the endgame with time left", teach={"habit": "clock"})
-    assert co.choose_lead(TODAY, await _topics(db), T0, {})[0] == TODAY       # no habit his games back
-    habit = {"habit": "twice_your_time", "line": "Next game: when they have twice your time, stop hunting "
-                                                 "for the best move. Play safe moves fast."}
-    lead, change = co.choose_lead(TODAY, await _topics(db), T0, {"clock_habit": habit})
-    assert lead["activity"]["slot"] == "play" and lead["activity"]["habit"] == "twice_your_time"
-    task = dp.objective_task(lead, 1895, {"play:coach"})                       # played yesterday: still shown
-    assert task["slot"] == "play" and task["id"] == "play:coach"
-    assert task["text"] == ("This is part of what we are working on: reach the endgame with time left. "
-                            + habit["line"])
+async def test_a_clock_lead_is_named_but_not_led():
+    """S11-shaped (teach habit clock) and S07-shaped (time_management): the
+    clock note names the problem; it does not teach it (Mohit, 17 Dec:
+    teaching needs practice, feedback and a game review). The objective stays
+    the coach's lead objective, but today's answer leads and no event is
+    written."""
+    for topic, teach in (("need:endgame_clock", {"habit": "clock"}), ("time_management", None)):
+        db = _DB()
+        await _write(db, topic, "repair", "seen", kind="does_not_apply", lead=True,
+                     title="Reach the endgame with time left", teach=teach)
+        topics = await _topics(db)
+        assert co.coach_lead_of(topics)["topic_key"] == topic
+        assert co.activity_of(co.coach_lead_of(topics)) is None
+        assert co.choose_lead(TODAY, topics, T0) == (TODAY, None)
+
+
+def test_nothing_on_the_card_pretends_to_teach_the_clock():
+    lead = {"chosen_from": "coach_lead", "topic_key": "time_management", "title": "Keep time for the end",
+            "activity": {"slot": "play", "kind": "clock_habit", "habit": "twice_your_time", "line": "Play fast."}}
+    assert dp.objective_task(lead, 1500) is None
+
+
+def test_a_clock_objective_with_a_real_lesson_leads_by_the_lesson():
+    """Only the clock note is ruled out: a built lesson is practice."""
+    obj = {"strand": "repair", "status": "seen", "topic_key": "time_management", "teach": {"idea": "steps:threats"}}
+    assert co.activity_of(obj) == {"slot": "fix", "kind": "lesson", "idea": "steps:threats"}
 
 
 def test_a_teach_habit_must_be_the_clock():
     with pytest.raises(co.ObjectiveRefused, match="bad teach habit"):
         co.check_objective("need:x", strand="repair", status="suspected", kind="other",
                            proposed_by="coach_pass", words={"title": "X"}, teach={"habit": "patience"})
-
-
-@pytest.mark.asyncio
-async def test_the_clock_is_read_only_when_a_clock_objective_could_lead(monkeypatch):
-    from services import both_sides_review as bsr
-    calls = []
-
-    async def habit(db, uid):
-        calls.append(uid)
-        return None
-    monkeypatch.setattr(bsr, "clock_habit_for", habit)
-    db = _DB()
-    await _write(db, "lesson:steps:threats", "repair", "seen", lead=True)
-    assert await co._lead_context(db, UID, await _topics(db)) == {} and calls == []
-    await _write(db, "time_management", "repair", "seen", kind="does_not_apply", lead=True,
-                 when=T0 + timedelta(days=1))
-    assert await co._lead_context(db, UID, await _topics(db)) == {"clock_habit": None} and calls == [UID]
 
 
 @pytest.mark.asyncio
@@ -259,7 +253,20 @@ async def test_game_review_selects_on_the_weeks_lead(monkeypatch):
     async def lead(db, uid, **kw):
         return {"topic_key": "lesson:steps:threats", "chosen_from": "coach_lead"}
     monkeypatch.setattr(co, "lead_objective", lead)
-    assert await csr._focus_key(_DB(), UID) == "lesson:steps:threats"
+    # (b), approved 17 Dec: a coach lead boosts on its stored detector key
+    # only; with none, no boost, and never today's answer.
+    assert await csr._focus_key(_DB(), UID) == ""
+
+    async def keyed(db, uid, **kw):
+        return {"topic_key": "lesson:steps:threats", "chosen_from": "coach_lead",
+                "detector_key": "piece_safety:threat_ignored"}
+    monkeypatch.setattr(co, "lead_objective", keyed)
+    assert await csr._focus_key(_DB(), UID) == "piece_safety:threat_ignored"
+
+    async def today(db, uid, **kw):
+        return dict(TODAY)
+    monkeypatch.setattr(co, "lead_objective", today)
+    assert await csr._focus_key(_DB(), UID) == "piece_safety"
 
 
 @pytest.mark.asyncio
@@ -270,3 +277,136 @@ async def test_the_day_card_names_the_coachs_lead(monkeypatch):
     monkeypatch.setattr(co, "lead_objective", lead)
     said, habits, objective = await dp._beginner_inputs(_DB(), UID)
     assert objective == "Answer the threat to your king first"
+
+
+# ------------------------------------------------------------ option A: the lead's step is never cut
+def _row(i, slot, **kw):
+    return {"id": i, "slot": slot, **kw}
+
+
+def test_the_leads_step_below_the_cut_takes_the_last_shown_row():
+    tasks = [_row("f", "fix"), _row("n", "new"), _row("d", "develop"), _row("o", "play", lead=True)]
+    assert [t["id"] for t in dp.shown({"tasks": tasks, "size": "normal"})] == ["f", "n", "o"]
+    assert [t["id"] for t in dp.shown({"tasks": tasks, "size": "short"})] == ["f", "o"]
+    assert [t["id"] for t in dp.shown({"tasks": tasks, "size": "long"})] == ["f", "n", "d", "o"]
+
+
+def test_the_lead_never_hides_a_row_he_touched():
+    tasks = [_row("f", "fix"), _row("n", "new"), _row("d", "develop", done_at=T0), _row("o", "play", lead=True)]
+    assert [t["id"] for t in dp.shown({"tasks": tasks, "size": "normal"})] == ["f", "o", "d"]
+    doc = {"tasks": [_row("f", "fix", done_at=T0), _row("n", "new"), _row("d", "develop"), _row("o", "play", lead=True)],
+           "size": "normal", "session": {"activity": "n", "done": ["d"]}}
+    assert [t["id"] for t in dp.shown(doc)] == ["f", "n", "d"]           # all touched: the card stays
+    assert dp.day_state(doc) == "part"
+
+
+def test_a_card_without_a_lead_is_cut_as_before():
+    tasks = [_row("f", "fix"), _row("n", "new"), _row("d", "develop"), _row("p", "play")]
+    assert dp.shown({"tasks": tasks, "size": "normal"}) == tasks[:3]
+
+
+def test_a_new_weeks_first_card_still_shows_the_leads_step():
+    """WELCOME, 14 Dec (a Monday): the new week brought back a FIX row and the
+    lead's play-row step fell off a normal card."""
+    monday = date(2026, 12, 14)
+    assert monday.weekday() == 0
+    file = {"rating": 1500, "last_game": {},
+            "plan": {"steps": [{"key": "s1", "title": "Answer threats",
+                                "work": {"find": [{"ref": "r1", "url": "/game/g1?ply=30"}]}}]}}
+    lead_task = {"id": "objective:need:x:i1", "kind": "check", "action": "open", "slot": "play",
+                 "title": "Check this", "url": "/check/x/1", "objective": "need:x"}
+    tasks = dp.build_tasks(file, {}, [], monday, lead_task=lead_task)
+    assert tasks[0]["slot"] == "fix" and len(tasks) > dp.SIZES["normal"]
+    card = dp.shown({"tasks": tasks, "size": "normal"})
+    assert len(card) == dp.SIZES["normal"] and card[0]["slot"] == "fix"
+    assert "objective:need:x:i1" in [t["id"] for t in card]
+    payload = dp.payload({"day": monday.isoformat(), "tasks": tasks, "size": "normal"}, [], monday)
+    assert "objective:need:x:i1" in [t["id"] for t in payload["tasks"]]
+
+
+def test_a_repick_keeps_the_lead_mark_with_todays_pick():
+    stored = [_row("f", "fix"), _row("n", "new"), _row("d", "develop"), _row("o", "play")]
+    fresh = [_row("f", "fix"), _row("n", "new"), _row("d", "develop"), _row("o", "play", lead=True)]
+    got = dp.merge_tasks(stored, fresh, set(), "normal")
+    assert got[-1].get("lead") is True
+    got = dp.merge_tasks(fresh, stored, set(), "normal")
+    assert "lead" not in got[-1]
+
+
+# ------------------------------------------------------------ (b) the detector key Game Review boosts on
+def _obs(db, gid, move, pattern, subtype=None):
+    db.move_observations.docs.append({"user_id": UID, "game_id": gid, "move_number": move,
+                                      "missed_pattern": pattern, "subtype": subtype})
+
+
+@pytest.mark.asyncio
+async def test_the_detector_key_is_what_most_of_its_moves_carry():
+    db = _DB()
+    _obs(db, "G-1", 30, "piece_safety", "threat_ignored")
+    _obs(db, "G-2", 12, "piece_safety", "threat_ignored")
+    _obs(db, "G-3", 40, "missed_tactic", "missed_mate")
+    ev = [{"kind": "game_move", "id": i} for i in ("G-1:m30", "G-2:m12", "G-3:m40")]
+    obj = await _write(db, "need:keep_the_lead", "repair", "seen", evidence=ev)
+    assert obj["detector_key"] == "piece_safety:threat_ignored"
+
+
+@pytest.mark.asyncio
+async def test_one_move_or_no_majority_gives_no_key():
+    db = _DB()
+    _obs(db, "G-1", 30, "piece_safety", "threat_ignored")
+    _obs(db, "G-2", 12, "missed_tactic", "missed_mate")
+    _obs(db, "G-3", 8, "missed_tactic", "missed_mate")
+    _obs(db, "G-4", 9, "piece_safety", "threat_ignored")
+    one = await _write(db, "need:a", "repair", "seen", evidence=[{"kind": "game_move", "id": "G-1:m30"}])
+    assert one["detector_key"] is None                                   # an example, not a pattern
+    ev = [{"kind": "game_move", "id": i} for i in ("G-1:m30", "G-2:m12", "G-3:m8", "G-4:m9")]
+    tie = await _write(db, "need:b", "repair", "seen", evidence=ev)
+    assert tie["detector_key"] is None                                   # two and two: no "most"
+
+
+@pytest.mark.asyncio
+async def test_a_clock_objective_never_gets_a_detector_key():
+    db = _DB()
+    _obs(db, "G-1", 30, "missed_tactic", "missed_mate")
+    _obs(db, "G-2", 12, "missed_tactic", "missed_mate")
+    ev = [{"kind": "game_move", "id": i} for i in ("G-1:m30", "G-2:m12")]
+    obj = await _write(db, "time_management", "repair", "seen", kind="does_not_apply", evidence=ev)
+    assert obj["detector_key"] is None
+    obj = await _write(db, "need:clock", "repair", "seen", kind="does_not_apply", evidence=ev, teach={"habit": "clock"})
+    assert obj["detector_key"] is None
+
+
+@pytest.mark.asyncio
+async def test_more_evidence_writes_the_key_again():
+    db = _DB()
+    _obs(db, "G-1", 30, "piece_safety", "simple_hang")
+    _obs(db, "G-2", 12, "piece_safety", "simple_hang")
+    assert (await _write(db, "need:look_first", "repair", "seen"))["detector_key"] is None   # G-1:m30 only
+    assert await co.add_evidence(db, UID, "need:look_first", [{"kind": "game_move", "id": "G-1:m30"},
+                                                              {"kind": "game_move", "id": "G-2:m12"}]) == 1
+    obj = co.objective_of((await _topics(db))[0])
+    assert obj["detector_key"] == "piece_safety:simple_hang"
+
+
+@pytest.mark.asyncio
+async def test_the_coach_lead_carries_its_key_to_game_review():
+    db = _DB()
+    _obs(db, "G-1", 30, "piece_safety", "threat_ignored")
+    _obs(db, "G-2", 12, "piece_safety", "threat_ignored")
+    ev = [{"kind": "game_move", "id": i} for i in ("G-1:m30", "G-2:m12")]
+    await _write(db, "lesson:steps:threats", "repair", "seen", lead=True, evidence=ev,
+                 title="Answer the threat to your king first")
+    lead, _ = co.choose_lead(TODAY, await _topics(db), T0)
+    assert lead["detector_key"] == "piece_safety:threat_ignored"
+
+
+def test_the_review_header_names_the_lead_in_its_words():
+    from services import coach_selected_review_service as csr
+    candidate = {"game_id": "g1", "focus_match": True, "game": {}, "chapters": [], "game_arc": "x"}
+    doc = {"prescription_id": "p1", "focus_title": "Answer the threat to your king first", "resume": {}}
+    head = csr.public_prescription(doc, candidate)["reason"]["headline"]
+    assert head == "I picked this game for what we are working on: answer the threat to your king first."
+    assert csr.public_prescription({**doc, "focus_title": ""}, candidate)["reason"]["headline"] == \
+        "I picked this game for your current lesson."
+    assert csr.public_prescription(doc, {**candidate, "focus_match": False})["reason"]["headline"] == \
+        "I found a game worth understanding."

@@ -371,6 +371,7 @@ def objective_of(doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         "coach_lead": bool(plan.get("coach_lead")),
         "teach": plan.get("teach"),
         "decide": plan.get("decide"),
+        "detector_key": plan.get("detector_key"),
         # Scope item 7: an objective with no checking items is "not built";
         # its what_to_do names the smallest thing that would teach it.
         "taught_by": "checking_items" if plan.get("investigate") else "not_built",
@@ -503,8 +504,7 @@ async def objectives(db, user_id: str, *, now: Optional[datetime] = None,
         out = {"lead": today, "strands": {s: None for s in STRANDS}}
     out["lead_today"] = dict(today) if today else None
     try:
-        context = await _lead_context(db, user_id, topics)
-        lead, change = choose_lead(today, topics, now or datetime.now(timezone.utc), context)
+        lead, change = choose_lead(today, topics, now or datetime.now(timezone.utc))
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("objectives: lead rule failed: %s", exc)
         lead, change = (dict(today) if today else None), None
@@ -518,25 +518,6 @@ async def objectives(db, user_id: str, *, now: Optional[datetime] = None,
         except Exception as exc:                               # noqa: BLE001
             logger.debug("objectives: lead not recorded: %s", exc)
     return out
-
-
-async def _lead_context(db, user_id: str, topics: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-    """What activity_of needs beyond the objective: the clock habit his games
-    back, read only when a clock objective could lead (one games read, the
-    clock note's own)."""
-    candidates = [coach_lead_of(topics)]
-    last = last_lead(topics)
-    if last:
-        candidates += [objective_of(d) for d in topics if d.get("topic_key") == last["topic_key"]]
-    if not any(clock_linked(c) for c in candidates if c):
-        return {}
-    try:
-        from services.both_sides_review import clock_habit_for
-
-        return {"clock_habit": await clock_habit_for(db, user_id)}
-    except Exception as exc:                                   # noqa: BLE001
-        logger.debug("objectives: clock habit unread: %s", exc)
-        return {}
 
 
 async def lead_objective(db, user_id: str, *, now: Optional[datetime] = None,
@@ -601,8 +582,7 @@ def clock_linked(obj: Optional[Mapping[str, Any]]) -> bool:
     return obj.get("topic_key") == "time_management" or (obj.get("teach") or {}).get("habit") == "clock"
 
 
-def activity_of(obj: Mapping[str, Any], context: Optional[Mapping[str, Any]] = None
-                ) -> Optional[Dict[str, Any]]:
+def activity_of(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """The built teaching activity for an objective, or None ("not built").
 
     - suspected: its checking items, when at least one is ready (its
@@ -610,12 +590,13 @@ def activity_of(obj: Mapping[str, Any], context: Optional[Mapping[str, Any]] = N
     - seen, in this order:
         the lesson of a map idea the day card can open (a theme drill, a
         First Steps class, a skill-tree lesson), in its strand's slot;
-        the Develop row kind its teach pointer names, in the develop slot;
-        the clock note's habit, when his own games back one
-        (context["clock_habit"], clock_note.choose_habit), in the play slot:
-        the habit is practised in his next game and the watch checks it
-        game by game (9F, Q5 signed 17 Dec).
-    The slot must exist on the day card."""
+        the Develop row kind its teach pointer names, in the develop slot.
+    The slot must exist on the day card.
+
+    A clock objective with no lesson is never taught by the clock note:
+    the note finds the problem, and teaching it needs practice, feedback and
+    then a game review (Mohit, 17 Dec). It stays named, not led, until such
+    a practice is built."""
     from services import daily_plan as dp
 
     slot = STRAND_SLOT.get(str(obj.get("strand")))
@@ -624,11 +605,7 @@ def activity_of(obj: Mapping[str, Any], context: Optional[Mapping[str, Any]] = N
         if develop:
             ok = develop in dp.DEVELOP_KINDS and "develop" in dp.SLOT_ORDER
             return {"slot": "develop", "kind": "develop", "develop": develop} if ok else None
-        habit = (context or {}).get("clock_habit")
         if clock_linked(obj) and not lesson_idea(obj):
-            if habit and habit.get("habit") and "play" in dp.SLOT_ORDER:
-                return {"slot": "play", "kind": "clock_habit", "habit": habit["habit"],
-                        "line": habit.get("line") or ""}
             return None
     if slot not in dp.SLOT_ORDER:
         return None
@@ -653,7 +630,8 @@ def _as_lead(obj: Mapping[str, Any], activity: Mapping[str, Any]) -> Dict[str, A
     return {"topic_key": obj.get("topic_key"), "what_to_do": obj.get("what_to_do") or "",
             "title": obj.get("title"), "since": obj.get("since"), "chosen_from": "coach_lead",
             "strand": obj.get("strand"), "status": obj.get("status"), "kind": obj.get("kind"),
-            "why": obj.get("why"), "activity": dict(activity)}
+            "why": obj.get("why"), "activity": dict(activity),
+            "detector_key": obj.get("detector_key")}
 
 
 def last_lead(topics: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -673,8 +651,7 @@ def _aware(t: datetime) -> datetime:
 
 
 def choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[str, Any]],
-                now: datetime, context: Optional[Mapping[str, Any]] = None
-                ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, str]]]:
+                now: datetime) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, str]]]:
     """Pure: (the week's lead, the change to record or None).
 
     Rule Y plus the guard, then the week: a lead named less than LEAD_HOLD
@@ -684,7 +661,7 @@ def choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[str
     today = dict(today) if today else None
     has_objectives = any(objective_of(d) for d in topics or ())
     coach = coach_lead_of(topics)
-    act = activity_of(coach, context) if coach else None
+    act = activity_of(coach) if coach else None
     target = _as_lead(coach, act) if (coach and act) else today
     if not has_objectives:
         return today, None
@@ -694,7 +671,7 @@ def choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[str
         if today and last["topic_key"] == today.get("topic_key"):
             return today, None
         held = next((objective_of(d) for d in topics or () if d.get("topic_key") == last["topic_key"]), None)
-        held_act = activity_of(held, context) if held and held["status"] != "dropped" else None
+        held_act = activity_of(held) if held and held["status"] != "dropped" else None
         if held and held_act:
             return _as_lead(held, held_act), None
     if not target_key or (last and last["topic_key"] == target_key):
@@ -804,7 +781,9 @@ def _clean_teach(teach: Any) -> Optional[Dict[str, str]]:
     one (a need:). One of:
       {"idea": <map idea id>}           a lesson on the day card
       {"develop": "calculation"|"probe"} the day card's Develop row
-      {"habit": "clock"}                the after-game clock note and its watch
+      {"habit": "clock"}                links the objective to the clock note;
+                                        the note names the problem, it does
+                                        not teach it (activity_of)
     Checked against what exists when the lead is chosen, not here."""
     if not teach:
         return None
@@ -871,6 +850,9 @@ async def write_objective(db, user_id: str, topic_key: str, *, strand: str, stat
         evidence=evidence, investigate=investigate, decide=decide, claims=claims,
         lead=lead, teach=teach)
     now = now or datetime.now(timezone.utc)
+    key = await detector_key_for(db, user_id, {**plan, "topic_key": topic_key})
+    if key:
+        plan["detector_key"] = key
     doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
                                            {"_id": 0, "events": 1, "objective_plan": 1})
     before = objective_status((doc or {}).get("events"))
@@ -951,9 +933,77 @@ async def add_evidence(db, user_id: str, topic_key: str, refs: Sequence[Mapping[
     have = {(r.get("kind"), r.get("id")) for r in plan.get("evidence") or []}
     new = [r for r in clean if (r["kind"], r["id"]) not in have]
     if new:
+        evidence = list(plan.get("evidence") or []) + new
+        key = await detector_key_for(db, user_id, {**plan, "evidence": evidence, "topic_key": topic_key})
         await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key},
-                                           {"$set": {"objective_plan.evidence": list(plan.get("evidence") or []) + new}})
+                                           {"$set": {"objective_plan.evidence": evidence,
+                                                     "objective_plan.detector_key": key}})
     return len(new)
+
+
+# --------------------------------------------------------------------------
+# The detector key (9C phase 2 (b), approved 17 Dec): what Game Review
+# boosts on when the coach's objective leads. Read once, when the evidence
+# is written; never at review time.
+# --------------------------------------------------------------------------
+# A key needs this many of the objective's game moves to carry it, and more
+# than half of them. One move is an example, not a pattern: on the 11-student
+# copy every stored objective has one move, and S03's clock objective's one
+# move carries a missed mate, which is not what that objective is about.
+DETECTOR_KEY_MIN_MOVES = 2
+_MOVE_REF_RX = re.compile(r"^(?P<game>.+):m?(?P<move>\d{1,3})$")
+_KEY_PART_RX = re.compile(r"^[a-z0-9_]{1,60}$")
+
+
+def detector_key_of_row(row: Mapping[str, Any]) -> Optional[str]:
+    """The detector topic one move_observations row carries:
+    "<missed_pattern>:<subtype>" ("piece_safety:simple_hang"), the pattern
+    alone when there is no subtype, or None. Game Review matches it when
+    every word of it is in a chapter's concept or quality id."""
+    pattern, sub = str(row.get("missed_pattern") or ""), str(row.get("subtype") or "")
+    if not _KEY_PART_RX.match(pattern):
+        return None
+    return f"{pattern}:{sub}" if _KEY_PART_RX.match(sub) else pattern
+
+
+async def detector_key_for(db, user_id: str, plan: Mapping[str, Any]) -> Optional[str]:
+    """The detector topic most of the objective's game moves carry, or None.
+
+    None for a clock objective (its topic is time, never a detector), with
+    fewer than DETECTOR_KEY_MIN_MOVES moves carrying one key, or when no key
+    is on more than half of the moves. One read on move_observations'
+    (game_id, move_number) index. Never raises: no key only means Game Review
+    gives no focus boost."""
+    if clock_linked({"teach": plan.get("teach"), "topic_key": plan.get("topic_key")}):
+        return None
+    moves = []
+    for ref in plan.get("evidence") or ():
+        m = _MOVE_REF_RX.match(str(ref.get("id") or "")) if ref.get("kind") == "game_move" else None
+        if m:
+            moves.append((m.group("game"), int(m.group("move"))))
+    if len(moves) < DETECTOR_KEY_MIN_MOVES:
+        return None
+    try:
+        rows = await db.move_observations.find(
+            {"user_id": user_id, "game_id": {"$in": sorted({g for g, _ in moves})},
+             "move_number": {"$in": sorted({n for _, n in moves})}},
+            {"_id": 0, "game_id": 1, "move_number": 1, "missed_pattern": 1, "subtype": 1},
+        ).to_list(None)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.debug("objectives: detector key unread: %s", exc)
+        return None
+    by_move = {(r.get("game_id"), r.get("move_number")): r for r in rows}
+    counts: Dict[str, int] = {}
+    for mv in set(moves):
+        key = detector_key_of_row(by_move.get(mv) or {})
+        if key:
+            counts[key] = counts.get(key, 0) + 1
+    if not counts:
+        return None
+    key, n = max(sorted(counts.items()), key=lambda kv: kv[1])
+    if n < DETECTOR_KEY_MIN_MOVES or n * 2 <= len(set(moves)):
+        return None
+    return key
 
 
 async def change_kind(db, user_id: str, topic_key: str, kind: str, *,

@@ -364,12 +364,6 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
                 "action": "open", "ticks": DEVELOP_TICKS, "title": spec["title"],
                 "text": f"{reason} {spec['text']}".strip(), "url": spec["url"], "count": spec["count"],
                 "reason_code": "objective"}
-    elif act.get("kind") == "clock_habit" and act.get("line"):
-        # The clock note's habit, practised in his next game; the watch
-        # checks it. Same id as the coach game row, so it ticks the same way.
-        task = {"id": "play:coach", "kind": "play", "action": "open", "url": "/play-with-coach",
-                "title": "Play a game with a clock.", "text": f"{reason} {act['line']}".strip(),
-                "reason_code": "objective"}
     elif act.get("kind") == "lesson" and act.get("idea"):
         idea = str(act["idea"])
         pick = {"id": idea, "reason_code": "focus", "reason_text": reason}
@@ -380,8 +374,7 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
             task = curriculum_basics_task(pick)
         elif family == "skill":
             task = curriculum_lesson_task(pick, rating)
-    # A game row is done every day it is played; the habit is for every game.
-    if not task or (task.get("id") in set(done) and act.get("kind") != "clock_habit"):
+    if not task or task.get("id") in set(done):
         return None
     return {**task, "slot": act.get("slot"), "objective": lead.get("topic_key")}
 
@@ -913,14 +906,15 @@ def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: 
     `due` is {} when the curriculum is in use and nothing is due.
     `lead_task`: the lead objective's next step (`objective_task`); it takes
     its own slot, and what that slot would have held waits for a later day
-    (9C phase 2, item 11)."""
+    (9C phase 2, item 11). It is marked `lead`, so the card never cuts it
+    (`shown`)."""
     tasks = _build_tasks(file, week_done, history, today, game, priority, plan, due)
     slot = (lead_task or {}).get("slot")
     if not slot or slot not in SLOT_ORDER:
         return tasks
     if slot == "play" and (plan or {}).get("stage") in ("rules", "first_game"):
         return tasks
-    row = {k: v for k, v in lead_task.items()}
+    row = {**lead_task, "lead": True}
     out = [t for t in tasks if t.get("slot") != slot and t.get("id") != row.get("id")]
     at = next((i for i, t in enumerate(out) if SLOT_ORDER.index(t.get("slot")) > SLOT_ORDER.index(slot)), len(out))
     out.insert(at, row)
@@ -1050,7 +1044,23 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
 
 
 def shown(doc: Mapping[str, Any]) -> List[Mapping[str, Any]]:
-    return list(doc.get("tasks") or [])[:SIZES.get(doc.get("size"), SIZES[DEFAULT_SIZE])]
+    """The rows the card shows: the first SIZES[size] rows, except that the
+    lead objective's step is never cut (9C phase 2, option A, coordinator
+    17 Dec). When it sits below the cut it takes the place of the last
+    shown row the student has not touched; with every shown row touched,
+    the card stays as it is."""
+    tasks = list(doc.get("tasks") or [])
+    n = SIZES.get(doc.get("size"), SIZES[DEFAULT_SIZE])
+    head, rest = tasks[:n], tasks[n:]
+    lead = next((t for t in rest if t.get("lead")), None)
+    if lead is None or any(t.get("lead") for t in head):
+        return head
+    touched = touched_ids(doc)
+    at = next((i for i in range(len(head) - 1, -1, -1) if head[i].get("id") not in touched), None)
+    if at is None:
+        return head
+    head[at] = lead
+    return head
 
 
 def day_state(doc: Optional[Mapping[str, Any]]) -> str:
@@ -1838,6 +1848,10 @@ def merge_tasks(stored: Sequence[Mapping[str, Any]], fresh: Sequence[Mapping[str
             continue
         same = next((t for t in mine if t.get("id") == pick.get("id")), None)
         row = dict(same) if same is not None else dict(pick)
+        # Whether it is the lead's step follows today's pick (shown never cuts it).
+        row.pop("lead", None)
+        if pick.get("lead"):
+            row["lead"] = True
         out.append(row)
         if not mine:
             added.append(row)
