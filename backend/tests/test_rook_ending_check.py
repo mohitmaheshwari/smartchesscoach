@@ -311,3 +311,9 @@ def test_the_next_lesson_has_a_link_even_below_his_level():
     assert rec.lesson_url("skill:endgame_philidor") == "/endgames/rook_endgames/philidor"
     assert rec.lesson_url("skill:endgame_lucena") == "/endgames/rook_endgames/lucena"
     assert rec.lesson_url("skill:no_such_idea") is None
+
+
+def test_every_checking_item_names_the_page_that_asks_it():
+    spec = rec.suspicion_spec()
+    assert [it["url"] for it in spec["investigate"]] == [rec.CHECK_URL] * len(rec.ORDER)
+    assert rec.CHECK_URL == "/lessons/rook-endings-check"
