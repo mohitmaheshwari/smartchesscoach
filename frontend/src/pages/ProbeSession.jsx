@@ -86,7 +86,10 @@ export default function ProbeSession() {
     setPending(null);
     setResult(null);
     try {
-      const data = await api("/diagnostic/probe/next");
+      // The day card's Develop row opens /probe?row=<row> so every question
+      // is the kind its title promises; the server filters by row_id.
+      const row = new URLSearchParams(window.location.search).get("row");
+      const data = await api("/diagnostic/probe/next" + (row ? `?row_id=${encodeURIComponent(row)}` : ""));
       if (!data.item) {
         setExhausted(true);
         setItem(null);

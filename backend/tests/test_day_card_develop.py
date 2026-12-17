@@ -31,7 +31,7 @@ def test_a_student_with_no_develop_this_week_gets_the_row():
 
 def test_more_mistakes_under_pressure_puts_the_probe_first_whatever_the_rating():
     row = dp.pick_develop([], WED, 2065, lead=("probe", "pressure"))
-    assert row["develop"] == "probe" and row["url"] == "/probe" and row["reason_code"] == "pressure"
+    assert row["develop"] == "probe" and row["url"] == "/probe?row=CG-15-06" and row["reason_code"] == "pressure"
     assert row["text"].startswith(dp.DEVELOP_LEAD_WORDS["pressure"])
 
 
@@ -233,3 +233,25 @@ def test_the_plan_s_lead_reaches_the_row():
     plan = {"level": 2065, "stage": None, "develop_lead": ("probe", "pressure")}
     tasks = dp.build_tasks({"rating": 2065}, {}, [], WED, plan=plan, due={})
     assert next(t for t in tasks if t["slot"] == "develop")["develop"] == "probe"
+
+
+def test_the_probe_rows_title_matches_the_questions_it_opens():
+    """S11's day 3: "What will they play?" opened /probe, which serves the row
+    it knows least about, and 1 of 5 questions asked for the opponent's move.
+    The row's url names a bank row whose every question is that kind, and
+    the row holds enough of them for its count."""
+    from urllib.parse import parse_qs, urlparse
+    from services.detector_probe import load_item_bank
+    from routes.diagnostic import next_probe_item
+    import inspect
+
+    assert "row_id" in inspect.signature(next_probe_item).parameters   # the server filters by it
+    bank = load_item_bank()
+    for kind, task in dp.DEVELOP_TASKS.items():
+        spec = dp.DEVELOP_KINDS[kind]
+        row = parse_qs(urlparse(spec["url"]).query)["row"][0]
+        items = [i for i in bank.values() if row in i.row_ids]
+        assert len(items) >= spec["count"]
+        assert {i.task for i in items} == {task}, (kind, sorted({i.task for i in items}))
+    probe = dp.DEVELOP_KINDS["probe"]
+    assert "opponent will play" in probe["text"] and "choose your own move" not in probe["text"]

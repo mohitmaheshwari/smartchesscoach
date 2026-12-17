@@ -137,6 +137,18 @@ test("the fetched URL is exactly right, prefix and all", async () => {
   expect(calls[0].url).toBe("https://api.test/diagnostic/probe/next");
 });
 
+test("the Develop row's ?row= asks only that row's questions", async () => {
+  // The day card opens /probe?row=CG-15-06 so every question asks for the
+  // opponent's move, as the row's title says.
+  window.history.pushState({}, "", "/probe?row=CG-15-06");
+  try {
+    await mount();
+    expect(calls[0].url).toBe("https://api.test/diagnostic/probe/next?row_id=CG-15-06");
+  } finally {
+    window.history.pushState({}, "", "/");
+  }
+});
+
 test("the answer URL is exactly right too", async () => {
   await mount();
   await clickText("Yes");
