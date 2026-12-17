@@ -513,3 +513,58 @@ def _undeveloped_by_the_retreat(fen_before: str, played_san: str,
         return piece_driven_home(b, list(line or []), us)
     except Exception:
         return None
+
+
+# A reply "does not work" after the better move when it costs its side at least a mistake's worth
+# (the locked severity table), measured by the engine from that position.
+REPLY_FAILS_CP = SEVERITY_THRESHOLDS["mistake"]
+
+
+def better_stops_reply(engine: Any, fen_before: str, better_san: str, reply_san: str, *,
+                       depth: int = CANDIDATE_DEPTH, mover_is_user: bool = True) -> Optional[Dict[str, Any]]:
+    """Why the better move stops the reply that punished the move played, proved on the board,
+    or None when it cannot be proved (then the better move is not shown under that reason).
+
+    GAME_REVIEW_WHY_ISSUES.md item 2 (Mohit, 2026-12-16): "Your knight on c4 is forced to move
+    away after b3. ... Better was Nd7" never said why Nd7 stops b3. Checked at depth 20: after
+    13...Nd7 White is level, after 13...Nd7 14.b3 Black is two pawns better, and the line starts
+    Bxg5. So: "After Nd7, b3 does not work: your bishop on e7 takes their bishop on g5."
+
+    Proved means: the reply is not legal after the better move; or it loses at least
+    REPLY_FAILS_CP against the replying side's best there, and the engine's answer to it is a
+    capture or a check, which is named from the board. Returns {"text", "line"}."""
+    board = chess.Board(fen_before)
+    try:
+        board.push(board.parse_san(str(better_san)))
+    except (ValueError, AssertionError):
+        return None
+    try:
+        reply = board.parse_san(str(reply_san))
+    except (ValueError, AssertionError):
+        return {"text": f"After {better_san}, {reply_san} is not possible.", "line": [better_san]}
+    best = engine.get_candidate_lines(board, num=1, depth=depth)
+    board.push(reply)
+    answer = engine.get_candidate_lines(board, num=1, depth=depth)
+    if not best or not answer or best[0].get("eval_cp") is None or answer[0].get("eval_cp") is None:
+        return None
+    # best: the replying side's own score; answer: the other side's score after the reply.
+    lost = best[0]["eval_cp"] + answer[0]["eval_cp"]
+    if lost < REPLY_FAILS_CP or not answer[0].get("line_san"):
+        return None
+    first_san = answer[0]["line_san"][0]
+    move = board.parse_san(first_san)
+    mover, piece = board.piece_at(move.from_square), None
+    mine, theirs = ("your", "their") if mover_is_user else ("their", "your")
+    name = chess.piece_name(mover.piece_type) if mover else None
+    frm, to = chess.square_name(move.from_square), chess.square_name(move.to_square)
+    if board.is_capture(move):
+        piece = board.piece_at(move.to_square)
+        if piece is None or name is None:            # en passant: no piece stands on the square
+            return None
+        how = f"{mine} {name} on {frm} takes {theirs} {chess.piece_name(piece.piece_type)} on {to}"
+    elif board.gives_check(move) and name is not None:
+        how = f"{mine} {name} gives check with {first_san}"
+    else:
+        return None
+    return {"text": f"After {better_san}, {reply_san} does not work: {how}.",
+            "line": [better_san, reply_san] + list(answer[0]["line_san"])}

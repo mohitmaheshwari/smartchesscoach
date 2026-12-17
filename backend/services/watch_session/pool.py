@@ -36,8 +36,17 @@ class EnginePool:
             self._free.put(e)
 
     def run(self, fn: Callable[..., Any], *args: Any) -> Any:
-        """fn(engine, *args) on a borrowed engine."""
+        """fn(engine, *args) on a borrowed engine, its hash cleared first.
+
+        Without the clear, a job's lines depended on which jobs that engine ran before, so
+        the same game gave different stops on two builds (measured 2026-12-16, G-S10-11:
+        stops at plies 53 and 95 came and went between two runs of the same rows). Step 8
+        rule: Threads=1, cleared hash, fixed depth, so a chess fact is repeatable."""
         with self.engine() as e:
+            try:
+                e.configure({"Clear Hash": None})
+            except Exception:  # noqa: BLE001 - an engine without the button still answers
+                pass
             return fn(e, *args)
 
     def submit(self, fn: Callable[..., Any], *args: Any):

@@ -14,15 +14,16 @@ def test_verified_trap_registry_is_legal():
     assert issues == [], issues
 
 
-def test_siberian_trap_matches_exact_sicilian_setup_only():
+def test_quarantined_siberian_trap_is_not_offered():
+    # Quarantined 16 Dec 2026: the lesson's own 6...Qa5 loses (engine, best
+    # 6...Nd5; tests/test_lesson_lines.py). The exact-line matcher itself is
+    # still covered by the Elephant Trap test below.
     trap = select_preferred_trap(
         'sicilian_defense',
         ['e4', 'c5', 'Nf3', 'e6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'Bb4']
     )
 
-    assert trap is not None
-    assert trap.name == 'Siberian Trap'
-    assert trap.trap_move == 'Qa5'
+    assert trap is None
 
 
 def test_siberian_trap_not_offered_for_other_sicilian_branch():
@@ -44,9 +45,19 @@ def test_elephant_trap_still_available_for_qgd_line():
     assert trap.name == 'Elephant Trap'
 
 
-def test_verified_trap_lookup_by_name_prefers_canonical_siberian():
+def test_a_quarantined_trap_is_not_found_by_name():
+    """A quarantined traps.json entry must not resolve by name.
+
+    This used to use the Siberian Trap.  On 16 Dec 2026 that line was
+    re-authored from the real Smith-Morra version and came back, so the guard
+    now uses the Rubinstein Trap, which is still quarantined (the h7 tactic its
+    text claims does not exist).
+    """
+    assert get_verified_trap_by_name('queens_gambit', 'Rubinstein Trap') is None
+
+
+def test_the_restored_siberian_trap_is_found_by_name():
     trap = get_verified_trap_by_name('sicilian_defense', 'Siberian Trap')
 
     assert trap is not None
-    assert trap.opening_name == 'Sicilian Defense'
-    assert trap.variation_name == 'Open Sicilian ...Bb4 line'
+    assert trap.name == 'Siberian Trap'

@@ -11,7 +11,7 @@ import chess
 import pytest
 
 from services.calculation_test import (
-    FOUND, MISSED, SOUND, TOO_EASY, UNSOUND,
+    FOUND, MISSED, NOT_CHECKED, SOUND, TOO_EASY, UNSOUND,
     grade_line, required_depth,
 )
 from stockfish_service import StockfishEngine
@@ -26,7 +26,10 @@ def engine():
 # A forced mate in one: Qh5xf7 is mate. Nothing to calculate past it.
 MATE_IN_ONE = "rnbqkbnr/pppp1ppp/8/4p3/5PPQ/8/PPPPP2P/RNB1KBNR b KQkq - 1 3"
 # Scholar's-mate shape, white to move: Qxf7 is mate.
-SCHOLARS = "r1bqkbnr/pppp1ppp/2n5/2b1p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
+# Step 8A: this FEN used to read "r1bqkbnr/..." -- Black had THREE bishops and
+# 17 pieces, python-chess calls it invalid, and Stockfish 17.1 crashes on it
+# (exit 0xC0000005), so every test in this file failed against a real engine.
+SCHOLARS = "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
 
 
 def test_the_first_move_decides_whether_they_found_the_idea(engine):
@@ -140,9 +143,17 @@ def test_the_engine_own_line_grades_as_fully_sound(engine):
     """If the sound line is not sound, the grader is wrong. This is the
     control, and it is the one that found the off-by-one."""
     fen = "5N1k/1p4p1/7p/2p1P3/1pP5/4q3/6PP/5K2 b - - 0 37"
-    best, continuation = "Kg8", ["Nd7", "Qd3+", "Kf2"]
-    r = grade_line(fen, [best] + continuation, engine)
-    assert r["sound_through"] == 4, r["plies"]
+    # Step 8A: the line is the engine's own, read with the grader's settings
+    # (one thread, cleared hash, depth 18). The stored line Kg8 Nd7 Qd3+ Kf2
+    # came from another engine run; at these settings Ng6 is 86 cp better
+    # than Nd7 for White, past the opponent's 60 cp slack. The old grader
+    # "passed" it only by luck of the hash: two runs gave two different bests.
+    board = chess.Board(fen)
+    info = engine.analyse(board, chess.engine.Limit(depth=18), game=object())
+    line = [m.uci() for m in info["pv"][:4]]
+    assert line[0] == "h8g8"          # Kg8, as stored
+    r = grade_line(fen, line, engine)
+    assert r["sound_through"] == len(line), r["plies"]
     assert r["found_the_idea"] == FOUND
 
 
@@ -168,3 +179,113 @@ def test_a_wrong_move_comes_back_with_the_line_that_works(engine):
 def test_a_line_that_holds_needs_no_correction(engine):
     r = grade_line(SCHOLARS, ["Qxf7#"], engine)
     assert r["sound_continuation"] == []
+
+
+# ── Step 8A: missing evidence is never a verdict ──────────────────────
+
+class _NoScoreEngine:
+    """An engine that answers with a line but no evaluation, the way a search
+    that was cut short or failed can. The grader must not turn that into
+    "nothing given up"."""
+
+    def __init__(self, score_after: int = 0):
+        self.calls = 0
+        self.score_after = score_after   # answer with no score from this call on
+
+    def analyse(self, board, limit, multipv=None, game=None, root_moves=None):
+        self.calls += 1
+        move = (root_moves or list(board.legal_moves))[0]
+        info = {"pv": [move]}
+        if self.calls <= self.score_after:
+            info["score"] = chess.engine.PovScore(chess.engine.Cp(0), board.turn)
+        return [info] if multipv else info
+
+
+def test_a_missing_evaluation_is_not_graded_sound():
+    """calculation_test.py:182 at 673ce7b6a read `else 0`: a missing evaluation
+    gave up nothing, so the move was SOUND and the idea FOUND."""
+    r = grade_line(chess.STARTING_FEN, ["e4"], _NoScoreEngine())
+    assert r["plies"][0]["verdict"] == NOT_CHECKED
+    assert r["plies"][0]["gave_up_cp"] is None
+    assert r["found_the_idea"] is None
+    assert r["sound_through"] == 0
+    assert r["not_checked"] is True
+    assert r["stopped_early"] is None
+
+
+def test_a_missing_evaluation_on_the_opponent_move_stops_the_grading():
+    # With every score present, the same two half-moves grade sound.
+    first = grade_line(chess.STARTING_FEN, ["e4", "e5"], _NoScoreEngine(score_after=10**6))
+    assert first["sound_through"] == 2
+    # Scores for White's first move only: the opponent's half-move has none.
+    r = grade_line(chess.STARTING_FEN, ["e4", "e5"], _CountingNoScoreAfterFirstPly())
+    assert r["plies"][0]["verdict"] == SOUND
+    assert r["plies"][1]["verdict"] == NOT_CHECKED
+    assert r["sound_through"] == 1
+    assert r["not_checked"] is True
+
+
+class _CountingNoScoreAfterFirstPly(_NoScoreEngine):
+    """Scores the first half-move's reads, then stops giving scores."""
+
+    def analyse(self, board, limit, multipv=None, game=None, root_moves=None):
+        info = super().analyse(board, limit, multipv=multipv, game=game, root_moves=root_moves)
+        rows = info if isinstance(info, list) else [info]
+        if board.fullmove_number == 1 and board.turn == chess.WHITE:
+            for row in rows:
+                row["score"] = chess.engine.PovScore(chess.engine.Cp(30), board.turn)
+        return info
+
+
+def test_a_missing_evaluation_gives_no_required_depth():
+    """Before Step 8A the walk skipped a missing evaluation and still returned
+    a number of half-moves nobody had measured."""
+    assert required_depth(chess.Board(), _NoScoreEngine()) is None
+    assert required_depth(chess.Board(), _NoScoreEngine(score_after=1)) is None
+
+
+def test_no_verdict_is_judged_on_a_line_that_could_not_be_checked():
+    r = grade_line(chess.STARTING_FEN, ["e4"], _NoScoreEngine(), verdict="level")
+    assert r["judged_the_end"] is None
+
+
+# ── Step 8A: every good move counts, and a lost position is said so ────
+
+G_S09_18 = "N2k3r/pp2np1p/3p4/4p1N1/4P1Q1/b2P4/PqP1K1PP/2R4R b - - 2 16"
+
+
+def test_close_moves_are_all_good_moves(engine):
+    """In the start position several first moves are inside the slack; the
+    test must not name one of them as the only move."""
+    r = grade_line(chess.STARTING_FEN, ["d4"], engine)
+    assert r["plies"][0]["verdict"] == SOUND
+    assert len(r["plies"][0]["good_moves"]) >= 2, r["plies"][0]
+    assert "d4" in r["plies"][0]["good_moves"]
+
+
+def test_the_rf8_case_qxa2_is_not_marked_wrong(engine):
+    """G-S09-18 (Step 7): the test said "Rf8 was the move". A multi-line
+    search, one thread, cleared hash, depth 18 puts Qxa2 first."""
+    r = grade_line(G_S09_18, ["Qxa2"], engine)
+    assert r["plies"][0]["verdict"] == SOUND, r["plies"][0]
+    assert r["found_the_idea"] == FOUND
+    assert r["lost_before_you_moved"] is True
+
+
+def test_the_rf8_case_names_the_good_moves_and_says_it_was_lost(engine):
+    r = grade_line(G_S09_18, ["f5", "exf5", "Qxa2"], engine)
+    ply = r["plies"][0]
+    assert ply["verdict"] == UNSOUND
+    assert "Qxa2" in ply["good_moves"]
+    assert "f5" not in ply["good_moves"]
+    assert ply["already_lost"] is True
+    assert r["lost_before_you_moved"] is True
+
+
+def test_the_same_position_grades_the_same_every_time(engine):
+    """Cleared hash, one thread, fixed depth: the order of earlier work must
+    not change the answer."""
+    first = grade_line(G_S09_18, ["Rf8"], engine)
+    grade_line(chess.STARTING_FEN, ["e4", "e5", "Nf3"], engine)
+    again = grade_line(G_S09_18, ["Rf8"], engine)
+    assert first["plies"] == again["plies"]

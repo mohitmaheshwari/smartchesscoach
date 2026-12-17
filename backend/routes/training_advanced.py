@@ -3460,8 +3460,12 @@ async def check_endgame_move(
     This endpoint never writes mastery or recovery evidence. A stateless final
     answer cannot prove that the full lesson was completed cleanly.
     """
+    import asyncio
+
     from services.endgame_theory_service import check_move
-    result = check_move(req.category_key, req.lesson_key, req.position_index, req.user_move_uci)
+    # May run an engine search (Step 8A goal check): keep it off the loop.
+    result = await asyncio.to_thread(
+        check_move, req.category_key, req.lesson_key, req.position_index, req.user_move_uci)
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
 

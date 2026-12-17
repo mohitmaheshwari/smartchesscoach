@@ -391,7 +391,10 @@ def test_a_costly_move_the_opponent_did_not_punish_shows_the_punishment(monkeypa
     assert ("played", False) in calls
 
 
-def test_every_costly_move_is_a_stop_with_no_cap_and_no_gap(monkeypatch):
+def test_a_topic_is_taught_twice_and_the_rest_are_listed_not_hidden(monkeypatch):
+    """Was test_every_costly_move_is_a_stop_with_no_cap_and_no_gap (Mohit, 2026-12-08: no cap).
+    Step 8 (Mohit, 2026-12-16: "avoid 21 repetitive safety lectures") limits a topic to two
+    stops a game; the others stay on the session as over-limit moments. Still no gap rule."""
     from services.watch_session import picker
 
     def fake_branch(eng, board, move, label, depth, game_line=None, took_on=None):
@@ -402,8 +405,12 @@ def test_every_costly_move_is_a_stop_with_no_cap_and_no_gap(monkeypatch):
     monkeypatch.setattr(picker, "best", lambda eng, board, depth: (None, 500, []))
     rows = [_row(p, True, "d2d4", {"f1c4": 0, "d2d4": 200 + p}) for p in (20, 22, 24, 30, 40)]
     stops, dropped = picker.pick_stops(rows, [], None)
-    # Five costly moves, two of them two plies apart, and quiet lines: all five stay.
-    assert [s["ply"] for s in stops] == [20, 22, 24, 30, 40] and dropped == []
+    # Five costly moves with quiet lines: one topic ("a stronger quiet move"). The two
+    # costliest stay; the other three are kept as over-limit moments with their topic.
+    assert [s["ply"] for s in stops] == [30, 40]
+    assert all(s["topic"] == "plan" for s in stops)
+    assert [(d["ply"], d["topic"]) for d in dropped] == [(20, "plan"), (22, "plan"), (24, "plan")]
+    assert all(d["why"] == "topic plan already taught 2 times" and d["is_user"] for d in dropped)
 
 
 def test_a_missed_punishment_is_told_as_not_happened_and_its_reply_is_allowed():

@@ -2394,9 +2394,11 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine, askNow = 
   }
 
   // The engine's reason is not the note's, so neither is called the why. The
-  // better move and its line are true either way (services/card_reason.py).
+  // better move is true either way (services/card_reason.py), and its line is
+  // played on the board, never printed: Mohit 2026-12-16 on c6aae400, "now it
+  // tells stockfish lines". A printed move list breaks the 2026-10-02 rule below.
   if (result?.reason === "differs_from_card" && result.line?.length) {
-    const [better, ...then] = result.line;
+    const [better] = result.line;
     return (
       <div
         className="mt-3 rounded-lg border border-sky-200 dark:border-sky-500/30 bg-white/80 dark:bg-white/5 p-3 space-y-2"
@@ -2405,11 +2407,6 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine, askNow = 
         <p className="text-body text-gray-900 dark:text-zinc-100 leading-relaxed">
           Better was <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">{better}</span>.
         </p>
-        {then.length > 0 && (
-          <p className="text-sm text-gray-700 dark:text-zinc-300">
-            Then <span className="font-mono">{then.join(", ")}</span>.
-          </p>
-        )}
         {onPlayLine && (
           <button
             type="button"
@@ -2477,6 +2474,11 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine, askNow = 
         <div className="text-sm text-gray-700 dark:text-zinc-300" data-testid="why-better">
           Better was{" "}
           <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">{result.better_move}</span>.
+          {/* Why it stops their reply, proved on the board (routes/coach.py _pair_better).
+              The server sends better_move here only with that proof. */}
+          {result.better_reason && (
+            <span className="block mt-1" data-testid="why-better-reason">{result.better_reason}</span>
+          )}
         </div>
       )}
       {/* The bare SAN list that used to sit here ("Re1 Bd2 Re2") was engine

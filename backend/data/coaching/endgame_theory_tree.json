@@ -192,6 +192,7 @@
             "correct_move_san": "Kd3",
             "correct_move_uci": "c2d3",
             "wrong_example_san": "b3",
+            "objective": "technique",
             "prompt": "White has a pawn on b2. Where should the King go?",
             "teaching_focus": "Your King is aiming for a4, b4, or c4. Get in front of the b-pawn, then let the pawn follow.",
             "idea": "Your target squares are a4, b4, and c4. Kd3 starts the walk toward c4.",

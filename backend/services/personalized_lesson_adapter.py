@@ -1214,7 +1214,10 @@ async def grade_personalized_move(
     if kind == "endgame":
         from services.endgame_theory_service import check_move
 
-        result = check_move(
+        # check_move may run an engine search (Step 8A goal check): keep it
+        # off the event loop.
+        result = await asyncio.to_thread(
+            check_move,
             descriptor["category_key"],
             descriptor["lesson_key"],
             int(item["_endgame_position_index"]),
@@ -1240,9 +1243,10 @@ async def grade_personalized_move(
                 if result.get("correct")
                 else result.get("on_wrong")
             ),
-            "answer_san": result.get("correct_move_san"),
-            "answer_uci": result.get("correct_move_uci"),
-            "grader_version": "endgame_theory_service.v2",
+            "answer_san": result.get("correct_move_san") or result.get("lesson_move_san"),
+            "answer_uci": result.get("correct_move_uci") or result.get("lesson_move_uci"),
+            "other_good_move": bool(result.get("other_good_move")),
+            "grader_version": "endgame_theory_service.v3",
         }
     # Two ways in. `_diagnostic_quality_id` is the original one: an own-game
     # position whose stored row carries the proof. `_accepts == any_safe` is

@@ -1248,7 +1248,8 @@ def build_facts(result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if consequence.get("victim_square"):
             facts.setdefault("the_square_it_is_on", consequence["victim_square"])
         if consequence.get("retreat_san"):
-            facts["the_only_square_it_can_go_to"] = consequence["retreat_san"]
+            from services.why_words import retreat_key
+            facts[retreat_key(bool(consequence.get("only_escape")))] = consequence["retreat_san"]
         if consequence.get("text"):
             # A ledger consequence: the capture that does it and what, if
             # anything, was had in return. Both are engine-line facts.

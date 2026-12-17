@@ -43,9 +43,10 @@ not calculated anything, which is the trap the whole exercise exists to catch.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import chess
+import chess.engine
 
 # How much a player's move may give up and still count as keeping the idea.
 # Chosen to match the inaccuracy band the rest of the product uses rather than
@@ -65,6 +66,31 @@ MAX_REQUIRED_PLY = 12
 FOUND, MISSED = "found_the_idea", "missed_the_idea"
 SOUND, UNSOUND = "sound", "unsound"
 TOO_EASY = "gave_the_opponent_an_easy_move"
+# Step 8A (16 Dec 2026): when the engine gives no evaluation, the half-move is
+# NOT graded. Before this, a missing evaluation counted as "nothing given up"
+# and the move was graded SOUND -- missing evidence produced a correct verdict.
+NOT_CHECKED = "could_not_check"
+
+# Where a position counts as decided. The same line `_judge` draws between
+# "level" and "winning"/"losing", so the test calls a position lost on the same
+# terms it asks the player to use.
+DECIDED_CP = 200
+
+# One search per half-move gives every candidate move a score from the SAME
+# search, so "Qxa2 is better than Rf8" is one engine's one opinion, not two
+# searches that can disagree. Four is what the coordinator's check used.
+CANDIDATES = 4
+
+# REPEATABLE ENGINE READS (Step 8A). G-S09-18 named Rf8 "the move" on one run
+# while a multi-line search at the same depth put Qxa2 first. Every read here
+# starts from a cleared hash: python-chess sends `ucinewgame` whenever the
+# `game` argument changes, and a fresh object() is always a change. With one
+# thread and a fixed depth, the same position then gives the same answer every
+# time, whatever was analysed before it (the lesson-lines-check setting).
+
+
+def _fresh() -> object:
+    return object()
 
 
 def _own_cp(score, mover: chess.Color) -> Optional[int]:
@@ -100,30 +126,39 @@ def _eval_of(board: chess.Board, engine, pov: chess.Color,
         return 10000 if pov != board.turn else -10000
     if board.is_stalemate() or board.is_insufficient_material():
         return 0
-    return _own_cp(engine.analyse(board, chess.engine.Limit(depth=depth)).get("score"), pov)
+    return _own_cp(engine.analyse(board, chess.engine.Limit(depth=depth),
+                                  game=_fresh()).get("score"), pov)
 
 
-def required_depth(board: chess.Board, engine, depth: int = 18) -> int:
+def required_depth(board: chess.Board, engine, depth: int = 18) -> Optional[int]:
     """How many half-moves before the outcome of this position is settled.
 
     Walks the engine's own best line and stops when the evaluation stops
     moving. This is what tells us whether a player who stopped at three
     half-moves stopped EARLY or stopped because there was nothing left to see.
+
+    None when it cannot be measured: no line, or an evaluation missing on the
+    way. Before Step 8A a missing evaluation was skipped and the walk went on,
+    so the answer was a number nobody had measured.
     """
-    info = engine.analyse(board, chess.engine.Limit(depth=depth))
-    pv = list(info.get("pv") or [])[:MAX_REQUIRED_PLY]
-    if not pv:
+    if board.is_game_over():
         return 0
+    info = engine.analyse(board, chess.engine.Limit(depth=depth), game=_fresh())
+    pv = list(info.get("pv") or [])[:MAX_REQUIRED_PLY]
     mover = board.turn
-    walk = board.copy(stack=False)
     last = _own_cp(info.get("score"), mover)
+    if not pv or last is None:
+        return None
+    walk = board.copy(stack=False)
     settled_for = 0
     for i, move in enumerate(pv, start=1):
         walk.push(move)
         if walk.is_game_over():
             return i
         here = _eval_of(walk, engine, mover, depth)
-        if last is not None and here is not None and abs(here - last) <= SETTLED_SWING_CP:
+        if here is None:
+            return None
+        if abs(here - last) <= SETTLED_SWING_CP:
             settled_for += 1
             if settled_for >= 2:
                 return max(1, i - 1)
@@ -131,6 +166,39 @@ def required_depth(board: chess.Board, engine, depth: int = 18) -> int:
             settled_for = 0
         last = here
     return len(pv)
+
+
+def _candidates(board: chess.Board, engine, depth: int) -> List[Tuple[chess.Move, Optional[int], List[chess.Move]]]:
+    """(move, score for the side to move, line) for the engine's top moves,
+    all from ONE search with a cleared hash. The score may be None."""
+    infos = engine.analyse(board, chess.engine.Limit(depth=depth),
+                           multipv=CANDIDATES, game=_fresh())
+    if isinstance(infos, dict):
+        infos = [infos]
+    out = []
+    for info in infos or []:
+        pv = list(info.get("pv") or [])
+        if not pv:
+            continue
+        out.append((pv[0], _own_cp(info.get("score"), board.turn), pv))
+    return out
+
+
+def _score_of(board: chess.Board, move: chess.Move, engine, depth: int,
+              listed: List[Tuple[chess.Move, Optional[int], List[chess.Move]]]) -> Optional[int]:
+    """The score of one move for the side playing it. From the candidate
+    search when it is there; otherwise the same depth, searching that move
+    alone from the same position (root_moves), with a cleared hash."""
+    for cand, cp, _ in listed:
+        if cand == move:
+            return cp
+    after = board.copy(stack=False)
+    after.push(move)
+    if after.is_game_over():
+        return _eval_of(after, engine, board.turn, depth)
+    info = engine.analyse(board, chess.engine.Limit(depth=depth),
+                          root_moves=[move], game=_fresh())
+    return _own_cp(info.get("score"), board.turn)
 
 
 def grade_line(fen: str, submitted: List[str], engine,
@@ -147,7 +215,7 @@ def grade_line(fen: str, submitted: List[str], engine,
     board = chess.Board(fen)
     mover = board.turn
     out: Dict[str, Any] = {
-        "schema_version": "calculation_test.v1",
+        "schema_version": "calculation_test.v2",
         "fen": fen,
         "plies": [],
         "sound_continuation": [],
@@ -156,6 +224,12 @@ def grade_line(fen: str, submitted: List[str], engine,
         "stopped_early": None,
         "judged_the_end": None,
         "required_depth": None,
+        # Step 8A. True when one half-move could not be checked: then nothing
+        # after it is graded and no verdict is claimed for it.
+        "not_checked": False,
+        # Step 8A. True when the player's side was already losing (by
+        # DECIDED_CP) before their first move, whatever they played.
+        "lost_before_you_moved": None,
     }
 
     try:
@@ -165,41 +239,61 @@ def grade_line(fen: str, submitted: List[str], engine,
 
     for index, raw in enumerate(submitted):
         theirs = (index % 2 == 0)        # the player moves on even indices
-        info = engine.analyse(board, chess.engine.Limit(depth=depth))
-        best_cp = _own_cp(info.get("score"), board.turn)
-        best_pv = list(info.get("pv") or [])
-        best_move = (best_pv or [None])[0]
-
         move = _parse(board, raw)
         if move is None:
             out["plies"].append({"ply": index + 1, "by": "you" if theirs else "opponent",
                                  "move": str(raw), "verdict": "could not read that move"})
             break
 
+        listed = _candidates(board, engine, depth)
+        best_move, best_cp, best_pv = listed[0] if listed else (None, None, [])
+        played_cp = _score_of(board, move, engine, depth, listed)
+        slack = PLAYER_SLACK_CP if theirs else OPPONENT_SLACK_CP
         after = board.copy(stack=False)
         after.push(move)
-        played_cp = _eval_of(after, engine, board.turn, depth)
-        lost = (best_cp - played_cp) if (best_cp is not None and played_cp is not None) else 0
 
+        if best_cp is None or played_cp is None:
+            # Missing evidence is never a verdict (Step 8A).
+            out["plies"].append({
+                "ply": index + 1,
+                "by": "you" if theirs else "opponent",
+                "move": board.san(move),
+                "best": None,
+                "good_moves": [],
+                "gave_up_cp": None,
+                "verdict": NOT_CHECKED,
+            })
+            out["not_checked"] = True
+            break
+
+        lost = max(0, best_cp - played_cp)
+        ok = lost <= slack
         if theirs:
-            ok = lost <= PLAYER_SLACK_CP
             verdict_text = SOUND if ok else UNSOUND
         else:
             # The opponent must put up the defence the player had to see.
-            ok = lost <= OPPONENT_SLACK_CP
             verdict_text = SOUND if ok else TOO_EASY
+        # Every move the same search scores inside the slack is a good move,
+        # not only the engine's first choice (Step 8A: Rf8 / Qxa2).
+        good = [board.san(m) for m, cp, _ in listed
+                if cp is not None and best_cp - cp <= slack]
+        losing = best_cp <= -DECIDED_CP
 
         out["plies"].append({
             "ply": index + 1,
             "by": "you" if theirs else "opponent",
             "move": board.san(move),
             "best": board.san(best_move) if best_move else None,
-            "gave_up_cp": max(0, lost),
+            "good_moves": good,
+            "gave_up_cp": lost,
             "verdict": verdict_text,
+            # Already lost for the side moving, before this move.
+            "already_lost": losing,
         })
 
         if index == 0:
             out["found_the_idea"] = FOUND if ok else MISSED
+            out["lost_before_you_moved"] = losing
 
         if not ok:
             # The teaching, not just the verdict. Being told "c6 was the move"
@@ -213,11 +307,11 @@ def grade_line(fen: str, submitted: List[str], engine,
             break
 
     needed = out["required_depth"]
-    if needed:
+    if needed and not out["not_checked"]:
         out["stopped_early"] = (
             len(submitted) < needed and out["sound_through"] == len(submitted))
 
-    if verdict:
+    if verdict and not out["not_checked"]:
         out["judged_the_end"] = _judge(board, engine, verdict, mover, depth)
     return out
 
@@ -261,7 +355,7 @@ def _judge(board: chess.Board, engine, verdict: str, mover: chess.Color,
     cp = _eval_of(board, engine, mover, depth)
     if cp is None:
         return {"said": verdict, "actually": None, "right": None}
-    actually = "winning" if cp >= 200 else ("losing" if cp <= -200 else "level")
+    actually = "winning" if cp >= DECIDED_CP else ("losing" if cp <= -DECIDED_CP else "level")
     said = str(verdict).strip().lower()
     return {"said": said, "actually": actually, "right": said == actually}
 
@@ -352,7 +446,7 @@ async def pick_test_positions(db, user_id: str, count: int = 3,
             need = required_depth(chess.Board(item["fen"]), engine, depth)
         except Exception:
             continue
-        if need < MIN_REQUIRED_PLY:
+        if need is None or need < MIN_REQUIRED_PLY:
             continue
         item["required_depth"] = need
         measured.append(item)

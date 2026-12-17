@@ -491,6 +491,39 @@ async def process_endgame_move(db, session_id: str, move: str) -> Dict:
             exact_evidence = None
             exact_reason = "runtime_failure"
 
+    # Step 8A: grade by the goal of the exercise, not by the written move.
+    # Without the tablebase above, a fixed-depth engine read decides whether a
+    # different move keeps the result (services/endgame_goal_check.py, whose
+    # thresholds were measured against Syzygy on these lessons).
+    written_move = _written_move(board, correct_san, correct_uci)
+    goal_check = None
+    if (
+        not is_correct
+        and exact_evidence is None
+        # The tablebase answered (an already-lost position): the engine is not
+        # asked to overrule it.
+        and exact_reason != "non_teachable_root_outcome"
+        and board is not None
+        and user_move is not None
+        and written_move is not None
+        # "objective": "technique" positions keep the written moves only
+        # (see endgame_theory_service.check_move).
+        and pos.get("objective") != "technique"
+    ):
+        from services import endgame_goal_check
+
+        goal_check = await asyncio.to_thread(
+            endgame_goal_check.judge, pos["fen"], user_move.uci(), written_move.uci()
+        )
+        if goal_check.get("keeps_goal") is True:
+            is_correct = True
+    # When the written move is checkmate, the exercise is the mate: a move
+    # that only keeps the win is not it, whoever said it keeps the win.
+    if is_correct and not authored_move_matched and _mates(board, written_move) \
+            and not _mates(board, user_move):
+        is_correct = False
+    alternative = is_correct and not authored_move_matched
+
     if not is_correct:
         await db.coach_sessions.update_one(
             {"session_id": session_id},
@@ -511,12 +544,15 @@ async def process_endgame_move(db, session_id: str, move: str) -> Dict:
         }
         if exact_evidence is not None:
             response["exact_endgame_evidence"] = exact_evidence.contract_dict()
+        if goal_check is not None:
+            response["goal_check"] = goal_check
         if stage == "guided_try":
             response["expected_move"] = correct_san
             response["explanation"] = pos.get("idea", "")
         return response
 
     # Correct! Apply the move to get new FEN
+    board_before = chess.Board(pos["fen"])
     try:
         board = chess.Board(pos["fen"])
         board.push(user_move if user_move is not None else board.parse_san(correct_san))
@@ -550,16 +586,18 @@ async def process_endgame_move(db, session_id: str, move: str) -> Dict:
             "message": f"Excellent! You've completed the {session_doc.get('lesson_name', 'endgame')} lesson. Rule: {eg_data.get('rule', '')}",
             "stage": "independent_proof",
             "demonstrated": authored_move_matched,
-            "result_preserved": bool(exact_evidence is not None),
+            "result_preserved": bool(exact_evidence is not None or alternative),
             "exact_endgame_probe_reason": exact_reason,
         }
         if exact_evidence is not None:
             response["exact_endgame_evidence"] = exact_evidence.contract_dict()
-            if not authored_move_matched:
-                response["message"] = (
-                    "That move also keeps the result. It works, although "
-                    "it does not demonstrate the lesson's authored technique."
-                )
+        if alternative:
+            response.update(_other_good_move(board_before, user_move, correct_san, pos,
+                                             exact_evidence, goal_check))
+            response["message"] = (
+                f"{response['message_lead']} You've completed the "
+                f"{session_doc.get('lesson_name', 'endgame')} lesson. Rule: {eg_data.get('rule', '')}"
+            )
         return response
 
     # Next position
@@ -586,17 +624,65 @@ async def process_endgame_move(db, session_id: str, move: str) -> Dict:
             "idea": pos.get("idea", ""),
         },
         "demonstrated": authored_move_matched,
-        "result_preserved": bool(exact_evidence is not None),
+        "result_preserved": bool(exact_evidence is not None or alternative),
         "exact_endgame_probe_reason": exact_reason,
     }
     if exact_evidence is not None:
         response["exact_endgame_evidence"] = exact_evidence.contract_dict()
-        if not authored_move_matched:
-            response["message"] = (
-                "That move also keeps the result. The lesson move shows "
-                "the named technique more directly, but your move is not wrong."
-            )
+    if alternative:
+        response.update(_other_good_move(board_before, user_move, correct_san, pos,
+                                         exact_evidence, goal_check))
+        response["message"] = response["message_lead"]
     return response
+
+
+def _written_move(board: Optional[chess.Board], san: str, uci: str) -> Optional[chess.Move]:
+    """The lesson's written move on this board, or None."""
+    if board is None:
+        return None
+    for text, reader in ((uci, chess.Move.from_uci), (san, board.parse_san)):
+        if not text:
+            continue
+        try:
+            move = reader(text)
+        except ValueError:
+            continue
+        if move in board.legal_moves:
+            return move
+    return None
+
+
+def _mates(board: Optional[chess.Board], move: Optional[chess.Move]) -> bool:
+    if board is None or move is None or move not in board.legal_moves:
+        return False
+    after = board.copy(stack=False)
+    after.push(move)
+    return after.is_checkmate()
+
+
+def _other_good_move(board: Optional[chess.Board], user_move: Optional[chess.Move],
+                     written_san: str, pos: Dict[str, Any], exact_evidence: Any,
+                     goal_check: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Step 8A: a different move that keeps the goal is right. Say so, then
+    show the lesson's written move and its idea (authored text, not AI)."""
+    played = ""
+    if board is not None and user_move is not None:
+        try:
+            played = board.san(user_move)
+        except Exception:                                   # noqa: BLE001
+            played = user_move.uci()
+    goal = (goal_check or {}).get("goal")
+    if exact_evidence is not None:
+        goal = getattr(exact_evidence, "root_outcome", None) or goal
+    keeps = {"win": "also wins", "draw": "also holds the draw"}.get(goal, "also keeps the result")
+    lead = f"Good move. {played} {keeps}. The lesson's move here is {written_san}."
+    return {
+        "message_lead": lead,
+        "other_good_move": True,
+        "lesson_move": written_san,
+        "explanation": pos.get("idea", ""),
+        "goal_check": goal_check,
+    }
 
 
 # ─────────────────────────────────────────────
