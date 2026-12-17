@@ -1085,3 +1085,20 @@ def test_the_worker_check_reads_a_student_with_no_marker(monkeypatch):
     out = orr.read_after_analysis_sync(UID, "H01", game=_before("H01", T0 - timedelta(days=300)), job={},
                                        sync_db=_SyncDB())
     assert seen == [UID] and out == {"skipped": ["old_game"]}
+
+
+def test_the_first_readings_rate_uses_his_band_like_the_day_card(monkeypatch):
+    """The drill rule's peer rate is his band's (rating_band_of, as
+    daily_plan.habit_evidence reads it), not the pooled one."""
+    from services import curriculum_map as cm
+    from services.player_coach_plan import rating_band_of
+    seen = []
+
+    def say(habit, counts, games_read, band):
+        seen.append(band)
+        return cm.HABIT_NEEDS
+    monkeypatch.setattr(cm, "_games_say", say)
+    games = [{"game_id": f"G{i}", "user_rating": 1500, "user_color": "white", "platform": "lichess", "rated": True}
+             for i in range(5)]
+    assert orr._needs_by_rate("piece_safety", games, []) is True
+    assert seen == [rating_band_of(games)] and seen[0] is not None

@@ -10,6 +10,7 @@ from datetime import date, timedelta
 import pytest
 
 from services import coaching_objective as co
+from services import coaching_relationship as cr
 from services import daily_plan as dp
 from services import objective_reading as orr
 from tests.test_coaching_relationship_read import T0, UID
@@ -137,3 +138,62 @@ def test_a_step_done_today_stays_and_only_unstarted_ones_are_picked_again():
     untouched = dp.merge_tasks(stored, fresh, set(), None)
     assert lesson_id not in [t["id"] for t in untouched]
     assert next(t for t in untouched if t["slot"] == "develop")["develop"] == "probe"
+
+
+# ------------------------------------------ S11's shape: the lead comes from focus
+@pytest.mark.asyncio
+async def test_s11_a_focus_lead_with_no_objective_changes_method_and_keeps_the_lead():
+    """The loop check's S11: the lead "Spotting what you can win" comes from
+    focus, with no stored objective. "I didn't see their threat" gives the
+    probe; "I saw it but worked it out wrong" gives calculation; the lead
+    is the same both times, and no objective is written."""
+    from tests.test_objective_reading import _file, _set_file
+    db = _DB()
+    _set_file(db, _file([]))
+    today = await co.active_objective(db, UID)
+    assert today["topic_key"] == "missed_tactic" and today["chosen_from"] != "coach_lead"
+    assert dp.objective_task((await co.objectives(db, UID, now=T0))["lead"], 1500, today=DAY) is None
+    # The talk records on the topic before it reads the explanation.
+    await cr.record(db, UID, "missed_tactic", "discussed", "home", now=T0)
+
+    out = await _explain(db, "missed", topic="missed_tactic")
+    assert out["method_changed"] == [{"topic_key": "missed_tactic", "method": "did_not_see", "on": "lead"}]
+    lead = (await co.objectives(db, UID, now=T0 + timedelta(hours=1)))["lead"]
+    assert lead["topic_key"] == "missed_tactic" and lead["chosen_from"] == today["chosen_from"]
+    assert lead["activity"] == {"slot": "develop", "kind": "develop", "develop": "probe", "method": "did_not_see"}
+    task = dp.objective_task(lead, 1500, today=DAY)
+    assert task["slot"] == "develop" and task["url"] == dp.DEVELOP_KINDS["probe"]["url"]
+    assert co.METHOD_REASONS["did_not_see"] in task["text"] and "spotting what you can win" in task["text"]
+
+    out = await _explain(db, "saw", topic="missed_tactic", when=T0 + timedelta(hours=2))
+    assert out["method_changed"] == [{"topic_key": "missed_tactic", "method": "miscalculated", "on": "lead"}]
+    lead = (await co.objectives(db, UID, now=T0 + timedelta(hours=3)))["lead"]
+    assert lead["topic_key"] == "missed_tactic" and lead["activity"]["develop"] == "calculation"
+    assert co.METHOD_REASONS["miscalculated"] in dp.objective_task(lead, 1500, today=DAY)["text"]
+    assert all(co.objective_of(d) is None for d in await _topics(db))
+
+
+@pytest.mark.asyncio
+async def test_an_explanation_on_another_topic_leaves_the_focus_lead_alone():
+    from tests.test_objective_reading import _file, _set_file
+    db = _DB()
+    _set_file(db, _file([]))
+    await cr.record(db, UID, "piece_safety", "discussed", "home", now=T0)
+    out = await _explain(db, "missed", topic="piece_safety")
+    assert out["method_changed"] == []
+    lead = (await co.objectives(db, UID, now=T0 + timedelta(hours=1)))["lead"]
+    assert "activity" not in lead and dp.objective_task(lead, 1500, today=DAY) is None
+
+
+@pytest.mark.asyncio
+async def test_the_clock_on_a_focus_lead_changes_no_step():
+    from tests.test_objective_reading import _file, _set_file
+    db = _DB()
+    _set_file(db, _file([]))
+    _games(db, ["G-2"], colour="black")
+    _miss(db, "G-2", 19, "missed_tactic", colour="black")
+    db.move_observations.docs[-1].update(time_left_seconds=12)
+    await cr.record(db, UID, "missed_tactic", "discussed", "home", now=T0)
+    await _explain(db, "time", topic="missed_tactic", game="G-2", ply=37, said="I saw it but I had 10 seconds left.")
+    lead = (await co.objectives(db, UID, now=T0 + timedelta(hours=1)))["lead"]
+    assert "activity" not in lead and dp.objective_task(lead, 1500, today=DAY) is None

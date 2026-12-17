@@ -720,6 +720,62 @@ def _aware(t: datetime) -> datetime:
 
 def choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[str, Any]],
                 now: datetime) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, str]]]:
+    """Pure: (the week's lead, the change to record or None). A lead that is
+    today's answer (no stored objective leads) carries the activity his own
+    explanation asks for, if he gave one on its topic (_with_lead_method)."""
+    lead, change = _choose_lead(today, topics, now)
+    if lead and lead.get("chosen_from") != "coach_lead":
+        lead = _with_lead_method(lead, topics)
+    return lead, change
+
+
+# The field an explanation writes on the topic document of a lead that has no
+# stored objective (S11's shape: the lead comes from focus). Not a store: one
+# field on the coach-memory document the talk already wrote.
+LEAD_METHOD_FIELD = "lead_method"
+
+
+def _with_lead_method(lead: Dict[str, Any], topics: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Today's answer, with the Develop kind his explanation of a move on its
+    topic is taught with (METHOD_DEVELOP), newest explanation first. The lead
+    topic stays; without such an explanation, or for the clock (nothing
+    built), the lead is returned as it was."""
+    from services import coaching_relationship as cr
+    from services import daily_plan as dp
+
+    said = [d.get(LEAD_METHOD_FIELD) for d in topics or ()
+            if cr.same_topic(d.get("topic_key"), lead.get("topic_key"))
+            and (d.get(LEAD_METHOD_FIELD) or {}).get("why") in METHODS]
+    if not said:
+        return lead
+    newest = max(said, key=lambda m: _aware(m["at"]).timestamp() if isinstance(m.get("at"), datetime) else 0.0)
+    develop = METHOD_DEVELOP.get(newest["why"])
+    if not develop or develop not in dp.DEVELOP_KINDS or "develop" not in dp.SLOT_ORDER:
+        return lead
+    return {**lead, "activity": {"slot": "develop", "kind": "develop", "develop": develop,
+                                 "method": newest["why"]}}
+
+
+async def set_lead_method(db, user_id: str, topic_key: str, why: str, *,
+                          now: Optional[datetime] = None) -> bool:
+    """Keep his explanation on the topic document of a lead with no stored
+    objective. Only an existing document (the talk wrote it). False when
+    nothing changed."""
+    from services import coaching_relationship as cr
+
+    if why not in METHODS:
+        raise ObjectiveRefused(f"bad method: {why!r}")
+    doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
+                                           {"_id": 0, "topic_key": 1, LEAD_METHOD_FIELD: 1})
+    if not doc or (doc.get(LEAD_METHOD_FIELD) or {}).get("why") == why:
+        return False
+    await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key}, {"$set": {
+        LEAD_METHOD_FIELD: {"why": why, "at": now or datetime.now(timezone.utc)}}})
+    return True
+
+
+def _choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[str, Any]],
+                 now: datetime) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, str]]]:
     """Pure: (the week's lead, the change to record or None).
 
     Rule Y plus the guard, then the week: a lead named less than LEAD_HOLD

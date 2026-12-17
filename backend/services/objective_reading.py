@@ -422,16 +422,20 @@ def _needs_by_rate(topic: str, games: List[Mapping[str, Any]], rows: List[Mappin
     """Over his history, does the calibrated drill rule say he needs this?
     The curriculum's own decision (curriculum_map._games_say: Mohit's 25% bar
     or worse than his level, MIN_CHANCES chances, and only where the
-    detector-quality gate lets games decide), on the habit whose chance is
+    detector-quality gate lets games decide; his band as the day card reads
+    it), on the habit whose chance is
     this topic (HABIT_CHANCE_TOPIC). A topic with no calibrated rate is never
     proposed from history: two misses in sixty games are not a weakness."""
     from services import curriculum_map as cm
+    from services.player_coach_plan import rating_band_of
 
     habit = next((h for h, t in cm.HABIT_CHANCE_TOPIC.items() if t == topic), None)
     if not habit:
         return False
     counts = cm.habit_chances(games, rows).get(habit)
-    return cm._games_say(habit, counts, len(games), None) == cm.HABIT_NEEDS
+    # His band from the same games, as the day card's habit evidence reads it
+    # (daily_plan.habit_evidence; None = the pooled peer rate).
+    return cm._games_say(habit, counts, len(games), rating_band_of(games)) == cm.HABIT_NEEDS
 
 
 async def _clock_evidence(db, user_id: str, topics: List[Mapping[str, Any]],
@@ -559,7 +563,9 @@ async def _history(db, user_id: str) -> tuple:
     from services.standard_chess import without_variants
 
     # The PGN is read: the variant check and the duplicate check both need it.
-    found = await db.games.find({"user_id": user_id, "is_analyzed": True}, cr._GAME_FIELDS) \
+    # user_rating: his band for the drill rule's peer rate (rating_band_of).
+    found = await db.games.find({"user_id": user_id, "is_analyzed": True},
+                                {**cr._GAME_FIELDS, "user_rating": 1}) \
         .sort("played_at_utc", -1).limit(BEHAVIOUR_GAMES + 8).to_list(None)
     games = [g for g in dedupe_games(without_variants(found))
              if g.get("platform") not in COACH_PLATFORMS][:BEHAVIOUR_GAMES]
@@ -829,6 +835,8 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
     talked about under; `answer`: the talk's answer code; `said`: his own
     words. `classify`: how words a code cannot settle are read (the model by
     default; None in a test means code only)."""
+    from services import coaching_relationship as cr
+
     now = now or datetime.now(timezone.utc)
     out: Dict[str, Any] = {"code": None, "kind_changed": [], "evidence_added": [], "proposed": [],
                            "refused": [], "clock_record": None, "method_changed": []}
@@ -884,6 +892,16 @@ async def read_explanation(db, user_id: str, topic_key: Optional[str], game_id: 
                 out["method_changed"].append({"topic_key": key, "method": method})
             if obj["status"] == "suspected" and await co.add_evidence(db, user_id, key, [move]):
                 out["evidence_added"].append(key)
+        if method and topic_key and not any(
+                cr.same_topic(d.get("topic_key"), topic_key)
+                and (co.objective_of(d) or {}).get("status") in ("suspected", "seen") for d in docs):
+            # The lead with no stored objective (it comes from focus; S11):
+            # his explanation still changes how it is taught. Kept on the
+            # topic's own coach-memory document; the lead stays.
+            today = await co.active_objective(db, user_id)
+            if today and cr.same_topic(topic_key, today.get("topic_key")) \
+                    and await co.set_lead_method(db, user_id, topic_key, method, now=now):
+                out["method_changed"].append({"topic_key": topic_key, "method": method, "on": "lead"})
         if code == "clock":
             clock = next((co.objective_of(d) for d in docs if d.get("topic_key") == CLOCK_TOPIC), None)
             if clock and clock["status"] != "dropped":
