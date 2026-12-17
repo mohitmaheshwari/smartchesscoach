@@ -155,7 +155,13 @@ def test_a_game_that_was_never_winning_is_not_told_it_lost_a_win():
 
 
 def test_a_win_really_thrown_away_still_says_so():
-    e = {"kind": "your_mistake", "san": "Kf6", "decisive": True, "was_winning": True}
+    # The scores are what the rule reads now. When this test was written
+    # `was_winning` alone decided it; winning-gone-truth replaced that with the
+    # stored eval pair (winning before, no longer clearly better after), so a
+    # row with no score no longer earns the sentence. The claim under test is
+    # unchanged: a win really thrown away still says so.
+    e = {"kind": "your_mistake", "san": "Kf6", "decisive": True, "was_winning": True,
+         "eval_before": 420, "eval_after": -60}
     assert gsp.event_text(e, {}) == "Kf6 was a mistake, and your winning position was gone."
 
 
