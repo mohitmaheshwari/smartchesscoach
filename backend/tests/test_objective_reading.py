@@ -1177,3 +1177,39 @@ async def test_a_visit_while_the_first_reading_waits_reads_no_new_games(monkeypa
     db.analysis_queue.docs[0]["status"] = "completed"
     await orr.read_for_visit(db, UID, T0, ["NA", "NB"])
     assert called == [["NA", "NB"]] and _marker(db)
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_students_first_job_runs_the_first_reading_before_the_new_game_reading(monkeypatch):
+    """Loop check F12: a student with no marker, whose first job is a new
+    game: the first reading runs first (and marks), then the new-game
+    reading runs on top, in the worker as on his visit."""
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    db.games.docs.append({"user_id": UID, "game_id": "F1", "is_analyzed": True, "platform": "lichess",
+                          "rated": True, "user_color": "white", "played_at_utc": T0 - timedelta(hours=1),
+                          "analyzed_at": T0})
+    _miss(db, "F1", 12, "piece_safety")
+    db.analysis_queue.docs.append({"user_id": UID, "game_id": "F1", "status": "processing"})
+    order = []
+    real_first, real_new = orr.first_reading, orr.read_new_games
+
+    async def first(*a, **k):
+        order.append("first")
+        return await real_first(*a, **k)
+
+    async def new(*a, **k):
+        order.append("new")
+        return await real_new(*a, **k)
+    monkeypatch.setattr(orr, "first_reading", first)
+    monkeypatch.setattr(orr, "read_new_games", new)
+    out = await orr.read_after_analysis(db, UID, "F1", now=T0, game=_before("F1", T0 - timedelta(hours=1)),
+                                        job={"game_id": "F1"})
+    assert order == ["first", "new"] and _marker(db) and "skipped" not in out
+    # One game is not his history: the first reading read it and proposed nothing.
+    assert "first_reading" in out and not out["first_reading"][0].get("proposed")
+    order.clear()
+    await orr.read_for_visit(db, UID, T0, ["F1"])
+    assert order == ["first", "new"]

@@ -217,3 +217,35 @@ async def test_the_clock_on_a_focus_lead_changes_no_step():
     await _explain(db, "time", topic="missed_tactic", game="G-2", ply=37, said="I saw it but I had 10 seconds left.")
     lead = (await co.objectives(db, UID, now=T0 + timedelta(hours=1)))["lead"]
     assert "activity" not in lead and dp.objective_task(lead, 1500, today=DAY) is None
+
+
+# Every code Home 2 and the move talk can send as `answer` (the tapped
+# choice ids in home_two_student, and the codes said_on_board reads from
+# typed words), and what it does to the teaching method (loop check F11).
+TAP_TABLE = {
+    # did not see it -> probe
+    "missed": "did_not_see", "missed_threat": "did_not_see",
+    # saw it, judged it wrong -> calculation
+    "saw": "miscalculated", "considered": "miscalculated",
+    # the clock -> the step stays (when the clock record backs him)
+    "clock_low": "clock", "clock_fast": "clock", "time": "clock",
+    # no change
+    "clock_long": None, "plan": None, "unsure": None, "unread": None,
+    "aim_attack": None, "aim_check": None, "aim_check_not": None, "aim_defend": None, "aim_develop": None,
+    "aim_escape": None, "aim_fork": None, "aim_fork_not": None, "aim_mate": None, "aim_mate_not": None,
+    "aim_move": None, "aim_move_not": None, "aim_take": None,
+}
+
+
+@pytest.mark.parametrize("code,want", sorted(TAP_TABLE.items()))
+def test_every_tap_code_maps_to_a_method_or_no_change(code, want):
+    assert orr.explanation_code(code, "") == want
+
+
+def test_the_table_covers_every_choice_the_talk_offers():
+    """A new choice id in home_two_student must be put in the table."""
+    import re
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[1].joinpath("services", "home_two_student.py").read_text(encoding="utf-8")
+    offered = set(re.findall(r'"id": "([a-z_]+)"', src)) - {"go", "play", "whole"}   # buttons, not answers
+    assert offered <= set(TAP_TABLE), sorted(offered - set(TAP_TABLE))
