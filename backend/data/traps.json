@@ -825,7 +825,7 @@
       "trap_color": "white",
       "practice_key": "rubinstein_trap",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the h7 tactic the text claims does not exist. 11.Nxd5 scores -619 here, and -619 again after adding the Bd3/Qc2 battery the text describes, because 11...Nxd5 12.Bxh7+ Kxh7 13.Qxd5 gives up bishop and knight for knight and two pawns. Needs re-authoring from a real Rubinstein Trap position, not a move swap."
+      "quarantine_reason": "Engine check 17 Dec 2026 (Stockfish 17.1, the engine prod analysis runs, depth 18, one thread): the h7 tactic the text claims does not exist. 11.Nxd5 scores -512 here against the engine's h3 at -45, so the move loses 467 cp, far over the 150 cp bar. Depth 22 agrees: -468, a 436 cp loss. It fails because 11...Nxd5 12.Bxh7+ Kxh7 13.Qxd5 gives up bishop and knight for knight and two pawns. Depth 18 is the graded depth (services/lesson_line_validation.py). A 16 Dec check on Stockfish 19 scored the position -619, and -619 again after adding the Bd3/Qc2 battery the text describes; that battery variant has not been re-measured on 17.1, and the verdict never depended on it. Needs re-authoring from a real Rubinstein Trap position, not a move swap."
     },
     {
       "name": "Cambridge Springs Trap",
@@ -3113,7 +3113,7 @@
       "difficulty": "advanced",
       "trap_color": "white",
       "publication_status": "quarantined",
-      "quarantine_reason": "Engine check 16 Dec 2026 (Stockfish 19, depth 18, one thread): the taught 14.d5 costs 182 cp (best Bg5 +114, d5 -68). At depth 24 the engine reaches d5 only eight plies later, after Black has committed ...e5. There is no sound line that plays the break here, so the lesson needs re-authoring rather than a move swap."
+      "quarantine_reason": "Engine check 17 Dec 2026 (Stockfish 17.1, the engine prod analysis runs, depth 18, one thread): the taught 14.d5 costs 184 cp (best Bg5 +102, d5 -82), over the 150 cp bar for a student move. THE VERDICT IS DEPTH-DEPENDENT, so do not re-open it on a deeper run: 184 cp at depth 18, exactly 150 at depth 20 (still failing, the test is >=), and 146 at depth 22, where it would pass. It stays quarantined because it passes by four centipoints; because depth 18 is the graded depth for every other line in the corpus (services/lesson_line_validation.py); and because even where it passes the taught break is still about a pawn and a half worse than the engine's move, which is a weak lesson whatever a mechanical bar says. The engine's own best move flips with depth here - Bg5, then Qe3, then Bg5 - so we cannot state what White should play, which is its own reason not to teach the line. A 16 Dec check on Stockfish 19 put it at 182 cp and found that at depth 24 the engine reaches d5 only eight plies later, after Black has committed ...e5. There is no sound line that plays the break here, so the lesson needs re-authoring rather than a move swap."
     }
   ],
   "benoni-defense": [
