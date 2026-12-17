@@ -167,15 +167,24 @@ def _named(event, names: Mapping[Tuple[Any, Any], str]) -> Optional[str]:
     return names.get((event.get("move_number"), event.get("san")))
 
 
-def _was_winning(e: Mapping[str, Any]) -> bool:
-    """The stored score before the move was winning for the player.
+# Below this (player's side, after the move) the player is no longer clearly
+# better. A drop from winning to +1.00..+1.99 is still clearly better, and
+# "your winning position was gone" would be false there (coordinator, 17 Dec).
+CLEARLY_BETTER_CP = 100
 
-    The ledger keeps eval_before from the player's side; the cut is the one
-    severity uses for "winning", so the two never disagree.
+
+def _win_was_lost(e: Mapping[str, Any]) -> bool:
+    """The stored score before the move was winning, and after it the player
+    is no longer clearly better.
+
+    The ledger keeps eval_before/eval_after from the player's side; the
+    "winning" cut is the one severity uses, so the two never disagree.
     """
     from services.severity import DECISIVENESS_WINNING_CP
-    before = e.get("eval_before")
-    return isinstance(before, (int, float)) and before >= DECISIVENESS_WINNING_CP
+    before, after = e.get("eval_before"), e.get("eval_after")
+    if not isinstance(before, (int, float)) or not isinstance(after, (int, float)):
+        return False
+    return before >= DECISIVENESS_WINNING_CP and after < CLEARLY_BETTER_CP
 
 
 def _mistake_text(e: Mapping[str, Any], name: Optional[str]) -> str:
@@ -240,8 +249,9 @@ def _mistake_text(e: Mapping[str, Any], name: Optional[str]) -> str:
     # a win that was gone, so the stored score before the move (player's side)
     # must have been winning too. On one student's 40 games 8 of 13 of these
     # sentences came from a level game turning lost (score before -0.48).
-    # A punished mistake in a still-winning position is only "a mistake".
-    if e.get("decisive") and _was_winning(e):
+    # And the score after must no longer be clearly better: +3.36 to +1.98 is
+    # a mistake, not a lost win. A still-winning mistake is only "a mistake".
+    if e.get("decisive") and _win_was_lost(e):
         return f"{san} was a mistake, and your winning position was gone."
     return f"{san} was a mistake."
 

@@ -110,6 +110,22 @@ class TestWords:
         assert event_text({**e, "eval_before": 199}, {}) == "Ng5 was a mistake."
         assert event_text({**e, "eval_before": None}, {}) == "Ng5 was a mistake."
 
+    def test_a_drop_that_leaves_the_player_clearly_better_is_only_a_mistake(self):
+        # A real case from the 9G journey check: +3.36 to +1.98. Severity calls
+        # it "decisive" (winning to not winning), but the player is still
+        # clearly better, so the win was not gone.
+        e = mistake(san="cxd6", move_number=14, tier="serious",
+                    eval_before=336, eval_after=198,
+                    danger={"kind": "chance", "reply": "Qxd5"}, punished=True,
+                    evidence={"best": "Bxc3", "their_reply": "e4"})
+        assert event_text(e, {}) == "cxd6 was a mistake."
+        assert event_text({**e, "eval_after": 100}, {}) == "cxd6 was a mistake."
+        assert event_text({**e, "eval_after": None}, {}) == "cxd6 was a mistake."
+        # Control: the same move falling to almost level is a lost win.
+        assert event_text({**e, "eval_after": 40}, {}) == (
+            "cxd6 was a mistake, and your winning position was gone.")
+        assert "winning position was gone" in event_text({**e, "eval_after": 99}, {})
+
     def test_an_allowed_name_is_used(self):
         e = mistake(danger={"kind": "chance", "reply": "Qxd5"})
         assert event_text(e, {(16, "Ng5"): "Left a piece undefended"}) == (
