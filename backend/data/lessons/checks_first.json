@@ -1,0 +1,727 @@
+{
+ "lesson": "checks_first",
+ "topic_key": "lesson:checks_first",
+ "built_by": "scripts/build_checks_first_lesson.py",
+ "engine": "Stockfish 17.1",
+ "depth": 18,
+ "threads": 1,
+ "method_choices": {
+  "accept_window_cp": 50,
+  "min_best_cp": 200,
+  "only_checks_accepted": true,
+  "promotion_tap": "a pawn move that promotes with check is one tap (the board promotes to a queen)"
+ },
+ "content_hash": "97ff08949b5b2c88",
+ "positions": [
+  {
+   "id": "cf01",
+   "fen": "3r3k/ppp3pp/8/3p2Q1/8/1B4P1/P6K/4q3 w - - 0 29",
+   "source": "lichess",
+   "kind": "wins",
+   "checks": [
+    {
+     "uci": "g5d8",
+     "san": "Qxd8+",
+     "engine_cp": 99998
+    },
+    {
+     "uci": "g5g7",
+     "san": "Qxg7+",
+     "engine_cp": -99990
+    }
+   ],
+   "accept": [
+    "g5d8"
+   ],
+   "answer": {
+    "uci": "g5d8",
+    "san": "Qxd8+"
+   },
+   "why": "Your queen takes the rook on d8, and nothing can take it back."
+  },
+  {
+   "id": "cf02",
+   "fen": "8/3b1p2/p4kp1/2r1N2p/P3P3/6P1/7P/6K1 w - - 0 35",
+   "source": "lichess",
+   "kind": "fork",
+   "checks": [
+    {
+     "uci": "e5d7",
+     "san": "Nxd7+",
+     "engine_cp": 550
+    },
+    {
+     "uci": "e5g4",
+     "san": "Ng4+",
+     "engine_cp": -905
+    }
+   ],
+   "accept": [
+    "e5d7"
+   ],
+   "answer": {
+    "uci": "e5d7",
+    "san": "Nxd7+"
+   },
+   "why": "Your knight goes to d7. It gives check and attacks the rook on c5 at the same time, so they can't save both."
+  },
+  {
+   "id": "cf03",
+   "fen": "r1b2rk1/ppp2ppp/1nn2q2/2b3N1/6P1/P2Q3P/BPP2P2/RNB1K2R w KQ - 1 12",
+   "source": "lichess",
+   "kind": "mate",
+   "checks": [
+    {
+     "uci": "a2f7",
+     "san": "Bxf7+",
+     "engine_cp": 0
+    },
+    {
+     "uci": "d3h7",
+     "san": "Qxh7#",
+     "engine_cp": 99999
+    }
+   ],
+   "accept": [
+    "d3h7"
+   ],
+   "answer": {
+    "uci": "d3h7",
+    "san": "Qxh7#"
+   },
+   "why": "Your queen goes to h7, and it's checkmate. The king has no way out."
+  },
+  {
+   "id": "cf04",
+   "fen": "4n3/8/ppbk3p/2p1p1p1/2P1P3/1P1NnP1P/1B3KP1/3B4 b - - 3 32",
+   "source": "lichess",
+   "kind": "wins",
+   "checks": [
+    {
+     "uci": "e3d1",
+     "san": "Nxd1+",
+     "engine_cp": 478
+    },
+    {
+     "uci": "e3g4",
+     "san": "Ng4+",
+     "engine_cp": -536
+    }
+   ],
+   "accept": [
+    "e3d1"
+   ],
+   "answer": {
+    "uci": "e3d1",
+    "san": "Nxd1+"
+   },
+   "why": "Your knight takes the bishop on d1, and nothing can take it back."
+  },
+  {
+   "id": "cf05",
+   "fen": "2k4r/pp3pp1/2p1pn1p/q6P/3Q1NP1/1R3P2/PPP5/1K2R3 b - - 0 23",
+   "source": "lichess",
+   "kind": "wins",
+   "checks": [
+    {
+     "uci": "a5a2",
+     "san": "Qxa2+",
+     "engine_cp": -903
+    },
+    {
+     "uci": "a5e1",
+     "san": "Qxe1+",
+     "engine_cp": 99998
+    }
+   ],
+   "accept": [
+    "a5e1"
+   ],
+   "answer": {
+    "uci": "a5e1",
+    "san": "Qxe1+"
+   },
+   "why": "Your queen takes the rook on e1, and nothing can take it back."
+  },
+  {
+   "id": "cf06",
+   "fen": "r1bq1k1r/ppp3bp/2np1n2/3Bpp1Q/8/P1N3PP/1PPP1P2/R1B1K1NR w KQ - 4 10",
+   "source": "lichess",
+   "kind": "mate",
+   "checks": [
+    {
+     "uci": "h5e8",
+     "san": "Qe8+",
+     "engine_cp": -789
+    },
+    {
+     "uci": "h5f7",
+     "san": "Qf7#",
+     "engine_cp": 99999
+    }
+   ],
+   "accept": [
+    "h5f7"
+   ],
+   "answer": {
+    "uci": "h5f7",
+    "san": "Qf7#"
+   },
+   "why": "Your queen goes to f7, and it's checkmate. The king has no way out."
+  },
+  {
+   "id": "cf07",
+   "fen": "5nk1/6p1/4p2p/1q1nQp2/3P4/4P3/2R2PPP/BB4K1 b - - 0 30",
+   "source": "lichess",
+   "kind": "fork",
+   "checks": [
+    {
+     "uci": "b5b1",
+     "san": "Qxb1+",
+     "engine_cp": 99998
+    },
+    {
+     "uci": "b5f1",
+     "san": "Qf1+",
+     "engine_cp": -905
+    }
+   ],
+   "accept": [
+    "b5b1"
+   ],
+   "answer": {
+    "uci": "b5b1",
+    "san": "Qxb1+"
+   },
+   "why": "Your queen goes to b1. It gives check and attacks the rook on c2 at the same time, so they can't save both."
+  },
+  {
+   "id": "cf08",
+   "fen": "R1b3k1/4pp2/3p2p1/2pP3p/2P1PP2/2Q2B1P/5qPK/1r6 w - - 0 28",
+   "source": "lichess",
+   "kind": "wins",
+   "checks": [
+    {
+     "uci": "a8c8",
+     "san": "Rxc8+",
+     "engine_cp": 99998
+    },
+    {
+     "uci": "c3g7",
+     "san": "Qg7+",
+     "engine_cp": -1035
+    },
+    {
+     "uci": "c3h8",
+     "san": "Qh8+",
+     "engine_cp": -891
+    }
+   ],
+   "accept": [
+    "a8c8"
+   ],
+   "answer": {
+    "uci": "a8c8",
+    "san": "Rxc8+"
+   },
+   "why": "Your rook takes the bishop on c8, and nothing can take it back."
+  },
+  {
+   "id": "cf09",
+   "fen": "1r5k/1b4pp/p7/1p6/5Q2/1P3PKP/3p2P1/3r2q1 w - - 0 40",
+   "source": "lichess",
+   "kind": "wins",
+   "checks": [
+    {
+     "uci": "f4b8",
+     "san": "Qxb8+",
+     "engine_cp": 99998
+    },
+    {
+     "uci": "f4f8",
+     "san": "Qf8+",
+     "engine_cp": -99996
+    }
+   ],
+   "accept": [
+    "f4b8"
+   ],
+   "answer": {
+    "uci": "f4b8",
+    "san": "Qxb8+"
+   },
+   "why": "Your queen takes the rook on b8, and nothing can take it back."
+  },
+  {
+   "id": "cf10",
+   "fen": "r1b2rk1/pppp1p1p/1b1P2nQ/4q1Np/2B5/8/P4PPP/RN3RK1 w - - 0 16",
+   "source": "lichess",
+   "kind": "mate",
+   "checks": [
+    {
+     "uci": "c4f7",
+     "san": "Bxf7+",
+     "engine_cp": -113
+    },
+    {
+     "uci": "h6f8",
+     "san": "Qxf8+",
+     "engine_cp": -407
+    },
+    {
+     "uci": "h6g6",
+     "san": "Qxg6+",
+     "engine_cp": -533
+    },
+    {
+     "uci": "h6g7",
+     "san": "Qg7+",
+     "engine_cp": -667
+    },
+    {
+     "uci": "h6h7",
+     "san": "Qxh7#",
+     "engine_cp": 99999
+    }
+   ],
+   "accept": [
+    "h6h7"
+   ],
+   "answer": {
+    "uci": "h6h7",
+    "san": "Qxh7#"
+   },
+   "why": "Your queen goes to h7, and it's checkmate. The king has no way out."
+  },
+  {
+   "id": "cf11",
+   "fen": "5rk1/p2nbppp/n1r1p3/q2p1N2/3P1B2/2P1P3/P1NK1PPP/R4B1R w - - 0 17",
+   "source": "lichess",
+   "kind": "fork",
+   "checks": [
+    {
+     "uci": "f5e7",
+     "san": "Nxe7+",
+     "engine_cp": 330
+    },
+    {
+     "uci": "f5h6",
+     "san": "Nh6+",
+     "engine_cp": -664
+    }
+   ],
+   "accept": [
+    "f5e7"
+   ],
+   "answer": {
+    "uci": "f5e7",
+    "san": "Nxe7+"
+   },
+   "why": "Your knight goes to e7. It gives check and attacks the rook on c6 at the same time, so they can't save both."
+  },
+  {
+   "id": "cf12",
+   "fen": "2r3k1/p4rp1/7p/8/Pp4Q1/8/1qP3PP/5RK1 w - - 0 27",
+   "source": "lichess",
+   "kind": "wins",
+   "checks": [
+    {
+     "uci": "g4c8",
+     "san": "Qxc8+",
+     "engine_cp": 561
+    },
+    {
+     "uci": "g4g7",
+     "san": "Qxg7+",
+     "engine_cp": -1116
+    }
+   ],
+   "accept": [
+    "g4c8"
+   ],
+   "answer": {
+    "uci": "g4c8",
+    "san": "Qxc8+"
+   },
+   "why": "Your queen takes the rook on c8, and nothing can take it back."
+  },
+  {
+   "id": "cf13",
+   "fen": "r1bq1b1r/pp1nk1pp/3p1p1n/2pQ4/2B1PP2/2N2N2/PPP3PP/R1B1K2R w KQ - 4 10",
+   "source": "lichess",
+   "kind": "mate",
+   "checks": [
+    {
+     "uci": "d5d6",
+     "san": "Qxd6+",
+     "engine_cp": -349
+    },
+    {
+     "uci": "d5e5",
+     "san": "Qe5+",
+     "engine_cp": -458
+    },
+    {
+     "uci": "d5e6",
+     "san": "Qe6#",
+     "engine_cp": 99999
+    },
+    {
+     "uci": "d5f7",
+     "san": "Qf7+",
+     "engine_cp": -489
+    }
+   ],
+   "accept": [
+    "d5e6"
+   ],
+   "answer": {
+    "uci": "d5e6",
+    "san": "Qe6#"
+   },
+   "why": "Your queen goes to e6, and it's checkmate. The king has no way out."
+  },
+  {
+   "id": "cf14",
+   "fen": "rn3b1r/pqN1kppp/4pn2/8/6b1/4B3/PPP3PP/2KR1BNR w - - 0 11",
+   "source": "lichess",
+   "kind": "mate",
+   "checks": [
+    {
+     "uci": "c7d5",
+     "san": "Nd5+",
+     "engine_cp": -732
+    },
+    {
+     "uci": "d1d7",
+     "san": "Rd7+",
+     "engine_cp": -725
+    },
+    {
+     "uci": "e3c5",
+     "san": "Bc5#",
+     "engine_cp": 99999
+    }
+   ],
+   "accept": [
+    "e3c5"
+   ],
+   "answer": {
+    "uci": "e3c5",
+    "san": "Bc5#"
+   },
+   "why": "Your bishop goes to c5, and it's checkmate. The king has no way out."
+  },
+  {
+   "id": "cf15",
+   "fen": "2R1nk2/6p1/7p/7q/4Q3/4P1PB/5P2/7K b - - 0 38",
+   "source": "lichess",
+   "kind": "fork",
+   "checks": [
+    {
+     "uci": "h5d1",
+     "san": "Qd1+",
+     "engine_cp": -1125
+    },
+    {
+     "uci": "h5f3",
+     "san": "Qf3+",
+     "engine_cp": -99996
+    },
+    {
+     "uci": "h5h3",
+     "san": "Qxh3+",
+     "engine_cp": 304
+    }
+   ],
+   "accept": [
+    "h5h3"
+   ],
+   "answer": {
+    "uci": "h5h3",
+    "san": "Qxh3+"
+   },
+   "why": "Your queen goes to h3. It gives check and attacks the rook on c8 at the same time, so they can't save both."
+  },
+  {
+   "id": "cf16",
+   "fen": "1r3r1k/6pp/p1pb4/7q/4P1RN/3Q4/PP1B1PK1/3N3R b - - 0 29",
+   "source": "lichess",
+   "kind": "wins",
+   "checks": [
+    {
+     "uci": "f8f2",
+     "san": "Rxf2+",
+     "engine_cp": -866
+    },
+    {
+     "uci": "h5g4",
+     "san": "Qxg4+",
+     "engine_cp": 471
+    }
+   ],
+   "accept": [
+    "h5g4"
+   ],
+   "answer": {
+    "uci": "h5g4",
+    "san": "Qxg4+"
+   },
+   "why": "Your queen takes the rook on g4, and nothing can take it back."
+  },
+  {
+   "id": "cf17",
+   "fen": "2r1kb1r/p2b1pp1/1pn2q1p/3QN3/3P4/7P/PP2PPP1/2R1KB1R w Kk - 5 14",
+   "source": "lichess",
+   "kind": "mate",
+   "checks": [
+    {
+     "uci": "d5d7",
+     "san": "Qxd7#",
+     "engine_cp": 99999
+    },
+    {
+     "uci": "d5e6",
+     "san": "Qe6+",
+     "engine_cp": -807
+    },
+    {
+     "uci": "d5f7",
+     "san": "Qxf7+",
+     "engine_cp": -497
+    }
+   ],
+   "accept": [
+    "d5d7"
+   ],
+   "answer": {
+    "uci": "d5d7",
+    "san": "Qxd7#"
+   },
+   "why": "Your queen goes to d7, and it's checkmate. The king has no way out."
+  },
+  {
+   "id": "cf18",
+   "fen": "4k2r/p4pQp/2n1p3/2qn3b/8/2P2N1P/P3rPP1/RN3RK1 w k - 0 17",
+   "source": "lichess",
+   "kind": "wins",
+   "checks": [
+    {
+     "uci": "g7f7",
+     "san": "Qxf7+",
+     "engine_cp": -761
+    },
+    {
+     "uci": "g7f8",
+     "san": "Qf8+",
+     "engine_cp": -814
+    },
+    {
+     "uci": "g7g8",
+     "san": "Qg8+",
+     "engine_cp": -971
+    },
+    {
+     "uci": "g7h8",
+     "san": "Qxh8+",
+     "engine_cp": 320
+    }
+   ],
+   "accept": [
+    "g7h8"
+   ],
+   "answer": {
+    "uci": "g7h8",
+    "san": "Qxh8+"
+   },
+   "why": "Your queen takes the rook on h8, and nothing can take it back."
+  },
+  {
+   "id": "cf19",
+   "fen": "6k1/5rb1/p2p4/3Pp1pp/1P2P3/2R1q1PP/P4NQ1/4B1K1 b - - 2 35",
+   "source": "lichess",
+   "kind": "fork",
+   "checks": [
+    {
+     "uci": "e3e1",
+     "san": "Qxe1+",
+     "engine_cp": 561
+    },
+    {
+     "uci": "e3f2",
+     "san": "Qxf2+",
+     "engine_cp": -731
+    }
+   ],
+   "accept": [
+    "e3e1"
+   ],
+   "answer": {
+    "uci": "e3e1",
+    "san": "Qxe1+"
+   },
+   "why": "Your queen goes to e1. It gives check and attacks the rook on c3 at the same time, so they can't save both."
+  },
+  {
+   "id": "cf20",
+   "fen": "R7/n7/8/krp5/2K5/1P6/8/8 w - - 9 61",
+   "source": "lichess",
+   "kind": "wins",
+   "checks": [
+    {
+     "uci": "a8a7",
+     "san": "Rxa7+",
+     "engine_cp": 526
+    },
+    {
+     "uci": "b3b4",
+     "san": "b4+",
+     "engine_cp": -12
+    }
+   ],
+   "accept": [
+    "a8a7"
+   ],
+   "answer": {
+    "uci": "a8a7",
+    "san": "Rxa7+"
+   },
+   "why": "Your rook takes the knight on a7, and nothing can take it back."
+  },
+  {
+   "id": "cf21",
+   "fen": "rn1qk2r/p1p2ppp/1p2pn2/8/1b1P4/2NBBP2/PP3PPP/R2QK2R w KQkq - 2 9",
+   "source": "lichess",
+   "kind": "fork",
+   "checks": [
+    {
+     "uci": "d1a4",
+     "san": "Qa4+",
+     "engine_cp": 518
+    },
+    {
+     "uci": "d3b5",
+     "san": "Bb5+",
+     "engine_cp": 20
+    }
+   ],
+   "accept": [
+    "d1a4"
+   ],
+   "answer": {
+    "uci": "d1a4",
+    "san": "Qa4+"
+   },
+   "why": "Your queen goes to a4. It gives check and attacks the bishop on b4 at the same time, so they can't save both."
+  },
+  {
+   "id": "cf22",
+   "fen": "r1b1kb1r/pp2n1pp/3p1n2/q2Pp3/2B5/2N2N2/PPPB2PP/R2Q1RK1 b kq - 2 11",
+   "source": "lichess",
+   "kind": "fork",
+   "checks": [
+    {
+     "uci": "a5b6",
+     "san": "Qb6+",
+     "engine_cp": -186
+    },
+    {
+     "uci": "a5c5",
+     "san": "Qc5+",
+     "engine_cp": 268
+    }
+   ],
+   "accept": [
+    "a5c5"
+   ],
+   "answer": {
+    "uci": "a5c5",
+    "san": "Qc5+"
+   },
+   "why": "Your queen goes to c5. It gives check and attacks the bishop on c4 at the same time, so they can't save both."
+  },
+  {
+   "id": "cf23",
+   "fen": "r2q1rk1/ppp1bp2/1n4pn/4p3/2B1Q3/2PP3P/PP3P1P/RN2K2R w KQ - 2 15",
+   "source": "lichess",
+   "kind": "fork",
+   "checks": [
+    {
+     "uci": "c4f7",
+     "san": "Bxf7+",
+     "engine_cp": -493
+    },
+    {
+     "uci": "e4g6",
+     "san": "Qxg6+",
+     "engine_cp": 827
+    }
+   ],
+   "accept": [
+    "e4g6"
+   ],
+   "answer": {
+    "uci": "e4g6",
+    "san": "Qxg6+"
+   },
+   "why": "Your queen goes to g6. It gives check and attacks the knight on h6 at the same time, so they can't save both."
+  },
+  {
+   "id": "cf24",
+   "fen": "rnbqkb1r/pppp4/4p3/4P2p/3P1B1n/3B1N2/PPP2PPP/RN1QK2R b KQkq - 0 9",
+   "source": "lichess",
+   "kind": "fork",
+   "checks": [
+    {
+     "uci": "f8b4",
+     "san": "Bb4+",
+     "engine_cp": -482
+    },
+    {
+     "uci": "h4f3",
+     "san": "Nxf3+",
+     "engine_cp": -439
+    },
+    {
+     "uci": "h4g2",
+     "san": "Nxg2+",
+     "engine_cp": 274
+    }
+   ],
+   "accept": [
+    "h4g2"
+   ],
+   "answer": {
+    "uci": "h4g2",
+    "san": "Nxg2+"
+   },
+   "why": "Your knight goes to g2. It gives check and attacks the bishop on f4 at the same time, so they can't save both."
+  },
+  {
+   "id": "cf25",
+   "fen": "rnbqk1nr/ppppp2p/8/6b1/2B5/8/PPPP1PPP/RNBQK2R w KQkq - 0 7",
+   "source": "lichess",
+   "kind": "fork",
+   "checks": [
+    {
+     "uci": "c4f7",
+     "san": "Bf7+",
+     "engine_cp": -332
+    },
+    {
+     "uci": "d1h5",
+     "san": "Qh5+",
+     "engine_cp": 99998
+    }
+   ],
+   "accept": [
+    "d1h5"
+   ],
+   "answer": {
+    "uci": "d1h5",
+    "san": "Qh5+"
+   },
+   "why": "Your queen goes to h5. It gives check and attacks the bishop on g5 at the same time, so they can't save both."
+  }
+ ]
+}

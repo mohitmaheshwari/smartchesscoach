@@ -344,11 +344,9 @@ def check_move(
     # configured, else from a fixed-depth engine check whose thresholds were
     # measured against Syzygy (services/endgame_goal_check.py). This call can
     # take an engine search: async callers run check_move in a thread.
-    # A position marked "objective": "technique" is graded by the written
-    # moves only: there the author decided the exercise is the technique, not
-    # the result (key_squares 1: "b3 can still win ... but it does not
-    # practise today's idea"). Every other position is graded by the result.
-    if not correct and user_move is not None and position.get("objective") != "technique":
+    # Every position is graded this way: rejecting a move that keeps the
+    # win is the fault this step removes (coordinator, 16 Dec 2026).
+    if not correct and user_move is not None:
         from services import endgame_goal_check
 
         goal = endgame_goal_check.judge(position["fen"], user_move.uci(), correct_uci)

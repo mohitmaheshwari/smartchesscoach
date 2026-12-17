@@ -698,11 +698,11 @@ def _lesson_list() -> List[tuple]:
 
     return [
         ("piece", mr.PIECE_HABIT, "Keeping each piece safe where it lands"),
-        ("their_checks", mr.CHECK_HABIT, "The checks they get next"),
+        ("their_checks", mr.CHECK_HABIT, "The checks your opponent can give next"),
         ("captures", mr.CAPTURE_HABIT, "The captures you have"),
         ("your_checks", mr.OWN_CHECK_HABIT, "The checks you can give"),
         ("threats", mr.THREAT_HABIT, "Moves that threaten something of theirs"),
-        ("mate", MATE_TEACH, "The checks they get next"),
+        ("mate", MATE_TEACH, "The checks your opponent can give next"),
         ("back_rank", BACK_RANK_TEACH, "Giving your king a square to run to"),
         ("general", GENERAL_TEACH, "What they can do to you next"),
         ("missed_tactic", TEACH["missed_tactic"], "Moves that hit two things at once"),

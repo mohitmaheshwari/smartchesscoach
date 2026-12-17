@@ -33,7 +33,14 @@ def page_two_emails() -> set:
 
 
 def page_two_on_for_email(email: Optional[str]) -> bool:
-    return (email or "").strip().lower() in page_two_emails()
+    """`all` in PAGE_TWO_EMAILS means every signed-in account, read by the
+    same helper as the role rollouts (focus_bridge._role_matches,
+    caece677a), so "everyone" is spelled the same way on every gate. The
+    default list is unchanged, so this on its own opens nothing (Mohit,
+    17 Dec: the page-2 gate itself stays shut for now)."""
+    from services.focus_bridge import _role_matches
+
+    return _role_matches(email, page_two_emails())
 
 
 def page_two_on(user) -> bool:

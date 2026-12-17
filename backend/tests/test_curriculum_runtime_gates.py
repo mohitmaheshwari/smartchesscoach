@@ -78,7 +78,10 @@ def test_public_endgame_catalog_contains_only_verified_lessons():
     }
 
     assert actual == expected
-    assert len(actual) == 20
+    # 20 until Step 8A (16 Dec 2026) quarantined practical_endgames/zugzwang:
+    # its lost positions ask for the longest resistance, which cannot be graded.
+    assert len(actual) == 19
+    assert "practical_endgames/zugzwang" not in actual
     assert get_lesson("rook_endgames", "philidor") is not None
 
 
@@ -145,6 +148,8 @@ def test_key_squares_accepts_kc3_and_teaches_what_that_move_prepares():
 
 
 def test_key_squares_off_concept_move_is_not_given_a_fake_reason_question():
+    # Since 17 Dec 2026 Black's King stands on c7 and b3 only draws (Syzygy),
+    # so it is wrong by the goal check too, and gets no reason question.
     result = check_move(
         "king_and_pawn",
         "key_squares",
@@ -159,7 +164,7 @@ def test_key_squares_off_concept_move_is_not_given_a_fake_reason_question():
     )
 
     assert result["correct"] is False
-    assert "can still win" in result["on_wrong"]
+    assert "only draws" in result["on_wrong"]
     assert bundle is None
 
 
@@ -229,9 +234,16 @@ def test_play_with_coach_catalog_is_truth_gated():
     assert len(catalog["endgames"]) == report["endgames"]["publishable"]
     assert all(item.get("canonical_source") for item in catalog["endgames"])
     assert len(catalog["opening_ideas"]) == report["opening_ideas"]["publishable"]
-    assert len(catalog["opening_ideas"]) == 19
+    # 19 until lesson-lines-check quarantined
+    # grunfeld-defense/grunfeld-exchange-central-break-plan: the engine check of
+    # 16 Dec 2026 found the taught 14.d5 costs 182cp, so the plan is withdrawn
+    # until a person has reviewed it. 19 records, 18 of them publishable.
+    assert len(catalog["opening_ideas"]) == 18
+    assert "grunfeld_exchange_central_break_plan" not in {
+        item["key"] for item in catalog["opening_ideas"]
+    }
     assert all(item.get("canonical_source") for item in catalog["opening_ideas"])
-    assert len(get_all_opening_ideas()) == 19
+    assert len(get_all_opening_ideas()) == 18
     assert all(
         lesson.get("lesson_kind") == "opening_plan"
         for lesson in get_all_opening_ideas()

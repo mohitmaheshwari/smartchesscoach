@@ -1185,79 +1185,37 @@
     {
       "content_id": "king_and_pawn/key_squares",
       "position_index": 0,
-      "fen": "7k/8/8/8/8/8/1PK5/8 w - - 0 1",
+      "fen": "8/2k5/8/8/8/8/1PK5/8 w - - 0 1",
       "stored_move_uci": "c2d3",
       "root_category": "win",
       "move_category_from_opponent_turn": "loss",
       "preserves_wdl": true,
-      "dtz": -2,
-      "precise_dtz": -2,
+      "dtz": -8,
+      "precise_dtz": -8,
       "preserving_moves": [
         {
-          "uci": "b2b4",
-          "san": "b4",
+          "uci": "c2b3",
+          "san": "Kb3",
           "category_from_opponent_turn": "loss",
-          "dtz": -2,
-          "precise_dtz": -2
+          "dtz": -6,
+          "precise_dtz": -6
         },
         {
           "uci": "c2c3",
           "san": "Kc3",
           "category_from_opponent_turn": "loss",
-          "dtz": -2,
-          "precise_dtz": -2
+          "dtz": -6,
+          "precise_dtz": -6
         },
         {
           "uci": "c2d3",
           "san": "Kd3",
           "category_from_opponent_turn": "loss",
-          "dtz": -2,
-          "precise_dtz": -2
-        },
-        {
-          "uci": "c2b3",
-          "san": "Kb3",
-          "category_from_opponent_turn": "loss",
-          "dtz": -4,
-          "precise_dtz": -4
-        },
-        {
-          "uci": "b2b3",
-          "san": "b3",
-          "category_from_opponent_turn": "loss",
-          "dtz": -2,
-          "precise_dtz": -2
-        },
-        {
-          "uci": "c2d2",
-          "san": "Kd2",
-          "category_from_opponent_turn": "loss",
-          "dtz": -2,
-          "precise_dtz": -2
-        },
-        {
-          "uci": "c2b1",
-          "san": "Kb1",
-          "category_from_opponent_turn": "loss",
-          "dtz": -2,
-          "precise_dtz": -2
-        },
-        {
-          "uci": "c2c1",
-          "san": "Kc1",
-          "category_from_opponent_turn": "loss",
-          "dtz": -2,
-          "precise_dtz": -2
-        },
-        {
-          "uci": "c2d1",
-          "san": "Kd1",
-          "category_from_opponent_turn": "loss",
-          "dtz": -2,
-          "precise_dtz": -2
+          "dtz": -8,
+          "precise_dtz": -8
         }
       ],
-      "response_sha256": "005bf8e3b3247ef0db9d3dd8cb39cc15bf23f495d0de60ee0c30e59e67f6b2ec"
+      "response_sha256": "1d85b880131f6d6cc6ecf9b0efe6b5bba4755f1b141c83dc10ad1485b5cdbbfc"
     },
     {
       "content_id": "king_and_pawn/key_squares",
