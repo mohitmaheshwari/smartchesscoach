@@ -231,7 +231,8 @@ def make_event(event_type: str, at: datetime, surface: str, *,
                concepts: Optional[Sequence[str]] = None,
                help: Optional[str] = None,
                strand: Optional[str] = None,
-               kind: Optional[str] = None) -> Dict[str, Any]:
+               kind: Optional[str] = None,
+               habit: Optional[str] = None) -> Dict[str, Any]:
     """One event, built from whitelisted keys only, so no free text, answer
     or score can ride along. Raises ValueError on anything outside the
     vocabulary: a bad event is a bug in the caller, not something to keep."""
@@ -285,6 +286,13 @@ def make_event(event_type: str, at: datetime, surface: str, *,
         if kind not in OBJECTIVE_KINDS:
             raise ValueError(f"bad objective kind: {kind!r}")
         ev["kind"] = kind
+    if habit is not None:
+        # The clock habit an advice_given names (9F clock note), from
+        # clock_note.HABITS only. The watch reads it to judge the right chance.
+        from services.clock_note import HABITS
+        if habit not in HABITS:
+            raise ValueError(f"bad habit: {habit!r}")
+        ev["habit"] = str(habit)
     return ev
 
 

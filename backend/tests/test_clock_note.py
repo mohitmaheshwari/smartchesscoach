@@ -222,3 +222,70 @@ def test_no_backed_habit_means_no_habit_line_and_nothing_recorded(monkeypatch):
     one = game(me=lambda n: 600 - 14 * n, them=lambda n: 600 - 6 * n, moves=30)
     note = asyncio.run(bsr.clock_note_for(_DB([one]), "u1", one))
     assert note["line"] and note["habit_line"] is None and calls == []
+
+
+class _Topics:
+    """Just enough of coaching_topics for the real record / record_once."""
+
+    def __init__(self):
+        self.docs = {}
+
+    async def find_one(self, query, projection=None):
+        doc = self.docs.get((query["user_id"], query["topic_key"]))
+        return dict(doc) if doc else None
+
+    async def update_one(self, query, update, upsert=False):
+        key = (query["user_id"], query["topic_key"])
+        doc = self.docs.setdefault(key, dict(update.get("$setOnInsert") or {}))
+        for k, v in (update.get("$set") or {}).items():
+            if "." in k:
+                a, b = k.split(".", 1)
+                doc.setdefault(a, {})[b] = v
+            else:
+                doc[k] = v
+        for k, v in (update.get("$push") or {}).items():
+            doc.setdefault(k, []).extend(v["$each"])
+            doc[k] = doc[k][v["$slice"]:]
+        for k, v in (update.get("$addToSet") or {}).items():
+            items = v["$each"] if isinstance(v, dict) and "$each" in v else [v]
+            for it in items:
+                if it not in doc.setdefault(k, []):
+                    doc[k].append(it)
+
+
+class _RealDB(_DB):
+    def __init__(self, docs):
+        super().__init__(docs)
+        self.topics = _Topics()
+
+    def __getitem__(self, name):
+        assert name == cr.COLLECTION
+        return self.topics
+
+
+def test_the_real_record_keeps_the_habit_and_starts_the_watch_once():
+    # The local-stack walk (17 Dec) found make_event refusing `habit`: the
+    # faked record_once above could not see it. This one uses the real path.
+    from services import both_sides_review as bsr
+
+    twice = [game(gid=f"t{i}", me=lambda n: 600 - 14 * n, them=lambda n: 600 - 4 * n,
+                  termination="timeout" if i < 3 else "resignation") for i in range(6)]
+    rest = [game(gid=f"r{i}", me=lambda n: 600 - 6 * n, them=lambda n: 600 - 5 * n) for i in range(5)]
+    db = _RealDB(twice + rest)
+    asyncio.run(bsr.clock_note_for(db, "u1", twice[0]))
+    asyncio.run(bsr.clock_note_for(db, "u1", twice[0]))   # Home opened again
+    doc = db.topics.docs[("u1", "time_management")]
+    assert [e["type"] for e in doc["events"]] == ["advice_given", "monitoring"]
+    assert doc["events"][0]["habit"] == "twice_your_time"
+    assert doc["state"] == "monitoring"
+    assert cr._clock_habit("time_management", doc) == "twice_your_time"
+
+
+def test_an_unknown_habit_is_refused():
+    import pytest
+    from datetime import datetime, timezone
+
+    with pytest.raises(ValueError):
+        cr.make_event("advice_given", datetime.now(timezone.utc), "home", habit="free text")
+    ev = cr.make_event("advice_given", datetime.now(timezone.utc), "home", habit="keep_a_third")
+    assert ev["habit"] == "keep_a_third"
