@@ -342,7 +342,8 @@ def _objective_note(student: StudentContext) -> str:
         return ("YOU HAVE NOT SETTLED ON ONE THING FOR HIM TO WORK ON. If he asks, tell "
                 "him so: say you have only seen a little of his chess so far. Never say "
                 "how many of his games you have read. Do not pick one, and do not say "
-                "when or how there will be one: the page shows him the next step.")
+                "when or how there will be one. Do not mention a page, a button or a next "
+                "step: those are not yours to say.")
     from services.coaching_objective import objective_title
 
     key = objective.get("topic_key")
