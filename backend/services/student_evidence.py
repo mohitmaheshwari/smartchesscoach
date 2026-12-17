@@ -113,6 +113,20 @@ def _proved_moves(board: chess.Board, name: str) -> List[chess.Move]:
         return []
 
 
+def king_under_attack(board: chess.Board) -> bool:
+    """His king is under attack on this board: he is in check, or, if he
+    passed, his opponent would mate in one. The stored label is not enough:
+    in the cohort check (17 Dec) G-S04-01 23.Qh6, G-S06-09 26...Bb7 and
+    G-S07-14 18.Nh4 are stored as ignored_king_attack, and on none of those
+    boards was anything aimed at his king (Stockfish 17.1, his opponent to
+    move again: Rxf8 his queen, Re7 and Rad8 worth nothing)."""
+    if board.is_check():
+        return True
+    passed = board.copy(stack=False)
+    passed.push(chess.Move.null())
+    return bool(_proved_moves(passed, "mate"))
+
+
 def shows_the_idea(row: Mapping[str, Any], topic: str) -> bool:
     """Whether this move may be shown as an example under the topic.
 
@@ -123,8 +137,10 @@ def shows_the_idea(row: Mapping[str, Any], topic: str) -> bool:
     be proved on this board (proved_motif), and a move that proves it must
     hit two pieces (pattern_targets); a mate is proved by the board in one.
     G-S11-02 19...d4 fails: nothing to win, the point was his rook on e2
-    under attack. The other topics' words are read off the board already."""
-    if topic != "missed_tactic":
+    under attack. Under king_safety ("his king was under attack") the board
+    must show his king under attack (king_under_attack). piece_safety's words
+    are read off the board already."""
+    if topic not in ("missed_tactic", "king_safety"):
         return True
     from services.coach_plan_service import PATTERN_MIN_TARGETS, pattern_targets
 
@@ -133,6 +149,8 @@ def shows_the_idea(row: Mapping[str, Any], topic: str) -> bool:
         played = chess.Move.from_uci(row["move_uci"])
     except (KeyError, TypeError, ValueError):
         return False
+    if topic == "king_safety":
+        return king_under_attack(board)
     name = proved_motif(board, row.get("subtype"), played)
     if name is None:
         return False
@@ -165,7 +183,9 @@ def _detail(row: Mapping[str, Any], topic: str, taken: Optional[str] = None) -> 
             return f"{in_one}there was {_TO_FIND[motif]} to find and he played {san}."
         return f"{in_one}there was a better move and he played {san}."
     if topic == "king_safety":
-        return f"{in_one}his king was under attack and he played {san}."
+        if king_under_attack(board):
+            return f"{in_one}his king was under attack and he played {san}."
+        return f"{in_one}there was a better move and he played {san}."
     return ""
 
 

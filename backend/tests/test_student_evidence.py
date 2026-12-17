@@ -494,3 +494,44 @@ def test_with_no_model_the_answer_gives_the_game_it_links():
     assert out["source"] == "checked_facts" and out["link"] == "/game/g7?move=19"
     assert out["text"].startswith("Here is one of those games."), out["text"]
     assert "can't be sure" not in out["text"] and "won't guess" not in out["text"]
+
+
+# --------------------------- a king example has to show the king under attack
+# The cohort check, 17 Dec: "In one of your games, your king was under attack
+# and you played Bb7" (G-S06-09 26...Bb7, stored ignored_king_attack). On
+# that board nothing was aimed at his king: Stockfish 17.1 with his opponent
+# to move again finds only Re7, worth nothing; Bb7 itself let Re7 win the
+# bishop. The same for G-S04-01 23.Qh6 and G-S07-14 18.Nh4.
+def _king_row(fen, uci, game="k1", ply=52):
+    board = chess.Board(fen)
+    return {"game_id": game, "ply": ply, "color": "white" if board.turn else "black",
+            "fen_before": fen, "move_uci": uci, "eval_before": 30, "cp_loss": 400,
+            "missed_pattern": "king_safety", "subtype": "ignored_king_attack"}
+
+
+QUIET_KING = _king_row("r1br4/6bk/p7/1pp5/3p4/1P4R1/PBP3PP/4R1K1 b - - 2 26", "c8b7")
+IN_CHECK = _king_row("4k3/8/8/8/8/8/4q3/4K3 w - - 0 30", "e1e2", game="k2")
+MATE_THREAT = _king_row("r5k1/8/8/8/8/8/5PPP/6K1 w - - 0 30", "g1f1", game="k3")
+
+
+def test_the_stored_label_is_a_king_topic():
+    assert se._topic_of(QUIET_KING) == "king_safety"
+
+
+def test_a_king_example_needs_the_king_under_attack_on_the_board():
+    assert not se.shows_the_idea(QUIET_KING, "king_safety")
+    assert "under attack" not in se._detail(QUIET_KING, "king_safety")
+    assert se._detail(QUIET_KING, "king_safety").endswith("a better move and he played Bb7.")
+    for row in (IN_CHECK, MATE_THREAT):                 # in check; mate in one if he passed
+        assert se.shows_the_idea(row, "king_safety"), row["fen_before"]
+        assert "his king was under attack" in se._detail(row, "king_safety")
+
+
+def test_the_king_example_is_the_newest_one_that_shows_it():
+    games = [{"game_id": g, "result": "1-0", "user_color": c}
+             for g, c in (("k1", "black"), ("k3", "white"))]       # k1 newest
+    mine = se.evidence_from(games, [QUIET_KING, MATE_THREAT])["own_games"]
+    assert mine["king_safety"]["game_id"] == "k3"
+    assert mine["king_safety"]["in_games"] == 2                     # every game counts
+    only_quiet = se.evidence_from(games[:1], [QUIET_KING]).get("own_games") or {}
+    assert "king_safety" not in only_quiet                          # no example, no claim
