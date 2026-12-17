@@ -32,6 +32,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime, timezone
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -1386,4 +1387,88 @@ async def answer_student(
                 subject.kind, attempts, [v["check"] for v in held], timing)
     return {"text": text, "source": source, "subject": subject.kind,
             "attempts": attempts, "held": [v["check"] for v in held],
-            "timing": timing, "link": game_link(who)}
+            "timing": timing, "link": game_link(who), "topic": named_weakness(text, who)}
+
+
+# --------------------------------------------------------------------------
+# Ask your coach on Home 1 (ASK_YOUR_COACH_HOME1_scope.md, signed 17 Dec)
+# --------------------------------------------------------------------------
+HOME_SURFACE = "home_chat"
+# The limit's words with no game on the board: "play a few moves" is wrong there.
+LIMIT_WORDS_GAME = "That's a lot of questions for one hour. Play a few moves and come back to me."
+LIMIT_WORDS_NO_GAME = "That's a lot of questions for now. Let's pick this up a little later."
+
+
+def limit_words(in_a_game: bool) -> str:
+    return LIMIT_WORDS_GAME if in_a_game else LIMIT_WORDS_NO_GAME
+
+
+def named_weakness(text: str, student: StudentContext) -> Optional[str]:
+    """The weakness this answer is about, or None: the one topic the answer
+    may be about (topic_of), when its words are in the answer. The same words
+    the verifiers use to tell one topic from another (_TOPIC_WORDS)."""
+    own = topic_of(student)
+    rx = _TOPIC_WORDS.get(own)
+    return own if rx is not None and rx.search(str(text or "").replace("\u2019", "'")) else None
+
+
+def practice_step(tasks: Sequence[Mapping[str, Any]], topic: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Today's practice for the weakness an answer names (scope point 3:
+    naming is not teaching). Code, not the coach's words: the chat may not
+    prescribe. Today's day card, in this order, a step not yet done:
+      the lead objective's row on that topic, the FIX row of a plan step on
+      that topic, any other row on that topic.
+    With a weakness named and no row for it: "See today's plan" (kind
+    "plan"). No weakness named: None."""
+    if not topic:
+        return None
+    from services.coaching_relationship import counted_topic, same_topic
+
+    def step_topic(step_key: Any) -> str:
+        # "habit:<kind>:<pattern>:<sub>" (player_coach_plan): the pattern's
+        # topic. The same parse as answer_memory.plan_step_topic.
+        parts = str(step_key or "").split(":")
+        return counted_topic(parts[2]) if len(parts) >= 4 and parts[0] == "habit" else ""
+
+    def topic_of_row(t: Mapping[str, Any]) -> str:
+        return str(t.get("objective") or step_topic(t.get("step_key")) or t.get("topic_key") or "")
+
+    open_rows = [t for t in tasks or () if not t.get("done_at") and t.get("url")]
+    ranked = ([t for t in open_rows if t.get("objective") and same_topic(topic_of_row(t), topic)]
+              + [t for t in open_rows if t.get("slot") == "fix" and same_topic(topic_of_row(t), topic)]
+              + [t for t in open_rows if same_topic(topic_of_row(t), topic)])
+    if ranked:
+        row = ranked[0]
+        return {"kind": "row", "id": row.get("id"), "label": f"Practise it: {row.get('title') or 'today'}",
+                "href": row["url"]}
+    return {"kind": "plan", "id": None, "label": "See today's plan", "href": "/home#today"}
+
+
+async def after_home_answer(db: Any, user_id: str, answer: Mapping[str, Any],
+                            tz_name: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """What a Home 1 answer adds: today's practice step for the weakness it
+    names, and what coach memory keeps (scope point 4, no new store):
+    `responded` on that topic (history only), and `practice_assigned` when a
+    day card row was offered. Returns the step, or None. Never raises."""
+    topic = answer.get("topic")
+    if not topic:
+        return None
+    try:
+        from services import coaching_relationship as cr
+        from services import daily_plan as dp
+
+        day = dp.local_day(datetime.now(timezone.utc), dp.zone(tz_name)).isoformat()
+        doc = await db[dp.COLLECTION].find_one({"user_id": user_id, "day": day}, {"_id": 0, "tasks": 1}) or {}
+        step = practice_step(doc.get("tasks") or [], topic)
+        key = cr.counted_topic(topic)
+        if cr.valid_topic(key):
+            chat_id = f"{HOME_SURFACE}:{user_id}:{int(time.time() * 1000)}"
+            await cr.record(db, user_id, key, "responded", HOME_SURFACE,
+                            ref={"kind": "reflection", "id": chat_id})
+            if step and step["kind"] == "row":
+                await cr.record_once(db, user_id, key, "practice_assigned", HOME_SURFACE,
+                                     ref={"kind": "daily_task", "id": str(step["id"])})
+        return step
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach chat: home answer not kept (%s)", type(exc).__name__)
+        return None

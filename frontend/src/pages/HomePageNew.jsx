@@ -22,6 +22,7 @@ import BetweenGamesPanel from "@/components/Home/BetweenGamesPanel";
 import HomeCoachLines from "@/components/Home/HomeCoachLines";
 import DayCard from "@/components/Home/DayCard";
 import FollowUpLine from "@/components/Home/FollowUpLine";
+import AskYourCoach from "@/components/Home/AskYourCoach";
 import CoachPlanCard from "@/components/Home/CoachPlanCard";
 import PreparedFocus from "@/components/Home/PreparedFocus";
 import HomeLoadingSkeleton from "@/components/HomeLoadingSkeleton";
@@ -491,11 +492,15 @@ export default function HomePageNew({ user }) {
                   the plan. Now the page says it too. */}
               <motion.div variants={fadeInUp}>
                 <section
+                  id="today"
                   data-testid="home-coach-panel"
                   className="mb-10 rounded-panel border border-border/70 bg-card p-6 shadow-e2 md:p-8"
                 >
                   <DayCard flush />
                   <CoachPlanCard flush />
+                  {/* Ask your coach (signed 17 Dec): in this branch AND the
+                      other one, so every student has it. */}
+                  <AskYourCoach className="mt-8 border-t border-border/60 pt-6" />
                 </section>
               </motion.div>
               <motion.div variants={fadeInUp} className="mb-12 md:mb-16">
@@ -831,6 +836,13 @@ export default function HomePageNew({ user }) {
               )}
             </>
           )}
+
+          {/* Ask your coach (signed 17 Dec), under the coach conversation, for
+              every student this branch reaches. The coach-pages branch has
+              its own, inside the coach panel. */}
+          <motion.div variants={fadeInUp} className="mb-12 md:mb-16 max-w-[720px]">
+            <AskYourCoach />
+          </motion.div>
 
           {/* The session card and the chances card used to sit here, below
               everything, each fetching /home/session for itself. Both are now
