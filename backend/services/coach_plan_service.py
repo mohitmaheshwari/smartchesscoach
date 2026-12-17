@@ -312,6 +312,54 @@ def grade_all_moves(board: chess.Board, engine, depth: int = ENGINE_DEPTH) -> Di
     return {"best": {"uci": b.uci(), "san": board.san(b), "mate": bool(mate_for_best)}, "moves": moves}
 
 
+# An example shown under a tactic's name must show that tactic on the board.
+# A fork hits two things at once, and _line_targets returns the two pieces on
+# the line or nothing, so two is the bar for all three geometries. A king
+# counts: Qg8+ forking the king and the queen is a fork.
+PATTERN_MIN_TARGETS = 2
+FORK_MIN_VALUE = 3  # a forked pawn is not what "fork" is teaching
+
+
+def _forcing_at_king(after: chess.Board, me: bool, king: Optional[int]) -> bool:
+    """With the opponent to move on `after`, has he a check, or a capture of a
+    piece standing next to the king? The two things a player can be told to
+    look for. A quiet threat is real danger too, but it is not either of them.
+    """
+    if king is None:
+        return False
+    for mv in after.legal_moves:
+        if after.gives_check(mv):
+            return True
+        if after.is_capture(mv) and chess.square_distance(mv.to_square, king) <= 1:
+            return True
+    return False
+
+
+def pattern_targets(before: chess.Board, uci: Optional[str], pattern: Optional[str],
+                    me: bool) -> List[Dict[str, str]]:
+    """What the labelled tactic hits after `uci`, read off the board.
+
+    Empty when the move does not show that tactic -- which is how a moment
+    whose label the board does not support is kept off the page.
+    """
+    if not uci or pattern not in ("fork", "pin", "skewer"):
+        return []
+    try:
+        mv = chess.Move.from_uci(uci)
+    except ValueError:
+        return []
+    if mv not in before.legal_moves:
+        return []
+    ba = before.copy()
+    ba.push(mv)
+    if pattern == "fork":
+        return [{"sq": chess.square_name(s), "piece": _name(ba, s)}
+                for s in ba.attacks(mv.to_square)
+                if ba.color_at(s) == (not me)
+                and VALUE[ba.piece_type_at(s)] >= FORK_MIN_VALUE]
+    return _line_targets(ba, mv.to_square, me)
+
+
 def _line_targets(board_after: chess.Board, sq: int, me: bool) -> List[Dict[str, str]]:
     """Two enemy pieces on one line from `sq` (front piece attacked, another
     behind it): the geometry of a pin or a skewer, checked on the board."""
@@ -414,6 +462,15 @@ def build_moment(obs: Mapping[str, Any], game: Mapping[str, Any], engine) -> Opt
         m["practice"] = {"from": None, "moves": moves}
         if not attackers:
             return None
+        # Does the opponent actually have a forcing move at the king here?
+        # The rule this step can offer says "look at whether they have a check
+        # or a capture that comes at your king", and on a real S11 moment the
+        # danger was a quiet knight retreat (23...Nf4) with no check and no
+        # capture anywhere (board check, 17 Dec) -- so the words promised the
+        # student something the position did not contain. Recorded as a board
+        # fact and used by rule_options, so a quiet moment never ships with
+        # words that name a check.
+        m["forcing"] = _forcing_at_king(after, me, king)
     elif kind == "development":
         # The claim is "a knight or bishop should have come out here". It is
         # checked on this board, now: the best developing move must beat the
@@ -445,22 +502,39 @@ def build_moment(obs: Mapping[str, Any], game: Mapping[str, Any], engine) -> Opt
         m["practice"] = {"from": None, "moves": moves}
     else:  # missed tactic: the test is to find the move
         accept = [u for u, v in moves.items() if v["loss"] <= ACCEPT_LOSS]
-        explain: Dict[str, Any] = {"targets": [], "mate": bool(best.get("mate"))}
-        if best.get("uci"):
-            b = chess.Move.from_uci(best["uci"])
-            ba = before.copy()
-            ba.push(b)
-            if pattern == "fork":
-                explain["targets"] = [{"sq": chess.square_name(s), "piece": _name(ba, s)}
-                                      for s in ba.attacks(b.to_square)
-                                      if ba.color_at(s) == (not me) and VALUE[ba.piece_type_at(s)] >= 3]
-            elif pattern in ("pin", "skewer"):
-                explain["targets"] = _line_targets(ba, b.to_square, me)
-        m["test"] = {"kind": "find_move", "accept": accept,
-                     "best": {"uci": best.get("uci"), "san": best.get("san")}, "explain": explain}
-        m["practice"] = {"from": None, "moves": moves}
         if not accept:
             return None
+        # The example must prove its own label. "The engine's best move" is
+        # not that proof: among two moves that win by about the same amount
+        # the engine's pick is not stable between depths, so the move stored
+        # as best need not be the move the label is about. On a real S11
+        # position the best under "Missing forks" was Rxf6 -- a rook taking a
+        # rook -- while the fork, Qg8+, was 9cp away and checked the king,
+        # the queen and a knight (board check, 17 Dec). So the move SHOWN is
+        # chosen among the answers already good enough to accept, and it has
+        # to show the tactic on this board. When none of them does, the
+        # label is not supported here and the moment is not asked at all.
+        show = best.get("uci") if best.get("uci") in accept else None
+        if pattern == "mate":
+            # The engine's own verdict is the proof for a mate, which may be
+            # many moves deep (a real moment turned on a mate in 6).
+            if not best.get("mate"):
+                return None
+        else:
+            proving = [u for u in accept
+                       if len(pattern_targets(before, u, pattern, me)) >= PATTERN_MIN_TARGETS]
+            if not proving:
+                return None
+            if show not in proving:
+                show = min(proving, key=lambda u: (moves[u]["loss"], u))
+        explain: Dict[str, Any] = {
+            "targets": pattern_targets(before, show, pattern, me),
+            "mate": bool(best.get("mate")),
+        }
+        m["test"] = {"kind": "find_move", "accept": accept,
+                     "best": {"uci": show, "san": (moves.get(show) or {}).get("san")},
+                     "explain": explain}
+        m["practice"] = {"from": None, "moves": moves}
     return m
 
 
@@ -563,8 +637,21 @@ def sign_for(kind: str, pattern: Optional[str]) -> Dict[str, str]:
     return {"title": title, "text": text, "own": False}
 
 
-def rule_options(kind: str, pattern: Optional[str]) -> List[Dict[str, str]]:
-    return [{"id": i, "text": t} for i, t in RULES[pattern or kind]]
+FORCING_RULE_ID = "ask_forcing_threat"
+
+
+def rule_options(kind: str, pattern: Optional[str],
+                 forcing: Optional[bool] = None) -> List[Dict[str, str]]:
+    """The rules this step may offer. `forcing` is the moment's board fact
+    (see _forcing_at_king): when it is False the rule that promises a check or
+    a capture is not offered, because this position holds neither. None keeps
+    every rule, for a caller with no moment in hand."""
+    out = [{"id": i, "text": t} for i, t in RULES[pattern or kind]]
+    if forcing is False:
+        kept = [o for o in out if o["id"] != FORCING_RULE_ID]
+        # Never return nothing: a step with one rule left still has a rule.
+        return kept or out
+    return out
 
 
 # ---------------------------------------------------------------------------

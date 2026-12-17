@@ -25,6 +25,7 @@ import json
 import logging
 import re
 from datetime import date, datetime, time, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -156,16 +157,311 @@ def theme_candidates(rating: Optional[int], done_ids: set, priority: Sequence[st
 
 def trap_candidates(traps: Optional[Mapping[str, Sequence[Mapping[str, Any]]]], done_ids: set) -> List[Dict[str, Any]]:
     out = []
+    # A trap he has already SET and sprung is not something to learn. The case
+    # lists are built per game, so one trap can sit under `sprang` for the game
+    # he won with it and under `could_set` for another game that only reached
+    # it -- and then the card said "Learn the line and set it" about a trap he
+    # had already won with (S11, Petroff Marshall, G-S11-22; board check
+    # 17 Dec). `caught` and `waiting` are the other side of the board, which is
+    # a different lesson, so they are left alone.
+    sprung = {t.get("key") for t in ((traps or {}).get("sprang") or ()) if t.get("key")}
     for case in ("caught", "waiting", "could_set"):
         for t in (traps or {}).get(case) or ():
             item_id = f"trap:{t.get('key')}"
             url = t.get("school_url") or t.get("practice_url")
             if not t.get("key") or not url or item_id in done_ids or any(o["id"] == item_id for o in out):
                 continue
+            if case == "could_set" and t.get("key") in sprung:
+                continue
             out.append({"id": item_id, "kind": "trap", "title": f"A trap: {t.get('name')}",
                         "text": TRAP_WORDS[case], "action": "open", "url": url,
                         "practice_url": t.get("practice_url")})
     return out
+
+
+@lru_cache(maxsize=1)
+def _curriculum_keys_by_name() -> Dict[str, str]:
+    """slug(opening name) -> the curriculum key the lesson nodes point at.
+
+    family_of slugs the NAME ("Caro-Kann Defense" -> caro_kann_defense) while a
+    lesson node's content_ref is the curriculum's own key (caro_kann). They are
+    equal for some openings and not for others, so matching on the slug matched
+    nothing for exactly the openings whose names carry a suffix -- and a
+    no-match here is silent: the student just keeps getting the rating pick.
+    """
+    from services.opening_coach import _slug
+    from services.opening_unified_source import get_unified_source
+
+    out: Dict[str, str] = {}
+    try:
+        # Every opening, not the 25-entry theory-tree view: an opening missing
+        # from the map simply never matches, and nothing says so.
+        tree = get_unified_source().get_all_openings()
+    except Exception:  # pragma: no cover - the ladder still works without it
+        return out
+    for key, node in (tree or {}).items():
+        if isinstance(node, Mapping) and node.get("name"):
+            out.setdefault(_slug(str(node["name"])), key)
+    return out
+
+
+def _curriculum_key(name: Optional[str]) -> Optional[str]:
+    if not name:
+        return None
+    from services.opening_coach import _slug
+
+    return _curriculum_keys_by_name().get(_slug(str(name)))
+
+
+@lru_cache(maxsize=1)
+def _moves_by_opening() -> Dict[str, tuple]:
+    """slug(opening name) -> the moves of the line that reaches it.
+
+    Off Lichess's own list (3,865 names), because the curriculum has 79 and a
+    game's stored opening name is usually not one of them. The whole line, not
+    just the first move: which lesson a player belongs in is decided by his
+    SECOND and third moves, not his first. S11 opens 1.d4 and so does the
+    London lesson, but his line goes 2.c4 (King's Indian Averbakh, Nimzo,
+    Slav) and the London goes 2.Bf4, so first-move matching put him in the
+    wrong one.
+    """
+    import json
+
+    from services.lichess_openings_local import DATA
+    from services.opening_coach import _slug
+
+    out: Dict[str, tuple] = {}
+    try:
+        rows = json.loads(DATA.read_text(encoding="utf-8"))["openings"]
+    except Exception:  # pragma: no cover - the ladder still works without it
+        return out
+    for o in rows:
+        moves = tuple(m for m in str(o.get("pgn") or "").split() if not m.endswith("."))
+        if not moves:
+            continue
+        for name in (o.get("name"), o.get("family")):
+            if name:
+                out.setdefault(_slug(str(name)), moves)
+    return out
+
+
+def _side_moves(line: Sequence[str], side: str) -> tuple:
+    """Just the moves one side played, in order."""
+    start = 0 if side == "white" else 1
+    return tuple(line[start::2])
+
+
+# How many of HIS OWN moves are compared, and how many must agree.
+#
+# Three compared, because two is not enough to tell openings apart: the Ruy
+# and the Italian both go e4 then Nf3 and only part at the third move, so at
+# two S11's Italian games scored him as a Ruy player, which he is not.
+# Two required, because a line that offers only one of his moves cannot be
+# evidence of anything: the Englund response is d4 and nothing else, so at a
+# floor of one it matched every d4 game he has ever played.
+REPERTOIRE_PREFIX = 3
+REPERTOIRE_MIN_AGREE = 2
+
+
+def reaches_line(game_line: Sequence[str], lesson_line: Sequence[str], side: str) -> bool:
+    """Did this game go down this lesson's line, as far as his own moves show?"""
+    his = _side_moves(game_line, side)
+    book = _side_moves(lesson_line, side)
+    k = min(REPERTOIRE_PREFIX, len(his), len(book))
+    return k >= REPERTOIRE_MIN_AGREE and his[:k] == book[:k]
+
+
+def opening_line_of(name: Optional[str]) -> tuple:
+    """The moves of an opening, by name. () when the name is not known."""
+    if not name:
+        return ()
+    from services.opening_coach import _slug, family_of
+
+    table = _moves_by_opening()
+    fam = (family_of(str(name)) or {}).get("name")
+    for candidate in (name, fam):
+        if candidate and _slug(str(candidate)) in table:
+            return table[_slug(str(candidate))]
+    # Lichess and the curriculum do not always spell an opening the same way
+    # ("Petrov Defense" here, "Petrov's Defense" there), and a miss is silent,
+    # so fall back to the curriculum's own main_line for the names it knows.
+    for candidate in (name, fam):
+        line = _main_lines().get(_curriculum_key(candidate) or "")
+        if line:
+            return line
+    return ()
+
+
+def opening_move_of(name: Optional[str]) -> Optional[str]:
+    """The first move of an opening, by name ("King's Indian Defense" -> d4)."""
+    line = opening_line_of(name)
+    return line[0] if line else None
+
+
+@lru_cache(maxsize=1)
+def _main_lines() -> Dict[str, tuple]:
+    """curriculum key -> its main line, as a tuple of SAN moves."""
+    from services.opening_unified_source import get_unified_source
+
+    try:
+        allo = get_unified_source().get_all_openings()
+    except Exception:  # pragma: no cover
+        return {}
+    out: Dict[str, tuple] = {}
+    for key, node in (allo or {}).items():
+        if not isinstance(node, Mapping):
+            continue
+        line = node.get("main_line") or []
+        if isinstance(line, str):
+            line = line.split()
+        if line:
+            out[key] = tuple(str(m) for m in line)
+    return out
+
+
+REPERTOIRE_GAMES = 40
+
+
+def repertoire_refs(games: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, int]]:
+    """curriculum key -> {side he plays it from: how many of his games reach
+    that lesson's line}, out of his own GAMES.
+
+    STANDING RULE (feedback_adaptive_by_evidence_not_rating): teach what the
+    student's games show; rating is the fallback for a student with no games.
+    Two readings of the same games, because the opening NAME alone is not
+    enough:
+      * by name -- "he plays the Caro-Kann as Black";
+      * by MOVE ORDER -- how many of his games go down each lesson's line,
+        comparing his own moves. Every one of S11's fourteen 1.d4 games as
+        White is named after a system Black chooses (King's Indian,
+        Nimzo-Indian, Slav), so matching by name finds a white-side 1.d4
+        player nothing at all, and matching only the FIRST move cannot tell
+        the London (2.Bf4) from the Queen's Gambit (2.c4) -- his games play
+        2.c4 fourteen times out of fourteen.
+
+    The count is what ranks his own openings against each other, so the
+    lesson he most often actually plays comes first.
+    """
+    out: Dict[str, Dict[str, int]] = {}
+    mine: List[tuple] = []
+    for g in games[:REPERTOIRE_GAMES]:
+        if not isinstance(g, Mapping):
+            continue
+        side = str(g.get("user_color") or "").strip().lower()
+        name = str(g.get("opening") or "").strip()
+        if side not in ("white", "black") or not name:
+            continue
+        from services.opening_coach import family_of
+
+        key = _curriculum_key((family_of(name) or {}).get("name"))
+        if key:
+            out.setdefault(key, {}).setdefault(side, 0)
+        line = opening_line_of(name)
+        if line:
+            mine.append((side, line))
+    colours = _curriculum_colors()
+    for key, book in _main_lines().items():
+        colour = colours.get(key)
+        if colour not in ("white", "black"):
+            continue
+        n = sum(1 for side, line in mine if side == colour and reaches_line(line, book, colour))
+        if n:
+            out.setdefault(key, {})[colour] = n
+    return out
+
+
+def opening_move_counts(games: Sequence[Mapping[str, Any]], side: str) -> Dict[str, int]:
+    """His second moves as `side`, counted. Reporting only -- how the pick is
+    explained to a coach ("2.c4 in 14 of 14")."""
+    out: Dict[str, int] = {}
+    for g in games:
+        if not isinstance(g, Mapping) or str(g.get("user_color") or "").lower() != side:
+            continue
+        his = _side_moves(opening_line_of(str(g.get("opening") or "")), side)
+        if len(his) >= 2:
+            out[his[1]] = out.get(his[1], 0) + 1
+    return out
+
+
+async def student_repertoire(db, user_id: str) -> Dict[str, set]:
+    """His repertoire from the `games` collection: one indexed read by
+    user_id of his recent games' opening + colour. Never game_analyses."""
+    try:
+        return repertoire_refs(await _his_games(db, user_id))
+    except Exception:  # pragma: no cover - the ladder falls back to rating
+        logger.warning("[daily_plan] repertoire read failed for %s", user_id, exc_info=True)
+        return {}
+
+
+def own_opening_refs(file: Mapping[str, Any]) -> Dict[str, Dict[str, int]]:
+    """curriculum key -> {side he plays it from: 0}, out of his own games.
+
+    Same shape as repertoire_refs but with no counts: the coach file does not
+    say how often, so these rank among themselves by tier as they always did.
+
+    STANDING RULE (feedback_adaptive_by_evidence_not_rating): teach what the
+    student's own games show. Rating is the fallback for a student with no
+    games, not the picker. Read from the coach file, so this costs no query.
+
+    This is a FLOOR, not his whole repertoire: `openings` holds the lines a
+    measured habit was found in, plus his last game. A student can play an
+    opening that shows up in neither, and then nothing here matches and the
+    ladder falls back to the rating order, as it does for a new student.
+    """
+    from services.opening_coach import family_of
+
+    out: Dict[str, Dict[str, int]] = {}
+    rows = list(file.get("openings") or [])
+    last = file.get("last_game") or {}
+    if last.get("opening"):
+        rows.append({"line": last.get("opening"), "side": last.get("user_color")})
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        fam = family_of(str(row.get("line") or "")) or {}
+        key = _curriculum_key(fam.get("name")) or fam.get("family_key")
+        if not key:
+            continue
+        side = str(row.get("side") or "").strip().lower()
+        out.setdefault(key, {})
+        if side in ("white", "black"):
+            out[key].setdefault(side, 0)
+    return out
+
+
+@lru_cache(maxsize=1)
+def _curriculum_colors() -> Dict[str, str]:
+    """curriculum key -> the side that entry is written for (its `color`)."""
+    from services.opening_unified_source import get_unified_source
+
+    # get_all_openings, not get_theory_tree: the tree is a filtered view of 25
+    # entries and drops `color` entirely, so reading it returned None for
+    # every opening and the side check quietly did nothing.
+    try:
+        allo = get_unified_source().get_all_openings()
+    except Exception:  # pragma: no cover
+        return {}
+    return {k: str(v["color"]).lower() for k, v in (allo or {}).items()
+            if isinstance(v, Mapping) and v.get("color")}
+
+
+def _lesson_side(skill_id: str, content_ref: Optional[str] = None) -> Optional[str]:
+    """The side an opening lesson TEACHES: off its id (opening_italian_black),
+    else off the curriculum entry's own `color`.
+
+    The id carries a side for only a handful of nodes, so without the second
+    half a student who MEETS an opening counted as a perfect match for the
+    lesson written for the player who chooses it. S11 is White against both
+    the Petroff and the King's Indian and both of those entries are written
+    for Black, so he would have been handed Black's repertoire. Where the
+    curriculum has both sides it says so (italian_game / italian_game_black);
+    where it does not, there is no lesson for his side and the ranking should
+    show that rather than hide it.
+    """
+    for side in ("white", "black"):
+        if skill_id.endswith(f"_{side}"):
+            return side
+    return _curriculum_colors().get(content_ref or "")
 
 
 def in_window(node: Mapping[str, Any], rating: Optional[int]) -> bool:
@@ -192,18 +488,50 @@ def lesson_for_skill(skill_id: str, node: Optional[Mapping[str, Any]] = None,
             "tier": node.get("tier") or 0}
 
 
-def lesson_candidates(rating: Optional[int], done_ids: set) -> List[Dict[str, Any]]:
-    """The old ladder's lessons: inside the student's rating window."""
+def lesson_candidates(rating: Optional[int], done_ids: set,
+                      own: Optional[Mapping[str, set]] = None) -> List[Dict[str, Any]]:
+    """The old ladder's lessons: inside the student's rating window, with an
+    opening his own games show ahead of one picked by rating."""
+    own = own or {}
     out = []
     for skill_id, node in skill_tree().items():
         if f"lesson:{skill_id}" in done_ids:
             continue
-        if not in_window(node, rating):
+        # An opening his own games show is offered even when the lesson's band
+        # sits below his rating, and THAT is the rule working: at 1800+ every
+        # white-side 1.d4 lesson the curriculum has (London 1000-1499, Queen's
+        # Gambit 1400-1799) is out of his window, so a window-first ladder can
+        # only ever answer a 1.d4 player with somebody else's opening. His
+        # games beat his rating; lesson_for_skill already drops "at your
+        # level" from the words for this exact case.
+        ref = node.get("content_ref") or ""
+        sides = own.get(ref)
+        side = _lesson_side(skill_id, ref)
+        his = bool(sides and (side is None or side in sides))
+        if not his and not in_window(node, rating):
             continue
         lesson = lesson_for_skill(skill_id, node, rating)
-        if lesson:
-            out.append(lesson)
-    out.sort(key=lambda o: o["tier"])
+        if not lesson:
+            continue
+        # 0 = an opening he plays, from the side he plays it. 1 = everything
+        # else, which keeps the old rating/tier order among itself.
+        #
+        # ONLY a same-side lesson counts as his. A lesson written for the
+        # other side is his opponent's repertoire: serving the Black Petroff
+        # to a player who MEETS the Petroff as White, under the words "an
+        # opening lesson", teaches him the wrong half of the board. It is not
+        # removed from the ladder -- it keeps its rating position, so the
+        # fallback is exactly what it was -- it just never counts as his.
+        # A "how to play against X" lesson is a separate idea, filed.
+        # Among his own openings, the one his games actually reach most
+        # often comes first; tier only breaks a tie.
+        reach = sides.get(side) if (his and isinstance(sides, Mapping) and side) else 0
+        out.append({**lesson, "fit": 0 if his else 1, "reach": reach or 0})
+    # An opening he plays, from his side, comes first. Everything else --
+    # openings he does not play, the other side of ones he does, and every
+    # endgame lesson, which carries no opening at all -- keeps the old tier
+    # order behind them.
+    out.sort(key=lambda o: (o["fit"], -o["reach"], o["tier"]))
     return out
 
 
@@ -311,6 +639,46 @@ def curriculum_lesson_task(pick: Mapping[str, Any], rating: Optional[int]) -> Op
     # would only say it twice.
     text = c["text"] if pick.get("reason_code") == "level" else f"{pick['reason_text']} {c['text']}"
     return {**c, "text": text, "reason_code": pick.get("reason_code")}
+
+
+# How many of his games must reach an opening's line before it displaces a
+# lesson the curriculum chose on rating alone. Two, the same bar
+# repertoire_refs counts with: one game is a game, not a repertoire.
+REPERTOIRE_BEATS_LEVEL = 2
+LEVEL_ONLY_REASON = "level"
+
+
+def _lesson_kind(item_id: Optional[str]) -> Optional[str]:
+    """opening / endgame / trap_set for a `lesson:<skill_id>` task id."""
+    sid = str(item_id or "").split(":", 1)[-1]
+    return (skill_tree().get(sid) or {}).get("kind")
+
+
+def repertoire_over_level(lesson: Optional[Mapping[str, Any]], pick: Optional[Mapping[str, Any]],
+                          rating: Optional[int], done_ids: set,
+                          own: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """An opening the curriculum chose on RATING alone gives way to one his
+    own games show.
+
+    The ladder's repertoire ranking was reaching nothing on the card: when
+    the curriculum has a knowledge pick, pick_new serves that and never asks
+    the ladder (measured on S11's real games, 17 Dec -- the ladder answered
+    Queen's Gambit with 11 games behind it while the card still showed the
+    Ruy, picked with reason_code "level", meaning "a good next idea at your
+    level"). Rating is the fallback, so a rating-only reason is exactly the
+    one that should yield; a pick made on evidence (missed, focus, objective,
+    look back) carries a real reason and is left alone. Only an opening
+    displaces an opening -- an endgame he needs is not about his repertoire.
+    """
+    if not lesson or (pick or {}).get("reason_code") != LEVEL_ONLY_REASON:
+        return dict(lesson) if lesson else None
+    if _lesson_kind(lesson.get("id")) != "opening":
+        return dict(lesson)
+    for c in lesson_candidates(rating, done_ids, own):
+        if (c.get("fit") == 0 and c.get("reach", 0) >= REPERTOIRE_BEATS_LEVEL
+                and _lesson_kind(c.get("id")) == "opening"):
+            return {**c, "reason_code": "own_opening"}
+    return dict(lesson)
 
 
 def idea_has_task(idea: str) -> bool:
@@ -481,10 +849,13 @@ def ai_lesson_task(lesson: Optional[Mapping[str, Any]]) -> Optional[Dict[str, An
 
 def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
              game: Optional[Mapping[str, Any]] = None, priority: Sequence[str] = (),
-             plan: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+             plan: Optional[Mapping[str, Any]] = None,
+             own: Optional[Mapping[str, set]] = None) -> Optional[Dict[str, Any]]:
     """One new item, from the first kind in `order` that has one. `plan`: the
     curriculum's picks ({"tactic": ..., "knowledge": ...}); when it has one,
     it decides the theme and the lesson, otherwise the old ladder does.
+    `own`: the openings his own games show (own_opening_refs), so the lesson
+    ladder offers one he actually plays before one picked by rating.
     A First Steps class ("basics") takes the slot while one is ready: for a
     beginner the ladder has nothing, or nothing he is ready for."""
     plan = plan or {}
@@ -507,11 +878,13 @@ def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
         plan = {**plan, "tactic": tactic}
     theme = curriculum_theme_task(plan["tactic"], rating) if plan.get("tactic") else None
     lesson = curriculum_lesson_task(plan["knowledge"], rating) if plan.get("knowledge") else None
+    # A rating-only opening pick yields to one his own games show.
+    lesson = repertoire_over_level(lesson, plan.get("knowledge"), rating, done_ids, own)
     pools = {
         "game": [game_task(game)] if game and f"game:{game['puzzle_id']}" not in done_ids else [],
         "theme": [theme] if theme else theme_candidates(rating, done_ids, priority),
         "trap": trap_candidates(traps, done_ids),
-        "lesson": [lesson] if lesson else lesson_candidates(rating, done_ids),
+        "lesson": [lesson] if lesson else lesson_candidates(rating, done_ids, own),
     }
     for kind in order:
         if pools.get(kind):
@@ -522,20 +895,212 @@ def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
 # --------------------------------------------------------------------------
 # The other tasks
 # --------------------------------------------------------------------------
-def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    """The next undone piece of this week's plan work, else the last game."""
+# --------------------------------------------------------------------------
+# The FIX row reads yesterday's answer (Mohit, correction 2: a right answer,
+# a wrong one and one that took help lead to different next steps).
+# --------------------------------------------------------------------------
+# The answer codes coach memory keeps on a FIX answer (answer_memory).
+FIX_WRONG, FIX_HELPED, FIX_ALONE = "wrong", "right_with_help", "right_alone"
+# right_unmeasured counts as helped there, so it does here.
+FIX_HELP_CODES = ("right_with_help", "right_unmeasured")
+FIX_AFTER_WRONG, FIX_AFTER_HELP, FIX_AFTER_ALONE = "fix_after_wrong", "fix_after_help", "fix_after_alone"
+# A plan step -> (the curriculum idea whose lesson teaches it, the word for
+# it on the card). The lesson comes from LESSON_FOR_IDEA when this student
+# has positions for it (lesson_link); otherwise the step's own learn page.
+STEP_IDEA = {
+    "habit:gap:missed_tactic:missed_mate": ("theme:mate_in_one", "mate"),
+    "habit:gap:missed_tactic:missed_fork": ("theme:fork", "fork"),
+    "habit:gap:missed_tactic:missed_pin": ("theme:pin", "pin"),
+    "habit:gap:missed_tactic:missed_skewer": ("theme:skewer", "skewer"),
+    "habit:gap:piece_safety:destination_safety_exact": (None, "safe square"),
+    "habit:gap:king_safety:ignored_king_attack": (None, "attack on your king"),
+    "habit:knowledge:development": (None, "opening move"),
+}
+FIX_WORDS = {
+    FIX_AFTER_WRONG: ("First the idea, then one from your games.",
+                      "Last time's {idea} got away from you. Let's go over the idea first, "
+                      "then find another one in your own games."),
+    "wrong_no_fresh": ("Let's go over this idea again.",
+                       "Last time's {idea} got away from you. Let's go over the idea again."),
+    FIX_AFTER_HELP: ("Find the better move in one of your games, on your own.",
+                     "Last time's {idea} took a hint. Here is another one from your games, on your own."),
+    "help_no_fresh": ("Practise this idea on your own.",
+                      "Last time's {idea} took a hint. Here are some more, on your own."),
+    FIX_AFTER_ALONE: (None,
+                      "You found last time's {idea} on your own. Here is the next one. "
+                      "We will come back to it in a few days."),
+    # No position of the idea he has never been shown is left: one he has
+    # seen, said as a retry (coordinator, 17 Dec). Its answer counts as with
+    # help (answer_memory.find_answered: the row's "retry").
+    "wrong_retry": ("First the idea, then one you have seen before.",
+                    "Last time's {idea} got away from you. Let's go over the idea first, "
+                    "then try {when} again, now that you know the idea."),
+    "help_retry": ("Try one you have seen before, on your own.",
+                   "Last time's {idea} took a hint. Try {when} again, on your own."),
+    # Right alone moves ON to another idea (coordinator, 17 Dec: the three
+    # answers give three different next positions, not only three wordings).
+    "alone_next_idea": (None,
+                        "You found last time's {idea} on your own, so we move on to the next idea. "
+                        "We will come back to the {idea} in a few days."),
+}
+
+
+def step_word(step_key: Any) -> str:
+    return (STEP_IDEA.get(str(step_key or "")) or (None, "position"))[1]
+
+
+def _find_task(step: Mapping[str, Any], item: Mapping[str, Any]) -> Dict[str, Any]:
+    topic = step.get("title") or ""
+    return {"id": f"fix:find:{item['ref']}", "kind": "fix", "action": "open",
+            "title": "Find the better move in one of your games.",
+            "text": f"This week's step: {topic[:1].lower() + topic[1:]}.",
+            "url": item.get("url"), "step_key": step.get("key"), "plan_action": "find",
+            "ref": item.get("ref")}
+
+
+def last_fix_answer(history: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The most recent FIX "find" row he answered, with the answer coach
+    memory kept for it (fix_answers put it on the row), or None."""
+    for doc in sorted(history, key=lambda d: d.get("day") or "", reverse=True):
+        rows = [t for t in doc.get("tasks") or [] if find_puzzle_id(t) and t.get("done_at")]
+        if rows:
+            t = rows[-1]
+            if not t.get("answer"):
+                return None
+            return {"step_key": t.get("step_key"), "ref": t.get("ref"), "answer": t["answer"],
+                    "day": doc.get("day"), "lesson": t.get("next_lesson"), "seen": seen_positions(history)}
+    return None
+
+
+def seen_positions(history: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
+    """ref -> the first day a position of his games was on his card, as a FIX
+    "find" row or its look back. A position he has seen is never "fresh"
+    (coordinator, 17 Dec: S11's day-3 "fresh" mate was his day-1 FIX row)."""
+    seen: Dict[str, str] = {}
+    for doc in history:
+        day = str(doc.get("day") or "")
+        for t in doc.get("tasks") or []:
+            tid = str(t.get("id") or "")
+            of = str(t.get("of") or "")
+            ref = (t.get("ref") if tid.startswith("fix:find:") else
+                   of[len("fix:find:"):] if of.startswith("fix:find:") else None)
+            if ref and (ref not in seen or day < seen[ref]):
+                seen[ref] = day
+    return seen
+
+
+def _fresh_or_retry(step: Mapping[str, Any], done: Mapping[str, Any], last: Mapping[str, Any]
+                    ) -> Tuple[Optional[Mapping[str, Any]], Optional[str]]:
+    """A position of this step's idea for the row after a wrong or helped
+    answer: (item, None) for one he has never been shown; else (item, "when")
+    for a retry of one he has seen, the one he just answered last; (None,
+    None) when the step has no position at all."""
+    items = [i for i in (step.get("work") or {}).get("find") or [] if i.get("ref")]
+    seen = dict(last.get("seen") or {})
+    tried = set((done.get(step.get("key")) or {}).get("find") or []) | {last.get("ref")} | set(seen)
+    fresh = next((i for i in items if i["ref"] not in tried), None)
+    if fresh:
+        return fresh, None
+    again = (next((i for i in items if i["ref"] != last.get("ref")), None)
+             or next((i for i in items if i["ref"] == last.get("ref")), None))
+    if not again:
+        return None, None
+    return again, _when_seen(seen.get(again["ref"]) or last.get("day"), last.get("day"))
+
+
+def _when_seen(seen_day: Optional[str], answer_day: Optional[str]) -> str:
+    """'the one from Monday' within the week before his answer, else 'one you
+    have seen before'. Words, no dates."""
+    try:
+        seen_d, ans_d = date.fromisoformat(str(seen_day)), date.fromisoformat(str(answer_day))
+    except (TypeError, ValueError):
+        return "one you have seen before"
+    if 0 <= (ans_d - seen_d).days < 7:
+        return f"the one from {seen_d.strftime('%A')}"
+    return "one you have seen before"
+
+
+async def with_fix_lesson(db, user_id: str, history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """After a wrong FIX answer, the idea's lesson (LESSON_FOR_IDEA via
+    lesson_link, when he has positions for it), put on that row as
+    "next_lesson" for pick_fix. Otherwise the history as it was."""
+    last = last_fix_answer(history)
+    if not last or last.get("answer") != FIX_WRONG:
+        return history
+    idea = (STEP_IDEA.get(str(last.get("step_key") or "")) or (None, ""))[0]
+    lesson = ((await lesson_link(db, user_id, {"id": idea})) or {}).get("lesson") if idea else None
+    if not lesson:
+        return history
+    out = []
+    for doc in history:
+        if doc.get("day") == last["day"]:
+            doc = {**doc, "tasks": [({**t, "next_lesson": lesson} if t.get("ref") == last["ref"]
+                                     and find_puzzle_id(t) else t) for t in doc.get("tasks") or []]}
+        out.append(doc)
+    return out
+
+
+def _after_answer(steps: Sequence[Mapping[str, Any]], done: Mapping[str, Any],
+                  last: Mapping[str, Any], lesson: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The next FIX row after a wrong or helped answer: the same idea, a
+    position from his games he has not had (never the same one again)."""
+    code = last.get("answer")
+    if code != FIX_WRONG and code not in FIX_HELP_CODES:
+        return None
+    step = next((s for s in steps if s.get("key") and s.get("key") == last.get("step_key")), None)
+    if not step:
+        return None
+    work = step.get("work") or {}
+    fresh, when = _fresh_or_retry(step, done, last)
+    idea = step_word(step["key"])
+    after = {"ref": last.get("ref"), "answer": code, "day": last.get("day")}
+    retry = {"retry": True} if when else {}
+    if code == FIX_WRONG:
+        learn = (lesson or {}).get("url") or (work.get("learn") or {}).get("url") or "/learn"
+        key = "wrong_retry" if when else FIX_AFTER_WRONG if fresh else "wrong_no_fresh"
+        base = {**_find_task(step, fresh), **retry} if fresh else {
+            "id": f"fix:learn:{step['key']}:{last.get('ref')}", "kind": "fix", "action": "open",
+            "url": learn, "step_key": step["key"], "plan_action": "learn"}
+        title, text = FIX_WORDS[key]
+        return {**base, "title": title, "text": text.format(idea=idea, when=when),
+                "lesson": {"url": learn, **({"topic": lesson["topic"]} if (lesson or {}).get("topic") else {})},
+                "reason_code": FIX_AFTER_WRONG, "after": after}
+    key = "help_retry" if when else FIX_AFTER_HELP if fresh else "help_no_fresh"
+    base = {**_find_task(step, fresh), **retry} if fresh else {
+        "id": f"fix:alone:{step['key']}:{last.get('ref')}", "kind": "fix", "action": "open",
+        "url": step.get("practice_url") or (work.get("learn") or {}).get("url") or "/learn",
+        "step_key": step["key"], "plan_action": "practise"}
+    title, text = FIX_WORDS[key]
+    return {**base, "title": title, "text": text.format(idea=idea, when=when),
+            "reason_code": FIX_AFTER_HELP, "after": after}
+
+
+def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any],
+             last: Optional[Mapping[str, Any]] = None,
+             lesson: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The next undone piece of this week's plan work, else the last game.
+
+    `last`: his last FIX answer (last_fix_answer). Wrong: the idea's lesson,
+    then a fresh position of the same idea. Helped: a fresh position, on his
+    own. Alone: the next item, as before, and a look back later
+    (pick_look_back). `lesson`: the idea's lesson link (lesson_link)."""
     done = (week_done or {}).get("done") or {}
-    for step in ((file.get("plan") or {}).get("steps") or []):
+    steps = list((file.get("plan") or {}).get("steps") or [])
+    if last:
+        after = _after_answer(steps, done, last, lesson or last.get("lesson"))
+        if after:
+            return after
+    row = None
+    for step in steps:
         work = step.get("work") or {}
         step_done = done.get(step.get("key")) or {}
         topic = step.get("title") or ""
         for item in work.get("find") or []:
             if item.get("ref") not in (step_done.get("find") or []):
-                return {"id": f"fix:find:{item['ref']}", "kind": "fix", "action": "open",
-                        "title": "Find the better move in one of your games.",
-                        "text": f"This week's step: {topic[:1].lower() + topic[1:]}.",
-                        "url": item.get("url"), "step_key": step.get("key"), "plan_action": "find",
-                        "ref": item.get("ref")}
+                row = _find_task(step, item)
+                break
+        if row:
+            break
         for item in work.get("play") or []:
             if item.get("ref") not in (step_done.get("play") or []):
                 return {"id": f"fix:play:{item['ref']}", "kind": "fix", "action": "play_position",
@@ -544,12 +1109,131 @@ def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any]) -> Optional[
                                 f"{topic[:1].lower() + topic[1:]}.",
                         "position": {k: item.get(k) for k in ("fen", "user_color", "source_game_id")},
                         "step_key": step.get("key"), "plan_action": "play", "ref": item.get("ref")}
-    last = file.get("last_game") or {}
-    if last.get("review_url") and not last.get("clean"):
-        return {"id": f"fix:last:{last.get('game_id')}", "kind": "fix", "action": "open",
+    if last and last.get("answer") == FIX_ALONE:
+        moved = _next_idea_row(steps, done, last.get("step_key"), last.get("seen"))
+        row = moved or row
+        if row:
+            words = FIX_WORDS["alone_next_idea" if moved else FIX_AFTER_ALONE][1]
+            return {**row, "text": words.format(idea=step_word(last.get("step_key"))),
+                    "reason_code": FIX_AFTER_ALONE,
+                    "after": {"ref": last.get("ref"), "answer": FIX_ALONE, "day": last.get("day")}}
+    if row:
+        return row
+    last_game = file.get("last_game") or {}
+    if last_game.get("review_url") and not last_game.get("clean"):
+        return {"id": f"fix:last:{last_game.get('game_id')}", "kind": "fix", "action": "open",
                 "title": "Look at your last game at the move that decided it.",
-                "text": "Find the better move before you look at the answer.", "url": last["review_url"]}
+                "text": "Find the better move before you look at the answer.", "url": last_game["review_url"]}
     return None
+
+
+def _next_idea_row(steps: Sequence[Mapping[str, Any]], done: Mapping[str, Any],
+                   step_key: Any, seen: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """After a right-alone answer: the first undone position of ANOTHER step
+    (another idea), the steps after his in order, then the ones before. None
+    when no other step has one left: then the same step's next item."""
+    keys = [s.get("key") for s in steps]
+    if not step_key or step_key not in keys:
+        return None
+    at = keys.index(step_key)
+    others = [s for s in list(steps[at + 1:]) + list(steps[:at]) if s.get("key") != step_key]
+    # One he has never been shown first, in any other step; else this week's
+    # next undone one, as before.
+    for skip in (set(seen or {}), set()):
+        for step in others:
+            tried = set((done.get(step.get("key")) or {}).get("find") or []) | skip
+            item = next((i for i in (step.get("work") or {}).get("find") or []
+                         if i.get("ref") and i["ref"] not in tried), None)
+            if item:
+                return _find_task(step, item)
+    return None
+
+
+def lead_after_answer(lead_task: Optional[Mapping[str, Any]], file: Mapping[str, Any],
+                      week_done: Mapping[str, Any], last: Optional[Mapping[str, Any]]
+                      ) -> Optional[Dict[str, Any]]:
+    """A Repair lead that takes the FIX slot keeps the answer rule
+    (coordinator, 17 Dec), when his last FIX answer was on the lead's own idea:
+      wrong   the lead's lesson, then a fresh position of the idea from his games;
+      helped  a fresh position of the idea, on his own, no lesson;
+      alone   the lead's own step, as built (he moves on), and a look back later.
+    Each keeps the lead's slot and objective, with reason_code and after.
+    Otherwise (no answer, another slot, a checking-items lead, an answer on
+    another idea) the lead's row as it was."""
+    if not lead_task or lead_task.get("slot") != "fix" or not last:
+        return dict(lead_task) if lead_task else lead_task
+    idea = str(lead_task.get("id") or "")
+    answered = (STEP_IDEA.get(str(last.get("step_key") or "")) or (None, ""))[0]
+    if lead_task.get("kind") == "check" or not idea.startswith("theme:") or idea != answered:
+        return dict(lead_task)
+    code = last.get("answer")
+    word = step_word(last.get("step_key"))
+    after = {"ref": last.get("ref"), "answer": code, "day": last.get("day")}
+    keep = {k: lead_task[k] for k in ("slot", "objective", "lead") if k in lead_task}
+    if code == FIX_ALONE:
+        return {**lead_task, "text": FIX_WORDS[FIX_AFTER_ALONE][1].format(idea=word),
+                "reason_code": FIX_AFTER_ALONE, "after": after}
+    if code != FIX_WRONG and code not in FIX_HELP_CODES:
+        return dict(lead_task)
+    steps = list((file.get("plan") or {}).get("steps") or [])
+    done = (week_done or {}).get("done") or {}
+    step = next((s for s in steps if s.get("key") == last.get("step_key")), None)
+    fresh, when = _fresh_or_retry(step, done, last) if step else (None, None)
+    retry = {"retry": True} if when else {}
+    if code == FIX_WRONG:
+        lesson = ({"url": lead_task["url"], **({"topic": lead_task["topic"]} if lead_task.get("topic") else {})}
+                  if lead_task.get("action") == "lesson" and lead_task.get("url")
+                  else dict(last.get("lesson") or {}) or {"url": lead_task.get("url") or "/learn"})
+        title, text = FIX_WORDS["wrong_retry" if when else FIX_AFTER_WRONG if fresh else "wrong_no_fresh"]
+        base = {**_find_task(step, fresh), **retry} if fresh else dict(lead_task)
+        return {**base, **keep, "title": title, "text": text.format(idea=word, when=when), "lesson": lesson,
+                "reason_code": FIX_AFTER_WRONG, "after": after}
+    title, text = FIX_WORDS["help_retry" if when else FIX_AFTER_HELP if fresh else "help_no_fresh"]
+    base = ({**_find_task(step, fresh), **retry} if fresh
+            else {**lead_task, "url": lead_task.get("drill_url") or lead_task.get("url")})
+    return {**base, **keep, "title": title, "text": text.format(idea=word, when=when),
+            "reason_code": FIX_AFTER_HELP, "after": after}
+
+
+async def fix_answers(db, user_id: str, history: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """The history with each answered FIX "find" row carrying the code coach
+    memory kept for its first answer ("answer"). One indexed read of the
+    step topics (coaching_topics user_id + topic_key). Any failure: no codes,
+    so the FIX row is picked as before."""
+    try:
+        from services import answer_memory as am
+        from services import coaching_relationship as cr
+
+        wanted: Dict[str, str] = {}
+        for doc in history:
+            for t in doc.get("tasks") or []:
+                pid = find_puzzle_id(t) if t.get("done_at") else None
+                topic = am.plan_step_topic(t.get("step_key")) if pid else ""
+                if topic:
+                    wanted[pid] = topic
+        if not wanted:
+            return list(history)
+        docs = await db[cr.COLLECTION].find({"user_id": user_id, "topic_key": {"$in": sorted(set(wanted.values()))}},
+                                            {"_id": 0, "topic_key": 1, "events": 1}).to_list(None)
+        first: Dict[str, Tuple[Any, str]] = {}
+        for d in docs:
+            for ev in d.get("events") or []:
+                pid = str((ev.get("ref") or {}).get("id") or "")
+                code = ev.get("answer")
+                if ev.get("surface") != am.FIND_SURFACE or pid not in wanted or code not in am.ANSWER_CODES:
+                    continue
+                when = ev.get("at")
+                if pid not in first or (when is not None and first[pid][0] is not None and when < first[pid][0]):
+                    first[pid] = (when, code)
+        out = []
+        for doc in history:
+            tasks = [({**t, "answer": first[find_puzzle_id(t)][1]}
+                      if t.get("done_at") and find_puzzle_id(t) in first else t) for t in doc.get("tasks") or []]
+            out.append({**doc, "tasks": tasks})
+        return out
+    except Exception:                                          # noqa: BLE001
+        logger.exception("fix answers not read for %s", user_id)
+        return list(history)
 
 
 def look_back_days(history: Sequence[Mapping[str, Any]]) -> Dict[str, List[date]]:
@@ -667,6 +1351,10 @@ def pick_look_back(history: Sequence[Mapping[str, Any]], today: date,
                 continue
             if t.get("slot") == "new" and t.get("kind") in ("theme", "trap"):
                 learned.setdefault(t["id"], (d, t))
+            elif t.get("slot") == "fix" and t.get("answer") == FIX_ALONE and find_puzzle_id(t):
+                # Found on his own: the same position comes back later, the
+                # look back that shows it stuck (correction 2, 17 Dec).
+                learned.setdefault(t["id"], (d, t))
             elif t.get("slot") == "look_back":
                 looks[t.get("of")] = looks.get(t.get("of"), 0) + 1
     due = []
@@ -678,6 +1366,13 @@ def pick_look_back(history: Sequence[Mapping[str, Any]], today: date,
         return None
     _, d, t = max(due, key=lambda x: x[0])
     when = d.strftime("%A")
+    if t["kind"] == "fix":
+        url = str(t.get("url") or "")
+        url += "" if "find=1" in url else ("&" if "?" in url else "?") + "find=1"
+        return {"id": f"look:{t['id']}:{today.isoformat()}", "of": t["id"], "kind": "fix", "action": "open",
+                "title": "Look back: a move you found in one of your games.",
+                "text": f"You found it on {when}, on your own. Find it again before you look.",
+                "url": url, "reason_code": FIX_AFTER_ALONE}
     if t["kind"] == "theme":
         return {"id": f"look:{t['id']}:{today.isoformat()}", "of": t["id"], "kind": "theme", "action": "puzzles",
                 "title": f"Look back: {t['title'].lower()}.",
@@ -910,7 +1605,8 @@ def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: 
                 today: date, game: Optional[Mapping[str, Any]] = None,
                 priority: Sequence[str] = (), plan: Optional[Mapping[str, Any]] = None,
                 due: Optional[Mapping[str, Any]] = None,
-                lead_task: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+                lead_task: Optional[Mapping[str, Any]] = None,
+                own: Optional[Mapping[str, set]] = None) -> List[Dict[str, Any]]:
     """The long list for the day, in order: fix, new, look back, develop, play.
     `plan` / `due`: the curriculum's NEW picks and look back (see `curriculum`);
     `due` is {} when the curriculum is in use and nothing is due.
@@ -918,7 +1614,7 @@ def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: 
     its own slot, and what that slot would have held waits for a later day
     (9C phase 2, item 11). It is marked `lead`, so the card never cuts it
     (`shown`)."""
-    tasks = _build_tasks(file, week_done, history, today, game, priority, plan, due)
+    tasks = _build_tasks(file, week_done, history, today, game, priority, plan, due, own)
     slot = (lead_task or {}).get("slot")
     if not slot or slot not in SLOT_ORDER:
         return tasks
@@ -934,16 +1630,18 @@ def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: 
 def _build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: Sequence[Mapping[str, Any]],
                  today: date, game: Optional[Mapping[str, Any]] = None,
                  priority: Sequence[str] = (), plan: Optional[Mapping[str, Any]] = None,
-                 due: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+                 due: Optional[Mapping[str, Any]] = None,
+                 own: Optional[Mapping[str, set]] = None) -> List[Dict[str, Any]]:
     done_ids = done_new_ids(history)
     tasks: List[Dict[str, Any]] = []
-    fix = pick_fix(file, week_done)
+    fix = pick_fix(file, week_done, last_fix_answer(history))
     if fix:
         tasks.append({**fix, "slot": "fix"})
     # The curriculum's level (level_of): with no rating, the one the drill
     # it links to will also use (motif_drill_service._rating_for).
     level = (plan or {}).get("level") or file.get("rating")
-    new = pick_new(level, file.get("traps"), done_ids, kind_order(history), game, priority, plan)
+    new = pick_new(level, file.get("traps"), done_ids, kind_order(history), game, priority,
+                   plan, own if own is not None else own_opening_refs(file))
     if new:
         tasks.append({**new, "slot": "new"})
     look = pick_look_back(history, today, due)
@@ -1799,6 +2497,9 @@ async def _picks(db, user_id: str, file: Mapping[str, Any], week_done: Mapping[s
     `write`: the student's own visit may record a change of lead."""
     history = await db[COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
                                         {"_id": 0, "day": 1, "size": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
+    # His FIX answers, and the lesson for a wrong one, ride on the history
+    # rows pick_fix and pick_look_back read (last_fix_answer).
+    history = await with_fix_lesson(db, user_id, await fix_answers(db, user_id, history))
     priority, prepared, rec = await _knowledge_and_game(db, user_id, file, history)
     if game is _USE_PREP:
         game = prepared
@@ -1808,8 +2509,12 @@ async def _picks(db, user_id: str, file: Mapping[str, Any], week_done: Mapping[s
     lead = await lead_for_day(db, user_id, now, write)
     level = (plan or {}).get("level") or file.get("rating")
     lead_task = objective_task(lead, level, done_ids_all(history), day, history)
+    lead_task = lead_after_answer(lead_task, file, week_done, last_fix_answer(history))
+    # His real repertoire, read from his games. own_opening_refs(file) is
+    # the fallback inside build_tasks when this comes back empty.
+    own = await student_repertoire(db, user_id)
     return history, game, plan, build_tasks(file, week_done, history, day, game, priority, plan, due,
-                                            lead_task=lead_task)
+                                            lead_task=lead_task, own=own or None)
 
 
 async def _started_apply(db, user_id: str, day: str, tasks: Sequence[Mapping[str, Any]]) -> set:
@@ -1831,6 +2536,11 @@ def touched_ids(doc: Mapping[str, Any], started: Iterable[str] = ()) -> set:
     if session.get("activity"):
         ids.add(session["activity"])
     return {i for i in ids if i}
+
+
+# What says why a row is on the card: a re-pick with the same id but another
+# of these takes the fresh row (its words follow its reason).
+REPICK_WHY = ("reason_code", "after", "retry", "lesson")
 
 
 def merge_tasks(stored: Sequence[Mapping[str, Any]], fresh: Sequence[Mapping[str, Any]], keep: set,
@@ -1857,6 +2567,10 @@ def merge_tasks(stored: Sequence[Mapping[str, Any]], fresh: Sequence[Mapping[str
         if not pick or any(t.get("id") == pick.get("id") for t in out):
             continue
         same = next((t for t in mine if t.get("id") == pick.get("id")), None)
+        if same is not None and any(same.get(k) != pick.get(k) for k in REPICK_WHY):
+            # The same position, but a new answer changed why it is here: the
+            # new words, never the old ones (coordinator, 17 Dec).
+            same = None
         row = dict(same) if same is not None else dict(pick)
         # Whether it is the lead's step follows today's pick (shown never cuts it).
         row.pop("lead", None)
@@ -1992,7 +2706,7 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
 
 def payload(doc: Mapping[str, Any], week: Sequence[Tuple[date, str]], day: date) -> Dict[str, Any]:
     keep = ("id", "slot", "kind", "action", "title", "text", "url", "position", "count", "clock", "reason_code",
-            "ticks")
+            "ticks", "lesson")
     tasks = [{**{k: t.get(k) for k in keep if t.get(k) is not None}, "done": bool(t.get("done_at"))}
              for t in map(served, shown(doc))]
     return {

@@ -157,7 +157,12 @@ async def build_plan(student: Dict[str, Any], start, week_row_old: Optional[Dict
         moments = []
     moments = moments[:cp.MOMENTS_PER_WEEK]
     kind, pattern = top["kind"], top["pattern"]
-    options = cp.rule_options(kind, pattern)
+    # Only offer the rule that names a check or a capture when at least one
+    # moment the coach will actually show holds one (cp._forcing_at_king).
+    # Every moment quiet -> the rule would promise the student something these
+    # positions do not contain.
+    flags = [m.get("forcing") for m in moments if "forcing" in m]
+    options = cp.rule_options(kind, pattern, any(flags) if flags else None)
     old_rule = ((old or {}).get("rule") or {}).get("id")
     rule = next((r for r in options if r["id"] == old_rule), options[0])
     return {

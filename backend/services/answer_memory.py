@@ -239,6 +239,58 @@ async def find_topics(db, user_id: str, puzzle_id: str, fen: Any, pattern: Any) 
     return [fallback] if fallback and cr.valid_topic(fallback) else []
 
 
+def plan_step_topic(step_key: Any) -> str:
+    """The coach-memory topic of a plan habit step, "habit:<kind>:<pattern>:<sub>"
+    (player_coach_plan._problem_step), or "" for any other step. Same parse as
+    player_plan_week.cannot_count.
+
+    No calculation_depth guard here: that guard (find_topics) is for a
+    puzzle's fallback label, which is not evidence. A plan step is the
+    coach's own choice, so its answers count under its pattern, calculation
+    included (coordinator, 17 Dec; no PROBLEMS step uses it today)."""
+    from services import coaching_relationship as cr
+
+    parts = str(step_key or "").split(":")
+    if len(parts) < 4 or parts[0] != "habit":
+        return ""
+    topic = cr.counted_topic(parts[2])
+    return topic if cr.valid_topic(topic) else ""
+
+
+async def fix_step_topic(db, user_id: str, puzzle_id: str) -> str:
+    return plan_step_topic((await fix_row(db, user_id, puzzle_id)).get("step_key"))
+
+
+async def fix_row(db, user_id: str, puzzle_id: str) -> Dict[str, Any]:
+    """The plan step's topic when this find puzzle is a day card FIX row.
+
+    The FIX row ("Find the better move in one of your games") is the
+    student's main daily answer, and it is set for one plan step
+    (daily_plan.pick_fix: id "fix:find:<game>:<move>", step_key). The move
+    itself may carry no missed tactic and no verified pattern, so find_topics
+    can return nothing and the answer was kept only in puzzle_attempts
+    (WELCOME, journey-9g day 1, 17 Dec). One indexed read (dp_user_day) of
+    his last FIX_DAYS days, newest first: a row is answered on its day or
+    soon after. Returns the row, or {}."""
+    game_id, _, move = str(puzzle_id).rpartition("_m")
+    if not game_id or not move.isdigit():
+        return ""
+    task_id = f"fix:find:{game_id}:{move}"
+    try:
+        cursor = db.daily_plans.find({"user_id": user_id}, {"_id": 0, "day": 1, "tasks": 1}).sort("day", -1).limit(FIX_DAYS)
+        async for doc in cursor:
+            for task in doc.get("tasks") or []:
+                if task.get("id") == task_id:
+                    return dict(task)
+    except Exception:                                          # noqa: BLE001
+        # Not knowing the row is no reason to lose the answer: find_topics keeps it.
+        logger.warning("fix row not read for %s", user_id)
+    return {}
+
+
+FIX_DAYS = 14
+
+
 AI_LESSON_SURFACE = "ai_lesson"
 
 
@@ -305,8 +357,13 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         # at the end of this function. Two reads would be the same answer asked
         # for twice.
         lesson_steps = await _ai_lesson_steps(db, user_id, puzzle_id)
+        row = await fix_row(db, user_id, puzzle_id)
         if tries > 1:
             # A retry: the review showed the better move after the first guess.
+            help_state = "answer"
+        elif row.get("retry"):
+            # The day card set it as a retry of a position he has seen
+            # (daily_plan._fresh_or_retry): the answer-revealed rule.
             help_state = "answer"
         elif hint_used:
             # The page reported the hint was opened before the guess: help,
@@ -326,7 +383,12 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         elif asked_first:
             help_state = HELP_NONE
         out: Dict[str, List[str]] = {}
-        for topic in await find_topics(db, user_id, puzzle_id, puzzle.get("fen"), puzzle.get("pattern_type")):
+        # A day card FIX answer is kept under its plan step's topic, once: the
+        # coach set it for that step. Any other find keeps find_topics.
+        step_topic = plan_step_topic(row.get("step_key"))
+        topics = [step_topic] if step_topic else await find_topics(
+            db, user_id, puzzle_id, puzzle.get("fen"), puzzle.get("pattern_type"))
+        for topic in topics:
             out[topic] = await record_answer(db, user_id, topic, item_id=puzzle_id, correct=correct,
                                              help_state=help_state, surface=FIND_SURFACE,
                                              ref_kind="solve_attempt", now=attempt.get("at"))
