@@ -147,6 +147,16 @@ export default function TimeProfilePanel({ focusLabel = "your clock" }) {
               </div>
             </div>
 
+            {/* Their clock against the opponent's (9F clock note): words only. */}
+            {profile.clock_gap && profile.clock_gap.line && (
+              <div className="cg-panel mb-8 p-5 sm:p-7" data-testid="time-profile-clock-gap">
+                <p className="cg-eyebrow mb-2">Your clock and theirs</p>
+                <p className="max-w-[640px] text-[13.5px] leading-relaxed text-foreground/80">
+                  {profile.clock_gap.line}
+                </p>
+              </div>
+            )}
+
             {Array.isArray(profile.burn_moments) && profile.burn_moments.length > 0 && (
               <div className="cg-panel p-5 sm:p-7">
                 <p className="cg-eyebrow mb-2">The moments that ate the clock</p>

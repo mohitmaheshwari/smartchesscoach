@@ -445,7 +445,7 @@ def _kept_forced_mate(row: Mapping[str, Any], later: Optional[Mapping[str, Any]]
 def chance_field_exists(topic_key: str) -> bool:
     key = str(topic_key or "")
     return key in ("fork", "missed_fork", "skewer") or \
-        counted_topic(key) in ("piece_safety", "opponent_threats", "missed_tactic")
+        counted_topic(key) in ("piece_safety", "opponent_threats", "missed_tactic", "time_management")
 
 
 def independent_game(game: Mapping[str, Any]) -> bool:
@@ -458,9 +458,16 @@ def independent_game(game: Mapping[str, Any]) -> bool:
 
 
 def chances(topic_key: str, games: Sequence[Mapping[str, Any]],
-            rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+            rows: Sequence[Mapping[str, Any]], habit: Optional[str] = None) -> List[Dict[str, Any]]:
     """Every chance for the topic in these games, oldest first. Only the
-    student's own moves count; each carries whether its game was independent."""
+    student's own moves count; each carries whether its game was independent.
+
+    time_management is counted per game from the PGN clocks, not per move:
+    one chance per game, judged by the clock habit the coach gave (`habit`,
+    services/clock_note.habit_outcome). A game loaded without its PGN gives
+    no chance."""
+    if counted_topic(topic_key) == "time_management":
+        return _clock_chances(games, habit)
     by_id = {str(g.get("game_id")): g for g in games or []}
     own: Dict[str, List[Mapping[str, Any]]] = {}
     for row in rows or []:
@@ -481,6 +488,25 @@ def chances(topic_key: str, games: Sequence[Mapping[str, Any]],
             if not outcome:
                 continue
             _add_chance(out, game, row, outcome)
+    floor = datetime.min.replace(tzinfo=timezone.utc)
+    out.sort(key=lambda t: (t[0] or floor, t[1]))
+    return [c for _, _, c in out]
+
+
+def _clock_chances(games: Sequence[Mapping[str, Any]], habit: Optional[str]) -> List[Dict[str, Any]]:
+    """One clock chance per game that gives one (9F clock note), oldest first."""
+    from services import clock_note
+
+    out: List[Tuple[Any, int, Dict[str, Any]]] = []
+    for game in games or []:
+        read = clock_note.read_game(game)
+        outcome = clock_note.habit_outcome(read, habit)
+        if not outcome:
+            continue
+        move = clock_note.HABIT_MOVE if habit == "keep_a_third" else \
+            clock_note.ENDING_MOVE if habit == "twice_your_time" else clock_note.MIDDLE_MOVE
+        ply = clock_note.ref_ply(read, str(game.get("user_color")), move)
+        _add_chance(out, game, {"game_id": game.get("game_id"), "ply": ply}, outcome)
     floor = datetime.min.replace(tzinfo=timezone.utc)
     out.sort(key=lambda t: (t[0] or floor, t[1]))
     return [c for _, _, c in out]
@@ -1193,7 +1219,9 @@ async def pwc_completions(db, user_id: str, topics: Sequence[Mapping[str, Any]],
 # Kings - None"); with neither read, it let every game through.
 _GAME_FIELDS = {"_id": 0, "game_id": 1, "platform": 1, "rated": 1, "user_color": 1,
                 "played_at_utc": 1, "played_at": 1, "analyzed_at": 1, "variant": 1, "opening": 1,
-                "coach_session_id": 1, "coach_helped": 1, "pic_evidence.evidence_mode": 1}
+                "coach_session_id": 1, "coach_helped": 1, "pic_evidence.evidence_mode": 1,
+                # the clock chance (time_management) reads the PGN's %clk stamps
+                "pgn": 1, "result": 1, "termination": 1, "time_control": 1}
 _CHANCE_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
                   "fen_before": 1, "move_san": 1, "move_uci": 1,
                   "responded_to_threat": 1, "ignored_opponent_threat": 1,
@@ -1237,6 +1265,14 @@ def same_visit(selected: Optional[Mapping[str, Any]], new_games: int, now: datet
     return bool(at) and new_games == 0 and now - at < timedelta(hours=VISIT_HOURS)
 
 
+def _clock_habit(key: str, doc: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The clock habit the coach gave, for the time_management topic only."""
+    if counted_topic(key) != "time_management":
+        return None
+    from services import clock_note
+    return clock_note.habit_of_topic(doc)
+
+
 def split_for_watch(games: Sequence[Mapping[str, Any]], watch: Mapping[str, Any]
                     ) -> Tuple[List[Mapping[str, Any]], List[Mapping[str, Any]], List[Mapping[str, Any]]]:
     """(before the advice, since the advice, since and not yet checked)."""
@@ -1268,13 +1304,14 @@ async def watch_check(db, user_id: str, topics: Sequence[Mapping[str, Any]],
         before, since, unchecked = split_for_watch(games, doc.get("watch") or {})
         if not unchecked:
             continue
-        verdict = judge(chances(key, since, rows), chances(key, before, rows))
+        habit = _clock_habit(key, doc)
+        verdict = judge(chances(key, since, rows, habit), chances(key, before, rows, habit))
         out[key] = verdict
         if not write:
             continue
         state = state_of(doc.get("events") or [])
         ids = [str(g.get("game_id")) for g in unchecked]
-        fresh = [c for c in chances(key, unchecked, rows) if c["independent"]]
+        fresh = [c for c in chances(key, unchecked, rows, habit) if c["independent"]]
         counts = {k: verdict[k] for k in ("chances", "handled", "missed", "games")}
         counts.update({"new_chances": len(fresh),
                        "new_handled": sum(1 for c in fresh if c["outcome"] == "handled"),
@@ -1522,7 +1559,8 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         # misses in the new games, independent ones only, as the watch counts.
         v = verdicts.get(key)
         missed = int(v.get("missed") or 0) if v else sum(
-            1 for c in chances(key, new, rows) if c["independent"] and c["outcome"] == "missed")
+            1 for c in chances(key, new, rows, _clock_habit(key, doc))
+            if c["independent"] and c["outcome"] == "missed")
         method = _method_for(key, topics, missed)
     # The move the page will talk about: after a follow-up that went well it is
     # `also`; a good decision is the move itself (the praise talk).
