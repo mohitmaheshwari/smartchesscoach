@@ -200,8 +200,8 @@ def habit_outcome(read: Optional[Mapping[str, Any]], habit: Optional[str]) -> Op
                      clock there was at least KEEP_SHARE of the base.
     twice_your_time  a chance when they had more than twice the student's time
                      at ENDING_MOVE; kept when the student did not lose on time.
-    None (no habit)  the clock gap itself: a chance when the game reached the
-                     middle; kept when they were not behind there.
+    None (no habit)  no chance. The gap is shown, never scored (Mohit, 17 Dec,
+                     9F Q5): without a habit there is nothing to judge.
     """
     if not read:
         return None
@@ -216,10 +216,7 @@ def habit_outcome(read: Optional[Mapping[str, Any]], habit: Optional[str]) -> Op
         if not pair or not _twice(pair):
             return None
         return "missed" if read["lost_on_time"] else "handled"
-    pair = at.get(MIDDLE_MOVE)
-    if not pair:
-        return None
-    return "missed" if _behind(pair, base) else "handled"
+    return None
 
 
 RECENT_GAMES = 10

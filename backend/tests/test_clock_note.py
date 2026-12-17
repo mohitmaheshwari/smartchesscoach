@@ -130,8 +130,9 @@ def test_habit_outcomes():
     assert cn.habit_outcome(_read({35: (60, 300)}, 0, True), "twice_your_time") == "missed"
     assert cn.habit_outcome(_read({35: (60, 300)}, 0.5), "twice_your_time") == "handled"
     assert cn.habit_outcome(_read({35: (200, 300)}, 0, True), "twice_your_time") is None
-    assert cn.habit_outcome(_read({25: (100, 300)}, 0), None) == "missed"
-    assert cn.habit_outcome(_read({25: (290, 300)}, 0), None) == "handled"
+    # No habit, no chance: the gap is shown, never scored (9F Q5, 17 Dec).
+    assert cn.habit_outcome(_read({25: (100, 300)}, 0), None) is None
+    assert cn.habit_outcome(_read({25: (290, 300)}, 0), None) is None
 
 
 def test_the_watch_counts_one_clock_chance_per_game_by_the_given_habit():
@@ -141,8 +142,10 @@ def test_the_watch_counts_one_clock_chance_per_game_by_the_given_habit():
     assert cr.chance_field_exists("time_management")
     found = cr.chances("time_management", [g1, g2], [], "twice_your_time")
     assert [(c["game_id"], c["outcome"]) for c in found] == [("a", "missed")]
-    gap = cr.chances("time_management", [g1, g2], [])
-    assert sorted((c["game_id"], c["outcome"]) for c in gap) == [("a", "missed"), ("b", "handled")]
+    # Advice with no habit (another surface) gives no chance: the gap is
+    # shown, never scored (9F Q5, signed 17 Dec), so the verdict is no_chance.
+    assert cr.chances("time_management", [g1, g2], []) == []
+    assert cr.judge(cr.chances("time_management", [g1, g2], []))["verdict"] == "no_chance"
 
 
 def test_the_habit_is_read_from_the_last_advice():
