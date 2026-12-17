@@ -124,6 +124,32 @@ def should_reroute_king_safety_to_endgame(mv) -> bool:
         return False
 
 
+#: How close to the king a capture has to land to count as aimed at the king.
+#: Tighter than the distance-2 ring the pressure count uses: that ring measures
+#: whether pressure EXISTS, this measures whether the threat is at the king.
+KING_ZONE = 1
+
+
+def threatens_the_king(after_move, defender_colour) -> bool:
+    """With the defender's move played, can the opponent now go at his KING?
+
+    A check (mate in one is a check too), or a capture landing inside the
+    king's own ring. Winning a loose piece on the other wing is a threat, but
+    it is not an attack on the king, and a moment filed under king_safety has
+    to be able to show the king in it.
+    """
+    king = after_move.king(defender_colour)
+    if king is None:
+        return False
+    for reply in after_move.legal_moves:
+        if after_move.gives_check(reply):
+            return True
+        if (after_move.is_capture(reply)
+                and chess.square_distance(reply.to_square, king) <= KING_ZONE):
+            return True
+    return False
+
+
 def classify_king_safety(mv, opponent_previous, opp_next) -> Tuple[Optional[str], Optional[str]]:
     fen = mv.get("fen_before")
     uci = mv.get("move_uci")
@@ -249,6 +275,17 @@ def classify_king_safety(mv, opponent_previous, opp_next) -> Tuple[Optional[str]
                             attacked_after += 1
                 if attacked_after < n_attacked_squares_near_king:
                     return (None, None)  # they did defend; say something else
+                # And the threat has to be AT THE KING. Everything above counts
+                # squares in the king's neighbourhood that the opponent happens
+                # to attack, which in a middlegame is nearly always 3 or more --
+                # a knight on f3 alone covers several. It never asks what the
+                # opponent is actually threatening. So the label went on
+                # G-S11-25 m29, where the threat was Qxa3 winning a loose
+                # bishop, and on G-S11-09 m18, which was the student's OWN
+                # missed mate. A moment filed under king_safety must be able to
+                # show the king in it.
+                if not threatens_the_king(after_move, board.turn):
+                    return (None, None)
             return ("ignored_king_attack", _promote_severity("critical", mv))
 
     # ── king_in_center — king still on starting square past move 12

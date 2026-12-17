@@ -22,6 +22,11 @@ def mistake(san="Ng5", move_number=16, **kw):
             "tier": "blunder", "decisive": True, "punished": False,
             "danger": {"kind": "queen_trapped", "reply": "Rh1"},
             "evidence": {"best": "Bxc3", "their_reply": "f4"},
+            # +633 really is winning, so this fixture may say the win was lost.
+            # `decisive` alone no longer licenses that sentence: it is true of
+            # balanced -> losing as well, which is how a game whose best score
+            # was -0.02 came to be told its winning position was gone.
+            "was_winning": True,
             "eval_before": 633, "eval_after": -307, "fen_before": "x", "uci": "h3g5"}
     base.update(kw)
     return base

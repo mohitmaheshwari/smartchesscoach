@@ -470,6 +470,16 @@ def build_moment(obs: Mapping[str, Any], game: Mapping[str, Any], engine) -> Opt
         # student something the position did not contain. Recorded as a board
         # fact and used by rule_options, so a quiet moment never ships with
         # words that name a check.
+        #
+        # trap-and-king-safety-tags gated this same moment instead, with
+        # cognitive_gap_subtypes.threatens_the_king -- which is the SAME
+        # predicate as _forcing_at_king (check, or capture within KING_ZONE=1
+        # of the king), written twice. Only one can run: a gate makes the flag
+        # always True and the softer rule unreachable. The flag is kept and the
+        # gate dropped, because a quiet threat at the king is real danger (see
+        # the docstring) and dropping it silences a true moment, while the flag
+        # only stops the words promising a check that is not there. Flagged to
+        # the coordinator: one of the two implementations should go.
         m["forcing"] = _forcing_at_king(after, me, king)
     elif kind == "development":
         # The claim is "a knight or bishop should have come out here". It is

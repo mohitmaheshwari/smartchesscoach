@@ -1259,6 +1259,62 @@ def game_really_finished(session: Mapping[str, Any]) -> bool:
     return False
 
 
+# --------------------------------------------------------------------------
+# Trap school hooks: called by routes/home.py. They never raise -- not
+# remembering a trap is not a reason to refuse to show it.
+# --------------------------------------------------------------------------
+TRAP_SURFACE = "trap_school"
+
+
+def trap_lesson_key(slug: Any) -> str:
+    """How a trap names itself to the lesson ladder."""
+    return f"trap:{str(slug or '').strip().lower()}"
+
+
+def trap_topic(slug: Any) -> Optional[str]:
+    """The topic one trap is remembered under, or None for a slug we will not
+    store. A trap is a LESSON here rather than a kind of its own: it is linked
+    with ref kind "lesson", so `_topic_for_lesson` finds this same topic when
+    the student takes the trap to the board from its page, and the trap joins
+    the ladder every other lesson is already on instead of starting an eighth
+    store beside it."""
+    key = f"lesson:{trap_lesson_key(slug)}"
+    return key if str(slug or "").strip() and valid_topic(key) else None
+
+
+async def trap_opened(db, user_id: str, slug: Any, now: Optional[datetime] = None) -> None:
+    """He opened this trap's page, so the idea has been introduced. Written
+    once per trap: re-reading a page does not teach it again."""
+    topic = trap_topic(slug)
+    if not topic:
+        return
+    try:
+        await record_once(db, user_id, topic, "introduced", TRAP_SURFACE,
+                          ref={"kind": "lesson", "id": trap_lesson_key(slug)}, now=now)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coaching_relationship: trap open not kept (%s)", str(exc)[:160])
+
+
+async def trap_finished(db, user_id: str, slug: Any, now: Optional[datetime] = None) -> None:
+    """He stepped to the end of the trap's line.
+
+    practised_with_help, never shown_independently: the page walks him through
+    the line move by move with each move's explanation beside it, so finishing
+    it shows he read it and not that he can find it himself. `proves_knowing`
+    would otherwise read a page-turn as proof he knows the idea alone.
+    Once per trap: reaching the end of a line that never changes a second time
+    is not new evidence.
+    """
+    topic = trap_topic(slug)
+    if not topic:
+        return
+    try:
+        await record_once(db, user_id, topic, "practised_with_help", TRAP_SURFACE,
+                          ref={"kind": "lesson", "id": trap_lesson_key(slug)}, now=now)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coaching_relationship: trap finish not kept (%s)", str(exc)[:160])
+
+
 async def pwc_completions(db, user_id: str, topics: Sequence[Mapping[str, Any]],
                           now: datetime) -> bool:
     """practice_completed for every started practice game that has since

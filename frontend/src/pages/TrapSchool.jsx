@@ -10,7 +10,7 @@
  *
  * No figures on the page: how common a trap is comes as a sentence.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import LichessBoard from "@/components/LichessBoard";
 import { Chess } from "chess.js";
@@ -34,6 +34,17 @@ function useJson(path) {
     };
   }, [path]);
   return state;
+}
+
+// He reached the end of the line. The coach remembers the trap from here on
+// (coaching_relationship.trap_finished), so it is not taught again as if new.
+// Failing to record is never allowed to disturb the page.
+function tellTheCoach(slug) {
+  fetch(`${API}/trap-school/${slug}/finished`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+  }).catch(() => {});
 }
 
 function MiniBoard({ fen, orientation, size = 180, arrows = [] }) {
@@ -126,6 +137,15 @@ function squaresOf(fenBefore, san) {
 function LineStepper({ trap }) {
   // Step 0 = the setup position; step i = after the i-th trap-line move.
   const [i, setI] = useState(0);
+  // Told once per visit, the first time he steps onto the last move. Stepping
+  // back and forward again is the same reading, not a second one.
+  const told = useRef(false);
+  useEffect(() => {
+    if (told.current || !trap.slug || !trap.steps?.length) return;
+    if (i < trap.steps.length) return;
+    told.current = true;
+    tellTheCoach(trap.slug);
+  }, [i, trap.slug, trap.steps]);
   const fens = [trap.setup_fen, ...trap.steps.map((s) => s.fen_after)];
   const step = i > 0 ? trap.steps[i - 1] : null;
   const sq = step ? squaresOf(fens[i - 1], step.san) : null;
