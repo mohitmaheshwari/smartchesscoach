@@ -494,6 +494,11 @@ export default function HomePageNew({ user }) {
                   data-testid="home-coach-panel"
                   className="mb-10 rounded-panel border border-border/70 bg-card p-6 shadow-e2 md:p-8"
                 >
+                  {/* "Did it hold?" (GET /home/follow-up). It was mounted
+                      only in the conversation branch below, which
+                      coach-pages players never take, so on the 9G journey
+                      Home never fetched it (item 7). */}
+                  <FollowUpLine />
                   <DayCard flush />
                   <CoachPlanCard flush />
                 </section>
