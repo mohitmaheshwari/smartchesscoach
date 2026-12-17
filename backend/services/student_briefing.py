@@ -281,22 +281,50 @@ def for_this_question(student: StudentContext, question: str = "",
         practice_outcomes=student.practice_outcomes if objective else None)
 
 
+# How often, in words. The count picks the step and stays out of the sentence
+# (Mohit, 25 Sep: "no percentages, no numbers, ever"). The 10 Dec check that
+# he is never told more than was counted is kept: no step says more than its
+# count, and saying a higher step is refused (coach_chat.loss_violations).
+HOW_OFTEN_STEPS = ("one", "some", "most", "every")
+
+
+def how_often(n: int, lost: int) -> str:
+    """The step for `n` of the `lost` games he lost.
+
+    every: all of them (and more than one). one: a single game. most: more
+    than half. some: the rest, so two or more and at most half."""
+    if lost > 1 and n >= lost:
+        return "every"
+    if n <= 1:
+        return "one"
+    return "most" if 2 * n > lost else "some"
+
+
+def how_often_words(n: int, lost: int) -> str:
+    step = how_often(n, lost)
+    if step == "one":
+        return "in the one game you lost" if lost == 1 else "in one of the games you lost"
+    return {"every": "in every game you lost",
+            "most": "in most of the games you lost",
+            "some": "in some of the games you lost"}[step]
+
+
 def _losses_note(losses: Dict[str, Any]) -> str:
     n, lost, window = (losses.get("cause") or {}).get("in_games"), losses["lost"], losses["window"]
     if not n:
         return (f"WHY HE LOSES: he lost {lost} of the last {window} games of his that you "
                 "read. You looked at where each one turned, and no one thing keeps "
                 "deciding them. Tell him that plainly, first, and give no reason in its "
-                "place: you do not know that each was different either.")
+                "place: you do not know that each was different either. Say no numbers.")
     cause = losses["cause"]
     return (f"WHY HE LOSES, counted game by game: of the last {window} games of his that "
             f"you read, he lost {lost}. In {n} of those {lost} the game turned on the "
             f"same thing: {cause['what']} {cause['detail']}\n"
-            "  That is the answer to his question. Say it first and in plain words, with "
-            f"the count ({n} of {lost}). You have not worked out the rest, so do not "
-            "say what they were about or were not, and do not call it the reason he loses, the main reason or what most of them were "
-            "about" + (", unless you say the count." if 2 * n > lost else ".")
-            + " Then one thing to look for next time.")
+            "  That is the answer to his question. Say it first and in plain words. Say "
+            f"how often in these words, and never the numbers: \"{how_often_words(n, lost)}\". "
+            "You have not worked out the rest, so do not say what they were about or "
+            "were not, do not make it sound more often than that, and do not call it "
+            "the reason he loses or the main reason. Then one thing to look for next time.")
 
 
 def _objective_note(student: StudentContext) -> str:

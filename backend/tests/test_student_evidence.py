@@ -9,6 +9,7 @@ Run: python -m pytest backend/tests/test_student_evidence.py
 """
 import asyncio
 import os
+import re
 import sys
 
 import chess
@@ -25,6 +26,7 @@ from services.coaching_conversation import (  # noqa: E402
     decide_coaching_act,
     respond_to_reply,
 )
+from services import student_briefing as se_briefing  # noqa: E402
 from services.student_briefing import asks_why_he_loses  # noqa: E402
 from tests.test_coach_chat import KING_STUDENT, SAFE_STUDENT, queen_facts  # noqa: E402
 
@@ -138,27 +140,82 @@ def said(text, question=WHY, student=KING):
 
 def test_why_he_loses_is_answered_with_the_count_and_nothing_else():
     given = told(WHY)
+    # the coach is told the count; he is told to say it in words, never the numbers
     assert "In 5 of those 11" in given and "left a piece" in given
+    assert '"in some of the games you lost"' in given and "never the numbers" in given
     assert "king" not in given.lower()               # his objective is another thing
     assert "WHY HE LOSES" not in told("What should I work on?")
 
 
+# 5 of the 11 he lost: the "some" step. The count picks the words and stays
+# out of them (Mohit, 25 Sep: no numbers, ever; coordinator 12-17, option b).
 @pytest.mark.parametrize("text,check", [
-    ("In 5 of the 11 games you lost, you left a piece where it could be taken.", None),
-    ("In five of your 11 losses a piece could simply be taken.", None),
-    ("In 7 of the 11 games you lost, you left a piece to be taken.", "loss_count_is_wrong"),
-    ("You leave pieces where they can be taken.", "leaves_out_the_count"),
-    ("In 5 of the 11, and in most of your losses, a piece could be taken.",
+    ("In some of the games you lost, you left a piece where it could be taken.", None),
+    ("In some of your losses a piece could simply be taken. In one of your games, "
+     "with White, your queen on c6 could be taken.", None),
+    ("In 5 of the 11 games you lost, you left a piece where it could be taken.",
+     "says_a_number"),
+    ("In five of your losses a piece could simply be taken.", "says_a_number"),
+    ("In some of the games you lost, about 45% of the time, a piece hung.", "says_a_number"),
+    ("You leave pieces where they can be taken.", "leaves_out_how_often"),
+    ("In most of the games you lost, a piece could be taken.",
+     "says_more_often_than_counted"),
+    ("In every game you lost, a piece could be taken.", "says_more_often_than_counted"),
+    ("In some of the games you lost a piece was taken. The reason you lose is that.",
      "blames_more_than_was_counted"),
-    ("In 5 of 11 a piece was taken. The reason you lose is that.",
-     "blames_more_than_was_counted"),
-    ("In 5 of the 11 games you lost a piece could be taken; that isn't what decided the "
+    ("In some of the games you lost a piece could be taken; that isn't what decided the "
      "other losses.", "blames_more_than_was_counted"),
-    ("In 5 of the 11 games you lost, your king was under attack.", "second_objective"),
+    ("In some of the games you lost, your king was under attack.", "second_objective"),
 ])
 def test_the_count_is_said_as_it_was_counted(text, check):
     got = said(text)
     assert (not got) if check is None else (check in got), got
+
+
+@pytest.mark.parametrize("n,lost,step", [
+    (1, 1, "one"), (1, 2, "one"), (2, 2, "every"), (1, 11, "one"), (2, 11, "some"),
+    (5, 11, "some"), (6, 11, "most"), (10, 11, "most"), (11, 11, "every"),
+    (2, 4, "some"), (3, 4, "most"),
+])
+def test_the_count_picks_the_step(n, lost, step):
+    assert se_briefing.how_often(n, lost) == step
+
+
+def test_no_step_says_more_than_was_counted():
+    for lost in range(1, 41):
+        for n in range(1, lost + 1):
+            step = se_briefing.how_often(n, lost)
+            assert {"every": n == lost and lost > 1, "most": 2 * n > lost,
+                    "some": 2 <= n and 2 * n <= lost, "one": n == 1}[step], (n, lost, step)
+
+
+@pytest.mark.parametrize("n,lost", [(1, 11), (2, 11), (5, 11), (6, 11), (11, 11), (1, 1)])
+def test_each_step_said_in_its_own_words_passes(n, lost):
+    student = knows(KING_STUDENT, losses={"window": 30, "lost": lost,
+                                          "cause": {**CAUSE, "in_games": n}})
+    words = se_briefing.how_often_words(n, lost)
+    text = f"{words[:1].upper()}{words[1:]}, you left a piece where it could be taken."
+    assert not said(text, student=student), (text, said(text, student=student))
+
+
+def _count_digits(text):
+    """Digits left once squares and moves are taken out: c6, Nf3, exd5."""
+    return re.findall(r"\d+|%", re.sub(r"[A-Za-z]\d", "", text))
+
+
+def test_no_digit_ever_reaches_the_player():
+    """No count reaches him as a number, with a cause or without, model or no model."""
+    for window, lost, n in ((30, 11, 5), (30, 11, 6), (30, 11, 11), (30, 11, 1),
+                            (12, 3, 2), (60, 40, 25), (30, 12, None)):
+        cause = {**CAUSE, "in_games": n} if n else None
+        student = knows(KING_STUDENT, losses={"window": window, "lost": lost, "cause": cause},
+                        own_games=KING_GAME)
+        who = cc.for_this_question(student, WHY)
+        text = cc.plain_answer(student=who, subject=cc.Subject("none"), facts=None,
+                               read=None, question=WHY)
+        assert not _count_digits(text), (window, lost, n, text)
+        assert not re.search(r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|"
+                             r"twelve|twenty|forty)\b", text, re.I), text
 
 
 # No one cause counted across his losses is not "no answer" (Mohit, 12-10: no
@@ -210,7 +267,7 @@ def test_with_no_model_the_answer_is_the_same_truth(cause):
     who = cc.for_this_question(student, WHY)
     text = cc.plain_answer(student=who, subject=cc.Subject("none"), facts=None, read=None,
                            question=WHY)
-    assert "11 games you lost" in text and not said(text, student=student), text
+    assert "in some of the games you lost" in text.lower() and not said(text, student=student), text
     assert " he " not in text and " his " not in text
 
 

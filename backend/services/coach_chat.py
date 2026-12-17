@@ -63,6 +63,9 @@ from services.student_briefing import (
     _topic,
     _violation,
     HIS_WORK_RX,
+    HOW_OFTEN_STEPS,
+    how_often,
+    how_often_words,
     TOUCH_WORDS,
     for_this_question,
     move_verdict,
@@ -968,9 +971,6 @@ def _words(text: str) -> List[str]:
     return re.findall(r"[a-z']+", text.replace("\u2019", "'").lower())
 
 
-_N_OF_M_RX = re.compile(
-    r"(?<![\w.])(\d+|" + "|".join(_NUMBER_WORDS) + r") (?:out )?of (?:the |your |those |"
-    r"these )?(?:last |recent )?(\d+|" + "|".join(_NUMBER_WORDS) + r")(?![\w.])", re.I)
 _MOST_LOSSES_RX = re.compile(
     r"\b(?:most|majority|mostly|main|mainly|biggest|usually|always|every|all|each)\b"
     r"[^.!?]*\b(?:loss(?:es)?|los[et]|losing|games?)\b|"
@@ -985,29 +985,61 @@ _EACH_ITS_OWN_RX = re.compile(
     r"\bdifferent (?:reason|thing|cause|mistake)s?\b|\bcost(?:ing)? you\b", re.I)
 
 
+# How often he hears it happened, in words (student_briefing.how_often). Each
+# pattern must reach one of his losses, so "every move" or "most players" is
+# not a claim about them.
+_OF_HIS_LOSSES = r"[^.!?;:]{0,30}?(?:\bloss(?:es)?\b|\blost\b|\bof (?:them|those)\b)"
+_HOW_OFTEN_RX = {
+    "every": re.compile(r"\b(?:every|each|all)\b" + _OF_HIS_LOSSES, re.I),
+    "most": re.compile(r"\b(?:most|majority|more than half|many|mostly|usually)\b"
+                       + _OF_HIS_LOSSES, re.I),
+    "some": re.compile(r"\b(?:some|several|a few|a couple|a number|more than once|"
+                       r"more than one)\b" + _OF_HIS_LOSSES, re.I),
+    "one": re.compile(r"\b(?:one|once)\b" + _OF_HIS_LOSSES + r"|\bone of (?:your|his) games\b",
+                      re.I),
+}
+_SPOKEN_COUNT_WORDS = ("two three four five six seven eight nine ten eleven twelve "
+                       "thirteen fourteen fifteen sixteen seventeen eighteen nineteen "
+                       "twenty thirty forty fifty dozen hundred").split()
+# A digit not on a square or in a move (c6, Nf3, exd5): squares always follow
+# a letter. A number word only where it counts games or times.
+_COUNT_DIGIT_RX = re.compile(r"(?<![A-Za-z\d])\d+|%")
+_COUNT_WORD_RX = re.compile(
+    r"\b(?:" + "|".join(_SPOKEN_COUNT_WORDS) + r")\b(?=(?:\s+(?:of|out|the|your|his|"
+    r"those|these|last|recent|games?|loss(?:es)?|times|them|you|lost|played|read)\b)+)",
+    re.I)
+
+
+def number_violations(text: str) -> List[Dict[str, str]]:
+    """No count reaches him as a number (Mohit, 25 Sep: no numbers, ever)."""
+    m = _COUNT_DIGIT_RX.search(text) or _COUNT_WORD_RX.search(text)
+    if not m:
+        return []
+    return [_violation("says_a_number",
+                       f"says a number ({m.group(0)}). Say how often in words, never "
+                       "as a number.")]
+
+
 def loss_violations(text: str, why: Mapping[str, Any]) -> List[Dict[str, str]]:
-    """What he is told about why he loses is the count, and no more than it."""
-    n, lost, window = why["cause"]["in_games"], why["lost"], why["window"]
+    """Why he loses is said as how often, in words, and never more often than counted.
 
-    def number(word: str) -> int:
-        return int(_NUMBER_WORDS.get(word.lower(), word))
-
+    The count picks the step (student_briefing.how_often). The answer must say
+    that step, may not say a higher one, and may not say the number itself."""
+    n, lost = why["cause"]["in_games"], why["lost"]
+    step, words = how_often(n, lost), how_often_words(n, lost)
     out: List[Dict[str, str]] = []
-    said = {number(m) for m in re.findall(
-        r"(?<![\w.])(\d+|" + "|".join(_NUMBER_WORDS) + r")(?![\w.])", text, re.I)}
-    if n not in said:
-        out.append(_violation("leaves_out_the_count",
-                              f"does not say that this was {n} of the {lost} games he lost."))
-    for m in _N_OF_M_RX.finditer(text):
-        if (number(m.group(1)), number(m.group(2))) not in (
-                (n, lost), (lost, window), (n, window)):
-            out.append(_violation("loss_count_is_wrong",
-                                  f"says {m.group(0)}. It was {n} of the {lost} he lost, "
-                                  f"out of {window} read."))
+    spoken = [s for s in HOW_OFTEN_STEPS if _HOW_OFTEN_RX[s].search(text)]
+    if step not in spoken:
+        out.append(_violation("leaves_out_how_often",
+                              f"does not say how often it happened: say \"{words}\"."))
+    higher = [s for s in spoken if HOW_OFTEN_STEPS.index(s) > HOW_OFTEN_STEPS.index(step)]
+    if higher:
+        out.append(_violation("says_more_often_than_counted",
+                              f"makes it sound more often than it was. It was \"{words}\"."))
     if 2 * n <= lost and _MOST_LOSSES_RX.search(text) or _THE_OTHERS_RX.search(text):
         out.append(_violation("blames_more_than_was_counted",
-                              f"says more than that it was {n} of the {lost} games "
-                              "he lost. Nobody has worked out the others."))
+                              f"says more than that it happened {words}. Nobody has "
+                              "worked out the others."))
     return out
 
 
@@ -1041,6 +1073,8 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
         out.append(_violation("not_his_last_game",
                               "says it was his newest or last game. It was one of his "
                               "games; say it that way."))
+    if why:
+        out += number_violations(plain)
     if why.get("cause"):
         out += loss_violations(plain, why)
     elif why and _EACH_ITS_OWN_RX.search(plain):
@@ -1096,9 +1130,11 @@ def _to_him(text: str) -> str:
 def _why_he_loses(why: Mapping[str, Any], how: str) -> str:
     cause = why["cause"]
     how = how or _SPOKEN.get(cause["topic"], ("", ""))[1]
+    words = how_often_words(cause["in_games"], why["lost"])
+    turned = "this" if how_often(cause["in_games"], why["lost"]) == "one" else "the same thing"
     return " ".join(p for p in (
-        f"I looked at the {why['lost']} games you lost out of the last {why['window']} I "
-        f"read. In {cause['in_games']} of them the game turned on the same thing: "
+        "I looked at where the games you lost turned. "
+        f"{words[:1].upper()}{words[1:]}, the game turned on {turned}: "
         + _to_him(cause["what"]), _to_him(cause["detail"]), how) if p)
 
 
@@ -1153,8 +1189,8 @@ def plain_answer(*, student: StudentContext, subject: Subject,
     if not parts and why.get("cause"):
         return _why_he_loses(why, how)
     if not parts and why:
-        parts.append(f"I've looked at the {why['lost']} games you lost out of the last "
-                     f"{why['window']} I read, and no one thing keeps deciding them.")
+        parts.append("I've looked at the games of yours I read that you lost, and no "
+                     "one thing keeps deciding them.")
     first_fix = bool((student.game_read or {}).get("why_from_his_objective"))
     if not parts and not (about and (HIS_WORK_RX.search(question) or first_fix)):
         parts.append("I can't be sure about that one, so I won't guess."
