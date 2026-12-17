@@ -86,7 +86,10 @@ export default function ProbeSession() {
     setPending(null);
     setResult(null);
     try {
-      const data = await api("/diagnostic/probe/next");
+      // The day card's Develop row opens /probe?row=<row> so every question
+      // is the kind its title promises; the server filters by row_id.
+      const row = new URLSearchParams(window.location.search).get("row");
+      const data = await api("/diagnostic/probe/next" + (row ? `?row_id=${encodeURIComponent(row)}` : ""));
       if (!data.item) {
         setExhausted(true);
         setItem(null);
@@ -138,7 +141,7 @@ export default function ProbeSession() {
       if (!item || result) return;
       // Hold it until he says how sure he is. The move is not sent yet, so
       // nothing can show him whether it was right.
-      setPending({ answer: move.san, label: move.san });
+      setPending({ payload: { answer: move.san }, label: move.san });
     },
     [item, result]
   );
@@ -146,7 +149,7 @@ export default function ProbeSession() {
   const onChoice = useCallback(
     (token) => {
       if (!item || result) return;
-      setPending({ answer: token, label: token === "yes" ? "Yes" : "No" });
+      setPending({ payload: { answer: token }, label: token === "yes" ? "Yes" : "No" });
     },
     [item, result]
   );
@@ -248,6 +251,20 @@ export default function ProbeSession() {
         </div>
       )}
 
+      {/* A move question whose true answer may be "no reply" (the
+          opponent_reply controls: his move was mate). Offered on every such
+          item, so offering it is not a clue. */}
+      {!pending && !result && isMove && item.may_answer_none && (
+        <div className="mt-5">
+          <Button
+            variant="outline"
+            onClick={() => setPending({ payload: { answered_none: true }, label: "No reply" })}
+          >
+            There is no reply
+          </Button>
+        </div>
+      )}
+
       {/* step 2 — how sure, asked before anything is revealed */}
       {pending && !result && (
         <div className="mt-5">
@@ -261,7 +278,7 @@ export default function ProbeSession() {
                 key={c.label}
                 variant="outline"
                 disabled={loading}
-                onClick={() => submit({ answer: pending.answer }, c.value)}
+                onClick={() => submit(pending.payload, c.value)}
               >
                 {c.label}
               </Button>
@@ -317,6 +334,11 @@ export default function ProbeSession() {
               </>
             )}
           </p>
+          {result.answer_was_none && result.verdict !== "skipped" && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              There was no reply to find.
+            </p>
+          )}
           {result.accepted_answers?.length > 0 &&
             result.verdict !== "skipped" && (
               <p className="mt-2 text-sm text-muted-foreground">

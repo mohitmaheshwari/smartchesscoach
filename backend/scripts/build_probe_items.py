@@ -216,6 +216,9 @@ def build(coll, per_kind: int, seed: int = 7) -> List[Dict[str, Any]]:
         played_san = _san(_replay(p["fen"], moves, 1).fen(), moves[1])
         if not played_san:
             continue
+        # No "#" in the prompt: "You played Qxg2#" told him the answer
+        # (S11, 17 Dec). Seeing that it is mate IS the question.
+        played_san = played_san.rstrip("#")
         items.append(_item(
             item_id="p1506c-%s" % p["puzzle_id"],
             row_ids=["CG-15-06", "CG-24-02"],
