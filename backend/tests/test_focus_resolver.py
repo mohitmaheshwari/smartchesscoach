@@ -8,6 +8,8 @@ import asyncio
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from services.focus_resolver import (
@@ -58,9 +60,24 @@ class FakeCollection:
 
 
 class FakeDB:
-    def __init__(self, coach_memory=None, postgame_analyses=None):
+    def __init__(self, coach_memory=None, postgame_analyses=None, user_active_focus=None):
         self.coach_memory = FakeCollection(coach_memory or [])
         self.postgame_analyses = FakeCollection(postgame_analyses or [])
+        self.user_active_focus = FakeCollection(user_active_focus or [])
+
+    def __getitem__(self, name):
+        # focus_bridge reads its collection by name (db["user_active_focus"]).
+        return getattr(self, name)
+
+
+@pytest.fixture(autouse=True)
+def _legacy_path(monkeypatch):
+    """Most tests here cover the brain/aggregate path, which runs only when
+    detector-quality enforcement is OFF. Enforcement is ON by default
+    (detector_quality.enforcement_enabled, docker-compose.yml), and then the
+    focus comes from user_active_focus alone. Pin it off for those tests;
+    the enforced tests at the end turn it on themselves."""
+    monkeypatch.setenv("DETECTOR_QUALITY_GATE_ENFORCED", "false")
 
 
 # ─── UNIT TESTS ───────────────────────────────────────────────────────
@@ -231,3 +248,23 @@ def _smoke():
 
 if __name__ == "__main__":
     sys.exit(0 if _smoke() else 1)
+
+
+# ─── ENFORCED (the default) ─────────────────────────────────────────────
+
+
+def test_enforced_with_no_focus_document_returns_none(monkeypatch):
+    monkeypatch.setenv("DETECTOR_QUALITY_GATE_ENFORCED", "true")
+    top = [{"category": "one_move_blunder", "label": "Left a piece hanging", "count": 5}]
+    result = asyncio.run(get_active_focus(FakeDB(), "user_x", top))
+    assert result["source"] == "none" and result["focus"] is None
+
+
+def test_enforced_the_brain_alone_cannot_set_the_focus(monkeypatch):
+    """With enforcement on, an unauthorised (Shadow) brain pick must not reach
+    the player: no focus document means no focus, whatever coach_memory says."""
+    monkeypatch.setenv("DETECTOR_QUALITY_GATE_ENFORCED", "true")
+    db = FakeDB(coach_memory=[{"user_id": "u1", "learning": {"current_focus": "hanging_piece"}}])
+    result = asyncio.run(get_active_focus(db, "u1", [{"category": "tactical_miss", "label": "X", "count": 2}]))
+    assert result["source"] == "none" and result["focus"] is None
+
