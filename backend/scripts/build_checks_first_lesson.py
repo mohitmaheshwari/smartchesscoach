@@ -123,20 +123,26 @@ def _cp(score: chess.engine.PovScore, color: chess.Color) -> int:
     return score.pov(color).score(mate_score=MATE_CP)
 
 
-_ENGINE = None
+def engine_check_chunk(args) -> List[Optional[Dict[str, Any]]]:
+    """One worker's share: one engine, opened here and quit here. A worker
+    that kept its engine open never exited, so the pool waited for it
+    forever after every position was done (17 Dec: 90 minutes, engines idle)."""
+    cands, engine_path, depth = args
+    engine = chess.engine.SimpleEngine.popen_uci([engine_path], timeout=120)
+    try:
+        engine.configure({"Threads": 1, "Hash": 64})
+        return [engine_check(engine, c, depth) for c in cands]
+    finally:
+        engine.quit()
 
 
-def engine_check(args) -> Optional[Dict[str, Any]]:
-    cand, engine_path, depth = args
+def engine_check(engine, cand: Dict[str, Any], depth: int) -> Optional[Dict[str, Any]]:
     board = chess.Board(cand["fen"])
     me = board.turn
-    global _ENGINE
-    if _ENGINE is None:
-        # One engine per worker process; a new game id clears its hash per position.
-        _ENGINE = chess.engine.SimpleEngine.popen_uci([engine_path], timeout=120)
-        _ENGINE.configure({"Threads": 1, "Hash": 64})
-    infos = _ENGINE.analyse(board, chess.engine.Limit(depth=depth),
-                            multipv=board.legal_moves.count(), game=cand["fen"])
+    # A new game id clears the hash per position, so the result is the same
+    # whichever worker checks it.
+    infos = engine.analyse(board, chess.engine.Limit(depth=depth),
+                           multipv=board.legal_moves.count(), game=cand["fen"])
     scored = {}
     for info in infos:
         if info.get("pv"):
@@ -208,8 +214,12 @@ def main() -> int:
         step = max(1, len(rows) // per_kind)
         pool += rows[::step][:per_kind]
     print(f"candidates {len(cands)} (student games {len(own)}); engine-checking {len(pool)}", flush=True)
-    with ProcessPoolExecutor(max_workers=a.jobs) as ex:
-        checked = [r for r in ex.map(engine_check, [(c, a.engine, a.depth) for c in pool]) if r]
+    jobs = max(1, min(a.jobs, len(pool)))
+    chunks = [pool[i::jobs] for i in range(jobs)]
+    with ProcessPoolExecutor(max_workers=jobs) as ex:
+        results = list(ex.map(engine_check_chunk, [(ch, a.engine, a.depth) for ch in chunks]))
+    # Back in the pool's order: position i is chunk i % jobs, place i // jobs.
+    checked = [r for r in (results[i % jobs][i // jobs] for i in range(len(pool))) if r]
     print(f"passed the engine {len(checked)}", flush=True)
     chosen = pick(checked)
     positions = [public_position(i, c) for i, c in enumerate(chosen)]
