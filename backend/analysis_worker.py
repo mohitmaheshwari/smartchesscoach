@@ -3258,15 +3258,18 @@ def _process_job(db, job):
         # Mohit, 17 Dec: the coach reviews newly analysed games automatically
         # and compares them with what it already knows, with no page opened.
         # After move_observations (phase 3.3a), which it reads. Switched by
-        # OBJECTIVES_AI_READING_ENABLED; every write dedupes, so a re-analysed
-        # game writes nothing more. Non-fatal like its neighbours.
+        # OBJECTIVES_AI_READING_ENABLED. Only the FIRST analysis of a game
+        # played in the last 7 days is read (objective_reading.skip_reason):
+        # `game` is the game as this job found it, so an `analyzed_at` on it
+        # means a re-analysis; a rebuild or an import of old games reads
+        # nothing. Non-fatal like its neighbours.
         try:
             from services.objective_reading import read_after_analysis_sync
 
-            _read = read_after_analysis_sync(user_id, game_id)
+            _read = read_after_analysis_sync(user_id, game_id, game=game, job=job)
             if _read:
                 logger.info("[COACH-READING] %s: %s", game_id,
-                            {k: len(v) for k, v in _read.items() if v})
+                            {k: (v if k == "skipped" else len(v)) for k, v in _read.items() if v})
         except Exception as read_err:
             logger.warning(f"[COACH-READING] failed (non-critical): {read_err}")
 

@@ -377,12 +377,14 @@ from tests.test_objectives_picker import _ExistsColl  # noqa: E402
 
 
 class _GamesColl(_ExistsColl):
-    """The shared fake, plus {"analyzed_at": {"$gte": t}} (the worker's window)."""
+    """The shared fake, plus {"field": {"$gte": t}} (the worker's window), on
+    a datetime or an ISO string."""
     def find(self, query, projection=None):
         gte = {k: v["$gte"] for k, v in query.items() if isinstance(v, dict) and "$gte" in v}
         rest = {k: v for k, v in query.items() if k not in gte}
         cur = super().find(rest, projection)
-        cur.docs = [d for d in cur.docs if all(isinstance(d.get(k), datetime) and d[k] >= t for k, t in gte.items())]
+        cur.docs = [d for d in cur.docs
+                    if all(type(d.get(k)) is type(t) and d[k] >= t for k, t in gte.items())]
         return cur
 
 
@@ -390,6 +392,11 @@ def _window_db():
     db = _DB()
     db["games"] = _GamesColl()
     return db
+
+
+def _before(gid, played, **kw):
+    """The game as the worker's job found it, before this analysis."""
+    return {"game_id": gid, "user_id": UID, "played_at_utc": played, "is_analyzed": False, **kw}
 
 
 def _events(db):
@@ -420,22 +427,24 @@ async def test_1_the_worker_reads_a_finished_game_with_no_page_opened(monkeypatc
     _games(db, GAMES)                         # analysed T0, T0-1d, ... T0-5d
     _miss(db, "N1", 20, "piece_safety")
     _miss(db, "N2", 31, "piece_safety")
-    _miss(db, "O4", 12, "piece_safety")       # analysed 8 days before the read: outside the window
-    next(g for g in db.games.docs if g["game_id"] == "O4")["analyzed_at"] = T0 - timedelta(days=8)
-    log = await orr.read_after_analysis(db, UID, "N1", now=T0 + timedelta(hours=1))
+    _miss(db, "O4", 12, "piece_safety")       # played 8 days before the read: not a new game
+    next(g for g in db.games.docs if g["game_id"] == "O4")["played_at_utc"] = T0 - timedelta(days=8)
+    log = await orr.read_after_analysis(db, UID, "N1", now=T0 + timedelta(hours=1),
+                                        game=_before("N1", T0), job={"game_id": "N1"})
     assert log["proposed"] == ["piece_safety"]
     obj = await _obj(db, "piece_safety")
     assert obj["status"] == "suspected" and obj["proposed_by"] == "ai_reading"
     assert sorted(r["id"] for r in obj["evidence"]) == ["N1:m20w", "N2:m31w"]
     before = (_events(db), _plans(db))
-    again = await orr.read_after_analysis(db, UID, "N1", now=T0 + timedelta(hours=2))
+    again = await orr.read_after_analysis(db, UID, "N1", now=T0 + timedelta(hours=2),
+                                          game=_before("N1", T0), job={"game_id": "N1"})
     assert again["proposed"] == [] and again["evidence_added"] == [] and again["kind_changed"] == []
     assert (_events(db), _plans(db)) == before
     monkeypatch.setenv(orr.AI_READING_FLAG, "false")
     off = _window_db()
     _games(off, GAMES)
     _miss(off, "N1", 20, "piece_safety")
-    assert await orr.read_after_analysis(off, UID, "N1", now=T0) is None
+    assert await orr.read_after_analysis(off, UID, "N1", now=T0, game=_before("N1", T0)) is None
     assert off[cr.COLLECTION].docs == []
 
 
@@ -443,8 +452,12 @@ def test_1_the_worker_calls_the_reading_after_it_writes_the_moves():
     from pathlib import Path
 
     src = Path(__file__).resolve().parents[1].joinpath("analysis_worker.py").read_text(encoding="utf-8")
-    assert "read_after_analysis_sync(user_id, game_id)" in src
-    assert src.index("complete_analyzed_game_evidence_sync(") < src.index("read_after_analysis_sync(user_id, game_id)")
+    call = "read_after_analysis_sync(user_id, game_id, game=game, job=job)"
+    assert call in src
+    assert src.index("complete_analyzed_game_evidence_sync(") < src.index(call)
+    # `game` is the game as the job found it: loaded once, at the top.
+    job_src = src[src.index("def _process_job("):src.index(call)]
+    assert job_src.count("game = db.games.find_one(") == 1
 
 
 def test_1_compose_switches_the_reading_on_for_the_backend_and_the_workers():
@@ -631,3 +644,77 @@ async def test_3_on_a_tactics_topic_progress_needs_the_chance_taken():
     log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
     assert log["progress_added"] == [{"topic_key": "missed_tactic", "added": 1}]
     assert [r["id"] for r in (await _obj(db, "missed_tactic"))["progress"]] == ["N2:m11w"]
+
+
+# ------------------------------------- only new games: played recently, read once
+# Coordinator, 17 Dec: a rebuild that re-analyses old games, a first import of
+# 60 old ones, or a re-queue must not read as new games for every student.
+@pytest.mark.asyncio
+async def test_guard_an_old_game_analysed_today_reads_nothing(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    for g in db.games.docs:
+        g["played_at_utc"] -= timedelta(days=400)          # a first import of old games
+    _miss(db, "N1", 20, "piece_safety")
+    _miss(db, "N2", 31, "piece_safety")
+    out = await orr.read_after_analysis(db, UID, "N1", now=T0, game=_before("N1", T0 - timedelta(days=400)))
+    assert out == {"skipped": ["old_game"]} and db[cr.COLLECTION].docs == []
+    # Asked directly (next_conversation's backstop) with old games: nothing either.
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=["N1", "N2"])
+    assert log["proposed"] == [] and log["read_as"] == [] and db[cr.COLLECTION].docs == []
+
+
+@pytest.mark.asyncio
+async def test_guard_a_reanalysed_recent_game_reads_nothing(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    _miss(db, "N1", 20, "piece_safety")
+    _miss(db, "N2", 31, "piece_safety")
+    # It was analysed before this job (analyzed_at stays on the game when it
+    # is re-queued: routes/games.py sets is_analyzed False only) ...
+    out = await orr.read_after_analysis(db, UID, "N1", now=T0,
+                                        game=_before("N1", T0, analyzed_at=T0 - timedelta(days=1)))
+    assert out == {"skipped": ["reanalysis"]}
+    # ... or the job says so (scripts/reanalyze_all_games.py).
+    out = await orr.read_after_analysis(db, UID, "N1", now=T0, game=_before("N1", T0),
+                                        job={"game_id": "N1", "reanalysis": True})
+    assert out == {"skipped": ["reanalysis"]}
+    assert db[cr.COLLECTION].docs == []
+
+
+@pytest.mark.asyncio
+async def test_guard_a_fresh_recent_game_reads(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _games(db, GAMES)
+    _miss(db, "N1", 20, "piece_safety")
+    _miss(db, "N2", 31, "piece_safety")
+    out = await orr.read_after_analysis(db, UID, "N1", now=T0, game=_before("N1", T0), job={"game_id": "N1"})
+    assert out["proposed"] == ["piece_safety"]
+
+
+def test_guard_skip_reasons():
+    now = T0
+    assert orr.skip_reason(None, None, now) == "no_game"
+    assert orr.skip_reason({"game_id": "g"}, None, now) == "no_date"
+    assert orr.skip_reason({"date_played": (now - timedelta(days=2)).isoformat()}, {}, now) is None
+    assert orr.skip_reason({"date_played": (now - timedelta(days=9)).isoformat()}, {}, now) == "old_game"
+    assert orr.skip_reason({"played_at_utc": now - timedelta(days=7, minutes=1)}, {}, now) == "old_game"
+    assert orr.skip_reason({"played_at_utc": now + timedelta(hours=2)}, {}, now) == "old_game"
+
+
+@pytest.mark.asyncio
+async def test_guard_the_window_picks_by_played_date_not_analysed_date():
+    db = _window_db()
+    _games(db, ["P1", "P2", "P3"])
+    games = {g["game_id"]: g for g in db.games.docs}
+    games["P1"].update(played_at_utc=T0 - timedelta(days=1), analyzed_at=T0 - timedelta(days=30))
+    games["P2"].update(played_at_utc=T0 - timedelta(days=300), analyzed_at=T0)       # re-analysed old game
+    games["P3"].pop("played_at_utc")
+    games["P3"].update(played_at_utc=None, date_played=(T0 - timedelta(days=2)).isoformat())
+    assert await orr.recent_game_ids(db, UID, T0) == ["P1", "P3"]

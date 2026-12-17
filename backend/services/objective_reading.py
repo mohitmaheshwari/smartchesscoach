@@ -34,9 +34,13 @@ explanation changes the coach's understanding"). One component, two inputs:
     It never changes the lead or the plan step: a proposal is suspected with
     no checking items and no lead mark, a kind changes only on a suspected
     objective, and progress is a record. Every write dedupes, so reading the
-    same game twice writes nothing more. It runs when the worker finishes a
-    game (`read_after_analysis`) and again when a conversation opens
-    (next_conversation, the backstop). Code, not a model: it reads stored
+    same game twice writes nothing more. Only games PLAYED in the last
+    READ_WINDOW_DAYS are read, whoever asks: a rebuild that re-analyses years
+    of old games, or a first import of 60 old ones, must not read as new
+    games (coordinator, 17 Dec: that would be the restart Mohit ruled out).
+    It runs when the worker finishes a game's FIRST analysis
+    (`read_after_analysis`, see `skip_reason`) and again when a conversation
+    opens (next_conversation, the backstop). Code, not a model: it reads stored
     analysis and events and decides nothing new.
 
 (b) His explanation of a move: `read_explanation`. The Home talk already
@@ -76,9 +80,10 @@ PROPOSER = "ai_reading"
 # docker-compose passes it on for the backend and the workers (Mohit, 17 Dec,
 # via the coordinator: "switch it on in R148").
 AI_READING_FLAG = "OBJECTIVES_AI_READING_ENABLED"
-# The worker reads the games analysed this recently (the same window Home
-# carries unspoken misses over: coaching_relationship.MISS_CARRY_DAYS), at
-# most this many, so the new-concern bar sees more than the one new game.
+# Only games PLAYED this recently are new games (the same window Home carries
+# unspoken misses over: coaching_relationship.MISS_CARRY_DAYS). The worker
+# reads the finished game with his other games played in it, at most
+# READ_GAMES_MOST, so the new-concern bar sees more than the one new game.
 READ_WINDOW_DAYS = 7
 READ_GAMES_MOST = 30
 
@@ -282,7 +287,7 @@ async def read_new_games(db, user_id: str, now: Optional[datetime] = None,
     try:
         from services import coaching_relationship as cr
 
-        wanted = [str(g) for g in game_ids or ()]
+        wanted = await played_recently(db, user_id, game_ids or (), now)
         by_topic, analysed = await new_game_moves(db, user_id, wanted)
         topics = await cr.read_topics(db, user_id)
         if by_topic:
@@ -425,26 +430,98 @@ def _colour(games: List[Mapping[str, Any]], game_id: Any) -> Optional[str]:
     return next((g.get("user_color") for g in games if str(g.get("game_id")) == str(game_id)), None)
 
 
-async def recent_game_ids(db, user_id: str, now: datetime) -> List[str]:
-    """His games analysed in the last READ_WINDOW_DAYS, newest first, at most
-    READ_GAMES_MOST. One bounded read."""
+def played_at(game: Mapping[str, Any]) -> Optional[datetime]:
+    """When the game was played: played_at_utc, else date_played (an ISO
+    string on older imports)."""
+    from services import coaching_relationship as cr
+
+    return cr._when(game.get("played_at_utc")) or cr._when(game.get("played_at")) or cr._when(game.get("date_played"))
+
+
+def played_in_window(game: Mapping[str, Any], now: datetime) -> bool:
     from datetime import timedelta
 
+    when = played_at(game)
+    # An hour ahead is allowed: a clock on another machine may run fast.
+    return bool(when) and now - timedelta(days=READ_WINDOW_DAYS) <= when <= now + timedelta(hours=1)
+
+
+async def played_recently(db, user_id: str, game_ids: Iterable[Any], now: datetime) -> List[str]:
+    """The given games that were played in the last READ_WINDOW_DAYS, in the
+    order given. One read by id."""
+    ids = [str(g) for g in game_ids or ()]
+    if not ids:
+        return []
+    rows = await db.games.find({"user_id": user_id, "game_id": {"$in": ids}},
+                               {"_id": 0, "game_id": 1, "played_at_utc": 1, "played_at": 1,
+                                "date_played": 1}).to_list(None)
+    ok = {str(r.get("game_id")) for r in rows if played_in_window(r, now)}
+    return [g for g in ids if g in ok]
+
+
+def skip_reason(game: Optional[Mapping[str, Any]], job: Optional[Mapping[str, Any]],
+                now: datetime) -> Optional[str]:
+    """Why the worker does NOT read a finished game, or None to read it.
+    `game` is the game as the job found it, BEFORE this analysis.
+      reanalysis  the job says so (`reanalysis: True`,
+                  scripts/reanalyze_all_games.py), or the game already had
+                  `analyzed_at`: every finished analysis sets it and nothing
+                  unsets it (routes/games.py re-queues with is_analyzed False
+                  but leaves analyzed_at), so it marks a re-analysis whatever
+                  queued it;
+      old_game    played more than READ_WINDOW_DAYS ago (a first import of old
+                  games, a backfill);
+      no_date     no played date: cannot tell it is new."""
+    if game is None:
+        return "no_game"
+    if (job or {}).get("reanalysis") or game.get("analyzed_at"):
+        return "reanalysis"
+    if not played_at(game):
+        return "no_date"
+    if not played_in_window(game, now):
+        return "old_game"
+    return None
+
+
+async def recent_game_ids(db, user_id: str, now: datetime) -> List[str]:
+    """His analysed games PLAYED in the last READ_WINDOW_DAYS, newest first,
+    at most READ_GAMES_MOST. Two bounded reads: played_at_utc, and
+    date_played for older imports that have no played_at_utc."""
+    from datetime import timedelta
+
+    since = now - timedelta(days=READ_WINDOW_DAYS)
     rows = await db.games.find(
-        {"user_id": user_id, "is_analyzed": True, "analyzed_at": {"$gte": now - timedelta(days=READ_WINDOW_DAYS)}},
-        {"_id": 0, "game_id": 1}).sort("analyzed_at", -1).limit(READ_GAMES_MOST).to_list(None)
-    return [str(r["game_id"]) for r in rows if r.get("game_id")]
+        {"user_id": user_id, "is_analyzed": True, "played_at_utc": {"$gte": since}},
+        {"_id": 0, "game_id": 1}).sort("played_at_utc", -1).limit(READ_GAMES_MOST).to_list(None)
+    older = await db.games.find(
+        {"user_id": user_id, "is_analyzed": True, "played_at_utc": None,
+         "date_played": {"$gte": since.isoformat()}},
+        {"_id": 0, "game_id": 1}).sort("date_played", -1).limit(READ_GAMES_MOST).to_list(None)
+    out: List[str] = []
+    for r in rows + older:
+        gid = str(r.get("game_id") or "")
+        if gid and gid not in out:
+            out.append(gid)
+    return out[:READ_GAMES_MOST]
 
 
-async def read_after_analysis(db, user_id: str, game_id: Any,
-                              now: Optional[datetime] = None) -> Optional[Dict[str, List[Any]]]:
+async def read_after_analysis(db, user_id: str, game_id: Any, now: Optional[datetime] = None, *,
+                              game: Optional[Mapping[str, Any]] = None,
+                              job: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, List[Any]]]:
     """The worker's call, when a game finishes analysis: the coach reads it
-    with his other recent games, with no page opened. None when the reading
-    is switched off. Never raises."""
+    with his other recent games, with no page opened. `game`: the game as the
+    job found it (before this analysis); `job`: the queue row. Only a first
+    analysis of a game played in the last READ_WINDOW_DAYS is read
+    (skip_reason); anything else returns {"skipped": [reason]}. None when
+    the reading is switched off. Never raises."""
     if not ai_reading_enabled() or not user_id:
         return None
     try:
         now = now or datetime.now(timezone.utc)
+        why = skip_reason(game, job, now)
+        if why:
+            logger.info("game %s not read into objectives: %s", game_id, why)
+            return {"skipped": [why]}
         ids = await recent_game_ids(db, user_id, now)
         if game_id and str(game_id) not in ids:
             ids.insert(0, str(game_id))
@@ -454,11 +531,16 @@ async def read_after_analysis(db, user_id: str, game_id: Any,
         return None
 
 
-def read_after_analysis_sync(user_id: str, game_id: Any) -> Optional[Dict[str, List[Any]]]:
+def read_after_analysis_sync(user_id: str, game_id: Any, *, game: Optional[Mapping[str, Any]] = None,
+                             job: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, List[Any]]]:
     """read_after_analysis from the worker's synchronous job, on its own
     client and loop (as the worker's other async steps do)."""
     if not ai_reading_enabled() or not user_id:
         return None
+    why = skip_reason(game, job, datetime.now(timezone.utc))
+    if why:
+        # Decided before a client is opened: a rebuild of old games costs nothing.
+        return {"skipped": [why]}
     import asyncio
     import os
 
@@ -468,7 +550,8 @@ def read_after_analysis_sync(user_id: str, game_id: Any) -> Optional[Dict[str, L
     loop = asyncio.new_event_loop()
     try:
         return loop.run_until_complete(
-            read_after_analysis(client[os.environ.get("DB_NAME", "chess_coach")], user_id, game_id))
+            read_after_analysis(client[os.environ.get("DB_NAME", "chess_coach")], user_id, game_id,
+                                game=game, job=job))
     finally:
         loop.close()
         client.close()
