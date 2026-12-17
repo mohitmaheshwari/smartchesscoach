@@ -131,7 +131,8 @@ def stubs(monkeypatch):
 
     async def read_moments(db, user_id, most=3, topic="", skip=(), order="topic",
                            with_coach_games=False):
-        return list(state["moments"])
+        taken = {tuple(one) for one in skip}
+        return [m for m in state["moments"] if (m.get("game_id"), m.get("ply")) not in taken]
 
     # Good decisions now come from the praise talk's reader (services/praise_talk).
     async def praise_moves(db, user_id, game_ids, objective_key=None, most=2):
@@ -457,3 +458,92 @@ async def test_a_good_decision_is_selected_as_the_good_move_itself(stubs):
     again = await cr.next_conversation(db, UID, now=T0 + timedelta(days=3, minutes=5))
     assert again["pick"] == "good_decision"
     assert (again["moment"]["game_id"], str(again["moment"]["ply"])) == ("g1", "17")
+
+
+# ------------------------------------------------------------ S11 journey D4/D5
+
+def _advised(db, key="opponent_threats", at=None):
+    return cr.record(db, UID, key, "advice_given", "home_2", now=at or T0)
+
+
+@pytest.mark.asyncio
+async def test_d4_good_news_then_a_new_miss_under_its_own_topic(stubs):
+    """D4: every threat answered, so the follow-up has no miss of its own. The
+    good news is said, then a real miss from the new games; that move is
+    selected under its own topic too, the answer goes there, a reload keeps
+    the follow-up."""
+    db = _DB()
+    await _advised(db)
+    db["games"].docs += [_game("g1", T0 + timedelta(days=1)), _game("g2", T0 + timedelta(days=2))]
+    db["move_observations"].docs += [_threat("g1", 14, True), _threat("g2", 22, True)]
+    stubs["moments"] = [{"game_id": "g2", "ply": 31, "pattern": "piece_safety"}]
+    visit = T0 + timedelta(days=3)
+    out = await cr.next_conversation(db, UID, now=visit)
+    assert out["pick"] == "follow_up_applied" and out["topic"]["key"] == "opponent_threats"
+    assert out["also"]["game_id"] == "g2" and out["also"]["ply"] == 31
+    assert "selected" in _types(db, "piece_safety")
+    own = [e for e in next(d for d in db["coaching_topics"].docs if d["topic_key"] == "piece_safety")["events"]
+           if e["type"] == "selected"]
+    assert own[0]["ref"] == cr.move_ref("g2", 31) and own[0]["pick"] == "teaching_moment"
+    assert await cr.topic_for_move(db, UID, "g2", 31) == "piece_safety"
+    # The visit's own selection stays the newest: a reload shows the same talk
+    # and writes nothing more.
+    key, sel = cr.last_selection(db["coaching_topics"].docs)
+    assert key == "opponent_threats" and sel["pick"] == "follow_up_applied"
+    before = sum(len(d["events"]) for d in db["coaching_topics"].docs)
+    again = await cr.next_conversation(db, UID, now=visit + timedelta(minutes=5))
+    assert again["pick"] == "follow_up_applied" and again["also"]["game_id"] == "g2"
+    assert sum(len(d["events"]) for d in db["coaching_topics"].docs) == before
+
+
+@pytest.mark.asyncio
+async def test_d4_own_miss_stays_under_the_watched_topic(stubs):
+    db = _DB()
+    await _advised(db)
+    db["games"].docs += [_game("g1", T0 + timedelta(days=1)), _game("g2", T0 + timedelta(days=2))]
+    db["move_observations"].docs += [_threat("g1", 14, True), _threat("g2", 22, False)]
+    stubs["moments"] = [{"game_id": "g2", "ply": 31, "pattern": "piece_safety"}]
+    out = await cr.next_conversation(db, UID, now=T0 + timedelta(days=3))
+    assert out["pick"] == "follow_up_applied" and out["also"]["ply"] == 22
+    assert not any(d["topic_key"] == "piece_safety" for d in db["coaching_topics"].docs)
+    assert await cr.topic_for_move(db, UID, "g2", 22) == "opponent_threats"
+
+
+@pytest.mark.asyncio
+async def test_d5_no_new_games_still_offers_the_misses_never_spoken_about(stubs):
+    """D5: a D4 visit picked one miss and the student did not talk; the next
+    day, with no new game, the other D4 miss is offered, not a generic
+    look-back. A miss already selected is not offered again; after seven
+    days nothing is carried."""
+    db = _DB()
+    db["games"].docs += [_game("g1", T0 - timedelta(days=1)), _game("g2", T0 - timedelta(hours=20))]
+    stubs["moments"] = [{"game_id": "g2", "ply": 31, "pattern": "piece_safety"},
+                        {"game_id": "g1", "ply": 17, "pattern": "pawn_structure"}]
+    d4 = await cr.next_conversation(db, UID, now=T0)
+    assert d4["pick"] == "teaching_moment" and d4["moment"]["game_id"] == "g2"
+    d5 = await cr.next_conversation(db, UID, now=T0 + timedelta(days=1))
+    assert d5["evidence"]["new_games"] == 0
+    assert d5["pick"] == "teaching_moment" and d5["moment"]["game_id"] == "g1"
+    # Both now selected: nothing left to carry, so the plan's look-back.
+    d6 = await cr.next_conversation(db, UID, now=T0 + timedelta(days=2))
+    assert d6["pick"] in ("look_back", "teach_new") and d6["moment"] is None
+    # A fresh student whose misses are eight days old: nothing carried.
+    db2 = _DB()
+    db2["games"].docs += [_game("g9", T0 - timedelta(days=8))]
+    stubs["moments"] = [{"game_id": "g9", "ply": 11, "pattern": "piece_safety"}]
+    await cr.record(db2, UID, "piece_safety", "selected", "home", now=T0 - timedelta(days=7, hours=23),
+                    ref=cr.move_ref("g0", 5), pick="teaching_moment")
+    old = await cr.next_conversation(db2, UID, now=T0)
+    assert old["pick"] != "teaching_moment" or old["moment"]["game_id"] != "g9"
+
+
+@pytest.mark.asyncio
+async def test_d5_an_unfinished_talk_comes_before_a_carried_miss(stubs):
+    db = _DB()
+    db["games"].docs += [_game("g1", T0 - timedelta(days=1)), _game("g2", T0 - timedelta(hours=20))]
+    stubs["moments"] = [{"game_id": "g2", "ply": 31, "pattern": "piece_safety"},
+                        {"game_id": "g1", "ply": 17, "pattern": "pawn_structure"}]
+    await cr.next_conversation(db, UID, now=T0)
+    await cr.home_presented(db, UID, {"id": "mine:g2:31"}, now=T0 + timedelta(minutes=1))
+    d5 = await cr.next_conversation(db, UID, now=T0 + timedelta(days=1))
+    assert d5["pick"] == "unfinished" and d5["moment"]["game_id"] == "g2"

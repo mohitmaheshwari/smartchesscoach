@@ -70,6 +70,10 @@ RESOLVED_MIN_GAMES = 3
 RESOLVED_CLEAN_LAST = 3
 # A talk shown but not answered is carried on for this many days.
 UNFINISHED_DAYS = 7
+# A miss in a game analysed this recently, never selected or discussed, is
+# still offered on a later visit with no new games (coordinator, 17 Dec, the
+# S11 journey: D4's misses were never offered again on D5).
+MISS_CARRY_DAYS = 7
 # Practice assigned and not done is offered again at most this often.
 PRACTICE_NUDGE_DAYS = 3
 # A pattern is a new concern only when it shows up in this many of the new
@@ -331,6 +335,25 @@ def discussed_moves(topics: Iterable[Mapping[str, Any]]) -> set:
                 if gid:
                     out.add((gid, _int_or_str(ply)))
     return out
+
+
+def selected_moves(topics: Iterable[Mapping[str, Any]]) -> set:
+    """(game_id, ply) of every move a visit already picked for a talk."""
+    out = set()
+    for doc in topics or []:
+        for ev in doc.get("events") or []:
+            ref = ev.get("ref") or {}
+            if ev.get("type") == "selected" and ref.get("kind") == "game_move":
+                gid, _, ply = str(ref.get("id") or "").rpartition(":")
+                if gid:
+                    out.add((gid, _int_or_str(ply)))
+    return out
+
+
+def moment_topic(m: Mapping[str, Any]) -> str:
+    """The topic a moment is about: a mate it allowed is king safety, else its
+    pattern as counted."""
+    return "king_safety" if m.get("mate") else counted_topic(m.get("pattern"))
 
 
 def _int_or_str(v: Any) -> Any:
@@ -713,7 +736,10 @@ def choose_next(*, now: datetime,
 
     `verdicts`: the watchlist check per watched topic, over games new since its
     last check. `moments`: progress_two moments from the new analysed games
-    (any game, not only the newest), each with game_id, ply and pattern.
+    (any game, not only the newest), each with game_id, ply and pattern, and
+    the misses carried over from games analysed in the last MISS_CARRY_DAYS
+    that no visit selected or discussed (next_conversation filters them).
+    Rules 2-5 read them even with no new game.
     `good_decisions`: engine-checked good moves from the new games.
     `analysed_games`: how many analysed games the student has (None = enough).
     `look_back_due`: lesson topics the curriculum says are due for a look back.
@@ -735,6 +761,7 @@ def choose_next(*, now: datetime,
     def out(pick: str, key: Optional[str], moment=None, also=None, **reason) -> Dict[str, Any]:
         return {"pick": pick, "topic_key": key, "moment": moment, "also": also, "reason": reason}
 
+    live = [m for m in moments or [] if fresh(m)]
     if new_games > 0:
         # 1. Follow-up with new evidence. Good news first (master §34, §48);
         # the objective's topic first among equals.
@@ -743,10 +770,18 @@ def choose_next(*, now: datetime,
         for key in watched:
             v = verdicts[key]
             if v.get("latest_applied") and fresh(v["latest_applied"]):
-                also = v.get("latest_missed") if v.get("latest_missed") and fresh(v["latest_missed"]) else None
+                if v.get("latest_missed") and fresh(v["latest_missed"]):
+                    also, also_topic = v["latest_missed"], key
+                elif live:
+                    # No miss of its own (S11 journey, D4: 28 of 28 threats
+                    # answered): the good news is said, then a real miss from
+                    # the new games, so the visit is not a talk with no move.
+                    also, also_topic = live[0], moment_topic(live[0])
+                else:
+                    also, also_topic = None, None
                 return out("follow_up_applied", key, v["latest_applied"], also,
                            verdict=v.get("verdict"), chances=v.get("chances"),
-                           handled=v.get("handled"), missed=v.get("missed"))
+                           handled=v.get("handled"), missed=v.get("missed"), also_topic=also_topic)
         for key in watched:
             v = verdicts[key]
             if v.get("latest_missed") and fresh(v["latest_missed"]):
@@ -754,13 +789,15 @@ def choose_next(*, now: datetime,
                            verdict=v.get("verdict"), chances=v.get("chances"),
                            handled=v.get("handled"), missed=v.get("missed"))
 
-        live = [m for m in moments or [] if fresh(m)]
-        # 2. The active objective's moment, from whichever new game has it.
+    def from_moments() -> Optional[Dict[str, Any]]:
+        """Rules 2-5, over the new games' moments and the misses carried over
+        from recent games that no visit spoke about."""
+        # 2. The active objective's moment, from whichever game has it.
         if objective_key:
             for m in live:
                 if same_topic(m.get("pattern"), objective_key):
                     return out("objective_moment", objective_key, m)
-        # 3. A new concern: the same pattern in several of the new games, not
+        # 3. A new concern: the same pattern in several of the games, not
         # already watched and not dismissed by the student.
         games_by_pattern: Dict[str, set] = {}
         for m in live:
@@ -779,16 +816,23 @@ def choose_next(*, now: datetime,
         for g in good_decisions or []:
             if fresh(g):
                 return out("good_decision", g.get("topic_key"), g, live[0] if live else None)
-        # 5. A moment worth teaching from the new games, even when it is the
-        # only one: one slip is not a weakness, but it is a lesson (Mohit,
-        # 10 Dec). Moments arrive most instructive first.
+        # 5. A moment worth teaching, even when it is the only one: one slip is
+        # not a weakness, but it is a lesson (Mohit, 10 Dec). Moments arrive most
+        # instructive first.
         if live:
             m = live[0]
-            p = "king_safety" if m.get("mate") else \
-                counted_topic(m.get("pattern"))
+            p = moment_topic(m)
             if p:
                 return out("teaching_moment", p, m)
+        return None
 
+    # With new games, 2-5 come before an unfinished talk. With none, the talk
+    # the student saw and did not answer is carried on first, then a miss
+    # from a recent game that no visit spoke about (S11 journey, D5).
+    if new_games > 0:
+        found = from_moments()
+        if found:
+            return found
     # 6. A talk shown and not answered, not postponed, recent.
     for key, doc in by_key.items():
         events = doc.get("events") or []
@@ -803,6 +847,10 @@ def choose_next(*, now: datetime,
         if now - (_when(shown.get("at")) or now) <= timedelta(days=UNFINISHED_DAYS):
             gid, _, ply = str(shown["ref"].get("id") or "").rpartition(":")
             return out("unfinished", key, {"game_id": gid, "ply": _int_or_str(ply)})
+    if new_games <= 0:
+        found = from_moments()
+        if found:
+            return found
     # 7. Practice assigned and not done, offered at most every few days.
     for key, doc in by_key.items():
         events = doc.get("events") or []
@@ -960,9 +1008,16 @@ async def topic_for_move(db, user_id: str, game_id: str, ply: Any) -> Optional[s
     it, else the moment's own pattern (until Home 2 calls the read, the talk
     picks its moment itself)."""
     ref_id = f"{game_id}:{ply}"
-    doc = await db[COLLECTION].find_one(
+    docs = await db[COLLECTION].find(
         {"user_id": user_id, "events": {"$elemMatch": {"type": "selected", "ref.id": ref_id}}},
-        {"_id": 0, "topic_key": 1})
+        {"_id": 0, "topic_key": 1, "events": 1}).to_list(None)
+
+    def only_as_also(d: Mapping[str, Any]) -> bool:
+        # A follow-up that went well selects the miss beside it (`also`),
+        # which is another topic's move: that topic selected it too.
+        return all(e.get("pick") == "follow_up_applied" for e in d.get("events") or []
+                   if e.get("type") == "selected" and (e.get("ref") or {}).get("id") == ref_id)
+    doc = next((d for d in docs if not only_as_also(d)), docs[0] if docs else None)
     if doc and doc.get("topic_key"):
         return str(doc["topic_key"])
     from services import progress_two
@@ -971,8 +1026,7 @@ async def topic_for_move(db, user_id: str, game_id: str, ply: Any) -> Optional[s
     for one in await progress_two.read_moments(db, user_id, most=3, order="age",
                                                with_coach_games=True):
         if str(one.get("game_id")) == str(game_id) and str(one.get("ply")) == str(ply):
-            key = "king_safety" if one.get("mate") else str(one.get("pattern") or "")
-            key = counted_topic(key)
+            key = moment_topic(one)
             return key if valid_topic(key) else None
     return None
 
@@ -1551,18 +1605,28 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
 
     moments: List[Dict[str, Any]] = []
     good: List[Dict[str, Any]] = []
-    if new_ids:
+    # Misses carried over: games analysed in the last MISS_CARRY_DAYS whose
+    # misses no visit selected or discussed (the existing events say which).
+    carry_from = now - timedelta(days=MISS_CARRY_DAYS)
+    carried_ids = {str(g["game_id"]) for g in games if str(g["game_id"]) not in new_ids
+                   and (_when(g.get("analyzed_at")) or _when(g.get("played_at_utc")) or carry_from) > carry_from}
+    spoken = selected_moves(topics) | discussed_moves(topics)
+    if new_ids or carried_ids:
         from services import progress_two
-        from services import praise_talk
         try:
             # Games with the coach too: the watch already counts them, and a
-            # move it picks from one must be a move the talk can show.
+            # move it picks from one must be a move the talk can show. Moves
+            # already spoken about are skipped, so a game's next miss can come.
             moments = [m for m in await progress_two.read_moments(
-                db, user_id, most=6, topic=objective_key or "", order="topic",
-                with_coach_games=True)
-                if str(m.get("game_id")) in new_ids]
+                db, user_id, most=6, topic=objective_key or "", skip=sorted(spoken, key=str),
+                order="topic", with_coach_games=True)
+                if str(m.get("game_id")) in new_ids
+                or (str(m.get("game_id")) in carried_ids
+                    and (str(m.get("game_id")), _int_or_str(m.get("ply"))) not in spoken)]
         except Exception as exc:                               # noqa: BLE001
             logger.warning("next_conversation: moments unread (%s)", str(exc)[:160])
+    if new_ids:
+        from services import praise_talk
         try:
             # Good moves from the new games that the board can say why about and
             # the engine agrees with, the objective's topic first. Each carries
@@ -1603,6 +1667,18 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         if not same:
             await record(db, user_id, key, "selected", "home", now=now, ref=ref,
                          pick=pick["pick"], method=method)
+        also_topic = (pick.get("reason") or {}).get("also_topic")
+        if (pick["pick"] == "follow_up_applied" and ref and also_topic and also_topic != key
+                and valid_topic(also_topic)):
+            # The miss beside the good news is its own topic's: selected there
+            # too, so the answer is kept under the move's topic (topic_for_move)
+            # and coach memory knows what was talked about. A millisecond
+            # earlier, so the visit's own selection stays the newest
+            # (last_selection) and a reload shows the same talk.
+            before = now - timedelta(milliseconds=1)
+            await _ensure_discovered(db, user_id, also_topic, "home", before, ref)
+            await record_once(db, user_id, also_topic, "selected", "home", ref=ref, now=before,
+                              pick="teaching_moment")
         doc = next((d for d in await read_topics(db, user_id) if d.get("topic_key") == key), doc)
     return _payload(pick["pick"], key, doc, verdicts, pick.get("moment"), pick.get("also"),
                     method, objective_key, ids, new, pending, moments,
