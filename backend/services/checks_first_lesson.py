@@ -31,6 +31,11 @@ logger = logging.getLogger(__name__)
 
 LESSON_PATH = Path(__file__).resolve().parent.parent / "data" / "lessons" / "checks_first.json"
 TOPIC_KEY = "lesson:checks_first"
+# The curriculum idea whose day-card slot links here: its idea sentence is
+# this lesson's routine ("Before any other move, look at every check you
+# have", data/daily_themes.json mate_in_one). A method choice, for review.
+IDEA_ID = "theme:mate_in_one"
+URL = "/lessons/checks-first"
 SURFACE = "checks_first_lesson"
 REF_KIND = "lesson"
 HELP_IDEA = "idea_named"
@@ -58,9 +63,44 @@ WORDS = {
 }
 
 
-@lru_cache(maxsize=1)
+NOT_READY = "This lesson is not ready yet."
+
+
+class LessonNotReady(Exception):
+    """The built lesson file is missing or unreadable (it is made by
+    scripts/build_checks_first_lesson.py). The routes answer 503, not 500."""
+
+
 def load_lesson() -> Dict[str, Any]:
-    return json.loads(LESSON_PATH.read_text(encoding="utf-8"))
+    try:
+        return _read_lesson()
+    except (OSError, ValueError, KeyError) as exc:
+        # Not cached: lru_cache keeps no exception, so the file is read again
+        # on the next request once it exists.
+        logger.warning("checks_first lesson file not ready at %s: %s", LESSON_PATH, exc)
+        raise LessonNotReady(str(exc)) from exc
+
+
+@lru_cache(maxsize=1)
+def _read_lesson() -> Dict[str, Any]:
+    lesson = json.loads(LESSON_PATH.read_text(encoding="utf-8"))
+    if not lesson.get("positions"):
+        raise ValueError("no positions")
+    return lesson
+
+
+async def card_ready(db, user_id: str) -> bool:
+    """The day card links here while the built file has a position this
+    student has not answered yet (daily_plan.lesson_link). No engine."""
+    try:
+        ids = {item_id(p) for p in load_lesson()["positions"]}
+    except LessonNotReady:
+        return False
+    doc = await db.coaching_topics.find_one({"user_id": user_id, "topic_key": TOPIC_KEY},
+                                            {"_id": 0, "events": 1}) or {}
+    seen = {str((e.get("ref") or {}).get("id") or "") for e in doc.get("events") or ()
+            if e.get("surface") == SURFACE}
+    return bool(ids - seen)
 
 
 def position(position_id: str) -> Optional[Dict[str, Any]]:

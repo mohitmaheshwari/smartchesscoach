@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { API } from "@/App";
 import Layout from "@/components/Layout";
 import LichessBoard from "@/components/LichessBoard";
@@ -54,6 +55,7 @@ export default function DefensiveMoveLesson({ user }) {
   const [result, setResult] = useState(null);
   const [lastMove, setLastMove] = useState(null);
   const [decision, setDecision] = useState(null);
+  const [empty, setEmpty] = useState(false); // no position of his passed the engine
   const [used, setUsed] = useState([]);
   const [busy, setBusy] = useState(false);
   const boardRef = useRef(null);
@@ -89,7 +91,7 @@ export default function DefensiveMoveLesson({ user }) {
         }).catch(() => {});
       }
       if (!out.items.length) {
-        setError("There are no more positions from your games for this part yet.");
+        setEmpty(true);
         setPhase("end");
         return;
       }
@@ -210,7 +212,16 @@ export default function DefensiveMoveLesson({ user }) {
           </div>
         )}
 
-        {phase === "end" && decision && (
+        {phase === "end" && empty && (
+          <div className="space-y-3 rounded-lg border p-4" data-testid="dm-empty">
+            <p>There are no more positions from your games for this yet. Practise the same idea with puzzles.</p>
+            {intro?.drill_url && (
+              <Button asChild data-testid="dm-empty-drill"><Link to={intro.drill_url}>Practise with puzzles</Link></Button>
+            )}
+          </div>
+        )}
+
+        {phase === "end" && decision && !empty && (
           <div className="space-y-3 rounded-lg border p-4" data-testid="dm-end">
             <p className="text-lg" data-testid="dm-end-state">{STATE_WORDS[decision.state]}</p>
             <p className="text-sm text-muted-foreground" data-testid="dm-end-evidence">

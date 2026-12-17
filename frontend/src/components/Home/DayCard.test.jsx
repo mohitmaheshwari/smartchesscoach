@@ -95,3 +95,17 @@ test("an ordinary day keeps the plan line and has no stage", async () => {
   expect(onStage).toHaveBeenLastCalledWith(null);
   expect(host.textContent).toContain("From step one of your plan, below.");
 });
+
+test("a lesson task opens the lesson and waits for answers, not the open, to tick it", async () => {
+  const lessonDay = { ...DAY, tasks: [
+    { id: "theme:defensive_move", slot: "new", action: "lesson", title: "The defensive move", text: "x",
+      url: "/lessons/defensive-move", drill_url: "/training/theme/theme-defensive_move?count=6&from=today",
+      topic: "lesson:theme:defensive_move", count: 3, ticks: "answers", done: false },
+  ] };
+  const host = await render(lessonDay);
+  const link = host.querySelector('[data-testid="day-task-new"] a');
+  expect(link.getAttribute("href")).toBe("/lessons/defensive-move");
+  await act(async () => { link.click(); });
+  expect(global.fetch.mock.calls.some(([url]) => String(url).includes("/daily-plan/tick"))).toBe(false);
+  expect(host.querySelector('[data-testid="day-task-new"] [aria-label="done"]')).toBeNull();
+});
