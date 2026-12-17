@@ -103,6 +103,7 @@ import OpeningsOverview from "@/pages/OpeningsOverview";
 import VerifiedEndgameLesson from "@/pages/VerifiedEndgameLesson";
 import ChecksFirstLesson from "@/pages/ChecksFirstLesson";
 import DefensiveMoveLesson from "@/pages/DefensiveMoveLesson";
+import RookEndingsCheck from "@/pages/RookEndingsCheck";
 import CoachReplay from "@/pages/CoachReplay";  // Guided behavioral game review
 import { configureAnalyticsContext, resetAnalyticsContext, pageOpened } from "@/lib/analytics";
 
@@ -939,6 +940,11 @@ function AppRouter() {
       <Route path="/lessons/defensive-move" element={
         <ProtectedRoute>
           {({ user }) => <DefensiveMoveLesson user={user} />}
+        </ProtectedRoute>
+      } />
+      <Route path="/lessons/rook-endings-check" element={
+        <ProtectedRoute>
+          {({ user }) => <RookEndingsCheck user={user} />}
         </ProtectedRoute>
       } />
       <Route path="/endgames/:categoryKey/:lessonKey" element={

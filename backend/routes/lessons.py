@@ -213,3 +213,43 @@ async def defensive_move_answer(body: DmAnswerIn, user: User = Depends(get_curre
     counts = await dm.threat_counts(db, user.user_id)
     return {**result, "help": help_state, "answer_code": am.evidence_level(result["correct"], help_state),
             "events": written, **await dm.state_and_next(db, user.user_id, missed_in_games=counts["n"] > 0)}
+
+
+# --------------------------------------------------------------------------
+# Rook endings: is it the clock, or the ending? (Step 9D, teaching that
+# investigates.) Three positions with no clock; the verdict and the next
+# step are read back from his answers in coach memory.
+# --------------------------------------------------------------------------
+from services import rook_ending_check as rec  # noqa: E402
+
+
+class RecAnswerIn(BaseModel):
+    token: str = Field(..., max_length=4000)
+    move: str = Field(..., max_length=5)
+
+
+@router.get("/rook-endings-check")
+async def rook_endings_check(user: User = Depends(get_current_user)):
+    """Why the coach is asking, the positions he has not answered, and the
+    verdict so far (with the next step once there is one)."""
+    try:
+        rec.theory_items()
+    except (OSError, ValueError, KeyError):
+        raise HTTPException(status_code=503, detail={"code": "lesson_not_ready", "message": cf.NOT_READY})
+    return {"title": rec.WORDS["title"], "suspicion": await rec.suspicion(db, user.user_id),
+            "total": len(rec.ORDER), "items": await rec.items_for(db, user.user_id),
+            **await rec.state(db, user.user_id)}
+
+
+@router.post("/rook-endings-check/answer")
+async def rook_endings_check_answer(body: RecAnswerIn, user: User = Depends(get_current_user)):
+    """One answer, graded on the stored list of moves that keep the result,
+    kept in coach memory with no help (the page names no idea)."""
+    item = rec.read_item(body.token)
+    if item is None:
+        raise HTTPException(status_code=400, detail="Unknown position")
+    result = rec.grade(item, body.move)
+    if not result.get("legal"):
+        raise HTTPException(status_code=400, detail="Illegal move")
+    written = await rec.record(db, user.user_id, item, result["correct"])
+    return {**result, "events": written, **await rec.state(db, user.user_id)}

@@ -1,0 +1,37 @@
+{
+ "investigation": "rook_endings",
+ "items": [
+  {
+   "id": "philidor_defence",
+   "fen": "4k3/8/4K3/r3P3/8/8/8/7R b - - 0 1",
+   "source": "endgame_theory_tree philidor[1]",
+   "result": "draw",
+   "keeps_uci": [
+    "a5a6"
+   ],
+   "keeps_san": [
+    "Ra6+"
+   ],
+   "legal_moves": 13,
+   "graded_by": "syzygy_wdl"
+  },
+  {
+   "id": "lucena_moment",
+   "fen": "3K4/1P6/3k4/7R/8/8/1r6/8 w - - 6 4",
+   "source": "endgame_theory_tree lucena[0], 3 moves each of tablebase best play",
+   "result": "win",
+   "keeps_uci": [
+    "d8c8",
+    "h5h6",
+    "h5h7"
+   ],
+   "keeps_san": [
+    "Kc8",
+    "Rh6+",
+    "Rh7"
+   ],
+   "legal_moves": 20,
+   "graded_by": "syzygy_wdl"
+  }
+ ]
+}
