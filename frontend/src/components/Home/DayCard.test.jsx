@@ -57,6 +57,17 @@ test("opening a task that is done by opening ticks it; a puzzle task waits for i
   expect(host.querySelector('[data-testid="day-task-fix"] [aria-label="done"]')).not.toBeNull();
 });
 
+test("the Develop row is named Develop and opening it does not tick it: his answers do", async () => {
+  const develop = { id: "develop:calculation:2026-11-16", slot: "develop", action: "open", ticks: "answers",
+    title: "Work out a line in your head.", text: "Three positions from your own games.", url: "/calculation-test", done: false };
+  const host = await render({ ...DAY, tasks: [DAY.tasks[0], develop] });
+  const row = host.querySelector('[data-testid="day-task-develop"]');
+  expect(row.textContent).toContain("Develop");
+  await act(async () => { row.querySelector("a").click(); });
+  expect(global.fetch.mock.calls.some(([url]) => String(url).includes("/daily-plan/tick"))).toBe(false);
+  expect(row.querySelector('[aria-label="done"]')).toBeNull();
+});
+
 test("renders nothing for a player without the coach pages", async () => {
   const host = await render({ enabled: false });
   expect(host.querySelector('[data-testid="day-card"]')).toBeNull();

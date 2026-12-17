@@ -144,6 +144,13 @@ async def record_answer(db, user_id: str, topic_key: str, *, item_id: str, corre
                                       help_is_new=keep_retry_with_more_help)
             if ev is not None:
                 written.append(step)
+        # Step 9C: the same answer may be a checking item of a suspected
+        # objective. Its own try: a vote that fails never loses the answer.
+        try:
+            from services.coaching_objective import answer_voted
+            await answer_voted(db, user_id, item_id, correct, help_state, now)
+        except Exception:                                      # noqa: BLE001
+            logger.exception("objective vote skipped for %s", user_id)
         return written
     except Exception:                                          # noqa: BLE001
         logger.exception("answer not kept in coach memory for %s", user_id)
