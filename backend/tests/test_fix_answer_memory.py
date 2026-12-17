@@ -119,3 +119,14 @@ async def test_an_unreadable_day_plan_never_loses_the_answer():
     db["daily_plans"] = _Broken()
     out = await _fix_answer(db, True)
     assert list(out) == ["lesson:theme:fork"]
+
+
+@pytest.mark.asyncio
+async def test_a_retry_row_counts_as_with_help_even_on_the_first_try():
+    """The day card set the position as a labelled retry of one he has seen
+    (daily_plan._fresh_or_retry): the answer-revealed rule, help "answer"."""
+    db = _db()
+    db.daily_plans.docs[1]["tasks"][0]["retry"] = True
+    await _fix_answer(db, True)
+    [ev] = [e for e in _new_events(db) if e.get("answer")]
+    assert ev["answer"] == am.RIGHT_WITH_HELP
