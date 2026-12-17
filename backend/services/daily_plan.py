@@ -546,6 +546,11 @@ FIX_WORDS = {
     FIX_AFTER_ALONE: (None,
                       "You found last time's {idea} on your own. Here is the next one. "
                       "We will come back to it in a few days."),
+    # Right alone moves ON to another idea (coordinator, 17 Dec: the three
+    # answers give three different next positions, not only three wordings).
+    "alone_next_idea": (None,
+                        "You found last time's {idea} on your own, so we move on to the next idea. "
+                        "We will come back to the {idea} in a few days."),
 }
 
 
@@ -664,11 +669,15 @@ def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any],
                                 f"{topic[:1].lower() + topic[1:]}.",
                         "position": {k: item.get(k) for k in ("fen", "user_color", "source_game_id")},
                         "step_key": step.get("key"), "plan_action": "play", "ref": item.get("ref")}
+    if last and last.get("answer") == FIX_ALONE:
+        moved = _next_idea_row(steps, done, last.get("step_key"))
+        row = moved or row
+        if row:
+            words = FIX_WORDS["alone_next_idea" if moved else FIX_AFTER_ALONE][1]
+            return {**row, "text": words.format(idea=step_word(last.get("step_key"))),
+                    "reason_code": FIX_AFTER_ALONE,
+                    "after": {"ref": last.get("ref"), "answer": FIX_ALONE, "day": last.get("day")}}
     if row:
-        if last and last.get("answer") == FIX_ALONE:
-            row = {**row, "text": FIX_WORDS[FIX_AFTER_ALONE][1].format(idea=step_word(last.get("step_key"))),
-                   "reason_code": FIX_AFTER_ALONE,
-                   "after": {"ref": last.get("ref"), "answer": FIX_ALONE, "day": last.get("day")}}
         return row
     last_game = file.get("last_game") or {}
     if last_game.get("review_url") and not last_game.get("clean"):
@@ -676,6 +685,75 @@ def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any],
                 "title": "Look at your last game at the move that decided it.",
                 "text": "Find the better move before you look at the answer.", "url": last_game["review_url"]}
     return None
+
+
+def _next_idea_row(steps: Sequence[Mapping[str, Any]], done: Mapping[str, Any],
+                   step_key: Any) -> Optional[Dict[str, Any]]:
+    """After a right-alone answer: the first undone position of ANOTHER step
+    (another idea), the steps after his in order, then the ones before. None
+    when no other step has one left: then the same step's next item."""
+    keys = [s.get("key") for s in steps]
+    if not step_key or step_key not in keys:
+        return None
+    at = keys.index(step_key)
+    for step in list(steps[at + 1:]) + list(steps[:at]):
+        if step.get("key") == step_key:
+            continue
+        tried = set((done.get(step.get("key")) or {}).get("find") or [])
+        item = next((i for i in (step.get("work") or {}).get("find") or []
+                     if i.get("ref") and i["ref"] not in tried), None)
+        if item:
+            return _find_task(step, item)
+    return None
+
+
+def lead_after_answer(lead_task: Optional[Mapping[str, Any]], file: Mapping[str, Any],
+                      week_done: Mapping[str, Any], last: Optional[Mapping[str, Any]]
+                      ) -> Optional[Dict[str, Any]]:
+    """A Repair lead that takes the FIX slot keeps the answer rule
+    (coordinator, 17 Dec), when his last FIX answer was on the lead's own idea:
+      wrong   the lead's lesson, then a fresh position of the idea from his games;
+      helped  a fresh position of the idea, on his own, no lesson;
+      alone   the lead's own step, as built (he moves on), and a look back later.
+    Each keeps the lead's slot and objective, with reason_code and after.
+    Otherwise (no answer, another slot, a checking-items lead, an answer on
+    another idea) the lead's row as it was."""
+    if not lead_task or lead_task.get("slot") != "fix" or not last:
+        return dict(lead_task) if lead_task else lead_task
+    idea = str(lead_task.get("id") or "")
+    answered = (STEP_IDEA.get(str(last.get("step_key") or "")) or (None, ""))[0]
+    if lead_task.get("kind") == "check" or not idea.startswith("theme:") or idea != answered:
+        return dict(lead_task)
+    code = last.get("answer")
+    word = step_word(last.get("step_key"))
+    after = {"ref": last.get("ref"), "answer": code, "day": last.get("day")}
+    keep = {k: lead_task[k] for k in ("slot", "objective", "lead") if k in lead_task}
+    if code == FIX_ALONE:
+        return {**lead_task, "text": FIX_WORDS[FIX_AFTER_ALONE][1].format(idea=word),
+                "reason_code": FIX_AFTER_ALONE, "after": after}
+    if code != FIX_WRONG and code not in FIX_HELP_CODES:
+        return dict(lead_task)
+    steps = list((file.get("plan") or {}).get("steps") or [])
+    done = (week_done or {}).get("done") or {}
+    step = next((s for s in steps if s.get("key") == last.get("step_key")), None)
+    fresh = None
+    if step:
+        tried = set((done.get(step["key"]) or {}).get("find") or []) | {last.get("ref")}
+        fresh = next((i for i in (step.get("work") or {}).get("find") or []
+                      if i.get("ref") and i["ref"] not in tried), None)
+    if code == FIX_WRONG:
+        lesson = ({"url": lead_task["url"], **({"topic": lead_task["topic"]} if lead_task.get("topic") else {})}
+                  if lead_task.get("action") == "lesson" and lead_task.get("url")
+                  else dict(last.get("lesson") or {}) or {"url": lead_task.get("url") or "/learn"})
+        title, text = FIX_WORDS[FIX_AFTER_WRONG if fresh else "wrong_no_fresh"]
+        base = _find_task(step, fresh) if fresh else dict(lead_task)
+        return {**base, **keep, "title": title, "text": text.format(idea=word), "lesson": lesson,
+                "reason_code": FIX_AFTER_WRONG, "after": after}
+    title, text = FIX_WORDS[FIX_AFTER_HELP if fresh else "help_no_fresh"]
+    base = (_find_task(step, fresh) if fresh
+            else {**lead_task, "url": lead_task.get("drill_url") or lead_task.get("url")})
+    return {**base, **keep, "title": title, "text": text.format(idea=word),
+            "reason_code": FIX_AFTER_HELP, "after": after}
 
 
 async def fix_answers(db, user_id: str, history: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -1989,6 +2067,7 @@ async def _picks(db, user_id: str, file: Mapping[str, Any], week_done: Mapping[s
     lead = await lead_for_day(db, user_id, now, write)
     level = (plan or {}).get("level") or file.get("rating")
     lead_task = objective_task(lead, level, done_ids_all(history), day, history)
+    lead_task = lead_after_answer(lead_task, file, week_done, last_fix_answer(history))
     return history, game, plan, build_tasks(file, week_done, history, day, game, priority, plan, due,
                                             lead_task=lead_task)
 

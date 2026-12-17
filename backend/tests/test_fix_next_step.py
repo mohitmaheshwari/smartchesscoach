@@ -6,7 +6,8 @@ byte-identical day 3: pick_fix took the week's next item and read nothing.
 Now coach memory's answer code on yesterday's FIX row decides:
   wrong          the idea's lesson first, then a FRESH position of the same idea
   right + help   a fresh position of the same idea, on his own; no lesson
-  right alone    the next item, as before, and a look back to it later
+  right alone    the NEXT idea's position (another step), and a look back later
+A Repair lead that takes the FIX slot keeps the same rule (lead_after_answer).
 Each row stores why (reason_code, after).
 """
 import re
@@ -62,8 +63,77 @@ def test_the_three_answers_give_three_different_next_steps():
     for r, code in zip(rows, ("wrong", "right_with_help", "right_alone")):
         assert r["after"] == {"ref": "g1:20", "answer": code, "day": DAY2.isoformat()}   # why, stored
         assert not re.search(r"\d", r["title"] + r["text"])
-    # Never the position he just answered.
+    # Never the position he just answered, and three different positions:
+    # wrong and helped stay on the mate (a fresh one), alone moves on to forks.
     assert all(r["id"] != "fix:find:g1:20" for r in rows)
+    assert [r["id"] for r in rows] == ["fix:find:g2:31", "fix:find:g2:31", "fix:find:g4:12"]
+    assert [r["step_key"] for r in rows] == [MATE, MATE, FORK]
+    assert "lesson" in wrong and "lesson" not in helped
+
+
+def test_right_alone_moves_on_to_another_idea():
+    row = _fix("right_alone")
+    assert row["id"] == "fix:find:g4:12" and row["step_key"] == FORK
+    assert row["text"].startswith("You found last time's mate on your own, so we move on")
+    # No other idea has a position left: the same idea's next one.
+    week = {"done": {MATE: {"find": ["g1:20"]}, FORK: {"find": ["g4:12"]}}}
+    same = _fix("right_alone", None, week)
+    assert same["id"] == "fix:find:g2:31" and same["reason_code"] == dp.FIX_AFTER_ALONE
+
+
+# A student whose lead is Repair: the lead's step takes the FIX slot
+# (STRAND_SLOT), and the answer rule must work inside it.
+LEAD_LESSON = {"id": "theme:mate_in_one", "kind": "theme", "action": "lesson", "title": "Mate in one",
+               "text": "Your coach's focus.", "url": "/lessons/checks-first", "topic": "lesson:checks_first",
+               "drill_url": "/training/theme/mate_in_one", "slot": "fix",
+               "objective": "gap:missed_tactic:missed_mate", "reason_code": "objective"}
+
+
+def _lead(answer, lead=LEAD_LESSON, week=WEEK):
+    return dp.lead_after_answer(lead, FILE, week, dp.last_fix_answer(_yesterday(answer)))
+
+
+def test_a_repair_lead_in_the_fix_slot_keeps_the_answer_rule():
+    wrong, helped, alone = _lead("wrong"), _lead("right_with_help"), _lead("right_alone")
+    for r, code in zip((wrong, helped, alone), ("wrong", "right_with_help", "right_alone")):
+        assert r["slot"] == "fix" and r["objective"] == LEAD_LESSON["objective"]
+        assert r["after"] == {"ref": "g1:20", "answer": code, "day": DAY2.isoformat()}
+        assert not re.search(r"\d", r["title"] + r["text"])
+    # wrong: the lead's lesson first, then a fresh mate from his games.
+    assert wrong["reason_code"] == dp.FIX_AFTER_WRONG and wrong["id"] == "fix:find:g2:31"
+    assert wrong["lesson"] == {"url": "/lessons/checks-first", "topic": "lesson:checks_first"}
+    # helped: a fresh mate, on his own, no lesson.
+    assert helped["reason_code"] == dp.FIX_AFTER_HELP and helped["id"] == "fix:find:g2:31"
+    assert "lesson" not in helped
+    # alone: he moves on to the lead's own step, as built.
+    assert alone["reason_code"] == dp.FIX_AFTER_ALONE and alone["id"] == "theme:mate_in_one"
+    assert alone["url"] == "/lessons/checks-first"
+    # No answer: the lead's row as it was.
+    assert _lead(None) == LEAD_LESSON
+
+
+def test_a_repair_lead_with_no_fresh_position_left():
+    week = {"done": {MATE: {"find": ["g1:20", "g2:31", "g3:17"]}}}
+    wrong = _lead("wrong", week=week)
+    assert wrong["id"] == "theme:mate_in_one" and wrong["lesson"]["url"] == "/lessons/checks-first"
+    helped = _lead("right_with_help", week=week)
+    assert helped["url"] == "/training/theme/mate_in_one" and "lesson" not in helped   # the drill, alone
+
+
+def test_a_lead_on_another_idea_or_slot_is_left_as_it_is():
+    fork_lead = {**LEAD_LESSON, "id": "theme:fork"}
+    assert _lead("wrong", fork_lead) == fork_lead
+    new_slot = {**LEAD_LESSON, "slot": "new"}
+    assert _lead("wrong", new_slot) == new_slot
+
+
+def test_build_tasks_keeps_the_answer_row_when_the_lead_takes_the_fix_slot():
+    history = _yesterday("right_with_help")
+    lead = dp.lead_after_answer(LEAD_LESSON, FILE, WEEK, dp.last_fix_answer(history))
+    tasks = dp.build_tasks(FILE, WEEK, history, DAY3, lead_task=lead)
+    fix = [t for t in tasks if t["slot"] == "fix"]
+    assert len(fix) == 1 and fix[0]["reason_code"] == dp.FIX_AFTER_HELP
+    assert fix[0]["objective"] == LEAD_LESSON["objective"] and fix[0]["id"] == "fix:find:g2:31"
 
 
 def test_wrong_reteaches_the_idea_then_a_fresh_position():
