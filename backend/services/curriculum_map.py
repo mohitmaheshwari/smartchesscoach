@@ -619,7 +619,11 @@ def _presumed(idea: Idea, standing: Optional[IdeaStanding], rating: int,
         if idea.kind == "rules":
             return not new_to_chess
         return False
-    return idea.high < rating
+    # A knowledge idea too: below his level is known unless the evidence says
+    # he lacks it (`missed`). Today `missed` holds tactic ids only
+    # (idea_knowledge.to_teach); an objective or an investigation that
+    # confirms a knowledge gap passes the idea here (9C/9D, 17 Dec).
+    return idea.high < rating and idea.id not in set(missed)
 
 
 def _met(pid: str, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int,
@@ -648,6 +652,9 @@ def _in_window(idea: Idea, rating: int, focus: Iterable[str] = (), needs: Option
             return idea.id in set(needs)
         # A habit in focus is still bound by its ceiling (offered).
         return idea.low <= rating <= idea.high
+    if idea.id in set(missed):
+        # As for a tactic: a missed knowledge idea below his window is still his.
+        return idea.low <= rating + CEILING_ABOVE
     return idea.low <= rating <= idea.high
 
 
@@ -762,8 +769,8 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
     skipping it never holds up the next class). `today`: the plan's own day,
     for counting days (the student's local day, not the server's). `needs`:
     the habits his evidence says he needs (needed_habits); None keeps the
-    ceiling rule. `missed` also stops a tactic far below him being presumed
-    known (ready_ideas)."""
+    ceiling rule. `missed` also stops a tactic far below him, or a knowledge
+    idea below him, being presumed known (ready_ideas)."""
     opening_ideas = opening_ideas or {}
     missed_set = set(missed)
     focus = frozenset(focus)
