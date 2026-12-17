@@ -3262,11 +3262,13 @@ def _process_job(db, job):
         # played in the last 7 days is read (objective_reading.skip_reason):
         # `game` is the game as this job found it, so an `analyzed_at` on it
         # means a re-analysis; a rebuild or an import of old games reads
-        # nothing. Non-fatal like its neighbours.
+        # nothing new. A student never read before gets his one first reading
+        # of history here, once his games are all analysed
+        # (objective_reading.first_reading). Non-fatal like its neighbours.
         try:
             from services.objective_reading import read_after_analysis_sync
 
-            _read = read_after_analysis_sync(user_id, game_id, game=game, job=job)
+            _read = read_after_analysis_sync(user_id, game_id, game=game, job=job, sync_db=db)
             if _read:
                 logger.info("[COACH-READING] %s: %s", game_id,
                             {k: (v if k == "skipped" else len(v)) for k, v in _read.items() if v})

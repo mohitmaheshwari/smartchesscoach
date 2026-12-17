@@ -1578,15 +1578,20 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
 
     finished = await pwc_completions(db, user_id, topics, now) if write else False
     verdicts = await watch_check(db, user_id, topics, games, rows, now, write=write)
-    if write and new:
-        # New games since his last visit: the coach's reading may propose a
-        # suspected objective (9C phase 2, objective_reading; flag, off by
-        # default). Never raises.
-        from services.objective_reading import ai_reading_enabled, read_new_games
+    read_first = None
+    if write:
+        from services.objective_reading import ai_reading_enabled, first_reading, read_new_games
 
         if ai_reading_enabled():
-            await read_new_games(db, user_id, now=now, game_ids=sorted(new_ids))
-    if verdicts or finished:
+            # His one first reading of history, if it never ran (Mohit, 17 Dec:
+            # history informs the first profile; the 7-day rule is for updates).
+            read_first = await first_reading(db, user_id, now=now)
+            if new:
+                # New games since his last visit: the coach's reading
+                # (objective_reading, only games played in the last 7 days).
+                # Never raises.
+                await read_new_games(db, user_id, now=now, game_ids=sorted(new_ids))
+    if verdicts or finished or (read_first or {}).get("proposed"):
         topics = await read_topics(db, user_id)
 
     if sel and same_visit(sel, len(new), now) and sel.get("pick") in PICKS:

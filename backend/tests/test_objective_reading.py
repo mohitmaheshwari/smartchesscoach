@@ -359,12 +359,15 @@ def test_the_ai_reading_is_off_unless_switched_on(monkeypatch):
 
 
 def test_next_conversation_reads_new_games_only_when_switched_on():
-    """Source check: the call sits behind the flag and a student's own visit
-    (write) with new games."""
+    """Source check: both readings sit behind the flag and a student's own
+    visit (write); the new-games reading also needs new games."""
     import inspect
     src = inspect.getsource(cr.next_conversation)
     at = src.index("read_new_games(db")
-    assert "if ai_reading_enabled():" in src[src.rindex("if write and new:", 0, at):at]
+    first = src.index("first_reading(db")
+    gate = src.rindex("if ai_reading_enabled():", 0, first)
+    assert src.rindex("if write:", 0, gate) < gate < first < at
+    assert "if new:" in src[first:at]
 
 
 # ---------------------------------------------- the coach reads every new game
@@ -452,7 +455,7 @@ def test_1_the_worker_calls_the_reading_after_it_writes_the_moves():
     from pathlib import Path
 
     src = Path(__file__).resolve().parents[1].joinpath("analysis_worker.py").read_text(encoding="utf-8")
-    call = "read_after_analysis_sync(user_id, game_id, game=game, job=job)"
+    call = "read_after_analysis_sync(user_id, game_id, game=game, job=job, sync_db=db)"
     assert call in src
     assert src.index("complete_analyzed_game_evidence_sync(") < src.index(call)
     # `game` is the game as the job found it: loaded once, at the top.
@@ -718,3 +721,248 @@ async def test_guard_the_window_picks_by_played_date_not_analysed_date():
     games["P3"].pop("played_at_utc")
     games["P3"].update(played_at_utc=None, date_played=(T0 - timedelta(days=2)).isoformat())
     assert await orr.recent_game_ids(db, UID, T0) == ["P1", "P3"]
+
+
+# ----------------------------------------------------- the first reading
+# Mohit, 17 Dec: "Existing students: Historical games should still inform the
+# initial student profile. The seven-day rule should apply only to ongoing
+# coaching updates."
+def _old_history(db, n=40, loose=12, days_ago=200):
+    """n old games, one piece-safety chance each: `loose` missed, the rest
+    handled (12 of 40 = 30%, over Mohit's 25% bar), two missed checks (the
+    coach file's habit), and pawn-structure misses (no calibrated rate)."""
+    ids = [f"H{i:02d}" for i in range(n)]
+    for i, gid in enumerate(ids):
+        db.games.docs.append({"user_id": UID, "game_id": gid, "is_analyzed": True, "platform": "lichess",
+                              "rated": True, "user_color": "white",
+                              "played_at_utc": T0 - timedelta(days=days_ago + i),
+                              "analyzed_at": T0 - timedelta(days=days_ago + i)})
+        missed = i < loose
+        db.move_observations.docs.append({
+            "user_id": UID, "game_id": gid, "move_number": 14, "color": "white", "ply": 28,
+            "destination_safety_exact": {"eligible": True, "outcome": "miss" if missed else "handled"},
+            "missed_pattern": "piece_safety" if missed else None, "cp_loss": 320 if missed else 0,
+            "execution_quality": "blunder" if missed else "good"})
+    for gid in ids[:2]:
+        _miss(db, gid, 22, "missed_tactic")
+    for gid in ids[2:5]:
+        _miss(db, gid, 30, "pawn_structure", cp=150)
+    return ids
+
+
+def _student(db):
+    db.users.docs.append({"user_id": UID, "email": "s@test.invalid"})
+
+
+def _marker(db):
+    return next(u for u in db.users.docs if u["user_id"] == UID).get(orr.FIRST_READING_FIELD)
+
+
+@pytest.mark.asyncio
+async def test_first_reading_turns_history_into_suspected_objectives_once(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    log = await orr.first_reading(db, UID, now=T0)
+    assert sorted(log["proposed"]) == ["missed_tactic", "piece_safety"]
+    # Two misses in sixty games are not a weakness: no rate, no proposal.
+    assert {"topic_key": "pawn_structure", "games": 3, "bar": "rate"} in log["not_enough"]
+    for topic in ("piece_safety", "missed_tactic"):
+        obj = await _obj(db, topic)
+        assert obj["status"] == "suspected" and obj["proposed_by"] == "ai_reading" and obj["reading"] == "first"
+    assert len((await _obj(db, "piece_safety"))["evidence"]) == 12
+    mark = _marker(db)
+    assert mark["at"] == T0 and mark["games"] == 40 and sorted(mark["proposed"]) == ["missed_tactic", "piece_safety"]
+    # A second call writes nothing.
+    before = (_events(db), _plans(db), repr(mark))
+    assert await orr.first_reading(db, UID, now=T0 + timedelta(days=1)) is None
+    assert (_events(db), _plans(db), repr(_marker(db))) == before
+
+
+@pytest.mark.asyncio
+async def test_first_reading_never_runs_twice_even_after_every_objective_is_dropped(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    await orr.first_reading(db, UID, now=T0)
+    for topic in ("piece_safety", "missed_tactic"):
+        await cr.record(db, UID, topic, "objective_dropped", "objectives", now=T0 + timedelta(days=2),
+                        strand="repair", kind="does_not_notice")
+        assert (await _obj(db, topic))["status"] == "dropped"
+    before = (_events(db), _plans(db))
+    assert await orr.first_reading(db, UID, now=T0 + timedelta(days=3)) is None
+    assert (_events(db), _plans(db)) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dropped", [False, True])
+async def test_a_student_with_objectives_gets_no_first_reading(monkeypatch, dropped):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    await co.write_objective(db, UID, "opponent_threats", strand="repair", status="suspected",
+                             kind="does_not_notice", words={"title": "Answering his threats"},
+                             proposed_by="coach_pass", now=T0 - timedelta(days=9))
+    if dropped:
+        await cr.record(db, UID, "opponent_threats", "objective_dropped", "objectives",
+                        now=T0 - timedelta(days=8), strand="repair", kind="does_not_notice")
+        assert (await _obj(db, "opponent_threats"))["status"] == "dropped"
+    out = await orr.first_reading(db, UID, now=T0)
+    assert out == {"skipped": ["had_objectives"]} and _marker(db)["skipped"] == "had_objectives"
+    assert await _obj(db, "piece_safety") is None and await _obj(db, "missed_tactic") is None
+
+
+@pytest.mark.asyncio
+async def test_first_reading_skips_variants_duplicates_and_coach_games(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    ids = _old_history(db)
+    site = '[Site "https://lichess.org/{}"]\n'
+    for g in db.games.docs:
+        g["pgn"] = site.format(g["game_id"]) + "1. e4 e5 *"
+    db.games.docs[0]["pgn"] = '[Variant "Crazyhouse"]\n' + db.games.docs[0]["pgn"]
+    db.games.docs[1]["platform"] = "coach"
+    db.games.docs.append({**db.games.docs[2], "game_id": "DUP"})
+    games, rows = await orr._history(db, UID)
+    got = [g["game_id"] for g in games]
+    assert ids[0] not in got and ids[1] not in got and "DUP" not in got and len(got) == 38
+
+
+@pytest.mark.asyncio
+async def test_first_reading_waits_until_his_games_are_all_analysed(monkeypatch):
+    """A first import comes through the worker one game at a time: the reading
+    waits for the last one, or the first old game would be read alone."""
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    db.analysis_queue.docs += [{"user_id": UID, "game_id": "H39", "status": "processing"},
+                               {"user_id": UID, "game_id": "H40", "status": "pending"}]
+    assert await orr.first_reading(db, UID, now=T0, finishing_game="H39") is None
+    assert _marker(db) is None and db[cr.COLLECTION].docs == []
+    db.analysis_queue.docs[1]["status"] = "completed"
+    # The worker finishing the last one: its own job is still "processing".
+    log = await orr.first_reading(db, UID, now=T0, finishing_game="H39")
+    assert log["proposed"] and _marker(db)
+
+
+@pytest.mark.asyncio
+async def test_old_games_still_skip_the_seven_day_reader_after_the_first_reading(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    ids = _old_history(db)
+    await orr.first_reading(db, UID, now=T0)
+    before = (_events(db), _plans(db))
+    log = await orr.read_new_games(db, UID, now=T0, game_ids=ids)
+    assert log["read_as"] == [] and log["proposed"] == [] and log["evidence_added"] == []
+    out = await orr.read_after_analysis(db, UID, ids[0], now=T0,
+                                        game=_before(ids[0], T0 - timedelta(days=200)), job={"game_id": ids[0]})
+    assert out == {"skipped": ["old_game"]}
+    assert (_events(db), _plans(db)) == before
+
+
+@pytest.mark.asyncio
+async def test_the_worker_gives_a_never_read_student_his_first_reading_on_a_skipped_game(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    ids = _old_history(db)
+    out = await orr.read_after_analysis(db, UID, ids[0], now=T0,
+                                        game=_before(ids[0], T0 - timedelta(days=200)), job={"game_id": ids[0]})
+    assert out["skipped"] == ["old_game"] and sorted(out["first_reading"][0]["proposed"]) == \
+        ["missed_tactic", "piece_safety"]
+
+
+def test_a_skipped_game_of_a_read_student_opens_no_client(monkeypatch):
+    """A rebuild re-analyses every old game: once his first reading is done,
+    each skipped game costs one read on the worker's own connection."""
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+
+    class _Users:
+        def find_one(self, query, projection=None):
+            return {orr.FIRST_READING_FIELD: {"at": T0}}
+
+    class _SyncDB:
+        users = _Users()
+
+    import motor.motor_asyncio as mm
+
+    def no_client(*a, **k):
+        raise AssertionError("a client was opened")
+    monkeypatch.setattr(mm, "AsyncIOMotorClient", no_client)
+    out = orr.read_after_analysis_sync(UID, "H01", game=_before("H01", T0, analyzed_at=T0), job={},
+                                       sync_db=_SyncDB())
+    assert out == {"skipped": ["reanalysis"]}
+
+
+@pytest.mark.asyncio
+async def test_switched_off_there_is_no_first_reading(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "false")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    assert await orr.first_reading(db, UID, now=T0) is None
+    assert _marker(db) is None and db[cr.COLLECTION].docs == []
+
+
+def _projecting(coll):
+    """Make a fake's find_one answer as Mongo does: only the projected keys
+    the document has ({} when it has none of them)."""
+    plain = coll.find_one
+
+    async def find_one(query, projection=None, *a, **k):
+        doc = await plain(query, *a, **k)
+        if doc is None or not projection:
+            return doc
+        keep = [f for f, on in projection.items() if on and f != "_id"]
+        return {f: doc[f] for f in keep if f in doc}
+    coll.find_one = find_one
+    return coll
+
+
+@pytest.mark.asyncio
+async def test_a_student_with_no_marker_is_not_read_as_no_student(monkeypatch):
+    """Found on the local worker run: {"_id": 0, marker: 1} gives {} for a
+    student with no marker, and {} was taken for no student."""
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    db = _window_db()
+    _set_file(db, _file([]))
+    _student(db)
+    _old_history(db)
+    _projecting(db.users)
+    log = await orr.first_reading(db, UID, now=T0)
+    assert log and log["proposed"] and _marker(db)
+
+
+def test_the_worker_check_reads_a_student_with_no_marker(monkeypatch):
+    monkeypatch.setenv(orr.AI_READING_FLAG, "true")
+    seen = []
+
+    class _Users:
+        def find_one(self, query, projection=None):
+            doc = {"user_id": UID, "email": "s@test.invalid"}
+            return {f: doc[f] for f, on in projection.items() if on and f in doc}
+
+    class _SyncDB:
+        users = _Users()
+
+    async def fake_read(db, uid, gid, **kw):
+        seen.append(uid)
+        return {"skipped": ["old_game"]}
+    monkeypatch.setattr(orr, "read_after_analysis", fake_read)
+    out = orr.read_after_analysis_sync(UID, "H01", game=_before("H01", T0 - timedelta(days=300)), job={},
+                                       sync_db=_SyncDB())
+    assert seen == [UID] and out == {"skipped": ["old_game"]}

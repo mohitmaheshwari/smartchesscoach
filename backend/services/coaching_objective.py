@@ -308,6 +308,9 @@ from services.coaching_relationship import OBJECTIVE_KINDS, STRANDS  # noqa: E40
 
 STATUSES = ("seen", "suspected", "dropped")
 PROPOSERS = ("coach_pass", "ai_reading", "code")
+# Which reading proposed it: "first" = the one reading of his analysed
+# history (objective_reading.first_reading); none = a reading of new games.
+READINGS = ("first",)
 _STATUS_OF_EVENT = {"objective_suspected": "suspected", "objective_seen": "seen",
                     "objective_dropped": "dropped"}
 _EVENT_OF_STATUS = {v: k for k, v in _STATUS_OF_EVENT.items()}
@@ -375,6 +378,7 @@ def objective_of(doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         "teach": plan.get("teach"),
         "decide": plan.get("decide"),
         "detector_key": plan.get("detector_key"),
+        "reading": plan.get("reading"),
         # Scope item 7: an objective with no checking items is "not built";
         # its what_to_do names the smallest thing that would teach it.
         "taught_by": "checking_items" if plan.get("investigate") else "not_built",
@@ -830,6 +834,7 @@ async def write_objective(db, user_id: str, topic_key: str, *, strand: str, stat
                           claims: Sequence[Mapping[str, Any]] = (),
                           lead: bool = False,
                           teach: Optional[Mapping[str, Any]] = None,
+                          reading: Optional[str] = None,
                           now: Optional[datetime] = None) -> Dict[str, Any]:
     """Write one objective. The ONLY writer of objective_words / objective_plan.
 
@@ -851,7 +856,7 @@ async def write_objective(db, user_id: str, topic_key: str, *, strand: str, stat
     checked_words, plan = check_objective(
         topic_key, strand=strand, status=status, words=words, proposed_by=proposed_by, kind=kind,
         evidence=evidence, investigate=investigate, decide=decide, claims=claims,
-        lead=lead, teach=teach)
+        lead=lead, teach=teach, reading=reading)
     now = now or datetime.now(timezone.utc)
     plan["evidence"] = await normal_move_refs(db, user_id, plan["evidence"])
     key = await detector_key_for(db, user_id, {**plan, "topic_key": topic_key})
@@ -882,7 +887,8 @@ def check_objective(topic_key: str, *, strand: str, status: str, words: Mapping[
                     decide: Optional[Mapping[str, Any]] = None,
                     claims: Sequence[Mapping[str, Any]] = (),
                     lead: bool = False,
-                    teach: Optional[Mapping[str, Any]] = None) -> Tuple[Dict[str, str], Dict[str, Any]]:
+                    teach: Optional[Mapping[str, Any]] = None,
+                    reading: Optional[str] = None) -> Tuple[Dict[str, str], Dict[str, Any]]:
     """Every refusal of write_objective, with no I/O: (words, plan) or
     ObjectiveRefused. The loader's dry run calls this, so a dry run refuses
     exactly what a write would."""
@@ -902,6 +908,8 @@ def check_objective(topic_key: str, *, strand: str, status: str, words: Mapping[
         raise ObjectiveRefused("an AI reading only ever proposes a suspected objective")
     if status == "suspected" and kind is None:
         raise ObjectiveRefused("a suspected objective states its kind")
+    if reading is not None and reading not in READINGS:
+        raise ObjectiveRefused(f"bad reading: {reading!r}")
     refs = _clean_refs(evidence, "evidence")
     if status == "seen" and not any(r["kind"] == "game_move" for r in refs):
         raise ObjectiveRefused("seen needs a game move as evidence")
@@ -920,6 +928,8 @@ def check_objective(topic_key: str, *, strand: str, status: str, words: Mapping[
     taught = _clean_teach(teach)
     if taught:
         plan["teach"] = taught
+    if reading:
+        plan["reading"] = reading
     return checked_words, plan
 
 
