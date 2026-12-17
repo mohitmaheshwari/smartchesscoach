@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from services.coaching_conversation import (
     GameConversationState,
@@ -281,22 +281,86 @@ def for_this_question(student: StudentContext, question: str = "",
         practice_outcomes=student.practice_outcomes if objective else None)
 
 
+# What he told us about one of his moves, as the coach may bring it back
+# ("last time you told me ..."). From the stored code and the clock's check,
+# never his own sentence (ASK_YOUR_COACH_HOME1_scope.md, point 4: keep only
+# the reading). No piece or square: the chat may have no board to check one.
+_ANSWER_READINGS = {
+    "intention": "he was busy with a plan of his own and did not stop to ask what "
+                 "their move was for",
+    "not_seen": "he did not see it at the time",
+    "seen_and_weighed": "he saw it and weighed it, and still chose his move",
+}
+_CLOCK_READINGS = {
+    "backs": "he said the clock rushed him, and his clock agrees: he had little time left",
+    "disagrees": "he said the clock rushed him, but his clock still had time left on "
+                 "that move",
+    "none": "he said the clock rushed him (his clock time for that move was not recorded)",
+}
+
+
+def explanation_reading(answer: Any, explanation: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+    """One plain reading of his answer about a move, or None when there is
+    nothing to say ("unread", a code we do not know)."""
+    from services.coaching_relationship import answer_kind
+
+    expl = explanation or {}
+    if expl.get("code") == "clock":
+        return _CLOCK_READINGS.get(str(expl.get("clock_record") or "none"), _CLOCK_READINGS["none"])
+    if expl.get("code") == "did_not_see" and str(answer or "") != "missed_threat":
+        return _ANSWER_READINGS["not_seen"]
+    code = str(answer or "")
+    if code == "missed_threat":
+        return "he did not see what their move threatened"
+    if code == "unsure":
+        return "he was not sure what he had been looking at"
+    return _ANSWER_READINGS.get(answer_kind(code) or "")
+
+
+# How often, in words. The count picks the step and stays out of the sentence
+# (Mohit, 25 Sep: "no percentages, no numbers, ever"). The 10 Dec check that
+# he is never told more than was counted is kept: no step says more than its
+# count, and saying a higher step is refused (coach_chat.loss_violations).
+HOW_OFTEN_STEPS = ("one", "some", "most", "every")
+
+
+def how_often(n: int, lost: int) -> str:
+    """The step for `n` of the `lost` games he lost.
+
+    every: all of them (and more than one). one: a single game. most: more
+    than half. some: the rest, so two or more and at most half."""
+    if lost > 1 and n >= lost:
+        return "every"
+    if n <= 1:
+        return "one"
+    return "most" if 2 * n > lost else "some"
+
+
+def how_often_words(n: int, lost: int) -> str:
+    step = how_often(n, lost)
+    if step == "one":
+        return "in the one game you lost" if lost == 1 else "in one of the games you lost"
+    return {"every": "in every game you lost",
+            "most": "in most of the games you lost",
+            "some": "in some of the games you lost"}[step]
+
+
 def _losses_note(losses: Dict[str, Any]) -> str:
     n, lost, window = (losses.get("cause") or {}).get("in_games"), losses["lost"], losses["window"]
     if not n:
         return (f"WHY HE LOSES: he lost {lost} of the last {window} games of his that you "
                 "read. You looked at where each one turned, and no one thing keeps "
                 "deciding them. Tell him that plainly, first, and give no reason in its "
-                "place: you do not know that each was different either.")
+                "place: you do not know that each was different either. Say no numbers.")
     cause = losses["cause"]
     return (f"WHY HE LOSES, counted game by game: of the last {window} games of his that "
             f"you read, he lost {lost}. In {n} of those {lost} the game turned on the "
             f"same thing: {cause['what']} {cause['detail']}\n"
-            "  That is the answer to his question. Say it first and in plain words, with "
-            f"the count ({n} of {lost}). You have not worked out the rest, so do not "
-            "say what they were about or were not, and do not call it the reason he loses, the main reason or what most of them were "
-            "about" + (", unless you say the count." if 2 * n > lost else ".")
-            + " Then one thing to look for next time.")
+            "  That is the answer to his question. Say it first and in plain words. Say "
+            f"how often in these words, and never the numbers: \"{how_often_words(n, lost)}\". "
+            "You have not worked out the rest, so do not say what they were about or "
+            "were not, do not make it sound more often than that, and do not call it "
+            "the reason he loses or the main reason. Then one thing to look for next time.")
 
 
 def _objective_note(student: StudentContext) -> str:
@@ -309,10 +373,13 @@ def _objective_note(student: StudentContext) -> str:
         if not student.game_read or read.get("objective_held_back") or student.game_read.get("habit") or \
                 student.game_read.get("last_game"):
             return ""
-        n = student.game_read.get("games_read")
-        return ((f"YOU HAVE READ {n} OF HIS GAMES AND HAVE" if n else "YOU HAVE")
-                + " NOT SETTLED ON ONE THING FOR HIM TO WORK ON. If he asks, tell him "
-                  "so. Do not pick one, and do not say when or how there will be one.")
+        # How many games were read is a number: it stays out of his answer
+        # (coordinator, 17 Dec: "I've read one of your games" counts games).
+        return ("YOU HAVE NOT SETTLED ON ONE THING FOR HIM TO WORK ON. If he asks, tell "
+                "him so: say you have only seen a little of his chess so far. Never say "
+                "how many of his games you have read. Do not pick one, and do not say "
+                "when or how there will be one. Do not mention a page, a button or a next "
+                "step: those are not yours to say.")
     from services.coaching_objective import objective_title
 
     key = objective.get("topic_key")

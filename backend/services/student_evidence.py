@@ -38,7 +38,14 @@ _WHAT = {
     "missed_tactic": "he had something to win and missed it.",
     "time_management": "his time ran out, and he was not losing on the board.",
 }
-_TO_FIND = {"fork": "a fork", "pin": "a pin", "skewer": "a skewer", "mate": "a checkmate"}
+_TO_FIND = {"fork": "a fork", "skewer": "a skewer", "mate": "a checkmate"}
+# The board prover that must agree before a stored label's motif is said
+# (tactic_opportunity, Lichess-validated). The label alone is not enough:
+# G-S11-02 19...d4 is stored as missed_skewer, and neither the skewer prover
+# nor Stockfish 17.1 at depth 22 (best 19...R2xe3 20.fxe3 Ne5) sees one there.
+# Pin has no prover that holds up (tactic_opportunity: 50.9% on Lichess), so a
+# pin is never named. Mate is proved only in one move.
+_PROVERS = {"fork": "fork_moves", "skewer": "skewer_moves", "mate": "mate_in_one_moves"}
 
 _GAME = {"_id": 0, "game_id": 1, "result": 1, "user_color": 1, "termination": 1,
          "platform": 1, "platform_game_id": 1, "url": 1, "pgn": 1, "opening": 1,
@@ -83,6 +90,58 @@ def taken_piece(row: Mapping[str, Any], next_row: Optional[Mapping[str, Any]]) -
     return None
 
 
+def proved_motif(board: chess.Board, subtype: Any, played: Optional[chess.Move] = None) -> Optional[str]:
+    """The motif a stored subtype names ("skewer"), only when the board
+    proves it now: its prover finds the tactic in this position, and the move
+    he played was not it. None otherwise, and on any failure."""
+    name = str(subtype or "").replace("missed_", "")
+    moves = _proved_moves(board, name)
+    return name if moves and played not in moves else None
+
+
+def _proved_moves(board: chess.Board, name: str) -> List[chess.Move]:
+    """The moves the motif's prover finds in this position; [] when it has
+    no prover or fails."""
+    prover = _PROVERS.get(name)
+    if not prover:
+        return []
+    try:
+        from services import tactic_opportunity as to
+
+        return list(getattr(to, prover)(board))
+    except Exception:                                           # noqa: BLE001
+        return []
+
+
+def shows_the_idea(row: Mapping[str, Any], topic: str) -> bool:
+    """Whether this move may be shown as an example under the topic.
+
+    An example shown under a label has to show that label on the board: the
+    rule and the check of 1042b9c8a (coach_plan_service.pattern_targets, the
+    check the plan's moments use), reused, not a second one. Under
+    missed_tactic ("see if there's something to win") the stored motif must
+    be proved on this board (proved_motif), and a move that proves it must
+    hit two pieces (pattern_targets); a mate is proved by the board in one.
+    G-S11-02 19...d4 fails: nothing to win, the point was his rook on e2
+    under attack. The other topics' words are read off the board already."""
+    if topic != "missed_tactic":
+        return True
+    from services.coach_plan_service import PATTERN_MIN_TARGETS, pattern_targets
+
+    try:
+        board = chess.Board(row["fen_before"])
+        played = chess.Move.from_uci(row["move_uci"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    name = proved_motif(board, row.get("subtype"), played)
+    if name is None:
+        return False
+    if name == "mate":
+        return True
+    return any(len(pattern_targets(board, m.uci(), name, board.turn)) >= PATTERN_MIN_TARGETS
+               for m in _proved_moves(board, name))
+
+
 def _topic_of(row: Mapping[str, Any]) -> Optional[str]:
     parts = str(quality_id(row) or "").split(":")
     return parts[1] if len(parts) == 3 and parts[1] in _WHAT else None
@@ -101,8 +160,10 @@ def _detail(row: Mapping[str, Any], topic: str, taken: Optional[str] = None) -> 
         where = taken or f"{_piece(board, move.from_square)} on {chess.square_name(move.to_square)}"
         return f"{in_one}his {where} could be taken" + (", and it was." if taken else ".")
     if topic == "missed_tactic":
-        there = _TO_FIND.get(str(row.get("subtype") or "").replace("missed_", ""), "something")
-        return f"{in_one}there was {there} to find and he played {san}."
+        motif = proved_motif(board, row.get("subtype"), move)
+        if motif:
+            return f"{in_one}there was {_TO_FIND[motif]} to find and he played {san}."
+        return f"{in_one}there was a better move and he played {san}."
     if topic == "king_safety":
         return f"{in_one}his king was under attack and he played {san}."
     return ""
@@ -171,20 +232,26 @@ def losses(games: Sequence[Mapping[str, Any]],
             topic = "piece_safety"
         if topic:
             found[topic].append(_detail(moves[i], topic, taken))
-            where.setdefault(topic, _where(moves[i]))
+            if taken or shows_the_idea(moves[i], topic):
+                # The example said and linked is one that shows it (see
+                # shows_the_idea); the count is every game it turned on.
+                where.setdefault(topic, {"detail": found[topic][-1], **_where(moves[i])})
     out: Dict[str, Any] = {"window": len(games), "lost": len(lost), "cause": None}
     if found:
         topic, details = max(found.items(), key=lambda kv: len(kv[1]))
         if len(details) >= EVIDENCE_GAMES and len(details) * 5 >= len(lost):
+            # No example that shows it: no example (the words stay).
             out["cause"] = {"topic": topic, "in_games": len(details), "what": _WHAT[topic],
-                            "detail": details[0], **where.get(topic, {})}
+                            "detail": "", **where.get(topic, {})}
     return out
 
 
 def own_games(games: Sequence[Mapping[str, Any]],
               rows: Mapping[str, Sequence[Mapping[str, Any]]]) -> Dict[str, Dict[str, Any]]:
-    """Per objective: in how many of his games it came up, and the newest time."""
-    out: Dict[str, Dict[str, Any]] = {}
+    """Per objective: in how many of his games it came up, and the newest
+    time that shows it on the board (shows_the_idea). A topic with no such
+    move is left out: no example is better than one under the wrong label."""
+    counted: Dict[str, Dict[str, Any]] = {}
     for game in games:
         seen: set = set()
         for row in rows.get(game["game_id"]) or []:
@@ -194,11 +261,14 @@ def own_games(games: Sequence[Mapping[str, Any]],
             detail = _detail(row, topic)
             if not detail:
                 continue
-            entry = out.setdefault(topic, {"in_games": 0, "of_games": len(games),
-                                           "detail": detail, **_where(row)})
+            entry = counted.setdefault(topic, {"in_games": 0, "of_games": len(games)})
+            if "detail" not in entry and shows_the_idea(row, topic):
+                # The newest move that shows the idea is the example.
+                entry.update(detail=detail, **_where(row))
             if topic not in seen:
                 seen.add(topic)
                 entry["in_games"] += 1
+    out = {topic: entry for topic, entry in counted.items() if "detail" in entry}
     flagged = sum(lost_on_time(g) for g in games)
     if flagged:
         out["time_management"] = {
