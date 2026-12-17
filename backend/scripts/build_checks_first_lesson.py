@@ -15,7 +15,8 @@ Method (a proposal, for the reviewer):
     its best move, from the student's side. A forced mate is scored above any
     material, so when the best move mates, only mating moves are accepted.
 
-Positions: Lichess puzzle database (CC0), data/habit_positions.json, plus,
+Positions: Lichess puzzle database (CC0): data/habit_positions.json and the
+puzzle samples in data/lichess/ (opening tactics, endgame puzzles), plus,
 with --profiles, positions from the local cohort profiles. No id, name, date or
 link is written: a position's source is only "lichess" or "student_game".
 
@@ -46,6 +47,8 @@ from services.position_reasons import explain_best_move, is_proved_fork, nets_at
 
 OUT_PATH = BACKEND_DIR / "data" / "lessons" / "checks_first.json"
 HABIT_PATH = BACKEND_DIR / "data" / "habit_positions.json"
+LICHESS_SAMPLES = ((BACKEND_DIR / "data" / "lichess" / "lichess_opening_tactics.json", "families"),
+                   (BACKEND_DIR / "data" / "lichess" / "lichess_endgame_puzzles.json", "types"))
 ACCEPT_WINDOW_CP = 50       # method choice, for the reviewer
 MIN_BEST_CP = 200           # the winning check must win at least this much
 MATE_CP = 100_000
@@ -102,6 +105,22 @@ def gather(profiles: Optional[str]) -> List[Dict[str, Any]]:
             c = candidate(row[2], "lichess", rating)
             if c:
                 out.setdefault(c["fen"], c)
+    # Lichess puzzle samples kept in the repo (CC0, data/lichess/README.md).
+    # A puzzle's FEN is before the opponent's first move; the position to
+    # solve is after it. The habit pools hold no mate among 2-5 checks; these
+    # do (17 Dec: 131 mate candidates at 600-1600).
+    for path, group in LICHESS_SAMPLES:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for row in data[group]:
+            for s in row.get("sample") or []:
+                rating = s.get("rating") or 0
+                if not LICHESS_RATING[0] <= rating <= LICHESS_RATING[1] or not s.get("moves"):
+                    continue
+                board = chess.Board(s["fen"])
+                board.push_uci(s["moves"][0])
+                c = candidate(board.fen(), "lichess", rating)
+                if c:
+                    out.setdefault(c["fen"], c)
     if profiles:
         for path in sorted(glob.glob(str(Path(profiles) / "S*.json"))):
             data = json.loads(Path(path).read_text(encoding="utf-8"))
