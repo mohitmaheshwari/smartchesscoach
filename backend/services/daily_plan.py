@@ -7,6 +7,8 @@ again on every open (the living plan, `_repicked`); what he touched stays:
               the Lichess ladder (data/daily_themes.json), a trap his own games
               reach, or an opening / endgame lesson at his level
   look_back - one position on an idea he learned a few days ago
+  develop   - once a week: work out a line without moving the pieces
+              (/calculation-test) or say what the opponent will play (/probe)
   play      - games at the clock that suits him, or the lesson's position
 
 The long list is stored; the size he picks (short / normal / long) is how many
@@ -413,6 +415,48 @@ def practice_task(pick: Mapping[str, Any], cls: Mapping[str, Any]) -> Optional[D
             "url": f"/learn-the-moves?class={cid}&practice=1&items={','.join(items)}"}
 
 
+# --------------------------------------------------------------------------
+# The AI lesson (Milestone 1, Step 3, part D; the builder is part L)
+# --------------------------------------------------------------------------
+# A lesson the AI built for this student, on verified positions, takes the
+# NEW slot ahead of the curriculum map. Read through ONE function the builder
+# owns (agreed with smartchesscoach-86, 16 Dec):
+#   services.ai_lessons.lesson_for_today(db, user_id, day) -> dict | None
+#   {lesson_id, title, text, url, topic_key, finished_at, develop_need?}
+# None, or no builder deployed, keeps today's behaviour. The row is done when
+# the builder marks the lesson finished; finishing is not understanding (the
+# answers' evidence level is kept in coach memory, part M).
+AI_LESSON_TICKS = "finished"
+
+
+async def ai_lesson(db, user_id: str, day: str, tz: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """The student's AI lesson for `day` (his local day), or None. Never
+    raises. `tz`: his time zone, so "finished today" is his today; without
+    it the builder uses DEFAULT_TZ."""
+    try:
+        from services.ai_lessons import lesson_for_today
+    except ImportError:
+        return None
+    try:
+        lesson = await (lesson_for_today(db, user_id, day, tz=tz) if tz else lesson_for_today(db, user_id, day))
+    except Exception:                                          # noqa: BLE001
+        logger.exception("ai lesson unread for %s", user_id)
+        return None
+    return lesson if isinstance(lesson, Mapping) else None
+
+
+def ai_lesson_task(lesson: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The day card's row for an AI lesson, or None when it lacks what a row
+    needs (an id, a page to open, a title)."""
+    lesson = lesson or {}
+    lid, url, title = lesson.get("lesson_id"), lesson.get("url"), lesson.get("title")
+    if not (lid and url and title):
+        return None
+    return {"id": f"ai_lesson:{lid}", "kind": "ai_lesson", "action": "open", "ticks": AI_LESSON_TICKS,
+            "title": str(title), "text": str(lesson.get("text") or ""), "url": str(url),
+            "topic_key": lesson.get("topic_key"), "lesson_id": str(lid)}
+
+
 def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
              game: Optional[Mapping[str, Any]] = None, priority: Sequence[str] = (),
              plan: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
@@ -422,6 +466,9 @@ def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
     A First Steps class ("basics") takes the slot while one is ready: for a
     beginner the ladder has nothing, or nothing he is ready for."""
     plan = plan or {}
+    lesson = ai_lesson_task(plan.get("ai_lesson"))
+    if lesson and lesson["id"] not in done_ids:
+        return lesson
     basics = curriculum_basics_task(plan["basics"]) if plan.get("basics") else None
     if basics:
         return basics
@@ -471,7 +518,7 @@ def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any]) -> Optional[
             if item.get("ref") not in (step_done.get("play") or []):
                 return {"id": f"fix:play:{item['ref']}", "kind": "fix", "action": "play_position",
                         "title": "Play a position from your games.",
-                        "text": f"Play it against your coach until the better move comes easily. This week's step: "
+                        "text": f"Practise it with your coach until the better move comes easily. This week's step: "
                                 f"{topic[:1].lower() + topic[1:]}.",
                         "position": {k: item.get(k) for k in ("fen", "user_color", "source_game_id")},
                         "step_key": step.get("key"), "plan_action": "play", "ref": item.get("ref")}
@@ -617,7 +664,14 @@ def pick_look_back(history: Sequence[Mapping[str, Any]], today: date,
     url = t.get("practice_url") or t.get("url")
     return {"id": f"look:{t['id']}:{today.isoformat()}", "of": t["id"], "kind": "trap", "action": "open",
             "title": f"Look back: {t['title'][:1].lower() + t['title'][1:]}.",
-            "text": f"You learned it on {when}. Play it against your coach.", "url": url}
+            "text": f"You learned it on {when}. Practise it with your coach.", "url": url}
+
+
+# A game with the coach is practice WITH help (the coach guides it), never "a
+# real game": independent use is the student's next rated games (Milestone 1,
+# Step 3). The words say so.
+APPLY_TITLE = "A practice game with your coach."
+APPLY_TEXT = "Use what you worked on today. Your next rated games show if it stuck."
 
 
 def pick_play(file: Mapping[str, Any], new: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
@@ -629,16 +683,16 @@ def pick_play(file: Mapping[str, Any], new: Optional[Mapping[str, Any]]) -> Dict
                 "text": f"Your {clock} games go better than your {', '.join(advice.get('clocks') or [])} games."}
     if new and new.get("kind") == "trap" and new.get("practice_url"):
         return {"id": f"play:{new['id']}", "kind": "play", "action": "open", "url": new["practice_url"],
-                "title": "Play today's trap against your coach.", "text": "Set it up and see it work on the board."}
+                "title": "Practise today's trap with your coach.", "text": "Set it up and see it work on the board."}
     return {"id": "play:coach", "kind": "play", "action": "open", "url": "/play-with-coach",
-            "title": "Play a game against your coach.", "text": "Use what you worked on today."}
+            "title": APPLY_TITLE, "text": APPLY_TEXT}
 
 
 # After the rules classes, for a student who has never finished a game here:
 # the day's step is that first game (coordinator, 14 Dec).
 FIRST_GAME = {"id": "play:first", "kind": "play", "action": "open", "url": "/play-with-coach",
               "title": "Play your first game.",
-              "text": "You know how the pieces move now. Try it in a real game against your coach."}
+              "text": "You know how the pieces move now. Try it in a practice game with your coach."}
 
 
 def practice_offered(history: Sequence[Mapping[str, Any]]) -> set:
@@ -651,12 +705,191 @@ def done_new_ids(history: Sequence[Mapping[str, Any]]) -> set:
     return {t["id"] for doc in history for t in doc.get("tasks") or [] if t.get("slot") == "new" and t.get("done_at")}
 
 
+# --------------------------------------------------------------------------
+# Develop: calculation and looking ahead (Milestone 1, Step 3, part D)
+# --------------------------------------------------------------------------
+# Once a week, the skills no puzzle answer shows: seeing a line through
+# without moving the pieces, and seeing what the opponent will play. Both
+# pages exist and store every answer (calculation_test_attempts,
+# diagnostic_probe_attempts); nothing linked to them (FOUNDATION/m2/A3).
+# The row is done by answers, never by opening the page.
+DEVELOP_KINDS = {
+    "calculation": {"url": "/calculation-test", "count": 3,
+                    "title": "Work out a line in your head.",
+                    "text": "Three positions from your own games. Write the moves you would play, without moving the pieces."},
+    "probe": {"url": "/probe", "count": 5,
+              "title": "What will they play?",
+              "text": "Five positions. Say what your opponent will play next, before you choose your own move."},
+}
+DEVELOP_TICKS = "answers"
+# Which kind leads is decided by evidence, in this order (coordinator, 16 Dec:
+# adapt by evidence; rating only when there is none):
+#   lesson    the AI lesson for him names a Develop need (lesson_for_today)
+#   pressure  his own games: more mistakes when in check or a piece is
+#             attacked than in calm positions (develop_lead_from_games)
+#   games     his games are read and show no such gap: calculation
+#   level     no game read and no lesson: his level, as a fallback only
+DEVELOP_LEAD_WORDS = {
+    "pressure": "In your games, more mistakes come when a piece is attacked or you are in check.",
+}
+# The level fallback: under it, looking one move ahead (probe) before
+# writing whole lines (calculation). A STARTING PICK, not a measured number.
+DEVELOP_PROBE_FIRST_BELOW = 1000
+# His own recent games for the pressure read: 20, because 10 games hold too
+# few attacked positions for the gap test to say anything.
+DEVELOP_GAMES = 20
+# A mistake for this read: the move lost at least a pawn. Step 1 (1B) used the
+# game ledger's tiers on 40 games, so its counts differ from this read.
+DEVELOP_MISTAKE_CP = 100
+# The gap must clear a two-proportion test at 95% (z > 1.96), as Step 1's
+# headline rule did, and each side needs this many moves to be tested at all.
+DEVELOP_MIN_MOVES = 40
+
+
+def develop_done_this_week(history: Sequence[Mapping[str, Any]], today: date) -> bool:
+    week = {d.isoformat() for d in week_days(today)}
+    return any(t.get("slot") == "develop" and t.get("done_at")
+               for doc in history if doc.get("day") in week for t in doc.get("tasks") or [])
+
+
+def pick_develop(history: Sequence[Mapping[str, Any]], today: date, level: Optional[int],
+                 stage: Optional[str] = None, lead: Optional[Tuple[str, str]] = None
+                 ) -> Optional[Dict[str, Any]]:
+    """The week's Develop row, or None when one is already done this week
+    (Monday to Sunday of his own day) or he is still learning the rules.
+
+    `lead`: (kind, why) from his evidence (develop_lead); None means no
+    evidence, and his level picks. The lead goes first; after that the two
+    kinds take turns week by week, the one done longest ago first. Same id
+    all week, so a row not done on Monday is the same row on Tuesday."""
+    if stage in ("rules", "first_game") or develop_done_this_week(history, today):
+        return None
+    last: Dict[str, str] = {}
+    for doc in history:
+        for t in doc.get("tasks") or []:
+            if t.get("slot") == "develop" and t.get("done_at") and t.get("develop") in DEVELOP_KINDS:
+                last[t["develop"]] = max(last.get(t["develop"], ""), str(doc.get("day") or ""))
+    if lead and lead[0] in DEVELOP_KINDS:
+        first_kind, why = lead
+    else:
+        first_kind, why = ("probe" if (level or 0) < DEVELOP_PROBE_FIRST_BELOW else "calculation"), "level"
+    order = (first_kind, "calculation" if first_kind == "probe" else "probe")
+    kind = sorted(order, key=lambda k: (last.get(k, ""), order.index(k)))[0]
+    spec = DEVELOP_KINDS[kind]
+    monday = week_days(today)[0].isoformat()
+    text = spec["text"]
+    if kind == first_kind and DEVELOP_LEAD_WORDS.get(why):
+        text = f"{DEVELOP_LEAD_WORDS[why]} {text}"
+    return {"id": f"develop:{kind}:{monday}", "kind": "develop", "develop": kind, "action": "open",
+            "ticks": DEVELOP_TICKS, "title": spec["title"], "text": text,
+            "url": spec["url"], "count": spec["count"], "reason_code": why if kind == first_kind else "turns"}
+
+
+def under_pressure(fen: Any) -> bool:
+    """Before his move: he is in check, or one of his pieces (not the king) is
+    attacked by a cheaper piece, or attacked and not protected. The same
+    board fact Step 1 (1B) counted."""
+    import chess
+
+    from services.caption_facts import PIECE_VALUE_CP
+
+    try:
+        board = chess.Board(str(fen))
+    except (ValueError, TypeError):
+        return False
+    if board.is_check():
+        return True
+    me = board.turn
+    for sq, piece in board.piece_map().items():
+        if piece.color != me or piece.piece_type == chess.KING:
+            continue
+        attackers = board.attackers(not me, sq)
+        if not attackers:
+            continue
+        cheapest = min(PIECE_VALUE_CP.get(board.piece_at(a).piece_type, 0) for a in attackers)
+        if cheapest < PIECE_VALUE_CP.get(piece.piece_type, 0) or not board.attackers(me, sq):
+            return True
+    return False
+
+
+def pressure_counts(games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]
+                    ) -> Tuple[int, int, int, int]:
+    """(mistakes under pressure, moves under pressure, mistakes calm, moves
+    calm): his own moves, in games on his own, with an engine grade."""
+    from services.coaching_relationship import independent_game
+
+    colour = {str(g.get("game_id")): g.get("user_color") for g in games or [] if independent_game(g)}
+    p_err = p_n = c_err = c_n = 0
+    for r in rows or []:
+        mine = colour.get(str(r.get("game_id")))
+        if not mine or (r.get("color") and r.get("color") != mine):
+            continue
+        try:
+            cost = float(r.get("cp_loss"))
+        except (TypeError, ValueError):
+            continue
+        if not r.get("execution_quality"):
+            continue                       # ungraded: a stored 0 is not a good move
+        err = cost >= DEVELOP_MISTAKE_CP
+        if under_pressure(r.get("fen_before")):
+            p_n += 1
+            p_err += err
+        else:
+            c_n += 1
+            c_err += err
+    return p_err, p_n, c_err, c_n
+
+
+def pressure_gap(p_err: int, p_n: int, c_err: int, c_n: int) -> bool:
+    """More mistakes under pressure than when calm, by a two-proportion test
+    at 95% (z > 1.96). Too few moves on either side is no gap."""
+    if p_n < DEVELOP_MIN_MOVES or c_n < DEVELOP_MIN_MOVES:
+        return False
+    pooled = (p_err + c_err) / (p_n + c_n)
+    se = (pooled * (1 - pooled) * (1 / p_n + 1 / c_n)) ** 0.5
+    return se > 0 and (p_err / p_n - c_err / c_n) / se > 1.96
+
+
+async def develop_lead_from_games(db, user_id: str) -> Optional[Tuple[str, str]]:
+    """("probe", "pressure") when his last DEVELOP_GAMES games show more
+    mistakes under pressure, ("calculation", "games") when they are read and
+    do not, None when no game is read. Indexed reads by user_id; never raises."""
+    from services.player_coach_file import dedupe_games
+    from services.coaching_relationship import independent_game
+    from services.standard_chess import without_variants
+
+    try:
+        found = await db.games.find({"user_id": user_id, "is_analyzed": True}, _HABIT_GAME_FIELDS) \
+            .sort("played_at_utc", -1).limit(DEVELOP_GAMES + 8).to_list(None)
+        games = [g for g in dedupe_games(without_variants(found)) if independent_game(g)][:DEVELOP_GAMES]
+        if not games:
+            return None
+        rows = await db.move_observations.find(
+            {"user_id": user_id, "game_id": {"$in": [g["game_id"] for g in games]}},
+            {"_id": 0, "game_id": 1, "color": 1, "fen_before": 1, "cp_loss": 1, "execution_quality": 1}
+        ).to_list(None)
+    except Exception:                                          # noqa: BLE001
+        logger.exception("develop: games unread for %s", user_id)
+        return None
+    if pressure_gap(*pressure_counts(games, rows)):
+        return "probe", "pressure"
+    return "calculation", "games"
+
+
+async def develop_lead(db, user_id: str, lesson: Optional[Mapping[str, Any]]) -> Optional[Tuple[str, str]]:
+    """The Develop kind his evidence asks for first (see DEVELOP_LEAD_WORDS)."""
+    need = (lesson or {}).get("develop_need")
+    if need in DEVELOP_KINDS:
+        return need, "lesson"
+    return await develop_lead_from_games(db, user_id)
+
+
 def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: Sequence[Mapping[str, Any]],
                 today: date, game: Optional[Mapping[str, Any]] = None,
                 priority: Sequence[str] = (), plan: Optional[Mapping[str, Any]] = None,
                 due: Optional[Mapping[str, Any]] = None,
                 lead_task: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
-    """The long list for the day, in order: fix, new, look back, play.
+    """The long list for the day, in order: fix, new, look back, develop, play.
     `plan` / `due`: the curriculum's NEW picks and look back (see `curriculum`);
     `due` is {} when the curriculum is in use and nothing is due.
     `lead_task`: the lead objective's next step (`objective_task`); it takes
@@ -694,6 +927,9 @@ def _build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history:
     if look:
         tasks.append({**look, "slot": "look_back"})
     stage = (plan or {}).get("stage")
+    develop = pick_develop(history, today, level, stage, (plan or {}).get("develop_lead"))
+    if develop:
+        tasks.append({**develop, "slot": "develop"})
     if stage == "rules":
         # Still learning how the pieces move: no game yet.
         return tasks
@@ -749,14 +985,18 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
                  clocks_today: Mapping[str, int], week_done: Mapping[str, Any], now: datetime,
                  classes_today: Optional[Mapping[Tuple[str, str], int]] = None,
                  games_ended: Optional[Iterable[str]] = None,
-                 found_today: Optional[Iterable[str]] = None) -> bool:
+                 found_today: Optional[Iterable[str]] = None,
+                 develop_today: Optional[Mapping[str, int]] = None,
+                 lessons_finished: Optional[Iterable[str]] = None) -> bool:
     """Ticks tasks whose proof now exists. Returns True when anything changed.
     `classes_today`: (class id, "class", "recall" or "practice") -> First Steps sessions
     of it finished today; a class task is done when one is, passed or not.
     `games_ended`: Apply task ids whose game, started from that row, has ended
     (applied_games_ended). Opening the row is not doing it.
     `found_today`: puzzle ids he guessed on today (find_attempts). A fix:find
-    row is done by one of those and by nothing else."""
+    row is done by one of those and by nothing else. `develop_today`: develop
+    kind -> answers he gave today on its page (develop_answers).
+    `lessons_finished`: AI lesson ids the builder marks finished."""
     ended = set(games_ended or ())
     found = set(found_today or ())
     done = (week_done or {}).get("done") or {}
@@ -776,6 +1016,10 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
             ok = (classes_today or {}).get((t.get("class_id"), kind), 0) > 0
         elif find_puzzle_id(t):
             ok = find_puzzle_id(t) in found
+        elif t.get("slot") == "develop":
+            ok = (develop_today or {}).get(t.get("develop"), 0) >= int(t.get("count") or 1)
+        elif t.get("kind") == "ai_lesson":
+            ok = t.get("lesson_id") in set(lessons_finished or ())
         elif t.get("slot") == "fix" and t.get("step_key"):
             ok = t.get("ref") in ((done.get(t["step_key"]) or {}).get(t.get("plan_action")) or [])
         elif t.get("slot") == "play" and t.get("id") in ended:
@@ -878,6 +1122,37 @@ async def find_attempts(db, user_id: str, tasks: Sequence[Mapping[str, Any]], da
         {"user_id": user_id, "puzzle_id": {"$in": ids}, "at": {"$gte": start, "$lt": end}},
         {"_id": 0, "puzzle_id": 1}).to_list(None)
     return {r["puzzle_id"] for r in rows if r.get("puzzle_id")}
+
+
+async def develop_answers(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: date, tz) -> Dict[str, int]:
+    """Develop kind -> answers he gave today on its page. Indexed reads by
+    user_id; the probe stores its time as ISO text, the calculation test as a
+    date, so each is compared in its own form."""
+    kinds = {t.get("develop") for t in tasks if t.get("slot") == "develop" and not t.get("done_at")}
+    if not kinds:
+        return {}
+    start, end = day_bounds_utc(day, tz)
+    out: Dict[str, int] = {}
+    if "calculation" in kinds:
+        out["calculation"] = await db.calculation_test_attempts.count_documents(
+            {"user_id": user_id, "created_at": {"$gte": start, "$lt": end}})
+    if "probe" in kinds:
+        out["probe"] = await db.diagnostic_probe_attempts.count_documents(
+            {"user_id": user_id, "skipped": {"$ne": True},
+             "created_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}})
+    return out
+
+
+async def lessons_finished(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: str,
+                           tz: Optional[str] = None) -> set:
+    """The AI lesson ids on the card that the builder marks finished. One
+    read, only while such a row is not done."""
+    waiting = {t.get("lesson_id") for t in tasks if t.get("kind") == "ai_lesson" and not t.get("done_at")}
+    if not waiting:
+        return set()
+    lesson = await ai_lesson(db, user_id, day, tz)
+    lid = str((lesson or {}).get("lesson_id") or "")
+    return {lid} if lid in waiting and (lesson or {}).get("finished_at") else set()
 
 
 def task_game(task: Mapping[str, Any]) -> Optional[str]:
@@ -1339,6 +1614,9 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         plan["look_backs_due"] = cm.all_due_topics(ideas, standings, looks, today_, rating=level,
                                                    first_steps=first_steps, needs=needs)
         plan["stage"] = await _stage(db, user_id, new_to_chess, standings)
+        plan["ai_lesson"] = await ai_lesson(db, user_id, today_.isoformat())
+        if not develop_done_this_week(history, today_):
+            plan["develop_lead"] = await develop_lead(db, user_id, plan["ai_lesson"])
         return plan, due
     except Exception:
         import logging
@@ -1448,7 +1726,7 @@ async def applied_games_ended(db, user_id: str, day: str, tasks: Sequence[Mappin
 # done step, the step he is in (session.activity), the steps the session
 # finished, and an Apply row a coach game was started from. A step picked
 # again with the same id keeps its stored copy, so nothing flickers.
-SLOT_ORDER = ("fix", "new", "look_back", "play")
+SLOT_ORDER = ("fix", "new", "look_back", "develop", "play")
 _USE_PREP = object()
 
 
@@ -1652,8 +1930,11 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
     classes = await _class_proofs(db, user_id, doc["tasks"], day, tz)
     ended = await applied_games_ended(db, user_id, doc["day"], doc["tasks"])
     found = await find_attempts(db, user_id, doc["tasks"], day, tz)
+    developed = await develop_answers(db, user_id, doc["tasks"], day, tz)
+    finished = await lessons_finished(db, user_id, doc["tasks"], doc["day"], tz_name or doc.get("tz"))
     waiting = [t for t in doc["tasks"] if find_puzzle_id(t) and not t.get("done_at")]
-    if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes, ended, found) and store:
+    if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes, ended, found, developed,
+                    finished) and store:
         await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"]}, {"$set": {"tasks": doc["tasks"]}})
         # A guess made, so the plan's work moves on (pick_fix reads it).
         for t in waiting:
@@ -1698,6 +1979,8 @@ async def tick(db, user_id: str, task_id: str, tz_name: Optional[str], now: Opti
         return False
     if find_puzzle_id(task):
         return False                     # done by a guess on the board (FIND_FIRST)
+    if task.get("ticks") in (DEVELOP_TICKS, AI_LESSON_TICKS):
+        return False                     # done by his answers, or by finishing the lesson
     if task.get("step_key") and task.get("plan_action"):
         await pcf.record_activity(db, user_id, task["step_key"], task["plan_action"], task.get("ref") or "", now=now)
     if not task.get("done_at"):
