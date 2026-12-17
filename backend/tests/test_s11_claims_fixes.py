@@ -230,3 +230,25 @@ def test_row9_being_caught_by_it_is_a_different_lesson_and_survives():
     board, so that lesson is not suppressed."""
     traps = {"sprang": [_trap()], "caught": [_trap()], "could_set": [], "waiting": []}
     assert [c["id"] for c in dp.trap_candidates(traps, set())] == ["trap:petroff#marshall"]
+
+
+def test_row11_a_lesson_written_for_the_other_side_is_not_a_perfect_match():
+    """S11 is White against both the Petroff and the King's Indian, and both
+    curriculum entries are written for Black. Ranking them as his own side
+    would hand a White player Black's repertoire."""
+    assert dp._lesson_side("opening_petrov_defense", "petrov_defense") == "black"
+    assert dp._lesson_side("opening_italian_black", "italian_game_black") == "black"
+    assert dp._lesson_side("opening_ruy_lopez", "ruy_lopez") == "white"
+    own = {"petrov_defense": {"white"}}
+    got = {c["id"]: c["fit"] for c in dp.lesson_candidates(1800, set(), own)}
+    assert got["lesson:opening_petrov_defense"] == 1       # his opening, other side
+    assert got["lesson:opening_ruy_lopez"] == 2            # not his at all
+    # Still ahead of an opening he does not play at all.
+    first = [c["id"] for c in dp.lesson_candidates(1800, set(), own)][0]
+    assert first == "lesson:opening_petrov_defense"
+
+
+def test_row11_same_side_beats_other_side():
+    own = {"ruy_lopez": {"white"}, "petrov_defense": {"white"}}
+    ids = [c["id"] for c in dp.lesson_candidates(1800, set(), own)]
+    assert ids.index("lesson:opening_ruy_lopez") < ids.index("lesson:opening_petrov_defense")

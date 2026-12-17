@@ -167,6 +167,36 @@ export default function LastGameCard({ withLesson = true }) {
             </div>
           )}
 
+          {/* The clock note (9F, Version A): words only, never a time or a
+              count. The habit line comes only when his own games back it. */}
+          {card.clock_note && card.clock_note.line && (
+            <div
+              data-testid="last-game-clock-note"
+              className="mt-6 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] p-4"
+            >
+              <p className="cg-eyebrow inline-flex items-center gap-1.5 !text-[10px]">
+                <Clock3 className="h-3 w-3" />
+                Your clock
+              </p>
+              <p className="mt-2 text-[14px] leading-relaxed text-foreground/90" data-testid="clock-note-line">
+                {card.clock_note.line}
+              </p>
+              {card.clock_note.habit_line && (
+                <p className="mt-2 text-[14px] font-medium leading-relaxed text-foreground" data-testid="clock-note-habit">
+                  {card.clock_note.habit_line}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate(card.clock_note.panel_url || "/training/pattern/time_management")}
+                className="mt-3 inline-flex items-center gap-1 text-[13px] font-semibold text-amber-700 hover:underline dark:text-amber-300"
+              >
+                See your clock
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           {card.decided_by === "clock" && card.state === "clock" && (
             <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
               <Clock3 className="h-3 w-3" />
