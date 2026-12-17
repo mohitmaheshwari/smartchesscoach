@@ -1227,6 +1227,16 @@ def day_talk(pick: Mapping[str, Any], steps: Sequence[Mapping[str, Any]],
             "topic_key": pick.get("topic_key"), "slot": first.get("slot"), "turns": turns}
 
 
+def look_back_name(title: Any) -> str:
+    """What a look back row is about, without the row's own "Look back: ... ."
+    wrapper (daily_plan names every look back "Look back: <name>."). The day
+    talk said "let us look back at Look back: fork., to check..." (9G item 10)."""
+    name = str(title or "").strip()
+    if name.lower().startswith("look back:"):
+        name = name[len("look back:"):].strip()
+    return name.rstrip(".").strip() or "it"
+
+
 def _day_line(pick: Mapping[str, Any], kind: Any, steps: Sequence[Mapping[str, Any]],
               with_button: bool) -> Optional[Dict[str, Any]]:
     by_slot = {s.get("slot"): s for s in steps or [] if s.get("slot")}
@@ -1247,7 +1257,7 @@ def _day_line(pick: Mapping[str, Any], kind: Any, steps: Sequence[Mapping[str, A
                              "Start", step["url"])
     elif kind == "look_back" and by_slot.get("look_back", {}).get("url"):
         step = by_slot["look_back"]
-        line, label, href = (f"Today, let us look back at {step['title']}, to check it has stuck.",
+        line, label, href = (f"Today, let us look back at {look_back_name(step['title'])}, to check it has stuck.",
                              "Look back", step["url"])
     elif kind == "practice_waiting":
         lesson = _lesson_of_topic(pick.get("topic_key"))

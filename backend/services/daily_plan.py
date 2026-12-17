@@ -755,6 +755,46 @@ async def lesson_answers_today(db, user_id: str, topics: Sequence[str], start: d
     return out
 
 
+async def close_fix_row(db, user_id: str, puzzle_id: str, at: Optional[datetime] = None) -> bool:
+    """The answer closes its FIX row (9G journey, item 2). Until now only a
+    Home open on the same day ticked it (apply_proofs, from find_attempts), so
+    a student who answered and left got no credit, and the next day read an
+    older answer. The row closed is the newest day holding it open, on or
+    before the day of the answer; the plan's work moves on as Home would move
+    it (record_activity). Atomic on the open row, so a Home open at the same
+    moment never ticks it twice. Returns True when a row was closed. Never
+    raises."""
+    try:
+        game_id, _, move = str(puzzle_id or "").rpartition("_m")
+        if not game_id or not move.isdigit():
+            return False
+        task_id = f"fix:find:{game_id}:{move}"
+        at = at if isinstance(at, datetime) else datetime.now(timezone.utc)
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        open_row = {"$elemMatch": {"id": task_id, "done_at": None}}
+        docs = await db[COLLECTION].find({"user_id": user_id, "tasks": open_row},
+                                         {"_id": 0, "day": 1, "tz": 1, "tasks": 1}
+                                         ).sort("day", -1).limit(3).to_list(None)
+        doc = next((d for d in docs if str(d.get("day") or "") <= local_day(at, zone(d.get("tz"))).isoformat()),
+                   None)
+        if not doc:
+            return False
+        res = await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"], "tasks": open_row},
+                                              {"$set": {"tasks.$.done_at": at}})
+        if not getattr(res, "modified_count", 0):
+            return False
+        row = next((t for t in doc.get("tasks") or [] if t.get("id") == task_id), {})
+        if row.get("step_key"):
+            from services import player_coach_file as pcf
+
+            await pcf.record_activity(db, user_id, row["step_key"], "find", row.get("ref") or "", now=at)
+        return True
+    except Exception:                                          # noqa: BLE001
+        logger.exception("fix row not closed for %s", user_id)
+        return False
+
+
 async def find_attempts(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: date, tz) -> set:
     """The fix:find puzzle ids he made a guess on today, right or wrong.
     One indexed read (puzzle_attempts user_id + puzzle_id)."""
