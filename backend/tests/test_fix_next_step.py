@@ -122,8 +122,20 @@ async def test_the_answer_codes_come_from_coach_memory():
 
 
 def test_build_tasks_stores_the_reason_on_the_day():
-    tasks = dp.build_tasks(FILE, WEEK, _yesterday("wrong"), DAY3, fix_lesson=LESSON)
+    history = _yesterday("wrong")
+    history[0]["tasks"][0]["next_lesson"] = LESSON                # with_fix_lesson put it there
+    tasks = dp.build_tasks(FILE, WEEK, history, DAY3)
     fix = next(t for t in tasks if t["slot"] == "fix")
     assert fix["reason_code"] == dp.FIX_AFTER_WRONG and fix["lesson"] == LESSON
     shown = dp.payload({"day": DAY3.isoformat(), "tasks": tasks}, [], DAY3)["tasks"]
     assert next(t for t in shown if t["slot"] == "fix")["lesson"] == LESSON
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_answer_gets_its_lesson_on_the_history_row(monkeypatch):
+    async def link(db, uid, pick):
+        return {**pick, "lesson": LESSON} if pick["id"] == "theme:mate_in_one" else pick
+    monkeypatch.setattr(dp, "lesson_link", link)
+    out = await dp.with_fix_lesson(None, UID, _yesterday("wrong"))
+    assert dp.last_fix_answer(out)["lesson"] == LESSON
+    assert await dp.with_fix_lesson(None, UID, _yesterday("right_with_help")) == _yesterday("right_with_help")

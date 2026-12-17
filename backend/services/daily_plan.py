@@ -422,8 +422,28 @@ def last_fix_answer(history: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, 
             if not t.get("answer"):
                 return None
             return {"step_key": t.get("step_key"), "ref": t.get("ref"), "answer": t["answer"],
-                    "day": doc.get("day")}
+                    "day": doc.get("day"), "lesson": t.get("next_lesson")}
     return None
+
+
+async def with_fix_lesson(db, user_id: str, history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """After a wrong FIX answer, the idea's lesson (LESSON_FOR_IDEA via
+    lesson_link, when he has positions for it), put on that row as
+    "next_lesson" for pick_fix. Otherwise the history as it was."""
+    last = last_fix_answer(history)
+    if not last or last.get("answer") != FIX_WRONG:
+        return history
+    idea = (STEP_IDEA.get(str(last.get("step_key") or "")) or (None, ""))[0]
+    lesson = ((await lesson_link(db, user_id, {"id": idea})) or {}).get("lesson") if idea else None
+    if not lesson:
+        return history
+    out = []
+    for doc in history:
+        if doc.get("day") == last["day"]:
+            doc = {**doc, "tasks": [({**t, "next_lesson": lesson} if t.get("ref") == last["ref"]
+                                     and find_puzzle_id(t) else t) for t in doc.get("tasks") or []]}
+        out.append(doc)
+    return out
 
 
 def _after_answer(steps: Sequence[Mapping[str, Any]], done: Mapping[str, Any],
@@ -472,7 +492,7 @@ def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any],
     done = (week_done or {}).get("done") or {}
     steps = list((file.get("plan") or {}).get("steps") or [])
     if last:
-        after = _after_answer(steps, done, last, lesson)
+        after = _after_answer(steps, done, last, lesson or last.get("lesson"))
         if after:
             return after
     row = None
@@ -731,16 +751,13 @@ def done_new_ids(history: Sequence[Mapping[str, Any]]) -> set:
 def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: Sequence[Mapping[str, Any]],
                 today: date, game: Optional[Mapping[str, Any]] = None,
                 priority: Sequence[str] = (), plan: Optional[Mapping[str, Any]] = None,
-                due: Optional[Mapping[str, Any]] = None,
-                fix_lesson: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+                due: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
     """The long list for the day, in order: fix, new, look back, play.
     `plan` / `due`: the curriculum's NEW picks and look back (see `curriculum`);
-    `due` is {} when the curriculum is in use and nothing is due.
-    `history` carries FIX answers when fix_answers read them; `fix_lesson`:
-    the lesson for the last FIX step's idea."""
+    `due` is {} when the curriculum is in use and nothing is due."""
     done_ids = done_new_ids(history)
     tasks: List[Dict[str, Any]] = []
-    fix = pick_fix(file, week_done, last_fix_answer(history), fix_lesson)
+    fix = pick_fix(file, week_done, last_fix_answer(history))
     if fix:
         tasks.append({**fix, "slot": "fix"})
     # The curriculum's level (level_of): with no rating, the one the drill
@@ -1447,20 +1464,16 @@ async def _picks(db, user_id: str, file: Mapping[str, Any], week_done: Mapping[s
     the day's own teaching game; by default the one prepared in the background."""
     history = await db[COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
                                         {"_id": 0, "day": 1, "size": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
+    # His FIX answers, and the lesson for a wrong one, ride on the history
+    # rows pick_fix and pick_look_back read (last_fix_answer).
+    history = await with_fix_lesson(db, user_id, await fix_answers(db, user_id, history))
     priority, prepared, rec = await _knowledge_and_game(db, user_id, file, history)
     if game is _USE_PREP:
         game = prepared
     elif game and f"game:{game.get('puzzle_id')}" in done_new_ids(history):
         game = None
     plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game, now=now)
-    answered = await fix_answers(db, user_id, history)
-    last = last_fix_answer(answered)
-    fix_lesson = None
-    if last and last.get("answer") == FIX_WRONG:
-        idea = (STEP_IDEA.get(str(last.get("step_key") or "")) or (None, ""))[0]
-        if idea:
-            fix_lesson = ((await lesson_link(db, user_id, {"id": idea})) or {}).get("lesson")
-    return history, game, plan, build_tasks(file, week_done, answered, day, game, priority, plan, due, fix_lesson)
+    return history, game, plan, build_tasks(file, week_done, history, day, game, priority, plan, due)
 
 
 async def _started_apply(db, user_id: str, day: str, tasks: Sequence[Mapping[str, Any]]) -> set:
