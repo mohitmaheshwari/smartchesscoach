@@ -57,6 +57,13 @@ LESSON_WORDS = {
     "endgame": "An endgame lesson at your level.",
     "trap_set": "Traps in an opening at your level.",
 }
+# The same, for a lesson the picker chose outside his rating window (a missed
+# idea below his level): "at your level" would not be true.
+LESSON_WORDS_ANY_LEVEL = {
+    "opening": "An opening lesson.",
+    "endgame": "An endgame lesson.",
+    "trap_set": "Traps in an opening.",
+}
 TRAP_WORDS = {
     "caught": "This trap has caught you before. Learn the line so you see it coming.",
     "waiting": "Your games reach this trap. Learn it before an opponent uses it on you.",
@@ -159,23 +166,41 @@ def trap_candidates(traps: Optional[Mapping[str, Sequence[Mapping[str, Any]]]], 
     return out
 
 
-def lesson_candidates(rating: Optional[int], done_ids: set) -> List[Dict[str, Any]]:
+def in_window(node: Mapping[str, Any], rating: Optional[int]) -> bool:
+    level = rating or 1200
+    return int(node.get("rating_min") or 0) <= level <= int(node.get("rating_max") or 9999)
+
+
+def lesson_for_skill(skill_id: str, node: Optional[Mapping[str, Any]] = None,
+                     rating: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """The one lesson task for a skill-tree id, with no rating window, or
+    None when the skill is not a lesson. Outside his window the words drop
+    "at your level"."""
     from services.today_composer import _action_for_band
 
-    level = rating or 1200
+    node = node if node is not None else skill_tree().get(skill_id)
+    kind = (node or {}).get("kind")
+    if kind not in LESSON_KINDS:
+        return None
+    words = LESSON_WORDS[kind] if in_window(node, rating) else LESSON_WORDS_ANY_LEVEL[kind]
+    href = _action_for_band("intermediate", {"kind": kind, "content_ref": node.get("content_ref") or "",
+                                             "skill_id": skill_id})["href"]
+    return {"id": f"lesson:{skill_id}", "kind": "lesson", "title": node.get("label") or skill_id,
+            "text": words, "action": "open", "url": href,
+            "tier": node.get("tier") or 0}
+
+
+def lesson_candidates(rating: Optional[int], done_ids: set) -> List[Dict[str, Any]]:
+    """The old ladder's lessons: inside the student's rating window."""
     out = []
     for skill_id, node in skill_tree().items():
-        kind = node.get("kind")
-        item_id = f"lesson:{skill_id}"
-        if kind not in LESSON_KINDS or item_id in done_ids:
+        if f"lesson:{skill_id}" in done_ids:
             continue
-        if not (int(node.get("rating_min") or 0) <= level <= int(node.get("rating_max") or 9999)):
+        if not in_window(node, rating):
             continue
-        href = _action_for_band("intermediate", {"kind": kind, "content_ref": node.get("content_ref") or "",
-                                                 "skill_id": skill_id})["href"]
-        out.append({"id": item_id, "kind": "lesson", "title": node.get("label") or skill_id,
-                    "text": LESSON_WORDS[kind], "action": "open", "url": href,
-                    "tier": node.get("tier") or 0})
+        lesson = lesson_for_skill(skill_id, node, rating)
+        if lesson:
+            out.append(lesson)
     out.sort(key=lambda o: o["tier"])
     return out
 
@@ -268,15 +293,22 @@ def curriculum_theme_task(pick: Mapping[str, Any], rating: Optional[int]) -> Opt
 
 
 def curriculum_lesson_task(pick: Mapping[str, Any], rating: Optional[int]) -> Optional[Dict[str, Any]]:
-    """The curriculum's skill-tree lesson as a day task (same link as before)."""
+    """The curriculum's skill-tree lesson as a day task (same link as before).
+
+    Looked up by skill id with NO rating window (9C phase 2, gap 2 option A,
+    signed 17 Dec): the picker already decided the idea is right for him,
+    and the window belongs to the old ladder. Before, a pick outside the
+    window (a confirmed Philidor at 1895) returned None and the slot fell
+    back to the ladder's first lesson (the Ruy Lopez), silently. `rating`
+    only chooses the words."""
     sid = str(pick.get("id") or "").split(":", 1)[-1]
-    for c in lesson_candidates(rating, set()):
-        if c["id"] == f"lesson:{sid}":
-            # The lesson's own words already say "at your level": the level
-            # reason would only say it twice.
-            text = c["text"] if pick.get("reason_code") == "level" else f"{pick['reason_text']} {c['text']}"
-            return {**c, "text": text, "reason_code": pick.get("reason_code")}
-    return None
+    c = lesson_for_skill(sid, rating=rating)
+    if c is None:
+        return None
+    # The lesson's own words already say "at your level": the level reason
+    # would only say it twice.
+    text = c["text"] if pick.get("reason_code") == "level" else f"{pick['reason_text']} {c['text']}"
+    return {**c, "text": text, "reason_code": pick.get("reason_code")}
 
 
 def _class(class_id: str) -> Optional[Dict[str, Any]]:
@@ -1067,8 +1099,15 @@ async def objective_picks(db, user_id: str, ideas: Mapping[str, Any]
       the checking items he missed (those voted "confirm"), each item's own
       `idea`. This is the ONE path from an objective into `missed`
       (agreed with 9D, 17 Dec: no second argument);
-    - a SUSPECTED Learn objective on a map idea joins `focus`, with its
-      title as `objective`, so it reads "part of what we are working on".
+    - ONE idea gets `focus`, with its objective's title as `objective`, so
+      it reads "part of what we are working on". Phase 2 (signed by Mohit
+      17 Dec, "the variant"): the top SEEN objective takes it, not only a
+      suspected Learn one. Order: seen Repair, else seen Learn, else
+      suspected Learn. A seen objective's idea is its map idea, or for an
+      investigation the first checking item he missed. Without this a seen
+      idea only reads "in your games", and a tie on that reason goes to the
+      idea with the lower window (S06: skewer over fork; S11: fork over the
+      defensive move).
     An objective whose topic is not a map idea (a detector topic, a need:)
     gives the picker nothing. No objective: ([], frozenset(), None), so the
     picks are exactly what they were. Never raises."""
@@ -1082,25 +1121,31 @@ async def objective_picks(db, user_id: str, ideas: Mapping[str, Any]
         ).to_list(length=OBJECTIVE_TOPICS_READ)
         strands = co.objectives_from(None, docs)["strands"]
         missed: List[str] = []
-        focus = set()
-        title = None
-        for strand in ("repair", "learn"):
+        # (rank, idea, title): the one focus idea is the lowest rank.
+        candidates: List[Tuple[int, str, Optional[str]]] = []
+        for rank_seen, strand in ((0, "repair"), (1, "learn")):
             obj = strands.get(strand) or {}
             key = str(obj.get("topic_key") or "")
             idea = key.split(":", 1)[1] if key.startswith("lesson:") else ""
             if obj.get("status") == "seen" and idea not in ideas:
                 confirmed = {v.get("item") for v in obj.get("votes") or [] if v.get("vote") == "confirm"}
-                missed += [i["idea"] for i in obj.get("investigate") or []
-                           if i.get("idea") in ideas and i["ref"]["id"] in confirmed and i["idea"] not in missed]
+                found = [i["idea"] for i in obj.get("investigate") or []
+                         if i.get("idea") in ideas and i["ref"]["id"] in confirmed and i["idea"] not in missed]
+                missed += found
+                if found:
+                    candidates.append((rank_seen, found[0], obj.get("title")))
                 continue
             if idea not in ideas:
                 continue
             if obj.get("status") == "seen":
                 missed.append(idea)
+                candidates.append((rank_seen, idea, obj.get("title")))
             elif strand == "learn" and obj.get("status") == "suspected":
-                focus.add(idea)
-                title = obj.get("title")
-        return missed, frozenset(focus), title
+                candidates.append((2, idea, obj.get("title")))
+        if not candidates:
+            return missed, frozenset(), None
+        _, idea, title = min(candidates, key=lambda c: c[0])
+        return missed, frozenset({idea}), title
     except Exception:
         import logging
 

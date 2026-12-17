@@ -1,7 +1,8 @@
-"""Step 9C phase 1b: objectives reach the picker as its own inputs.
+"""Step 9C phase 1b and 2: objectives reach the picker as its own inputs.
 
-A seen Repair or Learn objective on a map idea joins `missed`; a suspected
-Learn one joins `focus` with its title. Anything else gives the picker
+A seen Repair or Learn objective on a map idea joins `missed`. ONE idea gets
+`focus` with its title: seen Repair, else seen Learn, else suspected Learn
+(phase 2, "the variant", signed 17 Dec). Anything else gives the picker
 nothing, and no objective gives exactly the old inputs.
 """
 from datetime import timedelta
@@ -45,10 +46,33 @@ async def test_no_objective_gives_the_old_inputs():
 @pytest.mark.asyncio
 async def test_seen_repair_and_seen_learn_join_missed():
     db = _DB()
-    await _write(db, "lesson:theme:defensive_move", "repair", "seen", kind="does_not_notice")
+    await _write(db, "lesson:theme:defensive_move", "repair", "seen", kind="does_not_notice", title="Answer the threat")
     await _write(db, "lesson:skill:endgame_rule_of_square", "learn", "seen")
     assert await dp.objective_picks(db, UID, IDEAS) == (
-        ["theme:defensive_move", "skill:endgame_rule_of_square"], frozenset(), None)
+        ["theme:defensive_move", "skill:endgame_rule_of_square"], frozenset({"theme:defensive_move"}),
+        "Answer the threat")
+
+
+@pytest.mark.asyncio
+async def test_a_seen_learn_objective_takes_focus_over_a_suspected_one():
+    """Only one Learn objective is held per strand, seen before suspected;
+    a seen one takes focus, so the suspected one gives nothing."""
+    db = _DB()
+    await _write(db, "lesson:theme:fork", "learn", "suspected", title="Spotting a fork")
+    await _write(db, "lesson:skill:endgame_rule_of_square", "learn", "seen", title="The rule of the square")
+    assert await dp.objective_picks(db, UID, IDEAS) == (
+        ["skill:endgame_rule_of_square"], frozenset({"skill:endgame_rule_of_square"}), "The rule of the square")
+
+
+@pytest.mark.asyncio
+async def test_a_seen_repair_takes_focus_over_a_suspected_learn():
+    """S11-shaped (9C 1b table): the seen threat Repair leads the picker, not
+    the suspected Learn idea."""
+    db = _DB()
+    await _write(db, "lesson:theme:fork", "learn", "suspected", title="Spotting a fork")
+    await _write(db, "lesson:theme:defensive_move", "repair", "seen", kind="does_not_notice", title="Answer the threat")
+    assert await dp.objective_picks(db, UID, IDEAS) == (
+        ["theme:defensive_move"], frozenset({"theme:defensive_move"}), "Answer the threat")
 
 
 @pytest.mark.asyncio
@@ -120,7 +144,8 @@ async def test_a_confirmed_investigation_gives_the_ideas_he_missed():
         await am.record_answer(db, UID, "lesson:investigate:rook_endings", item_id=item, correct=right,
                                help_state="none", surface=am.FIND_SURFACE, ref_kind="solve_attempt",
                                now=T0 + timedelta(hours=h + 1))
-    assert await dp.objective_picks(db, UID, ideas) == (["skill:endgame_lucena"], frozenset(), None)
+    assert await dp.objective_picks(db, UID, ideas) == (["skill:endgame_lucena"],
+                                                        frozenset({"skill:endgame_lucena"}), "T")
 
 
 def test_an_idea_id_must_be_a_map_id():
@@ -128,3 +153,26 @@ def test_an_idea_id_must_be_a_map_id():
         co.check_objective("lesson:investigate:rook_endings", strand="learn", status="suspected",
                            kind="does_not_know", proposed_by="coach_pass", words={"title": "Rook endings"},
                            investigate=[{"ref": {"kind": "lesson", "id": "x"}, "idea": "Philidor!"}])
+
+
+def test_a_pick_below_his_window_keeps_its_lesson():
+    """Gap 2 option A (9D_gap2_proposal, signed 17 Dec): a confirmed Philidor
+    at 1895 used to fall back to the ladder's first lesson (an opening)."""
+    pick = {"id": "skill:endgame_philidor", "reason_code": "in_games",
+            "reason_text": "You missed this in your games."}
+    task = dp.curriculum_lesson_task(pick, 1895)
+    assert task["id"] == "lesson:endgame_philidor"
+    assert task["url"] == "/endgames/rook_endgames/philidor"
+    assert task["text"] == "You missed this in your games. An endgame lesson."     # not "at your level"
+    inside = dp.curriculum_lesson_task(pick, 1500)
+    assert inside["url"] == task["url"] and inside["text"].endswith("An endgame lesson at your level.")
+
+
+def test_the_ladder_keeps_its_window():
+    """With no pick, the slot's ladder is what it was: only lessons in his window."""
+    tree = dp.skill_tree()
+    for c in dp.lesson_candidates(1895, set()):
+        node = tree[c["id"].split(":", 1)[1]]
+        assert node["rating_min"] <= 1895 <= node["rating_max"]
+        assert c["text"].endswith("at your level.")
+    assert "lesson:endgame_philidor" not in {c["id"] for c in dp.lesson_candidates(1895, set())}
