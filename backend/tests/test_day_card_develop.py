@@ -236,11 +236,64 @@ def test_the_plan_s_lead_reaches_the_row():
     assert next(t for t in tasks if t["slot"] == "develop")["develop"] == "probe"
 
 
-NUMBER_WORDS = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b", re.I)
+
+# Mohit: no numbers in student text, as digits or as words. "This one" and
+# "one of your games" are not counts; "One position" is.
+NUMBER_WORDS = re.compile(
+    r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|twice|dozen)\b"
+    r"|\bone\s+(?:new\s+)?(?:position|puzzle|game|move|lesson)s?\b(?!\s+at a time)", re.I)
 
 
-def test_the_develop_rows_say_no_number():
-    # Mohit: no numbers in student text, as digits or as words.
-    for kind, spec in dp.DEVELOP_KINDS.items():
-        for field in ("title", "text"):
-            assert not NUMBER_WORDS.search(spec[field]), (kind, field, spec[field])
+def _row_words(path):
+    """Every piece of English the module writes into a row's "title" or
+    "text": the literal parts of each value, and the strings held by any name
+    the value uses (in its function, or at module level). A filled-in part,
+    such as a clock name or an idea's title, comes from data and is not here."""
+    import ast
+    tree = ast.parse(open(path, encoding="utf-8").read())
+    parent, assigns = {}, {}
+    for n in ast.walk(tree):
+        for c in ast.iter_child_nodes(n):
+            parent[id(c)] = n
+
+    def scope_of(n):
+        while id(n) in parent:
+            n = parent[id(n)]
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                return n
+        return tree
+
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assign):
+            for t in n.targets:
+                if isinstance(t, ast.Name):
+                    assigns.setdefault((id(scope_of(n)), t.id), []).append(n.value)
+
+    def words(node, scope, seen):
+        for n in ast.walk(node):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str):
+                yield n.lineno, n.value
+            elif isinstance(n, ast.Name) and n.id not in seen:
+                for sc in (scope, tree):
+                    for v in assigns.get((id(sc), n.id), []):
+                        yield from words(v, sc, seen | {n.id})
+
+    for d in ast.walk(tree):
+        if isinstance(d, ast.Dict):
+            for k, v in zip(d.keys, d.values):
+                if isinstance(k, ast.Constant) and k.value in ("title", "text"):
+                    yield from words(v, scope_of(d), frozenset())
+
+
+def test_no_day_card_row_says_a_number():
+    found = [(line, s) for line, s in _row_words(dp.__file__) if NUMBER_WORDS.search(s)]
+    assert not found, found
+
+
+def test_the_row_check_sees_the_rows():
+    words = {s for _, s in _row_words(dp.__file__)}
+    assert dp.DEVELOP_KINDS["probe"]["text"] in words and dp.APPLY_TEXT in words
+    assert "A few games at " in words and "A few positions from real games" in words
+    assert NUMBER_WORDS.search("Five positions.") and NUMBER_WORDS.search("Two games at ")
+    assert NUMBER_WORDS.search("One puzzle to show it stuck.")
+    assert not NUMBER_WORDS.search("This one slipped. Find it in one of your games, one position at a time.")

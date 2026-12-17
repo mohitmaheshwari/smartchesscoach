@@ -23,7 +23,7 @@ const DAY = {
   tasks: [
     { id: "fix:find:g2:20", slot: "fix", action: "open", title: "Find the better move in one of your games.", text: "This week's step: x.", url: "/game/g2?move=20", done: false },
     { id: "theme:pin", slot: "new", action: "puzzles", title: "Pin", text: "A piece cannot move.", url: "/training/theme/theme-pin?count=6&from=today", count: 6, done: false },
-    { id: "play:clock:5+3", slot: "play", action: "games", title: "Two games at 5+3.", text: "Your 5+3 games go better.", done: true },
+    { id: "play:clock:5+3", slot: "play", action: "games", title: "A few games at 5+3.", text: "Your 5+3 games go better.", done: true },
   ],
   week: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, i) => ({ day: `d${i}`, label, state: i === 0 ? "done" : "none", today: i === 2 })),
 };
@@ -43,7 +43,7 @@ test("shows the server's tasks in order, with the browser's time zone in the req
   expect(global.fetch.mock.calls[0][0]).toMatch(/^\/api\/daily-plan\?tz=/);
   const slots = [...host.querySelectorAll("li")].map((li) => li.getAttribute("data-testid"));
   expect(slots).toEqual(["day-task-fix", "day-task-new", "day-task-play"]);
-  expect(host.textContent).toContain("Two games at 5+3.");
+  expect(host.textContent).toContain("A few games at 5+3.");
   expect(host.textContent).not.toMatch(/missed/i);
 });
 

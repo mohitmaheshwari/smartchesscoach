@@ -591,7 +591,7 @@ def test_the_day_after_captures_new_is_three_real_positions_then_the_next_class(
     plan, tasks = _day(_DB(users=_users("learning_moves"), academy_class_sessions=_captures_passed()), 600)
     new = next(t for t in tasks if t["slot"] == "new")
     assert new["id"] == "practice:steps:captures" and new["practice"] is True
-    assert new["text"] == "You passed it yesterday. Three positions from real games, near your level."
+    assert new["text"] == "You passed it yesterday. A few positions from real games, near your level."
     items = new["url"].split("&items=")[1].split(",")
     assert len(items) == hp.PRACTICE_COUNT == len(set(items))
     assert all(hp.belongs("captures", i) for i in items)

@@ -36,7 +36,7 @@ def test_a_day_runs_fix_new_look_back_play_and_fix_is_the_next_undone_plan_work(
     assert [t["slot"] for t in tasks] == ["fix", "new", "develop", "play"]
     assert tasks[0]["ref"] == "g2:20" and tasks[0]["url"] == "/game/g2?move=20"
     assert tasks[1]["kind"] == "theme" and tasks[1]["id"] == "theme:back_rank_mate"
-    assert tasks[3]["title"] == "Two games at 5+3."
+    assert tasks[3]["title"] == "A few games at 5+3."
 
 
 def test_kinds_take_turns_and_nothing_done_comes_back():
