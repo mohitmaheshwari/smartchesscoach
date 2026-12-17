@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { API } from "@/App";
 import Layout from "@/components/Layout";
 import LichessBoard from "@/components/LichessBoard";
@@ -96,6 +97,9 @@ export default function RookEndingsCheck({ user }) {
             <p className="text-lg" data-testid="rec-verdict">{verdict.verdict_text}</p>
             {verdict.lead && <p data-testid="rec-lead">{verdict.lead}</p>}
             {verdict.next_text && <p className="font-medium" data-testid="rec-next">{verdict.next_text}</p>}
+            {verdict.next?.url && (
+              <Button asChild data-testid="rec-next-open"><Link to={verdict.next.url}>Open the lesson</Link></Button>
+            )}
           </div>
         )}
 

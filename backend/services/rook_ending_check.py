@@ -290,7 +290,26 @@ async def next_pick(db, user_id: str, missed: Sequence[str], now: Optional[datet
     if not pick:
         return None
     # Not the picker's reason_text: "come up in your games" is not why here.
-    return {k: pick.get(k) for k in ("id", "title", "reason_code")}
+    return {**{k: pick.get(k) for k in ("id", "title", "reason_code")}, "url": lesson_url(pick.get("id"))}
+
+
+def lesson_url(idea_id) -> Optional[str]:
+    """The lesson page of a skill-tree idea, built as the day card builds it
+    (daily_plan.lesson_candidates) but without its rating window: a missed
+    endgame idea below his level has no day-card lesson otherwise."""
+    from services.curriculum_map import _skill_tree
+    from services.today_composer import _action_for_band
+
+    sid = str(idea_id or "").split(":", 1)[-1]
+    node = _skill_tree().get(sid)
+    if not node:
+        return None
+    try:
+        return _action_for_band("intermediate", {"kind": node.get("kind"), "content_ref": node.get("content_ref") or "",
+                                                 "skill_id": sid}).get("href")
+    except Exception:                                          # noqa: BLE001
+        logger.exception("no lesson link for %s", sid)
+        return None
 
 
 async def suspicion(db, user_id: str) -> str:

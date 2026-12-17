@@ -278,3 +278,11 @@ def test_the_answer_keeps_its_own_words_next_to_the_verdict(monkeypatch):
     out = TestClient(app).post("/api/lessons/rook-endings-check/answer",
                                json={"token": token, "move": "a5a6"}).json()
     assert out["text"] == "Yes. Ra6+ keeps the draw." and out["verdict_text"] == rec.WORDS["open"]
+
+
+def test_the_next_lesson_has_a_link_even_below_his_level():
+    # The day card's lesson list keeps a rating window (1400-1799 for these):
+    # at 1895 it has no link for a missed endgame idea, this page does.
+    assert rec.lesson_url("skill:endgame_philidor") == "/endgames/rook_endgames/philidor"
+    assert rec.lesson_url("skill:endgame_lucena") == "/endgames/rook_endgames/lucena"
+    assert rec.lesson_url("skill:no_such_idea") is None
