@@ -36,7 +36,7 @@ from services import coaching_objective as co  # noqa: E402
 
 FORBIDDEN_PORTS = (27018, 27027)
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
-FIELDS = ("strand", "status", "kind", "words", "evidence", "investigate", "decide", "claims")
+FIELDS = ("strand", "status", "kind", "words", "evidence", "investigate", "decide", "claims", "teach")
 
 
 def safe_target(url: str) -> None:
@@ -59,6 +59,8 @@ def items(data):
 def _args(obj):
     kw = {k: obj[k] for k in FIELDS if k in obj}
     kw["proposed_by"] = "coach_pass"
+    if obj.get("coach_lead"):
+        kw["lead"] = True
     return kw
 
 

@@ -368,6 +368,9 @@ def objective_of(doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         "investigate": list(plan.get("investigate") or []),
         "votes": list(plan.get("votes") or []),
         "proposed_by": plan.get("proposed_by"),
+        "coach_lead": bool(plan.get("coach_lead")),
+        "teach": plan.get("teach"),
+        "decide": plan.get("decide"),
         # Scope item 7: an objective with no checking items is "not built";
         # its what_to_do names the smallest thing that would teach it.
         "taught_by": "checking_items" if plan.get("investigate") else "not_built",
@@ -466,11 +469,21 @@ async def _completed_with_games(db, user_id: str) -> List[Tuple[Dict[str, Any], 
     return out
 
 
-async def objectives(db, user_id: str) -> Dict[str, Any]:
-    """The one answer, widened: the lead (what `active_objective` returns)
-    and up to five objectives, one per strand. Never raises."""
+async def objectives(db, user_id: str, *, now: Optional[datetime] = None,
+                     write: bool = False) -> Dict[str, Any]:
+    """The one answer, widened. Never raises.
+
+    {"lead": the week's lead (phase 2, `choose_lead`),
+     "lead_today": what `active_objective` returns (the old answer),
+     "lead_rule": "coach" when the coach's lead holds, else "today",
+     "strands": up to five objectives, one per strand}
+
+    `write`: record an `objective_lead` event when the lead changes, so the
+    next change waits a week. Only a student's own visit writes (Home, the
+    day card); a read for a page that only shows the lead passes False and
+    still sees the held lead."""
     focus, game_read = await _read_focus_and_file(db, user_id)
-    lead = _lead_from(focus, game_read)
+    today = _lead_from(focus, game_read)
     topics: List[Dict[str, Any]] = []
     completed: List[Tuple[Dict[str, Any], int]] = []
     try:
@@ -483,10 +496,167 @@ async def objectives(db, user_id: str) -> Dict[str, Any]:
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("objectives: completed focus unread: %s", exc)
     try:
-        return objectives_from(lead, topics, completed)
+        out = objectives_from(today, topics, completed)
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("objectives: strands failed: %s", exc)
-        return {"lead": lead, "strands": {s: None for s in STRANDS}}
+        out = {"lead": today, "strands": {s: None for s in STRANDS}}
+    out["lead_today"] = dict(today) if today else None
+    try:
+        lead, change = choose_lead(today, topics, now or datetime.now(timezone.utc))
+    except Exception as exc:                                   # noqa: BLE001
+        logger.debug("objectives: lead rule failed: %s", exc)
+        lead, change = (dict(today) if today else None), None
+    out["lead"] = lead
+    out["lead_rule"] = "coach" if (lead or {}).get("chosen_from") == "coach_lead" else "today"
+    if write and change:
+        try:
+            from services import coaching_relationship as cr
+            await cr.record(db, user_id, change["topic_key"], "objective_lead", "objectives",
+                            now=now, strand=change["strand"])
+        except Exception as exc:                               # noqa: BLE001
+            logger.debug("objectives: lead not recorded: %s", exc)
+    return out
+
+
+async def lead_objective(db, user_id: str, *, now: Optional[datetime] = None,
+                         write: bool = False) -> Optional[Dict[str, Any]]:
+    """The week's lead: what a MOVED reader shows (item 10). An unmoved
+    reader keeps `active_objective`, the old answer, which is the guard."""
+    return (await objectives(db, user_id, now=now, write=write)).get("lead")
+
+
+# --------------------------------------------------------------------------
+# Phase 2: the lead may differ from today's answer
+# (9C_scope.md, PHASE 2 signed by Mohit 17 Dec: rule Y plus a guard)
+#
+# The lead is the coach's lead objective when it is SEEN, or SUSPECTED with
+# its checking items ready, AND a built teaching activity reaches it from its
+# strand's slot on the day card. Otherwise it is today's answer. It changes
+# at most once a week: an `objective_lead` event marks each change.
+# A student with no stored objective never gets an event, so for him nothing
+# changes.
+# --------------------------------------------------------------------------
+from datetime import timedelta  # noqa: E402
+
+# Item 11: the slot of the day card a strand's step takes.
+STRAND_SLOT = {"repair": "fix", "learn": "new", "retain": "look_back",
+               "apply": "play", "develop": "develop"}
+LEAD_HOLD = timedelta(days=7)
+
+
+def coach_lead_of(topics: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The proposer's lead objective (`coach_lead`), newest first, never a
+    dropped one."""
+    best = None
+    for doc in topics or ():
+        obj = objective_of(doc)
+        if not obj or not obj.get("coach_lead") or obj["status"] == "dropped":
+            continue
+        if best is None or _rank(obj)[1] > _rank(best)[1]:
+            best = obj
+    return best
+
+
+def ready_items(obj: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """Checking items the app can serve (they carry a url), not yet answered."""
+    voted = {v.get("item") for v in obj.get("votes") or []}
+    return [i for i in obj.get("investigate") or []
+            if i.get("url") and (i.get("ref") or {}).get("id") not in voted]
+
+
+def lesson_idea(obj: Mapping[str, Any]) -> Optional[str]:
+    """The map idea that teaches the objective: its own topic
+    (lesson:<idea>) or its `teach` pointer."""
+    key = str(obj.get("topic_key") or "")
+    if key.startswith("lesson:") and _IDEA_RX.match(key.split(":", 1)[1]):
+        return key.split(":", 1)[1]
+    return ((obj.get("teach") or {}).get("idea")) or None
+
+
+def activity_of(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The built teaching activity for an objective, or None ("not built").
+
+    - suspected: its checking items, when at least one is ready;
+    - seen: the lesson of a map idea the day card can open (a theme drill,
+      a First Steps class, a skill-tree lesson);
+    and in both cases its strand's slot must exist on the day card (Develop
+    has none until day-card-develop-and-ai-lesson is merged)."""
+    from services import daily_plan as dp
+
+    slot = STRAND_SLOT.get(str(obj.get("strand")))
+    if slot not in dp.SLOT_ORDER:
+        return None
+    if obj.get("status") == "suspected":
+        items = ready_items(obj)
+        if not items:
+            return None
+        return {"slot": slot, "kind": "checking_items",
+                "items": [{"id": i["ref"]["id"], "url": i["url"]} for i in items],
+                "of": sum(1 for i in obj.get("investigate") or [] if i.get("url"))}
+    if obj.get("status") != "seen":
+        return None
+    idea = lesson_idea(obj)
+    if idea and dp.idea_has_task(idea):
+        return {"slot": slot, "kind": "lesson", "idea": idea}
+    return None
+
+
+def _as_lead(obj: Mapping[str, Any], activity: Mapping[str, Any]) -> Dict[str, Any]:
+    """The coach's objective in the lead's shape (the keys every reader of
+    `active_objective` uses), plus what the day card needs."""
+    return {"topic_key": obj.get("topic_key"), "what_to_do": obj.get("what_to_do") or "",
+            "title": obj.get("title"), "since": obj.get("since"), "chosen_from": "coach_lead",
+            "strand": obj.get("strand"), "status": obj.get("status"), "kind": obj.get("kind"),
+            "why": obj.get("why"), "activity": dict(activity)}
+
+
+def last_lead(topics: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The newest objective_lead event: {"topic_key", "at"}, or None."""
+    best = None
+    for doc in topics or ():
+        for ev in doc.get("events") or []:
+            if ev.get("type") != "objective_lead" or not isinstance(ev.get("at"), datetime):
+                continue
+            if best is None or _aware(ev["at"]) > best["at"]:
+                best = {"topic_key": doc.get("topic_key"), "at": _aware(ev["at"])}
+    return best
+
+
+def _aware(t: datetime) -> datetime:
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[str, Any]],
+                now: datetime) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, str]]]:
+    """Pure: (the week's lead, the change to record or None).
+
+    Rule Y plus the guard, then the week: a lead named less than LEAD_HOLD
+    ago stays while it still holds. It is let go early only when it no
+    longer holds (dropped, or its activity is gone), because keeping an
+    objective the evidence dropped would be teaching the wrong thing."""
+    today = dict(today) if today else None
+    has_objectives = any(objective_of(d) for d in topics or ())
+    coach = coach_lead_of(topics)
+    act = activity_of(coach) if coach else None
+    target = _as_lead(coach, act) if (coach and act) else today
+    if not has_objectives:
+        return today, None
+    last = last_lead(topics)
+    target_key = (target or {}).get("topic_key")
+    if last and last["topic_key"] != target_key and _aware(now) - last["at"] < LEAD_HOLD:
+        if today and last["topic_key"] == today.get("topic_key"):
+            return today, None
+        held = next((objective_of(d) for d in topics or () if d.get("topic_key") == last["topic_key"]), None)
+        held_act = activity_of(held) if held and held["status"] != "dropped" else None
+        if held and held_act:
+            return _as_lead(held, held_act), None
+    if not target_key or (last and last["topic_key"] == target_key):
+        return target, None
+    if not last and target is today:
+        # Nothing was ever led by a stored objective, and nothing changes now.
+        return target, None
+    strand = (target or {}).get("strand") or "repair"
+    return target, {"topic_key": target_key, "strand": strand}
 
 
 # --------------------------------------------------------------------------
@@ -565,8 +735,30 @@ def _clean_investigate(items: Any) -> List[Dict[str, Any]]:
             if not _IDEA_RX.match(str(idea)):
                 raise ObjectiveRefused(f"bad idea id: {idea!r}")
             item["idea"] = str(idea)
+        url = (it or {}).get("url")
+        if url is not None:
+            # Where the app serves this item (phase 2: an item with a page is
+            # "ready", and the day card links it). A path on this site only.
+            if not _URL_RX.match(str(url)):
+                raise ObjectiveRefused(f"bad item url: {url!r}")
+            item["url"] = str(url)
         out.append(item)
     return out
+
+
+_URL_RX = re.compile(r"^/(?!/)[A-Za-z0-9_\-./?=&%:,]{0,300}$")
+
+
+def _clean_teach(teach: Any) -> Optional[Dict[str, str]]:
+    """The built activity that teaches an objective whose topic does not name
+    one (a need:): {"idea": <map idea id>}. Checked against the map when the
+    lead is chosen, not here: the map can change."""
+    if not teach:
+        return None
+    idea = str((teach or {}).get("idea") or "")
+    if not _IDEA_RX.match(idea):
+        raise ObjectiveRefused(f"bad teach idea: {idea!r}")
+    return {"idea": idea}
 
 
 def _clean_decide(decide: Any) -> Optional[Dict[str, int]]:
@@ -590,6 +782,8 @@ async def write_objective(db, user_id: str, topic_key: str, *, strand: str, stat
                           investigate: Sequence[Mapping[str, Any]] = (),
                           decide: Optional[Mapping[str, Any]] = None,
                           claims: Sequence[Mapping[str, Any]] = (),
+                          lead: bool = False,
+                          teach: Optional[Mapping[str, Any]] = None,
                           now: Optional[datetime] = None) -> Dict[str, Any]:
     """Write one objective. The ONLY writer of objective_words / objective_plan.
 
@@ -610,7 +804,8 @@ async def write_objective(db, user_id: str, topic_key: str, *, strand: str, stat
 
     checked_words, plan = check_objective(
         topic_key, strand=strand, status=status, words=words, proposed_by=proposed_by, kind=kind,
-        evidence=evidence, investigate=investigate, decide=decide, claims=claims)
+        evidence=evidence, investigate=investigate, decide=decide, claims=claims,
+        lead=lead, teach=teach)
     now = now or datetime.now(timezone.utc)
     doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
                                            {"_id": 0, "events": 1, "objective_plan": 1})
@@ -631,7 +826,9 @@ def check_objective(topic_key: str, *, strand: str, status: str, words: Mapping[
                     evidence: Sequence[Mapping[str, Any]] = (),
                     investigate: Sequence[Mapping[str, Any]] = (),
                     decide: Optional[Mapping[str, Any]] = None,
-                    claims: Sequence[Mapping[str, Any]] = ()) -> Tuple[Dict[str, str], Dict[str, Any]]:
+                    claims: Sequence[Mapping[str, Any]] = (),
+                    lead: bool = False,
+                    teach: Optional[Mapping[str, Any]] = None) -> Tuple[Dict[str, str], Dict[str, Any]]:
     """Every refusal of write_objective, with no I/O: (words, plan) or
     ObjectiveRefused. The loader's dry run calls this, so a dry run refuses
     exactly what a write would."""
@@ -663,6 +860,12 @@ def check_objective(topic_key: str, *, strand: str, status: str, words: Mapping[
             "investigate_ids": [i["ref"]["id"] for i in items],
             "decide": _clean_decide(decide),
             "votes": [], "proposed_by": proposed_by, "claims_checked": len(list(claims or ()))}
+    if lead:
+        # The proposer's lead objective (the coach pass names one per student).
+        plan["coach_lead"] = True
+    taught = _clean_teach(teach)
+    if taught:
+        plan["teach"] = taught
     return checked_words, plan
 
 
