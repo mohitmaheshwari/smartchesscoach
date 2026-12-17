@@ -35,7 +35,8 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, Mapping, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -244,14 +245,8 @@ def _resolve(
     return None
 
 
-async def active_objective(db, user_id: str) -> Optional[Dict[str, Any]]:
-    """`resolve_objective` with the two reads done for you.
-
-    Both reads are cheap: one `player_coach_files` document and one focus
-    document. Nothing here aggregates, so a page may call it per request.
-    Never raises -- a surface that cannot read the objective shows the rest of
-    itself rather than failing.
-    """
+async def _read_focus_and_file(db, user_id: str):
+    """The two reads the lead is resolved from. Never raises."""
     focus = None
     game_read = None
     try:
@@ -264,11 +259,471 @@ async def active_objective(db, user_id: str) -> Optional[Dict[str, Any]]:
         game_read = await read_student(db, user_id)
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("objective: coach file read failed: %s", exc)
+    return focus, game_read
 
+
+def _lead_from(focus, game_read) -> Optional[Dict[str, Any]]:
     if focus is None and game_read is None:
         return None
     try:
         return resolve_objective(focus, game_read)
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("objective: resolve failed: %s", exc)
+        return None
+
+
+async def active_objective(db, user_id: str) -> Optional[Dict[str, Any]]:
+    """The LEAD objective: `objectives(...)["lead"]`, with only the two reads
+    the lead needs.
+
+    Both reads are cheap: one `player_coach_files` document and one focus
+    document. Nothing here aggregates, so a page may call it per request.
+    Never raises -- a surface that cannot read the objective shows the rest of
+    itself rather than failing.
+
+    Step 9C phase 1 (signed 17 Dec): the lead is exactly what `_resolve`
+    returned before, so every caller sees the same dict as before.
+    """
+    focus, game_read = await _read_focus_and_file(db, user_id)
+    return _lead_from(focus, game_read)
+
+
+# ==========================================================================
+# Step 9C: up to five objectives, one per strand, above the picker
+# (chessguru_tasks/FOUNDATION/m9/9C_scope.md, phase 1 signed by Mohit 17 Dec)
+#
+# An objective lives on the coaching_topics document of the topic it is
+# about (a game topic, "lesson:<idea>", or "need:<slug>" when nothing in the
+# catalogue or the detectors names it). Its STATUS comes from events only
+# (objective_suspected / objective_seen / objective_dropped; the newest
+# wins). Its words and plan sit in two fields only write_objective sets:
+#   objective_words  {title, why, what_to_do}       the coach's words
+#   objective_plan   {strand, kind, evidence, investigate, decide, votes,
+#                     proposed_by, claims_checked}
+# No new collection, and no number decides anything here that the
+# objective itself does not carry (its own `decide`) or that the watchlist
+# does not already decide (judge's repeated / resolved).
+# ==========================================================================
+from services.coaching_relationship import OBJECTIVE_KINDS, STRANDS  # noqa: E402
+
+STATUSES = ("seen", "suspected", "dropped")
+PROPOSERS = ("coach_pass", "ai_reading", "code")
+_STATUS_OF_EVENT = {"objective_suspected": "suspected", "objective_seen": "seen",
+                    "objective_dropped": "dropped"}
+_EVENT_OF_STATUS = {v: k for k, v in _STATUS_OF_EVENT.items()}
+WORD_FIELDS = ("title", "why", "what_to_do")
+# Longest a coach sentence may be. A cap on runaway text, not a judgement.
+WORD_MAX = 400
+# Scores never reach a student's words (published text: simple, no numbers).
+_SCORE_RX = re.compile(r"(?<![\w.])[+-]\d+(?:\.\d+)?\b|\b\d+\s*(?:cp|centipawns?)\b", re.I)
+# A piece move, a capture or castling written in the words must be one a
+# checked claim plays. Plain squares ("c4") are names, not claims.
+# Words that say a move wins or loses material need a board claim that
+# proves it (line_gain or captures); words that say mate need a mates or
+# mate_in_two claim. Words that say a position is winning or lost are an
+# engine judgement, and no engine check is built into the writer yet
+# (phase 1a), so they are refused.
+_MATERIAL_RX = re.compile(r"\b(?:wins?|loses?|winning|losing|drops?|hangs?|takes?)\s+(?:a|an|the|his|her|their|your|my)?\s*"
+                          r"(?:pawn|knight|bishop|rook|queen|piece|exchange)s?\b", re.I)
+_MATE_RX = re.compile(r"\b(?:check)?mat(?:e|es|ed|ing)\b", re.I)
+_VERDICT_RX = re.compile(r"\b(?:is|was|were|are|stands?)\s+(?:clearly\s+|completely\s+)?(?:winning|lost|won|better|worse)\b", re.I)
+_MATERIAL_CLAIMS = ("line_gain", "captures")
+_MATE_CLAIMS = ("mates", "mate_in_two")
+_SAN_RX = re.compile(r"(?<![\w])(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8])(?:=[QRBN])?[+#]?")
+# Answers to "find the move" positions test KNOWING only. Noticing and
+# applying are moved by games (scope, section 3 item 4: S01 finds forks 6 of
+# 7 when asked and misses them in games).
+_ANSWERS_VOTE_FOR = ("does_not_know",)
+_GAMES_VOTE_FOR = ("does_not_notice", "does_not_apply")
+_VOTES = ("confirm", "drop")
+
+
+def objective_status(events: Any) -> Optional[str]:
+    """seen / suspected / dropped: the newest objective event, or None."""
+    for ev in reversed(list(events or [])):
+        status = _STATUS_OF_EVENT.get(str(ev.get("type")))
+        if status:
+            return status
+    return None
+
+
+def _since(events: Any) -> Any:
+    first = next((e for e in events or [] if str(e.get("type")) in _STATUS_OF_EVENT), None)
+    return (first or {}).get("at")
+
+
+def objective_of(doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The objective one coaching_topics document holds, or None."""
+    plan = doc.get("objective_plan") or {}
+    events = doc.get("events") or []
+    status = objective_status(events)
+    if not plan or plan.get("strand") not in STRANDS or status is None:
+        return None
+    words = doc.get("objective_words") or {}
+    return {
+        "topic_key": doc.get("topic_key"), "strand": plan["strand"], "status": status,
+        "kind": plan.get("kind"), "title": words.get("title"), "why": words.get("why"),
+        "what_to_do": words.get("what_to_do"), "since": _since(events),
+        "evidence": list(plan.get("evidence") or []),
+        "investigate": list(plan.get("investigate") or []),
+        "proposed_by": plan.get("proposed_by"),
+        # Scope item 7: an objective with no checking items is "not built";
+        # its what_to_do names the smallest thing that would teach it.
+        "taught_by": "checking_items" if plan.get("investigate") else "not_built",
+    }
+
+
+def _rank(obj: Mapping[str, Any]) -> tuple:
+    """Within a strand: seen before suspected, then the newer one."""
+    since = obj.get("since")
+    stamp = since.timestamp() if isinstance(since, datetime) else 0.0
+    return (obj.get("status") == "seen", stamp)
+
+
+def _lead_as_repair(lead: Mapping[str, Any]) -> Dict[str, Any]:
+    """Today's one objective, read as the Repair strand: it comes from the
+    detectors over his games (the focus) or the habit in them, so it is seen."""
+    return {
+        "topic_key": lead.get("topic_key"), "strand": "repair", "status": "seen",
+        "kind": None, "title": lead.get("title"), "why": None,
+        "what_to_do": lead.get("what_to_do"), "since": lead.get("since"),
+        "evidence": [], "investigate": [], "proposed_by": "code", "taught_by": None,
+        "chosen_from": lead.get("chosen_from"),
+    }
+
+
+def _completed_focus_as_retain(done: Mapping[str, Any], games_after: int) -> Dict[str, Any]:
+    """A focus marked completed with games played since: whether it held is
+    open. 4 of the first 5 coach files (S07, S10, S11, S12) found a
+    "completed" focus that did not hold (coordinator, 17 Dec). Suspected and
+    `does_not_apply` until games or the coach say more."""
+    key = done.get("topic_key")
+    return {
+        "topic_key": key, "strand": "retain", "status": "suspected",
+        "kind": "does_not_apply", "title": objective_title(key), "why": None,
+        "what_to_do": None, "since": done.get("closed_at") or done.get("updated_at"),
+        "evidence": [], "investigate": [], "proposed_by": "code", "taught_by": None,
+        "completed_focus": {"closed_at": done.get("closed_at"), "games_after": games_after},
+    }
+
+
+def objectives_from(lead: Optional[Mapping[str, Any]], topics: Sequence[Mapping[str, Any]],
+                    completed: Sequence[Tuple[Mapping[str, Any], int]] = ()) -> Dict[str, Any]:
+    """Pure: {"lead": <today's dict>, "strands": {strand: objective or None}}.
+
+    A strand holds the objective coach memory keeps for it (seen before
+    suspected, then the newest; dropped ones never). Repair holds the lead
+    unless a stored seen Repair objective exists; Retain falls back to a
+    completed focus with games after it.
+    The lead is passed through untouched (phase 1)."""
+    strands: Dict[str, Optional[Dict[str, Any]]] = {s: None for s in STRANDS}
+    for doc in topics or ():
+        obj = objective_of(doc)
+        if not obj or obj["status"] == "dropped":
+            continue
+        cur = strands[obj["strand"]]
+        if cur is None or _rank(obj) > _rank(cur):
+            strands[obj["strand"]] = obj
+    if lead and lead.get("topic_key"):
+        # The lead is seen (it comes from his games), so it holds Repair over a
+        # stored objective that is only suspected; a stored seen one keeps it.
+        cur = strands["repair"]
+        if cur is None or cur.get("status") != "seen":
+            strands["repair"] = _lead_as_repair(lead)
+    if strands["retain"] is None:
+        for done, games_after in completed or ():
+            if games_after > 0 and done.get("topic_key"):
+                strands["retain"] = _completed_focus_as_retain(done, games_after)
+                break
+    return {"lead": dict(lead) if lead else None, "strands": strands}
+
+
+# Completed focus records read for Retain, newest first.
+COMPLETED_READ = 10
+# Game dates read per student to count games after a completed focus.
+GAMES_DATES_READ = 500
+
+
+async def _completed_with_games(db, user_id: str) -> List[Tuple[Dict[str, Any], int]]:
+    """[(completed focus, games played after it)], newest completion first."""
+    from services.focus_bridge import COLLECTION as FOCUS, _to_dt
+
+    done = await db[FOCUS].find({"user_id": user_id, "status": "completed"},
+                                {"_id": 0, "topic_key": 1, "closed_at": 1, "updated_at": 1}
+                                ).to_list(length=COMPLETED_READ)
+    if not done:
+        return []
+    played = [t for g in await db.games.find({"user_id": user_id}, {"_id": 0, "played_at_utc": 1}
+                                             ).to_list(length=GAMES_DATES_READ)
+              if (t := _to_dt(g.get("played_at_utc")))]
+    out = []
+    for d in done:
+        closed = _to_dt(d.get("closed_at") or d.get("updated_at"))
+        out.append((d, sum(1 for t in played if closed and t > closed)))
+    floor = datetime.min.replace(tzinfo=timezone.utc)
+    out.sort(key=lambda p: _to_dt(p[0].get("closed_at") or p[0].get("updated_at")) or floor, reverse=True)
+    return out
+
+
+async def objectives(db, user_id: str) -> Dict[str, Any]:
+    """The one answer, widened: the lead (what `active_objective` returns)
+    and up to five objectives, one per strand. Never raises."""
+    focus, game_read = await _read_focus_and_file(db, user_id)
+    lead = _lead_from(focus, game_read)
+    topics: List[Dict[str, Any]] = []
+    completed: List[Tuple[Dict[str, Any], int]] = []
+    try:
+        from services.coaching_relationship import read_topics
+        topics = await read_topics(db, user_id)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.debug("objectives: coach memory unread: %s", exc)
+    try:
+        completed = await _completed_with_games(db, user_id)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.debug("objectives: completed focus unread: %s", exc)
+    try:
+        return objectives_from(lead, topics, completed)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.debug("objectives: strands failed: %s", exc)
+        return {"lead": lead, "strands": {s: None for s in STRANDS}}
+
+
+# --------------------------------------------------------------------------
+# The one writer
+# --------------------------------------------------------------------------
+class ObjectiveRefused(ValueError):
+    """The objective was not written; the message says why."""
+
+
+def _check_words(words: Mapping[str, Any], claims: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
+    from services.board_claims import check
+
+    out: Dict[str, str] = {}
+    for field in WORD_FIELDS:
+        text = str(words.get(field) or "").strip()
+        if len(text) > WORD_MAX:
+            raise ObjectiveRefused(f"{field} is longer than {WORD_MAX} characters")
+        if _SCORE_RX.search(text):
+            raise ObjectiveRefused(f"{field} carries a score; words never do")
+        if text:
+            out[field] = text
+    if not out.get("title"):
+        raise ObjectiveRefused("an objective needs a title")
+    types = {str((c or {}).get("type")) for c in claims or ()}
+    for field, text in out.items():
+        if _VERDICT_RX.search(text):
+            raise ObjectiveRefused(f"{field} judges the position; no engine check backs it")
+        if _MATERIAL_RX.search(text) and not types & set(_MATERIAL_CLAIMS):
+            raise ObjectiveRefused(f"{field} claims material with no line_gain or captures claim")
+        if _MATE_RX.search(text) and not types & set(_MATE_CLAIMS):
+            raise ObjectiveRefused(f"{field} claims mate with no mates or mate_in_two claim")
+    played: set = set()
+    for claim in claims or ():
+        ok, detail = check(dict(claim))
+        if not ok:
+            raise ObjectiveRefused(f"chess claim failed: {detail}")
+        for mv in [claim.get("move")] + list(claim.get("line") or []):
+            if mv:
+                played.add(str(mv).split()[0].rstrip("+#"))
+    for field, text in out.items():
+        for san in _SAN_RX.findall(text):
+            if san.rstrip("+#") not in played:
+                raise ObjectiveRefused(f"{field} names {san}, which no checked claim plays")
+    return out
+
+
+def _clean_refs(refs: Any, what: str) -> List[Dict[str, str]]:
+    from services.coaching_relationship import REF_KINDS
+
+    out = []
+    for r in refs or ():
+        kind, rid = str((r or {}).get("kind") or ""), str((r or {}).get("id") or "")
+        if kind not in REF_KINDS or not rid or len(rid) > 200:
+            raise ObjectiveRefused(f"bad {what} ref: {r!r}")
+        out.append({"kind": kind, "id": rid})
+    return out
+
+
+def _clean_investigate(items: Any) -> List[Dict[str, Any]]:
+    out = []
+    for it in items or ():
+        ref = _clean_refs([(it or {}).get("ref")], "investigate")[0]
+        votes = {k: (it or {}).get(k) for k in ("if_right", "if_wrong")}
+        for k, v in votes.items():
+            if v is not None and v not in _VOTES:
+                raise ObjectiveRefused(f"{k} must be confirm, drop or empty, not {v!r}")
+        out.append({"ref": ref, **votes})
+    return out
+
+
+def _clean_decide(decide: Any) -> Optional[Dict[str, int]]:
+    """The objective's own rule: how many votes confirm it, how many drop it.
+    None: answers never move it on their own."""
+    if not decide:
+        return None
+    out = {}
+    for k in ("confirm_at", "drop_at"):
+        v = decide.get(k)
+        if not isinstance(v, int) or v < 1:
+            raise ObjectiveRefused(f"decide.{k} must be a whole number of at least 1")
+        out[k] = v
+    return out
+
+
+async def write_objective(db, user_id: str, topic_key: str, *, strand: str, status: str,
+                          words: Mapping[str, Any], proposed_by: str,
+                          kind: Optional[str] = None,
+                          evidence: Sequence[Mapping[str, Any]] = (),
+                          investigate: Sequence[Mapping[str, Any]] = (),
+                          decide: Optional[Mapping[str, Any]] = None,
+                          claims: Sequence[Mapping[str, Any]] = (),
+                          now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Write one objective. The ONLY writer of objective_words / objective_plan.
+
+    Refuses (raises ObjectiveRefused, writes nothing) when:
+      - the topic, strand, status, kind or proposer is outside the vocabulary;
+      - an AI reading proposes anything but `suspected` (only games and
+        answers make an objective seen);
+      - `seen` comes with no game move as evidence;
+      - a suspected objective has no kind (what kind of gap decides which
+        evidence may move it);
+      - a chess claim fails the board check, the words name a piece move no
+        checked claim plays, or the words carry a score;
+      - the words say a move wins material or mates with no board claim that
+        proves it, or judge a position winning or lost (an engine judgement:
+        no engine check is built into the writer in phase 1a).
+    Writing the same status again adds no event. Returns the objective."""
+    from services import coaching_relationship as cr
+
+    checked_words, plan = check_objective(
+        topic_key, strand=strand, status=status, words=words, proposed_by=proposed_by, kind=kind,
+        evidence=evidence, investigate=investigate, decide=decide, claims=claims)
+    now = now or datetime.now(timezone.utc)
+    doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
+                                           {"_id": 0, "events": 1, "objective_plan": 1})
+    before = objective_status((doc or {}).get("events"))
+    if before != status:
+        await cr.record(db, user_id, topic_key, _EVENT_OF_STATUS[status], "objectives",
+                        now=now, strand=strand, kind=kind)
+    plan["votes"] = list(((doc or {}).get("objective_plan") or {}).get("votes") or []) \
+        if before == status else []
+    await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key},
+                                       {"$set": {"objective_words": checked_words, "objective_plan": plan}})
+    got = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key}, {"_id": 0})
+    return objective_of(got or {}) or {}
+
+
+def check_objective(topic_key: str, *, strand: str, status: str, words: Mapping[str, Any],
+                    proposed_by: str, kind: Optional[str] = None,
+                    evidence: Sequence[Mapping[str, Any]] = (),
+                    investigate: Sequence[Mapping[str, Any]] = (),
+                    decide: Optional[Mapping[str, Any]] = None,
+                    claims: Sequence[Mapping[str, Any]] = ()) -> Tuple[Dict[str, str], Dict[str, Any]]:
+    """Every refusal of write_objective, with no I/O: (words, plan) or
+    ObjectiveRefused. The loader's dry run calls this, so a dry run refuses
+    exactly what a write would."""
+    from services import coaching_relationship as cr
+
+    if not cr.valid_topic(topic_key):
+        raise ObjectiveRefused(f"bad topic key: {topic_key!r}")
+    if strand not in STRANDS:
+        raise ObjectiveRefused(f"bad strand: {strand!r}")
+    if status not in ("seen", "suspected"):
+        raise ObjectiveRefused("a new objective is seen or suspected")
+    if proposed_by not in PROPOSERS:
+        raise ObjectiveRefused(f"bad proposer: {proposed_by!r}")
+    if kind is not None and kind not in OBJECTIVE_KINDS:
+        raise ObjectiveRefused(f"bad kind: {kind!r}")
+    if proposed_by == "ai_reading" and status != "suspected":
+        raise ObjectiveRefused("an AI reading only ever proposes a suspected objective")
+    if status == "suspected" and kind is None:
+        raise ObjectiveRefused("a suspected objective states its kind")
+    refs = _clean_refs(evidence, "evidence")
+    if status == "seen" and not any(r["kind"] == "game_move" for r in refs):
+        raise ObjectiveRefused("seen needs a game move as evidence")
+    checked_words = _check_words(words, claims)
+    items = _clean_investigate(investigate)
+    plan = {"strand": strand, "kind": kind, "evidence": refs,
+            "investigate": items,
+            # Flat, so "which objective is this answer a checking item of"
+            # is one indexed equality match on the array.
+            "investigate_ids": [i["ref"]["id"] for i in items],
+            "decide": _clean_decide(decide),
+            "votes": [], "proposed_by": proposed_by, "claims_checked": len(list(claims or ()))}
+    return checked_words, plan
+
+
+# --------------------------------------------------------------------------
+# Moving a suspected objective
+# --------------------------------------------------------------------------
+async def _move_to(db, user_id: str, doc: Mapping[str, Any], status: str, now: datetime) -> None:
+    from services import coaching_relationship as cr
+
+    plan = doc.get("objective_plan") or {}
+    await cr.record(db, user_id, str(doc["topic_key"]), _EVENT_OF_STATUS[status], "objectives",
+                    now=now, strand=plan.get("strand"), kind=plan.get("kind"))
+
+
+async def answer_voted(db, user_id: str, item_id: Any, correct: Optional[bool], help_state: Any,
+                       now: Optional[datetime] = None) -> List[str]:
+    """After answer_memory.record_answer: if this item is a checking item of
+    a suspected `does_not_know` objective, count the vote, and move the
+    objective when its own `decide` rule is met. Only an answer measured as
+    alone (help "none") votes; the first answer to an item is the only one
+    that counts. Returns the topics moved. Never raises."""
+    moved: List[str] = []
+    try:
+        from services import coaching_relationship as cr
+
+        if correct is None or help_state != "none" or not item_id:
+            return moved
+        now = now or datetime.now(timezone.utc)
+        item = str(item_id)[:200]
+        async for doc in db[cr.COLLECTION].find(
+                {"user_id": user_id, "objective_plan.investigate_ids": item},
+                {"_id": 0, "topic_key": 1, "events": 1, "objective_plan": 1}):
+            plan = doc.get("objective_plan") or {}
+            if objective_status(doc.get("events")) != "suspected" or plan.get("kind") not in _ANSWERS_VOTE_FOR:
+                continue
+            if any(v.get("item") == item for v in plan.get("votes") or []):
+                continue                                     # a retry is not a fresh answer
+            spec = next((i for i in plan.get("investigate") or [] if i["ref"]["id"] == item), {})
+            vote = spec.get("if_right") if correct else spec.get("if_wrong")
+            kept = list(plan.get("votes") or []) + [{"item": item, "vote": vote, "at": now}]
+            await db[cr.COLLECTION].update_one(
+                {"user_id": user_id, "topic_key": doc["topic_key"]},
+                {"$set": {"objective_plan.votes": kept}})
+            votes = [v.get("vote") for v in kept]
+            decide = plan.get("decide") or {}
+            if decide and votes.count("confirm") >= decide["confirm_at"]:
+                await _move_to(db, user_id, doc, "seen", now)
+                moved.append(str(doc["topic_key"]))
+            elif decide and votes.count("drop") >= decide["drop_at"]:
+                await _move_to(db, user_id, doc, "dropped", now)
+                moved.append(str(doc["topic_key"]))
+    except Exception:                                          # noqa: BLE001
+        logger.exception("objective vote not kept for %s", user_id)
+    return moved
+
+
+async def games_voted(db, user_id: str, topic_key: str, verdict: Mapping[str, Any],
+                      now: Optional[datetime] = None) -> Optional[str]:
+    """After a watchlist check: a suspected objective about noticing or
+    applying becomes seen when the games repeat the mistake, and dropped when
+    the watchlist calls it resolved. The watchlist's own verdicts
+    (coaching_relationship.judge), no new numbers. Never raises."""
+    try:
+        from services import coaching_relationship as cr
+
+        doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
+                                               {"_id": 0, "topic_key": 1, "events": 1, "objective_plan": 1})
+        plan = (doc or {}).get("objective_plan") or {}
+        if not doc or objective_status(doc.get("events")) != "suspected" or plan.get("kind") not in _GAMES_VOTE_FOR:
+            return None
+        status = {"repeated": "seen", "resolved": "dropped"}.get(str(verdict.get("verdict")))
+        if status:
+            await _move_to(db, user_id, doc, status, now or datetime.now(timezone.utc))
+        return status
+    except Exception:                                          # noqa: BLE001
+        logger.exception("objective not moved by games for %s", user_id)
         return None
