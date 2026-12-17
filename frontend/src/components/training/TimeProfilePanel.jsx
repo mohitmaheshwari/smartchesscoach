@@ -12,20 +12,18 @@ import { ArrowLeft, Clock, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { API } from "@/App";
 
-const mmss = (seconds) => {
-  const s = Math.max(0, Math.round(Number(seconds) || 0));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  const rest = s % 60;
-  return rest ? `${m}m ${rest}s` : `${m}m`;
-};
+// The server sends the sentences (`profile.words`); this panel shows nothing
+// else. The numbers stay in the reply only to choose them: no number reaches
+// the student (time_management_service.time_profile_words).
+const NOT_ENOUGH =
+  "I need a few more games with a clock before I can say anything useful about your time. Play a few more and this will fill in on its own.";
 
-function Figure({ value, label, note }) {
+function Line({ text, note, testId }) {
+  if (!text) return null;
   return (
-    <div className="rounded-2xl border border-border/70 bg-background/65 p-4">
-      <div className="font-heading text-[26px] leading-none text-foreground">{value}</div>
-      <div className="mt-2 text-[12.5px] font-medium text-foreground/80">{label}</div>
-      {note && <div className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">{note}</div>}
+    <div className="rounded-2xl border border-border/70 bg-background/65 p-4" data-testid={testId}>
+      <div className="text-[15px] leading-snug text-foreground">{text}</div>
+      {note && <div className="mt-2 text-[12px] leading-relaxed text-muted-foreground">{note}</div>}
     </div>
   );
 }
@@ -51,6 +49,8 @@ export default function TimeProfilePanel({ focusLabel = "your clock" }) {
       cancelled = true;
     };
   }, []);
+
+  const words = profile?.words;
 
   const back = () => {
     if (window.history.state?.idx > 0) navigate(-1);
@@ -96,54 +96,30 @@ export default function TimeProfilePanel({ focusLabel = "your clock" }) {
         )}
 
         {state === "ready" && profile && !profile.eligible && (
-          <div className="cg-panel p-5 sm:p-7">
+          <div className="cg-panel p-5 sm:p-7" data-testid="time-profile-not-enough">
             <p className="text-[13.5px] leading-relaxed text-muted-foreground">
-              I don&rsquo;t have enough games with clock data yet to say anything
-              useful about your time
-              {typeof profile.games_needed === "number"
-                ? ` — I need about ${profile.games_needed} and have ${profile.games_with_clock_data || 0}.`
-                : "."}{" "}
-              Play a few more and this will fill in on its own.
+              {profile.words?.not_enough || NOT_ENOUGH}
             </p>
           </div>
         )}
 
-        {state === "ready" && profile && profile.eligible && (
+        {state === "ready" && profile && profile.eligible && words && (
           <>
             <div className="cg-panel mb-8 p-5 sm:p-7">
               <div className="mb-5 flex items-start gap-3">
                 <Clock className="mt-0.5 h-4 w-4 shrink-0 text-violet-600" />
-                <p className="max-w-[640px] text-[13.5px] leading-relaxed text-foreground/80">
-                  Across your last {profile.games_with_clock_data} games with clock
-                  data, {profile.timeout_losses} ended with your flag falling
-                  &mdash; {profile.timeout_loss_rate_pct}% of them. The figures
-                  below come from
-                  {profile.sample === "timeout_losses"
-                    ? ` those ${profile.sample_size} games,`
-                    : ` all ${profile.sample_size} of them,`}{" "}
-                  so this is your own clock, not an average player&rsquo;s.
+                <p
+                  className="max-w-[640px] text-[13.5px] leading-relaxed text-foreground/80"
+                  data-testid="time-profile-summary"
+                >
+                  {words.summary}
                 </p>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Figure
-                  value={`${profile.pct_clock_by_move_10}%`}
-                  label="of your clock is gone by move 10"
-                />
-                <Figure
-                  value={`${profile.pct_clock_by_move_20}%`}
-                  label="of your clock is gone by move 20"
-                />
-                <Figure
-                  value={profile.long_thinks_per_game}
-                  label="moves per game over a minute"
-                  note="This is the number that matters. You are not slow — one or two decisions per game run long."
-                />
-                <Figure
-                  value={mmss(profile.worst_think_seconds)}
-                  label="your longest single think"
-                  note={`Average of your longest: ${mmss(profile.avg_longest_think_seconds)}.`}
-                />
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Line text={words.pace} testId="time-profile-pace" />
+                <Line text={words.long_thinks} note={words.long_thinks_note} testId="time-profile-long-thinks" />
+                <Line text={words.longest} testId="time-profile-longest" />
               </div>
             </div>
 
@@ -157,7 +133,10 @@ export default function TimeProfilePanel({ focusLabel = "your clock" }) {
               </div>
             )}
 
-            {Array.isArray(profile.burn_moments) && profile.burn_moments.length > 0 && (
+            {/* The list below maps words.moments, so that is what guards it:
+                profile.burn_moments carries numbers and is no longer read
+                here (time-profile-words). */}
+            {Array.isArray(words.moments) && words.moments.length > 0 && (
               <div className="cg-panel p-5 sm:p-7">
                 <p className="cg-eyebrow mb-2">The moments that ate the clock</p>
                 <p className="mb-5 max-w-[640px] text-[13px] leading-relaxed text-muted-foreground">
@@ -165,24 +144,23 @@ export default function TimeProfilePanel({ focusLabel = "your clock" }) {
                   exact moves &mdash; open one and see what you were weighing up.
                 </p>
                 <div className="space-y-2">
-                  {profile.burn_moments.map((moment) => (
+                  {words.moments.map((moment) => (
                     <button
-                      key={`${moment.game_id}-${moment.move_number}`}
+                      key={moment.href}
                       type="button"
-                      onClick={() => navigate(`/game/${moment.game_id}`)}
+                      onClick={() => navigate(moment.href)}
+                      data-testid="time-profile-moment"
                       className="flex w-full items-center justify-between gap-4 rounded-xl border border-border/70 bg-background/65 px-4 py-3 text-left transition hover:border-violet-500/40"
                     >
                       <span className="text-[13px] text-foreground">
-                        Move {moment.move_number}
+                        {moment.where}
                         {moment.lost_on_time && (
-                          <span className="ml-2 text-[11.5px] text-amber-700 dark:text-amber-300/80">
+                          <span className="ml-2 whitespace-nowrap text-[11.5px] text-amber-700 dark:text-amber-300/80">
                             lost on time
                           </span>
                         )}
                       </span>
-                      <span className="font-heading text-[15px] tabular-nums text-foreground">
-                        {mmss(moment.seconds)}
-                      </span>
+                      <span className="shrink-0 whitespace-nowrap font-heading text-[15px] text-foreground">{moment.length}</span>
                     </button>
                   ))}
                 </div>
