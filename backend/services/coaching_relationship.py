@@ -1020,6 +1020,13 @@ async def home_answered(db, user_id: str, payload: Mapping[str, Any],
             lesson = href.split("lesson=", 1)[1].split("&", 1)[0] if "lesson=" in href else ""
             await record_once(db, user_id, topic, "practice_assigned", surface, now=now,
                               ref={"kind": "lesson", "id": lesson or topic})
+        # His explanation may change what the coach thinks the gap is ("I saw
+        # it but had 40 seconds"): 9C phase 2, objective_reading. Never raises.
+        from services.objective_reading import llm_explanation_code, read_explanation
+
+        await read_explanation(db, user_id, topic, move[0], move[1], answer=choice,
+                               said=str(payload.get("said") or ""), now=now,
+                               classify=llm_explanation_code)
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("coaching_relationship: answer not kept (%s)", str(exc)[:160])
 
@@ -1450,8 +1457,10 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
     topics = await read_topics(db, user_id)
     objective_key = None
     try:
-        from services.coaching_objective import active_objective
-        objective_key = ((await active_objective(db, user_id)) or {}).get("topic_key")
+        # The week's lead (9C phase 2, item 10: Home 1 is a moved reader). The
+        # student's own visit may record a change of lead; an admin's look not.
+        from services.coaching_objective import lead_objective
+        objective_key = ((await lead_objective(db, user_id, now=now, write=write)) or {}).get("topic_key")
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("next_conversation: objective unread (%s)", exc)
 

@@ -870,6 +870,50 @@ def check_objective(topic_key: str, *, strand: str, status: str, words: Mapping[
 
 
 # --------------------------------------------------------------------------
+# Two narrow changes that touch no words (9C phase 2, the coach's reading):
+# more evidence, and a changed kind. Neither carries chess, so neither needs
+# the board checks; both keep everything else the objective holds.
+# --------------------------------------------------------------------------
+async def add_evidence(db, user_id: str, topic_key: str, refs: Sequence[Mapping[str, Any]]) -> int:
+    """Add evidence pointers to a stored objective. Returns how many were new."""
+    from services import coaching_relationship as cr
+
+    clean = _clean_refs(refs, "evidence")
+    doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
+                                           {"_id": 0, "objective_plan": 1})
+    plan = (doc or {}).get("objective_plan")
+    if not plan:
+        return 0
+    have = {(r.get("kind"), r.get("id")) for r in plan.get("evidence") or []}
+    new = [r for r in clean if (r["kind"], r["id"]) not in have]
+    if new:
+        await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key},
+                                           {"$set": {"objective_plan.evidence": list(plan.get("evidence") or []) + new}})
+    return len(new)
+
+
+async def change_kind(db, user_id: str, topic_key: str, kind: str, *,
+                      surface: str = "objectives", now: Optional[datetime] = None) -> bool:
+    """Change what KIND of gap an objective is (does_not_know -> does_not_apply
+    after "I saw it but had 40 seconds"). The status stays; one event with
+    the new kind keeps the history. False when nothing changed."""
+    from services import coaching_relationship as cr
+
+    if kind not in OBJECTIVE_KINDS:
+        raise ObjectiveRefused(f"bad kind: {kind!r}")
+    doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
+                                           {"_id": 0, "events": 1, "objective_plan": 1})
+    obj = objective_of(doc or {})
+    if not obj or obj["status"] == "dropped" or obj.get("kind") == kind:
+        return False
+    await cr.record(db, user_id, topic_key, _EVENT_OF_STATUS[obj["status"]], surface,
+                    now=now or datetime.now(timezone.utc), strand=obj["strand"], kind=kind)
+    await db[cr.COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key},
+                                       {"$set": {"objective_plan.kind": kind}})
+    return True
+
+
+# --------------------------------------------------------------------------
 # Moving a suspected objective
 # --------------------------------------------------------------------------
 async def _move_to(db, user_id: str, doc: Mapping[str, Any], status: str, now: datetime) -> None:
