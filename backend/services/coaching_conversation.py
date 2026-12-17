@@ -502,7 +502,7 @@ def describe_game_read(read: Optional[Dict[str, Any]]) -> List[str]:
         lines.append(f"  (All of the above was read from {read['games_read']} of "
                      "his analysed games, which may be far fewer than he has "
                      "played. It is what we have looked at, not everything he "
-                     "has done.)")
+                     "has done. Never tell him how many games that was.)")
     lines.append("  These are observations, not a personality. Do not turn them "
                  "into a label like \"you are impulsive\" or a score out of ten, "
                  "and do not say he 'always' does any of them.")

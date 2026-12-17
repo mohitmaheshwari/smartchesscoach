@@ -216,6 +216,17 @@ def test_no_digit_ever_reaches_the_player():
         assert not _count_digits(text), (window, lost, n, text)
         assert not re.search(r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|"
                              r"twelve|twenty|forty)\b", text, re.I), text
+        assert not cc.games_seen_violations(text), text
+    # Nothing picked for him yet: "I've read one of your games" counts games too
+    # (coordinator, 17 Dec). Asked every way, with and without games read.
+    for read in (None, {"games_read": 1}, {"games_read": 9}):
+        for question in (WHY, "What should I work on?", "Am I getting better?"):
+            who = cc.for_this_question(StudentContext(game_read=read), question)
+            text = cc.plain_answer(student=who, subject=cc.Subject("none"), facts=None,
+                                   read=None, question=question)
+            assert not _count_digits(text) and not cc.games_seen_violations(text), text
+            assert not re.search(r"\b(?:one|two|three|nine) (?:of your )?games?\b", text,
+                                 re.I), text
 
 
 # No one cause counted across his losses is not "no answer" (Mohit, 12-10: no

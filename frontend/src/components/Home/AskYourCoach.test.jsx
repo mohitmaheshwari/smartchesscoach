@@ -88,6 +88,17 @@ test("the coach is thinking at once, then the answer with today's practice", asy
   expect(q("home-ask-game").getAttribute("href")).toBe("/game/g1?move=20");
 });
 
+test("with no weakness picked yet, the answer still ends on a next step", async () => {
+  reply = { success: true, link: null,
+            response: "I've only seen a little of your chess so far, so I haven't picked one thing for you yet.",
+            next_step: { kind: "start", id: null, label: "Show me how I think", href: "/diagnostic" } };
+  await mount();
+  await tapQuickAsk("What should I work on?");
+  await act(async () => release());
+  expect(q("home-ask-step").textContent).toBe("Show me how I think");
+  expect(q("home-ask-step").getAttribute("href")).toBe("/diagnostic");
+});
+
 test("an answer that names no weakness shows no practice step", async () => {
   reply = { success: true, response: "Hello.", link: null, next_step: null };
   await mount();

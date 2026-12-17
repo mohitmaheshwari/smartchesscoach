@@ -337,10 +337,12 @@ def _objective_note(student: StudentContext) -> str:
         if not student.game_read or read.get("objective_held_back") or student.game_read.get("habit") or \
                 student.game_read.get("last_game"):
             return ""
-        n = student.game_read.get("games_read")
-        return ((f"YOU HAVE READ {n} OF HIS GAMES AND HAVE" if n else "YOU HAVE")
-                + " NOT SETTLED ON ONE THING FOR HIM TO WORK ON. If he asks, tell him "
-                  "so. Do not pick one, and do not say when or how there will be one.")
+        # How many games were read is a number: it stays out of his answer
+        # (coordinator, 17 Dec: "I've read one of your games" counts games).
+        return ("YOU HAVE NOT SETTLED ON ONE THING FOR HIM TO WORK ON. If he asks, tell "
+                "him so: say you have only seen a little of his chess so far. Never say "
+                "how many of his games you have read. Do not pick one, and do not say "
+                "when or how there will be one: the page shows him the next step.")
     from services.coaching_objective import objective_title
 
     key = objective.get("topic_key")

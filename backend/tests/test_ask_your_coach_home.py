@@ -5,6 +5,7 @@ added in code (the chat may not prescribe). Point 4: coach memory keeps that
 he asked and what he was given, in coaching_topics, no new store. Point 6: the
 limit's words with no game on the board.
 """
+import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -23,6 +24,79 @@ FIX = {"id": "fix:find:g1:20", "slot": "fix", "kind": "fix", "plan_action": "fin
 LEAD = {"id": "theme:hanging_piece", "slot": "new", "title": "Hanging pieces", "url": "/lessons/x",
         "objective": "piece_safety", "lead": True}
 FORK_NEW = {"id": "theme:fork", "slot": "new", "title": "Fork", "url": "/lessons/fork", "topic_key": "fork"}
+
+
+
+# --- a coach always gives the next step; no count of his games (coordinator 12-17)
+
+class _NoWritesDB:
+    """With no topic, nothing is read or written."""
+    def __init__(self):
+        self.writes = []
+
+    def __getattr__(self, name):
+        raise AssertionError(f"touched the database: {name}")
+
+    def __getitem__(self, name):
+        raise AssertionError(f"touched the database: {name}")
+
+
+@pytest.mark.parametrize("status,label,href", [
+    ("not_started", "Show me how I think", "/diagnostic"),
+    ("in_progress", "Show me how I think", "/diagnostic"),
+    ("complete", "Play a game with me", "/play-with-coach"),
+    ("superseded", "Play a game with me", "/play-with-coach"),
+    (None, "Play a game with me", "/play-with-coach"),
+])
+def test_no_weakness_yet_still_gets_a_step(status, label, href):
+    async def go():
+        async def diag():
+            return status
+        db = _NoWritesDB()
+        step = await cc.after_home_answer(
+            db, "u1", {"topic": None, "text": "I haven't settled on one thing for you yet."},
+            question="What should I work on?", diagnostic_status=diag)
+        return step, db
+    step, db = asyncio.run(go())
+    assert step == {"kind": "start", "id": None, "label": label, "href": href}
+    assert db.writes == []                      # no topic: coach memory keeps nothing
+
+
+def test_a_question_that_needs_no_step_gets_none():
+    async def go():
+        return await cc.after_home_answer(
+            _NoWritesDB(), "u1", {"topic": None, "text": "A fork attacks two pieces at once."},
+            question="What is a fork?", diagnostic_status=None)
+    assert asyncio.run(go()) is None
+
+
+@pytest.mark.parametrize("text,bad", [
+    ("I haven't settled on one thing yet. I've only looked at one of your games.", True),
+    ("I don't know what to recommend from the one game I've looked at.", True),
+    ("I've read one of your games, and I haven't settled on one thing.", True),
+    ("I've gone through 3 games of yours so far.", True),
+    ("I've only seen a little of your chess so far.", False),
+    ("In one of your games, with White, your queen on c6 could be taken.", False),
+])
+def test_a_count_of_his_games_is_refused(text, bad):
+    assert bool(cc.games_seen_violations(text)) is bad, text
+
+
+def test_the_no_pick_answers_count_no_games():
+    """The no-model answers and the briefing for a student with nothing picked."""
+    import re as _re
+    from services.coaching_conversation import StudentContext
+    for read in (None, {"games_read": 1}, {"games_read": 7}):
+        student = StudentContext(game_read=read)
+        for q in ("What should I work on?", "Why do I keep losing?", "Am I getting better?"):
+            who = cc.for_this_question(student, q)
+            text = cc.plain_answer(student=who, subject=cc.Subject("none"), facts=None,
+                                   read=None, question=q)
+            assert not cc.games_seen_violations(text), text
+            assert not _re.search(r"\d", text), text
+            assert not _re.search(r"\b(?:one|two|three|seven) (?:of your )?games?\b", text, _re.I), text
+        assert "OF HIS GAMES AND HAVE" not in cc.student_briefing(cc.for_this_question(
+            student, "What should I work on?"))
 
 
 def test_the_weakness_named_is_the_one_the_answer_may_be_about():

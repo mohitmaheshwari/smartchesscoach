@@ -2566,8 +2566,13 @@ async def coach_chat_message(
     if request.get("surface") == "home" and session_doc is None:
         # Ask your coach on Home 1: today's practice for the weakness the
         # answer names, and what coach memory keeps of it. Never raises.
+        async def diagnostic_status():
+            from routes.diagnostic import get_status
+            return (await get_status(user)).get("status")
+
         out["next_step"] = await coach_chat.after_home_answer(
-            db, user.user_id, answer, tz_name=str(request.get("tz") or "") or None)
+            db, user.user_id, answer, tz_name=str(request.get("tz") or "") or None,
+            question=message, diagnostic_status=diagnostic_status)
     return out
 
 

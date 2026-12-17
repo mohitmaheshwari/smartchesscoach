@@ -229,7 +229,9 @@ def test_read_but_nothing_picked_out_is_said_as_it_is():
     ready = cc.for_this_question(read, "What should I work on?")
     assert "NOT SETTLED ON ONE THING" in cc.student_briefing(ready)
     out = ask("What should I work on?", student=read, llm=says(TimeoutError()))
-    assert "isn't one thing I'd pick out" in out["text"]
+    # nothing counted, and it points on: the page adds the step (after_home_answer)
+    assert "nothing stands out yet as the one thing" in out["text"]
+    assert "Here's how we find it." in out["text"] and "10" not in out["text"]
     assert checks(out["text"], student=read) == []
 
 
@@ -616,7 +618,7 @@ def test_a_stranger_is_told_we_do_not_know_yet():
     assert checks("You usually rush.", student=STRANGER)
     assert checks("I don't know your games well enough yet.", student=STRANGER) == []
     out = ask("What am I bad at?", student=STRANGER, llm=says(TimeoutError()))
-    assert "haven't read enough of your games" in out["text"]
+    assert "only seen a little of your chess so far" in out["text"]
     llm = says("I don't know yet.")
     ask("What am I bad at?", student=STRANGER, llm=llm)
     assert "You have not read any of his games" in llm.state["prompts"][0]

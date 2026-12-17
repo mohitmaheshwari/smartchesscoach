@@ -1010,6 +1010,26 @@ _COUNT_WORD_RX = re.compile(
     re.I)
 
 
+# "I've read one of your games", "from the one game I've looked at": a count
+# of how much of his chess the coach has seen, "one" included (coordinator,
+# 17 Dec). "In one of your games, ..." brings in a game; it counts nothing.
+_SEEN = r"(?:read|looked at|seen|gone through|gone over|analy[sz]ed|studied|watched)"
+_HOW_MANY = r"(?:one|a single|just one|only one|\d+|" + "|".join(_SPOKEN_COUNT_WORDS) + r")"
+_GAMES_SEEN_RX = re.compile(
+    rf"\b{_SEEN}\s+(?:only\s+|just\s+)?{_HOW_MANY}\s+(?:of\s+(?:your|his)\s+)?games?\b|"
+    rf"\b{_HOW_MANY}\s+games?\s+(?:that\s+)?(?:I(?:'ve| have)?|we(?:'ve| have)?)\s+"
+    rf"(?:only\s+|just\s+)?{_SEEN}\b", re.I)
+
+
+def games_seen_violations(text: str) -> List[Dict[str, str]]:
+    m = _GAMES_SEEN_RX.search(str(text or "").replace("\u2019", "'"))
+    if not m:
+        return []
+    return [_violation("counts_his_games",
+                       f"says how many of his games you have seen ({m.group(0)}). Say "
+                       "\"I've only seen a little of your chess so far\" instead.")]
+
+
 def number_violations(text: str) -> List[Dict[str, str]]:
     """No count reaches him as a number (Mohit, 25 Sep: no numbers, ever)."""
     m = _COUNT_DIGIT_RX.search(text) or _COUNT_WORD_RX.search(text)
@@ -1073,6 +1093,7 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
         out.append(_violation("not_his_last_game",
                               "says it was his newest or last game. It was one of his "
                               "games; say it that way."))
+    out += games_seen_violations(plain)
     if why:
         out += number_violations(plain)
     if why.get("cause"):
@@ -1203,11 +1224,11 @@ def plain_answer(*, student: StudentContext, subject: Subject,
             _to_him(((student.game_read or {}).get("own_game") or {}).get("detail") or "")
         ) if p))
     elif student.game_read and HIS_WORK_RX.search(question):
-        parts = ["I've read some of your games, and there isn't one thing I'd pick out "
-                 "for you yet."]
+        parts = ["I've seen some of your chess, and nothing stands out yet as the one "
+                 "thing to fix. Here's how we find it."]
     elif not student.game_read:
-        parts.append("I haven't read enough of your games yet to say what you "
-                     "should work on.")
+        parts.append("I've only seen a little of your chess so far, so I haven't picked "
+                     "one thing for you yet. Here's how we find it.")
     return " ".join(parts)
 
 
@@ -1480,15 +1501,50 @@ def practice_step(tasks: Sequence[Mapping[str, Any]], topic: Optional[str]) -> O
     return {"kind": "plan", "id": None, "label": "See today's plan", "href": "/home#today"}
 
 
+# A coach always gives the next step (coordinator, 17 Dec: "never end on a
+# bare I don't know"). With no weakness picked yet, the step is the one that
+# lets the coach pick one: the positions that show how he thinks, while he
+# has not done them; after that, a game with the coach.
+DIAGNOSTIC_OPEN = ("not_started", "in_progress", "skipped")
+
+
+def starter_step(diagnostic_status: Optional[str]) -> Dict[str, Any]:
+    if diagnostic_status in DIAGNOSTIC_OPEN:
+        return {"kind": "start", "id": None, "label": "Show me how I think",
+                "href": "/diagnostic"}
+    return {"kind": "start", "id": None, "label": "Play a game with me",
+            "href": "/play-with-coach"}
+
+
+def asks_for_a_step(question: str, answer_text: str) -> bool:
+    """He asked what to work on or why he loses, or the coach said it does not
+    know yet: the answer must not end there."""
+    from services.student_briefing import asks_why_he_loses
+
+    return bool(HIS_WORK_RX.search(question or "") or asks_why_he_loses(question or "", False)
+                or _NOT_KNOWN_RX.search(str(answer_text or "").replace("\u2019", "'")))
+
+
 async def after_home_answer(db: Any, user_id: str, answer: Mapping[str, Any],
-                            tz_name: Optional[str] = None) -> Optional[Dict[str, Any]]:
+                            tz_name: Optional[str] = None, question: str = "",
+                            diagnostic_status: Optional[Callable[[], Awaitable[Optional[str]]]] = None
+                            ) -> Optional[Dict[str, Any]]:
     """What a Home 1 answer adds: today's practice step for the weakness it
     names, and what coach memory keeps (scope point 4, no new store):
     `responded` on that topic (history only), and `practice_assigned` when a
-    day card row was offered. Returns the step, or None. Never raises."""
+    day card row was offered. With no weakness named, when he asked what to
+    work on or the coach does not know yet: starter_step. Returns the step,
+    or None. Never raises."""
     topic = answer.get("topic")
     if not topic:
-        return None
+        if not asks_for_a_step(question, answer.get("text") or ""):
+            return None
+        status = None
+        try:
+            status = await diagnostic_status() if diagnostic_status else None
+        except Exception as exc:                               # noqa: BLE001
+            logger.warning("coach chat: diagnostic status unread (%s)", type(exc).__name__)
+        return starter_step(status)
     try:
         from services import coaching_relationship as cr
         from services import daily_plan as dp
