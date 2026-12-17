@@ -234,9 +234,16 @@ def test_play_with_coach_catalog_is_truth_gated():
     assert len(catalog["endgames"]) == report["endgames"]["publishable"]
     assert all(item.get("canonical_source") for item in catalog["endgames"])
     assert len(catalog["opening_ideas"]) == report["opening_ideas"]["publishable"]
-    assert len(catalog["opening_ideas"]) == 19
+    # 19 until lesson-lines-check quarantined
+    # grunfeld-defense/grunfeld-exchange-central-break-plan: the engine check of
+    # 16 Dec 2026 found the taught 14.d5 costs 182cp, so the plan is withdrawn
+    # until a person has reviewed it. 19 records, 18 of them publishable.
+    assert len(catalog["opening_ideas"]) == 18
+    assert "grunfeld_exchange_central_break_plan" not in {
+        item["key"] for item in catalog["opening_ideas"]
+    }
     assert all(item.get("canonical_source") for item in catalog["opening_ideas"])
-    assert len(get_all_opening_ideas()) == 19
+    assert len(get_all_opening_ideas()) == 18
     assert all(
         lesson.get("lesson_kind") == "opening_plan"
         for lesson in get_all_opening_ideas()
