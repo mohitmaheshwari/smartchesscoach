@@ -78,7 +78,10 @@ def test_public_endgame_catalog_contains_only_verified_lessons():
     }
 
     assert actual == expected
-    assert len(actual) == 20
+    # 20 until Step 8A (16 Dec 2026) quarantined practical_endgames/zugzwang:
+    # its lost positions ask for the longest resistance, which cannot be graded.
+    assert len(actual) == 19
+    assert "practical_endgames/zugzwang" not in actual
     assert get_lesson("rook_endgames", "philidor") is not None
 
 
@@ -145,6 +148,8 @@ def test_key_squares_accepts_kc3_and_teaches_what_that_move_prepares():
 
 
 def test_key_squares_off_concept_move_is_not_given_a_fake_reason_question():
+    # Since 17 Dec 2026 Black's King stands on c7 and b3 only draws (Syzygy),
+    # so it is wrong by the goal check too, and gets no reason question.
     result = check_move(
         "king_and_pawn",
         "key_squares",
@@ -159,7 +164,7 @@ def test_key_squares_off_concept_move_is_not_given_a_fake_reason_question():
     )
 
     assert result["correct"] is False
-    assert "can still win" in result["on_wrong"]
+    assert "only draws" in result["on_wrong"]
     assert bundle is None
 
 

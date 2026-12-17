@@ -119,5 +119,7 @@ def test_every_endgame_lesson_is_publishable_again():
             )
             if not record.publishable:
                 unpublishable.append((lesson["lesson_id"], _codes(record)))
-    assert total == 20
+    # 20 until Step 8A (16 Dec 2026) quarantined practical_endgames/zugzwang:
+    # its lost positions ask for the longest resistance, which cannot be graded.
+    assert total == 19
     assert not unpublishable, unpublishable
