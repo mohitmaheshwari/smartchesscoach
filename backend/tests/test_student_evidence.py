@@ -347,3 +347,45 @@ def test_game_review_is_sent_back_when_it_brings_up_another_thing():
     act = asyncio.run(decide_coaching_act(queen_facts(), student=KING, llm=llm))
     assert act.text.startswith("Look at what is coming")
     assert "not what he is working on" in llm.seen[1]
+
+
+# ---------------------------------------------- a motif is said only when proved
+# Loop check, 17 Dec: the no-model chat said "there was a skewer to find and
+# you played d4" from G-S11-02's stored label missed_skewer. Neither the
+# skewer prover nor Stockfish 17.1 at depth 22 sees a skewer there (best
+# 19...R2xe3 20.fxe3 Ne5). The words come from se._detail, which both the
+# chat's fallback and the coach's briefing read.
+
+D4_ROW = {"fen_before": "4r1k1/p2n1ppp/1qpb4/2pp4/8/1PPPBQ1P/P2NrPP1/3R1RK1 b - - 8 19",
+          "move_uci": "d5d4", "subtype": "missed_skewer", "missed_pattern": "missed_tactic"}
+SKEWER_FEN = "4k2r/8/8/8/8/2K5/8/R7 w - - 0 1"      # Ra8+ skewers king and rook
+
+
+def test_a_stored_skewer_the_board_does_not_prove_is_not_named():
+    said = se._detail(D4_ROW, "missed_tactic")
+    assert "skewer" not in said.lower()
+    assert said == "In one of his games, with Black, there was a better move and he played d4."
+    assert "skewer" not in cc._to_him(said).lower()          # the fallback's words
+
+
+def test_a_skewer_the_board_proves_is_named():
+    row = {"fen_before": SKEWER_FEN, "move_uci": "a1a2", "subtype": "missed_skewer"}
+    assert se._detail(row, "missed_tactic") == \
+        "In one of his games, with White, there was a skewer to find and he played Ra2."
+
+
+def test_the_skewer_he_played_is_not_a_skewer_he_missed():
+    row = {"fen_before": SKEWER_FEN, "move_uci": "a1a8", "subtype": "missed_skewer"}
+    assert "skewer" not in se._detail(row, "missed_tactic")
+
+
+def test_a_pin_is_never_named_from_a_label():
+    row = {**D4_ROW, "subtype": "missed_pin"}
+    assert "pin" not in se._detail(row, "missed_tactic").split("played")[0]
+
+
+def test_a_label_with_no_prover_or_a_broken_board_names_nothing():
+    board = chess.Board(SKEWER_FEN)
+    assert se.proved_motif(board, "missed_discovered_attack") is None
+    assert se.proved_motif(board, None) is None
+    assert se.proved_motif(board, "missed_skewer") == "skewer"

@@ -38,7 +38,14 @@ _WHAT = {
     "missed_tactic": "he had something to win and missed it.",
     "time_management": "his time ran out, and he was not losing on the board.",
 }
-_TO_FIND = {"fork": "a fork", "pin": "a pin", "skewer": "a skewer", "mate": "a checkmate"}
+_TO_FIND = {"fork": "a fork", "skewer": "a skewer", "mate": "a checkmate"}
+# The board prover that must agree before a stored label's motif is said
+# (tactic_opportunity, Lichess-validated). The label alone is not enough:
+# G-S11-02 19...d4 is stored as missed_skewer, and neither the skewer prover
+# nor Stockfish 17.1 at depth 22 (best 19...R2xe3 20.fxe3 Ne5) sees one there.
+# Pin has no prover that holds up (tactic_opportunity: 50.9% on Lichess), so a
+# pin is never named. Mate is proved only in one move.
+_PROVERS = {"fork": "fork_moves", "skewer": "skewer_moves", "mate": "mate_in_one_moves"}
 
 _GAME = {"_id": 0, "game_id": 1, "result": 1, "user_color": 1, "termination": 1,
          "platform": 1, "platform_game_id": 1, "url": 1, "pgn": 1, "opening": 1,
@@ -83,6 +90,23 @@ def taken_piece(row: Mapping[str, Any], next_row: Optional[Mapping[str, Any]]) -
     return None
 
 
+def proved_motif(board: chess.Board, subtype: Any, played: Optional[chess.Move] = None) -> Optional[str]:
+    """The motif a stored subtype names ("skewer"), only when the board
+    proves it now: its prover finds the tactic in this position, and the move
+    he played was not it. None otherwise, and on any failure."""
+    name = str(subtype or "").replace("missed_", "")
+    prover = _PROVERS.get(name)
+    if not prover:
+        return None
+    try:
+        from services import tactic_opportunity as to
+
+        moves = getattr(to, prover)(board)
+    except Exception:                                           # noqa: BLE001
+        return None
+    return name if moves and played not in moves else None
+
+
 def _topic_of(row: Mapping[str, Any]) -> Optional[str]:
     parts = str(quality_id(row) or "").split(":")
     return parts[1] if len(parts) == 3 and parts[1] in _WHAT else None
@@ -101,8 +125,10 @@ def _detail(row: Mapping[str, Any], topic: str, taken: Optional[str] = None) -> 
         where = taken or f"{_piece(board, move.from_square)} on {chess.square_name(move.to_square)}"
         return f"{in_one}his {where} could be taken" + (", and it was." if taken else ".")
     if topic == "missed_tactic":
-        there = _TO_FIND.get(str(row.get("subtype") or "").replace("missed_", ""), "something")
-        return f"{in_one}there was {there} to find and he played {san}."
+        motif = proved_motif(board, row.get("subtype"), move)
+        if motif:
+            return f"{in_one}there was {_TO_FIND[motif]} to find and he played {san}."
+        return f"{in_one}there was a better move and he played {san}."
     if topic == "king_safety":
         return f"{in_one}his king was under attack and he played {san}."
     return ""
