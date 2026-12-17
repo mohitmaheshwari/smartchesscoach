@@ -861,11 +861,11 @@ def test_key_squares_b3_is_graded_without_a_generic_reason_question(monkeypatch)
         interaction_id="key-squares-b3-move",
     ))
 
-    # Step 8A: b3 keeps the win (Syzygy), so it is right and the lesson's
-    # move is named; still no generic reason question.
-    assert result["correct"] is True
+    # Since 17 Dec 2026 b3 only draws (Black's King on c7, Syzygy): wrong,
+    # with the honest text, and no generic reason question.
+    assert result["correct"] is False
     assert "awaiting_reason" not in result
-    assert "b3 also wins" in result["feedback"]
+    assert "only draws" in result["feedback"]
     assert result["next_item"]["server_staged_reasoning"] is True
 
 

@@ -242,18 +242,21 @@ def test_the_personalized_lesson_passes_a_goal_keeping_move(monkeypatch):
     assert r["answer_san"] == "Kd5"
 
 
-def test_a_winning_wrong_example_is_accepted_and_the_written_move_is_named(engine):
-    """key_squares 0 (`7k/8/8/8/8/8/1PK5/8 w`): b3 is the written wrong example,
-    but Syzygy says it keeps the win (so do all nine legal moves). Rejecting a
-    winning move is the Step 8 fault, so b3 is right and the lesson's move is
-    named (coordinator, 16 Dec 2026)."""
+@pytest.mark.parametrize("uci,wins", [
+    ("c2d3", True), ("c2c3", True), ("c2b3", True),            # the three written moves
+    ("b2b3", False), ("b2b4", False), ("c2d2", False), ("c2b1", False),
+])
+def test_key_squares_0_tests_the_idea(engine, uci, wins):
+    """key_squares 0 (`8/2k5/8/8/8/8/1PK5/8 w`, replaced 17 Dec 2026): with
+    Black's King on c7, Syzygy says exactly Kd3, Kc3 and Kb3 win; the pawn
+    pushes and the backward King moves only draw. The old position (Black's
+    King on h8) won with all nine moves, so it tested nothing."""
     from services.endgame_theory_service import check_move
 
-    r = check_move("king_and_pawn", "key_squares", 0, "b2b3")
-    assert r["correct"] is True
-    assert r["other_good_move"] is True
-    assert r["on_correct"] == "Good move. b3 also wins. The lesson's move here is Kd3."
-    assert "Kd3 starts the walk toward c4" in r["idea"]      # the written line is shown
+    r = check_move("king_and_pawn", "key_squares", 0, uci)
+    assert r["correct"] is wins
+    if not wins and uci == "b2b3":
+        assert r["on_wrong"].startswith("That move only draws.")
 
 
 def test_the_zugzwang_lesson_is_hidden_with_its_reason():

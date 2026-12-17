@@ -186,7 +186,7 @@
         "description": "Chess players call these key squares. They are the nearby target squares your King needs before the pawn can advance safely.",
         "positions": [
           {
-            "fen": "7k/8/8/8/8/8/1PK5/8 w - - 0 1",
+            "fen": "8/2k5/8/8/8/8/1PK5/8 w - - 0 1",
             "side_to_move": "white",
             "expected_result": "win",
             "correct_move_san": "Kd3",
@@ -196,7 +196,7 @@
             "teaching_focus": "Your King is aiming for a4, b4, or c4. Get in front of the b-pawn, then let the pawn follow.",
             "idea": "Your target squares are a4, b4, and c4. Kd3 starts the walk toward c4.",
             "on_correct": "Good. Kd3 heads toward the key square c4. Once your King arrives there, the pawn promotes by force.",
-            "on_wrong": "That move can still win because Black's King is far away, but it does not practise today's idea. Walk your King toward a4, b4, or c4 before relying on the pawn.",
+            "on_wrong": "That move only draws. Black's King is close enough to hold. Walk your King toward a4, b4, or c4 before pushing the pawn.",
             "rule_reminder": "For a pawn on b2, aim your King for a4, b4, or c4 before pushing.",
             "help_squares": ["a4", "b4", "c4"],
             "reason_contract": {

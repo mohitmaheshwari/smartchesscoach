@@ -148,9 +148,8 @@ def test_key_squares_accepts_kc3_and_teaches_what_that_move_prepares():
 
 
 def test_key_squares_off_concept_move_is_not_given_a_fake_reason_question():
-    # b3 keeps the win (Syzygy), so since Step 8A it is graded right and the
-    # lesson's move is named. It still gets no reason question: the authored
-    # questions belong to the written moves.
+    # Since 17 Dec 2026 Black's King stands on c7 and b3 only draws (Syzygy),
+    # so it is wrong by the goal check too, and gets no reason question.
     result = check_move(
         "king_and_pawn",
         "key_squares",
@@ -164,10 +163,8 @@ def test_key_squares_off_concept_move_is_not_given_a_fake_reason_question():
         "b2b3",
     )
 
-    assert result["correct"] is True
-    assert result["other_good_move"] is True
-    assert result["reason_contract"] is None
-    assert "The lesson's move here is Kd3." in result["on_correct"]
+    assert result["correct"] is False
+    assert "only draws" in result["on_wrong"]
     assert bundle is None
 
 
