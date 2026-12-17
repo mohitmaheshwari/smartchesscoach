@@ -10,18 +10,35 @@
  *
  * Mounted in BOTH Home branches: coach-pages students never see the
  * conversation branch, which is how "Did it hold?" was lost (9G item 7).
+ *
+ * "Explain one of my moves" (scope point 5): the move question Home 2's talk
+ * picks for him, through Home 2's own talk and its checked replies
+ * (GET/POST /home-2/move-talk, open to every student; Home 2's page stays
+ * gated). The free chat cannot check a past move, so it never answers one.
+ * The button shows only on a day the talk has a move to ask about.
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Loader2 } from "lucide-react";
 
 import { API } from "@/App";
+import HomeConversation from "@/components/Home/conversation/HomeConversation";
 
 export const QUICK_ASKS = [
   "Why do I keep losing?",
   "What should I work on?",
   "Show me a game where it happened.",
 ];
+export const EXPLAIN_MOVE = "Explain one of my moves";
+const NO_MOVE_TODAY = "There's no move of yours I want to ask about today. Ask me anything.";
+
+async function moveTalk(peek) {
+  const params = new URLSearchParams({ tz: timeZone() });
+  if (peek) params.set("peek", "1");
+  const res = await fetch(`${API}/home-2/move-talk?${params}`, { credentials: "include" });
+  if (!res.ok) throw new Error(String(res.status));
+  return (await res.json())?.conversation || null;
+}
 
 function timeZone() {
   try {
@@ -44,6 +61,26 @@ export default function AskYourCoach({ className = "" }) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  // null: not asked; "offer": there is a move to ask about; else the talk
+  const [move, setMove] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    moveTalk(true)
+      .then((talk) => { if (live && talk) setMove((m) => m || "offer"); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+
+  const openMoveTalk = useCallback(async () => {
+    setMove("loading");
+    try {
+      const talk = await moveTalk(false);
+      setMove(talk ? { talk } : { none: true });
+    } catch {
+      setMove({ failed: true });
+    }
+  }, []);
 
   const ask = useCallback(
     async (question) => {
@@ -84,6 +121,24 @@ export default function AskYourCoach({ className = "" }) {
   return (
     <section data-testid="home-ask-coach" className={className}>
       <p className="text-meta font-medium uppercase tracking-[0.22em] text-primary">Ask your coach</p>
+
+      {move === "loading" && (
+        <p data-testid="home-ask-thinking" className="mt-4 inline-flex items-center gap-2 text-body text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Your coach is thinking…
+        </p>
+      )}
+      {move?.talk && (
+        <div data-testid="home-ask-move" className="mt-4">
+          <HomeConversation talk={move.talk} answerPath="/home-2/move-talk/answer" surface="home_chat"
+            onDone={() => {}} />
+        </div>
+      )}
+      {(move?.none || move?.failed) && (
+        <p data-testid="home-ask-move-none" className="mt-4 text-body text-foreground">
+          {move.none ? NO_MOVE_TODAY : "Your coach could not answer just now. Try again in a moment."}
+        </p>
+      )}
 
       {turns.length > 0 && (
         <div className="mt-4 space-y-5">
@@ -130,8 +185,19 @@ export default function AskYourCoach({ className = "" }) {
         </div>
       )}
 
-      {turns.length === 0 && (
+      {turns.length === 0 && (move === null || move === "offer") && (
         <div className="mt-3 flex flex-wrap gap-2">
+          {move === "offer" && (
+            <button
+              type="button"
+              data-testid="home-ask-explain-move"
+              disabled={busy}
+              onClick={openMoveTalk}
+              className="rounded-full border border-primary/60 px-3 py-1.5 text-note text-foreground hover:border-primary disabled:opacity-50"
+            >
+              {EXPLAIN_MOVE}
+            </button>
+          )}
           {QUICK_ASKS.map((q) => (
             <button
               key={q}

@@ -1597,8 +1597,24 @@ async def _the_moment_again(db: Any, user_id: str, conversation: Any) -> Optiona
     return None
 
 
-async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str, Any]:
-    """What the coach says back. No turns means the talk is done for today."""
+def reading_only(payload: Mapping[str, Any], turns: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The answer as kept when only the reading of his words may be kept
+    (Ask your coach on Home 1, signed 17 Dec: "keep only the reading, not the
+    student's words"): his typed words leave, and the code the board read
+    them as (read_said puts it on his turn) takes their place."""
+    keep = {k: v for k, v in payload.items() if k != "said"}
+    if str(payload.get("said") or "").strip():
+        keep["choice"] = next((str(t.get("read") or "") for t in turns
+                               if t.get("kind") == "student" and t.get("read")), "")
+    return keep
+
+
+async def answer(db: Any, user_id: str, payload: Mapping[str, Any],
+                 keep_words: bool = True) -> Dict[str, Any]:
+    """What the coach says back. No turns means the talk is done for today.
+
+    `keep_words=False`: what is remembered holds the reading of his words,
+    never the words (reading_only)."""
     turn_id = str(payload.get("turn_id") or "")
     # A move is played ON THE BOARD, so it arrives under the board's own id,
     # not the question's: the question beside it only holds the words. Taking
@@ -1615,7 +1631,8 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str,
         one = await praise_talk.good_move_at(db, user_id, game_id, ply)
         turns = _reply(one, payload)
         if turns and one:
-            await _remember(db, user_id, one, str(payload.get("conversation_id")), payload)
+            await _remember(db, user_id, one, str(payload.get("conversation_id")),
+                            payload if keep_words else reading_only(payload, turns))
         return {"turns": turns}
     if turn_id not in (ASK, AGAIN, WONDER, BOARD_ASK, FOLLOW, SHOW_ASK):
         return {"turns": []}
@@ -1626,8 +1643,9 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str,
         one = {**one, "method": method, "talked_before": before}
     turns = _reply(one, {**payload, "turn_id": turn_id})
     if turns and one:
+        kept = {**payload, "turn_id": turn_id}
         await _remember(db, user_id, one, str(payload.get("conversation_id")),
-                        {**payload, "turn_id": turn_id})
+                        kept if keep_words else reading_only(kept, turns))
     return {"turns": turns}
 
 

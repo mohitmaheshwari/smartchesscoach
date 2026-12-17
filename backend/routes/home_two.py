@@ -12,7 +12,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from routes.auth import User
+from routes.auth import User, get_current_user
 from routes.page_two import require_page_two
 from services import coaching_relationship, home_talk, home_two_student
 
@@ -70,3 +70,39 @@ async def post_answer(payload: Dict[str, Any] = Body(...), user: User = Depends(
         return home_talk.answer(payload)
     except home_talk.CannotAnswer as exc:
         raise HTTPException(409, str(exc))
+
+
+# ---------------------------------------------------------------------------
+# Ask your coach on Home 1 (ASK_YOUR_COACH_HOME1_scope.md, point 5, signed 17
+# Dec): the same move talk, open to every student. Home 2's page stays gated
+# (/talk above). Coach memory's events are written under surface home_chat,
+# and his typed words are not kept: only their reading.
+# ---------------------------------------------------------------------------
+
+@router.get("/move-talk")
+async def get_move_talk(request: Request, tz: str = "", peek: bool = False,
+                        user: User = Depends(get_current_user)):
+    """The move question Home 2's talk picks for him, or None.
+
+    `peek`: only whether there is one, so the box can offer it; writes
+    nothing. Without it the pick is recorded and the talk counts as shown."""
+    store = not peek and not getattr(request.state, "view_as", None)
+    mine = await home_two_student.talk(db, user.user_id, write=store, with_day=False,
+                                       tz=tz or None)
+    if not mine or not mine.get("turns") or not home_two_student.is_mine(mine.get("id")):
+        return {"conversation": None}
+    if store:
+        await coaching_relationship.home_presented(db, user.user_id, mine,
+                                                   surface=coaching_relationship.HOME_CHAT)
+    return {"conversation": mine}
+
+
+@router.post("/move-talk/answer")
+async def post_move_talk_answer(payload: Dict[str, Any] = Body(...),
+                                user: User = Depends(get_current_user)):
+    if not home_two_student.is_mine(payload.get("conversation_id")):
+        raise HTTPException(409, "not a talk about one of your moves")
+    out = await home_two_student.answer(db, user.user_id, payload, keep_words=False)
+    await coaching_relationship.home_answered(db, user.user_id, payload, out.get("turns") or [],
+                                              surface=coaching_relationship.HOME_CHAT)
+    return out

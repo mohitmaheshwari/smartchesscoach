@@ -13,15 +13,25 @@ jest.mock("react-router-dom", () => ({
 }), { virtual: true });
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("lucide-react", () => new Proxy({}, { get: () => () => null }), { virtual: true });
+// Home 2's own talk component, as Home 3 uses it: here only where it is wired.
+jest.mock("@/components/Home/conversation/HomeConversation", () => ({
+  __esModule: true,
+  default: ({ talk, answerPath, surface }) => (
+    <div data-testid="talk-stub" data-id={talk.id} data-path={answerPath} data-surface={surface} />
+  ),
+}), { virtual: true });
 
 const AskYourCoach = require("./AskYourCoach").default;
-const { QUICK_ASKS } = require("./AskYourCoach");
+const { QUICK_ASKS, EXPLAIN_MOVE } = require("./AskYourCoach");
 
 let container;
 let root;
 let calls;
 let reply;
 let release;
+let peekReply;
+let openReply;
+let moveCalls;
 
 beforeEach(() => {
   calls = [];
@@ -30,7 +40,15 @@ beforeEach(() => {
             next_step: { kind: "row", id: "fix:find:g1:20", label: "Practise it: Find the better move.",
                          href: "/game/g1?move=20&find=1" } };
   release = null;
+  peekReply = { conversation: null };
+  openReply = { conversation: null };
+  moveCalls = [];
   global.fetch = jest.fn((url, options = {}) => {
+    if (String(url).includes("/home-2/move-talk")) {
+      moveCalls.push(String(url));
+      const body = String(url).includes("peek=1") ? peekReply : openReply;
+      return Promise.resolve({ ok: true, json: async () => body });
+    }
     calls.push({ url, body: options.body ? JSON.parse(options.body) : null });
     return new Promise((resolve) => {
       release = () => resolve({ ok: true, json: async () => reply });
@@ -131,3 +149,39 @@ test("a failed call says so in plain words", async () => {
   await tapQuickAsk("Why do I keep losing?");
   expect(q("home-ask-answer").textContent).toMatch(/could not answer just now/);
 });
+
+
+// ------------------------------------------------ explain your move (point 5)
+
+const TALK = { id: "mine:gq:10", topic_key: "piece_safety", turns: [{ id: "s1", kind: "say", lines: ["?"] }] };
+
+test("no move to ask about today: no explain button, and nothing was recorded", async () => {
+  await mount();
+  expect(moveCalls).toHaveLength(1);
+  expect(moveCalls[0]).toContain("peek=1");                // asking only writes nothing
+  expect(q("home-ask-explain-move")).toBeNull();
+});
+
+test("a move to ask about: the button opens Home 2's own talk, answered through the open route", async () => {
+  peekReply = { conversation: TALK };
+  openReply = { conversation: TALK };
+  await mount();
+  expect(q("home-ask-explain-move").textContent).toBe(EXPLAIN_MOVE);
+  await tapQuickAsk(EXPLAIN_MOVE);
+  expect(moveCalls).toHaveLength(2);
+  expect(moveCalls[1]).not.toContain("peek=1");            // now it counts as shown
+  const stub = q("talk-stub");
+  expect(stub.getAttribute("data-id")).toBe("mine:gq:10");
+  expect(stub.getAttribute("data-path")).toBe("/home-2/move-talk/answer");
+  expect(stub.getAttribute("data-surface")).toBe("home_chat");
+  expect(calls).toHaveLength(0);                            // the free chat never judges the move
+});
+
+test("the move went away before he tapped: he is told plainly", async () => {
+  peekReply = { conversation: TALK };
+  await mount();
+  await tapQuickAsk(EXPLAIN_MOVE);
+  expect(q("talk-stub")).toBeNull();
+  expect(q("home-ask-move-none").textContent).toContain("no move of yours");
+});
+
