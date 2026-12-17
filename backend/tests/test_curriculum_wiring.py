@@ -149,7 +149,15 @@ def test_demo_49_a_student_with_no_games_gets_a_new_idea_and_an_honest_reason():
     assert plan["basics"] is None
     assert new["id"] == "theme:mate_in_one"
     task = dp.curriculum_theme_task(plan["tactic"], 1000)
-    assert task["topic"] == "theme-mate_in_one" and task["text"].startswith("A good next idea at your level.")
+    # Since lessons-6c, mate_in_one is taught by the checks-first lesson while
+    # the student still has an unanswered position in it (daily_plan
+    # LESSON_FOR_IDEA + checks_first_lesson.card_ready). So the card opens the
+    # lesson and keeps the theme drill as drill_url. The honest reason is the
+    # same either way.
+    assert task["topic"] == "lesson:checks_first"
+    assert task["action"] == "lesson" and task["url"] == "/lessons/checks-first"
+    assert task["drill_url"].startswith("/training/theme/theme-mate_in_one")
+    assert task["text"].startswith("A good next idea at your level.")
     # His games show he leaves pieces where they are lost (6 of 20, at or
     # above Mohit's 25% bar): that habit's class.
     plan, _ = day_plan(_DB(**_evidence(loose=(6, 14))), 1000)
@@ -631,6 +639,16 @@ def test_the_drill_a_card_opens_is_at_the_cards_level_with_no_rated_game():
 def test_the_cards_theme_supply_uses_the_same_level(monkeypatch):
     seen = []
     monkeypatch.setattr(dp, "supply_in_window", lambda theme, low, high: seen.append((low, high)) or 10_000)
+    # This test is about the DRILL's level, so it needs the drill path. Since
+    # lessons-6c a student with an unanswered checks-first position gets the
+    # lesson instead, and the drill's supply is never asked for. A student who
+    # has answered them all is the one this test means.
+    from services import checks_first_lesson as cf
+
+    async def answered_them_all(db, user_id):
+        return False
+
+    monkeypatch.setattr(cf, "card_ready", answered_them_all)
     db = _DB(users=_Coll([{"user_id": "u1", "self_assessed_level": "know_rules"}]))
     plan, due = run(dp.curriculum(db, "u1", None, [], TODAY, {}, []))
     assert plan["level"] == 800
