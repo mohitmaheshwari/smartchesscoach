@@ -1501,7 +1501,7 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         # the move is read again (playwithcoach, 16 Dec: a reload returned a
         # bare {game_id, ply} and lost note, reason and fen).
         move = await _move_again(db, user_id, sel["pick"], sel_key, gid, _int_or_str(ply),
-                                 games, rows) if gid else None
+                                 games, rows, _clock_habit(sel_key, doc)) if gid else None
         # The selection points at the move the page talks about: for a follow-up
         # that went well it is `also` (the miss) when there was one, as on the
         # first load; a good decision is itself the move (the praise talk).
@@ -1577,8 +1577,8 @@ _FOLLOW_UP_PICKS = ("follow_up_applied", "follow_up_repeated")
 
 
 async def _move_again(db, user_id: str, pick: str, key: Optional[str], game_id: str, ply: Any,
-                      games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]
-                      ) -> Dict[str, Any]:
+                      games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]],
+                      habit: Optional[str] = None) -> Dict[str, Any]:
     """The picked move as the first load gave it, read again from where that
     load found it. A follow-up's move is one of the topic's chances, which
     are already loaded here; any other pick's move is a moment or a praised
@@ -1588,7 +1588,7 @@ async def _move_again(db, user_id: str, pick: str, key: Optional[str], game_id: 
     pointer = {"game_id": game_id, "ply": ply}
     try:
         if pick in _FOLLOW_UP_PICKS and key:
-            for c in chances(key, games, rows):
+            for c in chances(key, games, rows, habit):
                 if str(c.get("game_id")) == str(game_id) and str(c.get("ply")) == str(ply):
                     return dict(c)
             return pointer
