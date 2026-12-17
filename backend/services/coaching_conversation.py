@@ -687,11 +687,20 @@ def describe_student(student: StudentContext, state: GameConversationState) -> s
         elif item.get("alternatives_open"):
             line += f"  (still open: {'; '.join(item['alternatives_open'])})"
         lines.append(line)
+    told_reading = False
     for answer in student.past_answers[:4]:
         said = str(answer.get("said") or "").strip()
+        where = answer.get("about") or "an earlier position"
         if said:
-            where = answer.get("about") or "an earlier position"
             lines.append(f'He said, about {where}: "{said}"')
+        elif answer.get("reading") and not told_reading:
+            # The newest only: what he told us about one of his moves, read
+            # from his answer (student_briefing.explanation_reading).
+            told_reading = True
+            lines.append(f"HE TOLD US last time, about {where} in one of his games: "
+                         f"{answer['reading']}. You may bring it back in your own words "
+                         "(\"last time you told me ...\"); it is our reading of his "
+                         "answer, so never quote it as his words.")
     if student.recent_themes:
         lines.append("Discussed recently (do not repeat unless it genuinely connects): "
                      + ", ".join(student.recent_themes))

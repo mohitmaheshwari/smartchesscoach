@@ -1115,11 +1115,19 @@ async def home_answered(db, user_id: str, payload: Mapping[str, Any],
                               ref={"kind": "lesson", "id": lesson or topic})
         # His explanation may change what the coach thinks the gap is ("I saw
         # it but had 40 seconds"): 9C phase 2, objective_reading. Never raises.
-        from services.objective_reading import llm_explanation_code, read_explanation
+        from services.objective_reading import EXPLAIN_CODES, llm_explanation_code, read_explanation
 
-        await read_explanation(db, user_id, topic, move[0], move[1], answer=choice,
-                               said=str(payload.get("said") or ""), now=now,
-                               classify=llm_explanation_code)
+        reading = await read_explanation(db, user_id, topic, move[0], move[1], answer=choice,
+                                         said=str(payload.get("said") or ""), now=now,
+                                         classify=llm_explanation_code)
+        if (reading or {}).get("code") in EXPLAIN_CODES:
+            # The reading, not his words, on the row the talk already wrote
+            # (home_two_student._remember), so the next chat or talk can say
+            # "last time you told me ..." (student_briefing.explanation_reading).
+            await db.reflection_sessions.update_one(
+                {"reflection_id": f"{_HOME}_{cid}_{turn_id}_{user_id}"},
+                {"$set": {"coaching.explanation": {
+                    "code": reading["code"], "clock_record": reading.get("clock_record")}}})
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("coaching_relationship: answer not kept (%s)", str(exc)[:160])
 

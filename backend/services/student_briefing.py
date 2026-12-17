@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from services.coaching_conversation import (
     GameConversationState,
@@ -279,6 +279,42 @@ def for_this_question(student: StudentContext, question: str = "",
         decisions=student.decisions if _DECIDING_RX.search(question) else None,
         strengths=student.strengths if _PRAISE_RX.search(question) else (),
         practice_outcomes=student.practice_outcomes if objective else None)
+
+
+# What he told us about one of his moves, as the coach may bring it back
+# ("last time you told me ..."). From the stored code and the clock's check,
+# never his own sentence (ASK_YOUR_COACH_HOME1_scope.md, point 4: keep only
+# the reading). No piece or square: the chat may have no board to check one.
+_ANSWER_READINGS = {
+    "intention": "he was busy with a plan of his own and did not stop to ask what "
+                 "their move was for",
+    "not_seen": "he did not see it at the time",
+    "seen_and_weighed": "he saw it and weighed it, and still chose his move",
+}
+_CLOCK_READINGS = {
+    "backs": "he said the clock rushed him, and his clock agrees: he had little time left",
+    "disagrees": "he said the clock rushed him, but his clock still had time left on "
+                 "that move",
+    "none": "he said the clock rushed him (his clock time for that move was not recorded)",
+}
+
+
+def explanation_reading(answer: Any, explanation: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+    """One plain reading of his answer about a move, or None when there is
+    nothing to say ("unread", a code we do not know)."""
+    from services.coaching_relationship import answer_kind
+
+    expl = explanation or {}
+    if expl.get("code") == "clock":
+        return _CLOCK_READINGS.get(str(expl.get("clock_record") or "none"), _CLOCK_READINGS["none"])
+    if expl.get("code") == "did_not_see" and str(answer or "") != "missed_threat":
+        return _ANSWER_READINGS["not_seen"]
+    code = str(answer or "")
+    if code == "missed_threat":
+        return "he did not see what their move threatened"
+    if code == "unsure":
+        return "he was not sure what he had been looking at"
+    return _ANSWER_READINGS.get(answer_kind(code) or "")
 
 
 # How often, in words. The count picks the step and stays out of the sentence

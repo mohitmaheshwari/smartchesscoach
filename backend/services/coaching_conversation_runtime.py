@@ -56,6 +56,9 @@ logger = logging.getLogger(__name__)
 
 RUNTIME_VERSION = "coaching_conversation_runtime.v1"
 REFLECTION_KIND = "coaching_conversation"
+# A Home talk's answer code (coaching_relationship._ANSWER_CODE): a code,
+# not words he said.
+_CODE = re.compile(r"^[a-z_]{1,30}$")
 MAX_MOMENTS_PER_GAME = 4
 # A position is "winning" from here on. One number, used for the entry gate and
 # for the test that the win was actually lost, so the two cannot drift apart.
@@ -204,6 +207,17 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
                         past.append({
                             "said": f"({how}: {' '.join(shown)})",
                             "about": coaching.get("about") or "an earlier move"})
+                    elif chose and (coaching.get("explanation") or _CODE.match(chose)):
+                        # A tapped answer, or the reading of typed words, is
+                        # kept as a code ("aim_escape", "missed_threat"): the
+                        # coach was handed the bare code as if he had said
+                        # it. Now it is one plain reading, or nothing.
+                        from services.student_briefing import explanation_reading
+
+                        reading = explanation_reading(chose, coaching.get("explanation"))
+                        if reading:
+                            past.append({"reading": reading,
+                                         "about": coaching.get("about") or "an earlier move"})
                     elif chose:
                         past.append({
                             "said": chose,
