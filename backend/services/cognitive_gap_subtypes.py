@@ -150,6 +150,50 @@ def threatens_the_king(after_move, defender_colour) -> bool:
     return False
 
 
+def king_threat_is_real(after_move, defender_colour, line) -> bool:
+    """Did the ENGINE's answer to the defender's move go at his king?
+
+    `threatens_the_king` asks whether ANY legal reply is a check or a capture
+    next to the king. In a middlegame there nearly always is one, good or bad,
+    so it passed on all three cohort moves where nothing was aimed at the king
+    (17 Dec): G-S04-01 23.Qh6 on Qxc2+ / Bxb2+, G-S06-09 26...Bb7 on Rxg7+ /
+    Rh3+, G-S07-14 18.Nh4 on Qxf2+ / Nxh2. A check the opponent should not
+    play is not an attack on the king.
+
+    So read the stored engine line after the played move (`pv_after_played`,
+    which starts with the opponent's best reply): the king was under attack
+    only if that first reply is a check or a capture in the king's own ring, or
+    if the line ends in mate against him. No line, or a line that does not
+    replay, means no king attack -- it fails closed like the pin and skewer
+    gates, and the move gets no king label.
+    """
+    king = after_move.king(defender_colour)
+    if king is None or not isinstance(line, list) or not line:
+        return False
+    b = after_move.copy()
+    for i, token in enumerate(line):
+        try:
+            step = b.parse_san(str(token))
+        except ValueError:
+            try:
+                step = chess.Move.from_uci(str(token))
+            except ValueError:
+                return False
+            if step not in b.legal_moves:
+                return False
+        if i == 0:
+            if b.turn == defender_colour:
+                return False  # the line does not start with the opponent's reply
+            if b.gives_check(step):
+                return True
+            if b.is_capture(step) and chess.square_distance(step.to_square, king) <= KING_ZONE:
+                return True
+        b.push(step)
+        if b.is_checkmate():
+            return b.turn == defender_colour
+    return False
+
+
 def classify_king_safety(mv, opponent_previous, opp_next) -> Tuple[Optional[str], Optional[str]]:
     fen = mv.get("fen_before")
     uci = mv.get("move_uci")
@@ -284,7 +328,11 @@ def classify_king_safety(mv, opponent_previous, opp_next) -> Tuple[Optional[str]
                 # bishop, and on G-S11-09 m18, which was the student's OWN
                 # missed mate. A moment filed under king_safety must be able to
                 # show the king in it.
-                if not threatens_the_king(after_move, board.turn):
+                #
+                # "Some legal reply checks" was not enough either: a bad check
+                # is always there. The engine's own reply has to go at the king
+                # (king_threat_is_real, 17 Dec).
+                if not king_threat_is_real(after_move, board.turn, mv.get("pv_after_played")):
                     return (None, None)
             return ("ignored_king_attack", _promote_severity("critical", mv))
 
