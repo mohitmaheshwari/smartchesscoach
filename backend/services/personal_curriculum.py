@@ -405,20 +405,30 @@ async def _home_replay_diagnostic_projection(
 def personal_curriculum_rollout_roles(
     env: Optional[Mapping[str, str]] = None,
 ) -> set[str]:
+    """Lower-cased, like every other rollout list: the role is lower-cased
+    before the comparison, so `Admin` here would otherwise match nobody."""
     source = os.environ if env is None else env
     raw = str(source.get(ROLLOUT_ROLES_ENV, "admin,super_admin"))
-    return {role.strip() for role in raw.split(",") if role.strip()}
+    return {role.strip().lower() for role in raw.split(",") if role.strip()}
 
 
 def personal_curriculum_eligible(
     user_role: Optional[str],
     env: Optional[Mapping[str, str]] = None,
 ) -> bool:
-    return (
-        personal_curriculum_enabled(env)
-        and bool(user_role)
-        and user_role in personal_curriculum_rollout_roles(env)
-    )
+    """`all` in PERSONAL_CURRICULUM_ROLES means every student, through the
+    same helper the coaching-context rollout uses (focus_bridge._role_matches,
+    caece677a), so "everyone" means the same thing on every gate. Without
+    `all`, a student with no role stays out, as before. The default is
+    unchanged, so this on its own opens nothing."""
+    from services.focus_bridge import ALL_ROLES, _role_matches
+
+    if not personal_curriculum_enabled(env):
+        return False
+    roles = personal_curriculum_rollout_roles(env)
+    if not user_role and ALL_ROLES not in roles:
+        return False
+    return _role_matches(user_role, roles)
 
 
 def personalized_teaching_eligible(
