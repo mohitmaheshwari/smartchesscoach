@@ -893,7 +893,11 @@ _HIS_RECORD_RX = re.compile(
     r"repertoire|your own game|times|games we(?:'ve)? (?:read|looked|reviewed)|"
     r"(?:a number|many|most|several|some|a few) (?:of )?games|your rule|your habit|"
     r"(?:has been|been|keeps?|has) cost(?:ing)? you|working on|your focus|"
-    r"you (?:already |usually |often )?play\b[^.]*\bas (?:white|black))\b", re.I)
+    r"you (?:already |usually |often )?play\b[^.]*\bas (?:white|black)|"
+    # What he told us about one of his moves (the briefing's HE TOLD US line
+    # names the move): "you told me that with d4 you did not see ..." was
+    # refused as talk about a board on Home (loop check, 17 Dec).
+    r"(?:last time )?you (?:told|said to) me|you said)\b", re.I)
 _RIGHT_HERE_RX = re.compile(r"\b(?:here|right now|this (?:position|game|move))\b", re.I)
 
 
@@ -1069,6 +1073,12 @@ def loss_violations(text: str, why: Mapping[str, Any]) -> List[Dict[str, str]]:
 _DENIES_GAME_RX = re.compile(
     r"\b(?:don't|do not|can't|cannot|not sure|no idea)\b[^.?!]*\b(?:which|what|show)\b[^.?!]*\bgames?\b",
     re.I)
+# "I don't know that yet. I do know that in one of your games ..." as the
+# answer to "Show me a game where it happened", with the game linked under it
+# (cohort check, 17 Dec, S10). Only for a request to see a game: to "Am I
+# getting better?" the same opening is honest.
+_OPENS_WITH_NO_RX = re.compile(r"^\s*I\s+(?:don't|do not)\s+know\b|^\s*I\s+can't\s+(?:be sure|say|show)\b",
+                               re.I)
 SHOWN_GAME_NOTE = (
     "--- shown under your answer ---\n"
     "A link to the game in the example above is shown under your answer, so he can "
@@ -1081,7 +1091,9 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
                      in_a_game: bool = False) -> List[Dict[str, str]]:
     """One objective, in his coach's own words."""
     out: List[Dict[str, str]] = []
-    if game_link(student) and _DENIES_GAME_RX.search(text.replace("\u2019", "'")):
+    plain = text.replace("\u2019", "'")
+    if game_link(student) and (_DENIES_GAME_RX.search(plain) or (
+            SHOW_A_GAME_RX.search(question or "") and _OPENS_WITH_NO_RX.search(plain))):
         out.append(_violation(
             "denies_the_game_shown",
             "says you do not know which game, but the game is shown under your answer. "
@@ -1344,6 +1356,72 @@ def too_many(user_id: str) -> bool:
     return False
 
 
+# A move he names from his own games (coordinator, 17 Dec, F10 of the loop
+# check): all 22 such questions in the cohort check got "I don't know that
+# yet", even about the move the coach had just named as the one that decided
+# his last game. With no board the chat still does not judge the move: it
+# opens it in Game Review, which does, or asks which game it was.
+OWN_MOVE_FOUND = "Here is that move in your game. The review goes through it."
+OWN_MOVE_WHICH = "Which game was it?"
+GAMES_LIST = "/games"
+GAMES_LIST_LABEL = "Your games"
+_MOVE_NUMBER_RX = re.compile(r"\bmove\s+(\d{1,3})\b", re.I)
+# "Do you remember what I told you about d4?" is about what he said, not a
+# move to open (a544ffc83 answers it from coach memory).
+_ABOUT_WHAT_HE_SAID_RX = re.compile(r"\b(?:told|said|remember)\b", re.I)
+# "d4" alone is as often a square as a move: a pawn move counts only when the
+# question says it was played ("I played d4", "was d4 on move 6").
+_PAWN_ONLY_RX = re.compile(r"^[a-h][1-8]$")
+_PLAYED_BEFORE_RX = re.compile(r"\b(?:played|play|playing|was|my move)\s+$", re.I)
+_PLAYED_AFTER_RX = re.compile(r"^\s+on\s+move\s+\d", re.I)
+
+
+def named_own_move(question: str) -> Tuple[List[str], Optional[int]]:
+    """The moves a question names (check signs dropped) and the move number
+    it gives, or ([], None)."""
+    from services.coaching_conversation import _SAN_RX as SAN_RX
+
+    text = str(question or "")
+    if _ABOUT_WHAT_HE_SAID_RX.search(text):
+        return [], None
+    sans: List[str] = []
+    for m in SAN_RX.finditer(text):
+        token = m.group(0).rstrip("+#")
+        if _PAWN_ONLY_RX.match(token) and not (
+                _PLAYED_BEFORE_RX.search(text[max(0, m.start() - 12):m.start()])
+                or _PLAYED_AFTER_RX.match(text[m.end():m.end() + 16])):
+            continue
+        sans.append(token)
+    number = _MOVE_NUMBER_RX.search(text)
+    return sans, (int(number.group(1)) if number and sans else None)
+
+
+def own_move_reply(found: Sequence[Mapping[str, Any]]) -> Dict[str, Optional[str]]:
+    """Exactly one move of his: open it in Game Review. Several or none:
+    ask which game, with his games list."""
+    if len(found) == 1:
+        return {"text": OWN_MOVE_FOUND, "link": f"/game/{found[0]['game_id']}?move={found[0]['move']}",
+                "link_label": None}
+    return {"text": OWN_MOVE_WHICH, "link": GAMES_LIST, "link_label": GAMES_LIST_LABEL}
+
+
+async def _own_move_answer(db: Any, user_id: str, question: str) -> Optional[Dict[str, Any]]:
+    """The reply to a question naming one of his moves, or None when it
+    names none. His games unavailable count as no match."""
+    sans, number = named_own_move(question)
+    if not sans:
+        return None
+    from services.student_evidence import his_moves_named, recent_games
+
+    try:
+        found = his_moves_named(await recent_games(db, user_id), sans, number)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach chat: his games unavailable for a named move: %s",
+                       type(exc).__name__)
+        found = []
+    return own_move_reply(found)
+
+
 async def answer_student(
     db: Any,
     *,
@@ -1360,6 +1438,15 @@ async def answer_student(
     question = " ".join(str(question or "").split())[:MAX_QUESTION]
     pos = position_from_session(session)
     subject = subject_of(question, pos)
+    if pos is None:
+        own = await _own_move_answer(db, user_id, question)
+        if own is not None:
+            total = int((time.perf_counter() - started) * 1000)
+            logger.info("coach chat: own_move link=%s total_ms=%d", own["link"], total)
+            return {"text": own["text"], "source": "own_move", "subject": subject.kind,
+                    "attempts": 0, "held": [],
+                    "timing": {"context_ms": total, "model_ms": 0, "total_ms": total},
+                    "link": own["link"], "link_label": own["link_label"], "topic": None}
 
     async def _facts() -> Optional[MomentFacts]:
         if subject.kind not in ("played", "considering"):

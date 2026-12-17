@@ -113,6 +113,20 @@ def _proved_moves(board: chess.Board, name: str) -> List[chess.Move]:
         return []
 
 
+def king_under_attack(board: chess.Board) -> bool:
+    """His king is under attack on this board: he is in check, or, if he
+    passed, his opponent would mate in one. The stored label is not enough:
+    in the cohort check (17 Dec) G-S04-01 23.Qh6, G-S06-09 26...Bb7 and
+    G-S07-14 18.Nh4 are stored as ignored_king_attack, and on none of those
+    boards was anything aimed at his king (Stockfish 17.1, his opponent to
+    move again: Rxf8 his queen, Re7 and Rad8 worth nothing)."""
+    if board.is_check():
+        return True
+    passed = board.copy(stack=False)
+    passed.push(chess.Move.null())
+    return bool(_proved_moves(passed, "mate"))
+
+
 def shows_the_idea(row: Mapping[str, Any], topic: str) -> bool:
     """Whether this move may be shown as an example under the topic.
 
@@ -123,8 +137,10 @@ def shows_the_idea(row: Mapping[str, Any], topic: str) -> bool:
     be proved on this board (proved_motif), and a move that proves it must
     hit two pieces (pattern_targets); a mate is proved by the board in one.
     G-S11-02 19...d4 fails: nothing to win, the point was his rook on e2
-    under attack. The other topics' words are read off the board already."""
-    if topic != "missed_tactic":
+    under attack. Under king_safety ("his king was under attack") the board
+    must show his king under attack (king_under_attack). piece_safety's words
+    are read off the board already."""
+    if topic not in ("missed_tactic", "king_safety"):
         return True
     from services.coach_plan_service import PATTERN_MIN_TARGETS, pattern_targets
 
@@ -133,6 +149,8 @@ def shows_the_idea(row: Mapping[str, Any], topic: str) -> bool:
         played = chess.Move.from_uci(row["move_uci"])
     except (KeyError, TypeError, ValueError):
         return False
+    if topic == "king_safety":
+        return king_under_attack(board)
     name = proved_motif(board, row.get("subtype"), played)
     if name is None:
         return False
@@ -165,7 +183,9 @@ def _detail(row: Mapping[str, Any], topic: str, taken: Optional[str] = None) -> 
             return f"{in_one}there was {_TO_FIND[motif]} to find and he played {san}."
         return f"{in_one}there was a better move and he played {san}."
     if topic == "king_safety":
-        return f"{in_one}his king was under attack and he played {san}."
+        if king_under_attack(board):
+            return f"{in_one}his king was under attack and he played {san}."
+        return f"{in_one}there was a better move and he played {san}."
     return ""
 
 
@@ -277,13 +297,46 @@ def own_games(games: Sequence[Mapping[str, Any]],
     return out
 
 
-async def read_evidence(db: Any, user_id: str) -> Dict[str, Any]:
-    """{"losses", "own_games"} from his newest games that have been read."""
+async def recent_games(db: Any, user_id: str) -> List[Dict[str, Any]]:
+    """His newest analysed games, newest first: the games the coach reads
+    (HABIT_GAMES of them, no variants, no repeats, no coach games)."""
     games = await db.games.find(
         {"user_id": user_id, "is_analyzed": True}, _GAME,
     ).sort("played_at_utc", -1).limit(HABIT_GAMES + 10).to_list(None)
-    games = [g for g in dedupe_games(without_variants(games))
-             if g.get("platform") not in ("coach", "chessguru")][:HABIT_GAMES]
+    return [g for g in dedupe_games(without_variants(games))
+            if g.get("platform") not in ("coach", "chessguru")][:HABIT_GAMES]
+
+
+def his_moves_named(games: Sequence[Mapping[str, Any]], sans: Iterable[str],
+                    number: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Every move of his in `games` written as one of `sans` (check signs
+    ignored), at full move `number` when one is given: [{"game_id", "move"}],
+    newest game first. Only his own moves, read off each game's PGN."""
+    import io
+
+    import chess.pgn
+
+    wanted = {str(s).rstrip("+#") for s in sans}
+    found: List[Dict[str, Any]] = []
+    for game in games:
+        try:
+            parsed = chess.pgn.read_game(io.StringIO(game.get("pgn") or ""))
+        except Exception:                                       # noqa: BLE001
+            continue
+        if parsed is None:
+            continue
+        board, white = parsed.board(), game.get("user_color") == "white"
+        for move in parsed.mainline_moves():
+            if (board.turn == chess.WHITE) == white and board.san(move).rstrip("+#") in wanted \
+                    and number in (None, board.fullmove_number):
+                found.append({"game_id": game.get("game_id"), "move": board.fullmove_number})
+            board.push(move)
+    return found
+
+
+async def read_evidence(db: Any, user_id: str) -> Dict[str, Any]:
+    """{"losses", "own_games"} from his newest games that have been read."""
+    games = await recent_games(db, user_id)
     if not games:
         return {}
     ids = [g["game_id"] for g in games]
