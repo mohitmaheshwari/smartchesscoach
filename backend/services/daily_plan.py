@@ -795,22 +795,19 @@ def curriculum_basics_task(pick: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def practice_task(pick: Mapping[str, Any], cls: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    """Three positions from real games, the day after a habit class was
+    """A few positions from real games, the day after a habit class was
     passed (curriculum_map._practice, habit_positions.PRACTICE_COUNT)."""
-    from services import habit_positions as hp
-
     items = [str(i) for i in pick.get("items") or []]
     if not items:
         return None
     cid = cls["id"]
     name = cls.get("what") or cls["title"]
-    count = hp.NUMBER_WORDS.get(len(items), str(len(items)))
-    noun = "position" if len(items) == 1 else "positions"
+    # No number in student text (Mohit): "a few", never "three".
+    what = "A position from a real game" if len(items) == 1 else "A few positions from real games"
     return {"id": f"practice:steps:{cid}", "of": f"steps:{cid}", "kind": "steps", "action": "class",
             "class_id": cid, "recall": False, "practice": True,
             "title": f"Practise it on real games: {name[:1].lower() + name[1:]}.",
-            "text": f"{pick.get('reason_text') or ''} {count.capitalize()} {noun} from real games, "
-                    f"near your level.".strip(),
+            "text": f"{pick.get('reason_text') or ''} {what}, near your level.".strip(),
             "reason_code": pick.get("reason_code"),
             "url": f"/learn-the-moves?class={cid}&practice=1&items={','.join(items)}"}
 
@@ -1268,13 +1265,13 @@ def curriculum_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[s
         return None
     title = due["title"][:1].lower() + due["title"][1:]
     if due.get("reason_code") == "slipped":
-        text = "This one slipped last time. One new position, to see where it stands."
+        text = "This one slipped last time. A new position, to see where it stands."
     else:
         first = due.get("first_practised")
         # A weekday name is only clear inside the last week.
         when = (f"on {first.strftime('%A')}" if first and (today - first.date()).days <= 6
                 else "more than a week ago")
-        text = f"You worked on this {when}. One position you have not seen, to show it stuck."
+        text = f"You worked on this {when}. A position you have not seen, to show it stuck."
     return {"id": f"look:theme:{key}:{today.isoformat()}", "of": f"theme:{key}", "kind": "theme",
             "action": "puzzles", "title": f"Look back: {title}.", "text": text,
             "topic": f"theme-{key}", "count": 1, "reason_code": due.get("reason_code"),
@@ -1321,7 +1318,7 @@ def basics_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[str, 
         return None
     name = cls.get("what") or cls["title"]
     fresh = bool(due.get("item"))
-    one = "One new position from a real game" if fresh else "One position"
+    one = "A new position from a real game" if fresh else "A position"
     if due.get("reason_code") == "slipped":
         text = f"This one slipped last time. {one}, to see where it stands."
     else:
@@ -1386,7 +1383,7 @@ def pick_look_back(history: Sequence[Mapping[str, Any]], today: date,
     if t["kind"] == "theme":
         return {"id": f"look:{t['id']}:{today.isoformat()}", "of": t["id"], "kind": "theme", "action": "puzzles",
                 "title": f"Look back: {t['title'].lower()}.",
-                "text": f"You learned this on {when}. One puzzle to show it stuck.",
+                "text": f"You learned this on {when}. A puzzle to show it stuck.",
                 "topic": t["topic"], "count": 1, "url": f"/training/theme/{t['topic']}?count=1&from=today"}
     url = t.get("practice_url") or t.get("url")
     return {"id": f"look:{t['id']}:{today.isoformat()}", "of": t["id"], "kind": "trap", "action": "open",
@@ -1406,7 +1403,7 @@ def pick_play(file: Mapping[str, Any], new: Optional[Mapping[str, Any]]) -> Dict
     if advice.get("instead"):
         clock = advice["instead"]
         return {"id": f"play:clock:{clock}", "kind": "clock", "action": "games", "clock": clock,
-                "count": CLOCK_GAMES, "title": f"Two games at {clock}.",
+                "count": CLOCK_GAMES, "title": f"A few games at {clock}.",
                 "text": f"Your {clock} games go better than your {', '.join(advice.get('clocks') or [])} games."}
     if new and new.get("kind") == "trap" and new.get("practice_url"):
         return {"id": f"play:{new['id']}", "kind": "play", "action": "open", "url": new["practice_url"],
@@ -1448,10 +1445,13 @@ DEVELOP_PROBE_ROW = "CG-15-06"
 DEVELOP_KINDS = {
     "calculation": {"url": "/calculation-test", "count": 3,
                     "title": "Work out a line in your head.",
-                    "text": "Three positions from your own games. Write the moves you would play, without moving the pieces."},
+                    "text": "A few positions from your own games. Write the moves you would play, without moving the pieces."},
+    # The row pin stays (HEAD): without ?row= the page serves the row it knows
+    # least about, which is the S11 day-3 bug named in the comment above.
+    # develop-row-147 dropped it, which was not part of taking the numbers out.
     "probe": {"url": f"/probe?row={DEVELOP_PROBE_ROW}", "count": 5,
               "title": "What will they play?",
-              "text": "Five positions. Your move is already played. Say what your opponent will play next."},
+              "text": "A few positions. Your move is already played. Say what your opponent will play next."},
 }
 # What each Develop kind's questions must be: the row's title promises it.
 DEVELOP_TASKS = {"probe": "opponent_reply"}

@@ -2,6 +2,7 @@
 out without moving the pieces (/calculation-test) or the opponent's next move
 (/probe). Done by his answers on the page, never by opening it."""
 import asyncio
+import re
 import copy
 import os
 import sys
@@ -255,3 +256,79 @@ def test_the_probe_rows_title_matches_the_questions_it_opens():
         assert {i.task for i in items} == {task}, (kind, sorted({i.task for i in items}))
     probe = dp.DEVELOP_KINDS["probe"]
     assert "opponent will play" in probe["text"] and "choose your own move" not in probe["text"]
+
+
+# Mohit: no numbers in student text, as digits or as words. "This one" and
+# "one of your games" are not counts; "One position" is.
+NUMBER_WORDS = re.compile(
+    r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|twice|dozen)\b"
+    r"|\bone\s+(?:new\s+)?(?:position|puzzle|game|move|lesson)s?\b(?!\s+at a time)", re.I)
+
+
+def _row_words(path):
+    """Every piece of English the module writes into a row's "title" or
+    "text": the literal parts of each value, and the strings held by any name
+    the value uses (in its function, or at module level). A filled-in part,
+    such as a clock name or an idea's title, comes from data and is not here."""
+    import ast
+    tree = ast.parse(open(path, encoding="utf-8").read())
+    parent, assigns = {}, {}
+    for n in ast.walk(tree):
+        for c in ast.iter_child_nodes(n):
+            parent[id(c)] = n
+
+    def scope_of(n):
+        while id(n) in parent:
+            n = parent[id(n)]
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                return n
+        return tree
+
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assign):
+            for t in n.targets:
+                if isinstance(t, ast.Name):
+                    assigns.setdefault((id(scope_of(n)), t.id), []).append(n.value)
+
+    # A link is not student text. Following a name such as `spec` reaches the
+    # whole dict it came from, urls included, and a url may carry a row id with
+    # digits in it (DEVELOP_PROBE_ROW = "CG-15-06"). Nobody reads a url aloud,
+    # so its strings are left out. Only "url" values: everything else a
+    # followed name reaches is still read.
+    in_a_url = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Dict):
+            for k, v in zip(n.keys, n.values):
+                if isinstance(k, ast.Constant) and k.value == "url":
+                    in_a_url.update(id(x) for x in ast.walk(v))
+
+    def words(node, scope, seen):
+        for n in ast.walk(node):
+            if id(n) in in_a_url:
+                continue
+            if isinstance(n, ast.Constant) and isinstance(n.value, str):
+                yield n.lineno, n.value
+            elif isinstance(n, ast.Name) and n.id not in seen:
+                for sc in (scope, tree):
+                    for v in assigns.get((id(sc), n.id), []):
+                        yield from words(v, sc, seen | {n.id})
+
+    for d in ast.walk(tree):
+        if isinstance(d, ast.Dict):
+            for k, v in zip(d.keys, d.values):
+                if isinstance(k, ast.Constant) and k.value in ("title", "text"):
+                    yield from words(v, scope_of(d), frozenset())
+
+
+def test_no_day_card_row_says_a_number():
+    found = [(line, s) for line, s in _row_words(dp.__file__) if NUMBER_WORDS.search(s)]
+    assert not found, found
+
+
+def test_the_row_check_sees_the_rows():
+    words = {s for _, s in _row_words(dp.__file__)}
+    assert dp.DEVELOP_KINDS["probe"]["text"] in words and dp.APPLY_TEXT in words
+    assert "A few games at " in words and "A few positions from real games" in words
+    assert NUMBER_WORDS.search("Five positions.") and NUMBER_WORDS.search("Two games at ")
+    assert NUMBER_WORDS.search("One puzzle to show it stuck.")
+    assert not NUMBER_WORDS.search("This one slipped. Find it in one of your games, one position at a time.")
