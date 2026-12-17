@@ -57,6 +57,13 @@ LESSON_WORDS = {
     "endgame": "An endgame lesson at your level.",
     "trap_set": "Traps in an opening at your level.",
 }
+# The same, for a lesson the picker chose outside his rating window (a missed
+# idea below his level): "at your level" would not be true.
+LESSON_WORDS_ANY_LEVEL = {
+    "opening": "An opening lesson.",
+    "endgame": "An endgame lesson.",
+    "trap_set": "Traps in an opening.",
+}
 TRAP_WORDS = {
     "caught": "This trap has caught you before. Learn the line so you see it coming.",
     "waiting": "Your games reach this trap. Learn it before an opponent uses it on you.",
@@ -159,23 +166,41 @@ def trap_candidates(traps: Optional[Mapping[str, Sequence[Mapping[str, Any]]]], 
     return out
 
 
-def lesson_candidates(rating: Optional[int], done_ids: set) -> List[Dict[str, Any]]:
+def in_window(node: Mapping[str, Any], rating: Optional[int]) -> bool:
+    level = rating or 1200
+    return int(node.get("rating_min") or 0) <= level <= int(node.get("rating_max") or 9999)
+
+
+def lesson_for_skill(skill_id: str, node: Optional[Mapping[str, Any]] = None,
+                     rating: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """The one lesson task for a skill-tree id, with no rating window, or
+    None when the skill is not a lesson. Outside his window the words drop
+    "at your level"."""
     from services.today_composer import _action_for_band
 
-    level = rating or 1200
+    node = node if node is not None else skill_tree().get(skill_id)
+    kind = (node or {}).get("kind")
+    if kind not in LESSON_KINDS:
+        return None
+    words = LESSON_WORDS[kind] if in_window(node, rating) else LESSON_WORDS_ANY_LEVEL[kind]
+    href = _action_for_band("intermediate", {"kind": kind, "content_ref": node.get("content_ref") or "",
+                                             "skill_id": skill_id})["href"]
+    return {"id": f"lesson:{skill_id}", "kind": "lesson", "title": node.get("label") or skill_id,
+            "text": words, "action": "open", "url": href,
+            "tier": node.get("tier") or 0}
+
+
+def lesson_candidates(rating: Optional[int], done_ids: set) -> List[Dict[str, Any]]:
+    """The old ladder's lessons: inside the student's rating window."""
     out = []
     for skill_id, node in skill_tree().items():
-        kind = node.get("kind")
-        item_id = f"lesson:{skill_id}"
-        if kind not in LESSON_KINDS or item_id in done_ids:
+        if f"lesson:{skill_id}" in done_ids:
             continue
-        if not (int(node.get("rating_min") or 0) <= level <= int(node.get("rating_max") or 9999)):
+        if not in_window(node, rating):
             continue
-        href = _action_for_band("intermediate", {"kind": kind, "content_ref": node.get("content_ref") or "",
-                                                 "skill_id": skill_id})["href"]
-        out.append({"id": item_id, "kind": "lesson", "title": node.get("label") or skill_id,
-                    "text": LESSON_WORDS[kind], "action": "open", "url": href,
-                    "tier": node.get("tier") or 0})
+        lesson = lesson_for_skill(skill_id, node, rating)
+        if lesson:
+            out.append(lesson)
     out.sort(key=lambda o: o["tier"])
     return out
 
@@ -223,15 +248,22 @@ def curriculum_theme_task(pick: Mapping[str, Any], rating: Optional[int]) -> Opt
 
 
 def curriculum_lesson_task(pick: Mapping[str, Any], rating: Optional[int]) -> Optional[Dict[str, Any]]:
-    """The curriculum's skill-tree lesson as a day task (same link as before)."""
+    """The curriculum's skill-tree lesson as a day task (same link as before).
+
+    Looked up by skill id with NO rating window (9C phase 2, gap 2 option A,
+    signed 17 Dec): the picker already decided the idea is right for him,
+    and the window belongs to the old ladder. Before, a pick outside the
+    window (a confirmed Philidor at 1895) returned None and the slot fell
+    back to the ladder's first lesson (the Ruy Lopez), silently. `rating`
+    only chooses the words."""
     sid = str(pick.get("id") or "").split(":", 1)[-1]
-    for c in lesson_candidates(rating, set()):
-        if c["id"] == f"lesson:{sid}":
-            # The lesson's own words already say "at your level": the level
-            # reason would only say it twice.
-            text = c["text"] if pick.get("reason_code") == "level" else f"{pick['reason_text']} {c['text']}"
-            return {**c, "text": text, "reason_code": pick.get("reason_code")}
-    return None
+    c = lesson_for_skill(sid, rating=rating)
+    if c is None:
+        return None
+    # The lesson's own words already say "at your level": the level reason
+    # would only say it twice.
+    text = c["text"] if pick.get("reason_code") == "level" else f"{pick['reason_text']} {c['text']}"
+    return {**c, "text": text, "reason_code": pick.get("reason_code")}
 
 
 def _class(class_id: str) -> Optional[Dict[str, Any]]:

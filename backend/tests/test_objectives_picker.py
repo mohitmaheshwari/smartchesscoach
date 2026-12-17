@@ -153,3 +153,26 @@ def test_an_idea_id_must_be_a_map_id():
         co.check_objective("lesson:investigate:rook_endings", strand="learn", status="suspected",
                            kind="does_not_know", proposed_by="coach_pass", words={"title": "Rook endings"},
                            investigate=[{"ref": {"kind": "lesson", "id": "x"}, "idea": "Philidor!"}])
+
+
+def test_a_pick_below_his_window_keeps_its_lesson():
+    """Gap 2 option A (9D_gap2_proposal, signed 17 Dec): a confirmed Philidor
+    at 1895 used to fall back to the ladder's first lesson (an opening)."""
+    pick = {"id": "skill:endgame_philidor", "reason_code": "in_games",
+            "reason_text": "You missed this in your games."}
+    task = dp.curriculum_lesson_task(pick, 1895)
+    assert task["id"] == "lesson:endgame_philidor"
+    assert task["url"] == "/endgames/rook_endgames/philidor"
+    assert task["text"] == "You missed this in your games. An endgame lesson."     # not "at your level"
+    inside = dp.curriculum_lesson_task(pick, 1500)
+    assert inside["url"] == task["url"] and inside["text"].endswith("An endgame lesson at your level.")
+
+
+def test_the_ladder_keeps_its_window():
+    """With no pick, the slot's ladder is what it was: only lessons in his window."""
+    tree = dp.skill_tree()
+    for c in dp.lesson_candidates(1895, set()):
+        node = tree[c["id"].split(":", 1)[1]]
+        assert node["rating_min"] <= 1895 <= node["rating_max"]
+        assert c["text"].endswith("at your level.")
+    assert "lesson:endgame_philidor" not in {c["id"] for c in dp.lesson_candidates(1895, set())}
