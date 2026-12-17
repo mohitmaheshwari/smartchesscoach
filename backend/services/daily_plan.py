@@ -641,6 +641,46 @@ def curriculum_lesson_task(pick: Mapping[str, Any], rating: Optional[int]) -> Op
     return {**c, "text": text, "reason_code": pick.get("reason_code")}
 
 
+# How many of his games must reach an opening's line before it displaces a
+# lesson the curriculum chose on rating alone. Two, the same bar
+# repertoire_refs counts with: one game is a game, not a repertoire.
+REPERTOIRE_BEATS_LEVEL = 2
+LEVEL_ONLY_REASON = "level"
+
+
+def _lesson_kind(item_id: Optional[str]) -> Optional[str]:
+    """opening / endgame / trap_set for a `lesson:<skill_id>` task id."""
+    sid = str(item_id or "").split(":", 1)[-1]
+    return (skill_tree().get(sid) or {}).get("kind")
+
+
+def repertoire_over_level(lesson: Optional[Mapping[str, Any]], pick: Optional[Mapping[str, Any]],
+                          rating: Optional[int], done_ids: set,
+                          own: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """An opening the curriculum chose on RATING alone gives way to one his
+    own games show.
+
+    The ladder's repertoire ranking was reaching nothing on the card: when
+    the curriculum has a knowledge pick, pick_new serves that and never asks
+    the ladder (measured on S11's real games, 17 Dec -- the ladder answered
+    Queen's Gambit with 11 games behind it while the card still showed the
+    Ruy, picked with reason_code "level", meaning "a good next idea at your
+    level"). Rating is the fallback, so a rating-only reason is exactly the
+    one that should yield; a pick made on evidence (missed, focus, objective,
+    look back) carries a real reason and is left alone. Only an opening
+    displaces an opening -- an endgame he needs is not about his repertoire.
+    """
+    if not lesson or (pick or {}).get("reason_code") != LEVEL_ONLY_REASON:
+        return dict(lesson) if lesson else None
+    if _lesson_kind(lesson.get("id")) != "opening":
+        return dict(lesson)
+    for c in lesson_candidates(rating, done_ids, own):
+        if (c.get("fit") == 0 and c.get("reach", 0) >= REPERTOIRE_BEATS_LEVEL
+                and _lesson_kind(c.get("id")) == "opening"):
+            return {**c, "reason_code": "own_opening"}
+    return dict(lesson)
+
+
 def idea_has_task(idea: str) -> bool:
     """A map idea the day card can open as a task: a theme drill, a First
     Steps class, or a skill-tree lesson (9C phase 2: "a built teaching
@@ -838,6 +878,8 @@ def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
         plan = {**plan, "tactic": tactic}
     theme = curriculum_theme_task(plan["tactic"], rating) if plan.get("tactic") else None
     lesson = curriculum_lesson_task(plan["knowledge"], rating) if plan.get("knowledge") else None
+    # A rating-only opening pick yields to one his own games show.
+    lesson = repertoire_over_level(lesson, plan.get("knowledge"), rating, done_ids, own)
     pools = {
         "game": [game_task(game)] if game and f"game:{game['puzzle_id']}" not in done_ids else [],
         "theme": [theme] if theme else theme_candidates(rating, done_ids, priority),

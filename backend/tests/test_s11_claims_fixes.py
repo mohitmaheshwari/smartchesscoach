@@ -316,3 +316,62 @@ def test_row11_nothing_same_side_falls_back_to_the_rating_order():
     # An opening he only ever meets from the other side is not a match.
     assert [c["id"] for c in dp.lesson_candidates(1800, set(), {"petrov_defense": {"white"}})] == plain
     assert [c["id"] for c in dp.lesson_candidates(1800, set(), {})] == plain
+
+
+# ---------------------------------------------------------------------------
+# The ladder's ranking was not reaching the card. pick_new serves the
+# curriculum's knowledge pick BEFORE the ladder, and on S11's real games that
+# pick was skill:opening_ruy_lopez with reason_code "level" -- so the ladder
+# answered Queen's Gambit while the card still showed the Ruy.
+# (Measured by WELCOME on the journey copy of S11, 17 Dec.)
+# ---------------------------------------------------------------------------
+RUY_BY_LEVEL = {"id": "skill:opening_ruy_lopez", "reason_code": "level",
+                "reason_text": "A good next idea at your level."}
+
+
+def _card_lesson(plan, own=None, rating=1911):
+    return dp.pick_new(rating, {}, set(), ["lesson", "theme", "game", "trap"],
+                       None, (), plan, own)
+
+
+def test_card_a_rating_only_opening_pick_yields_to_his_own_repertoire():
+    own = dp.repertoire_refs(S11_WHITE_GAMES)
+    # What the card did before: the curriculum's level pick wins outright.
+    assert _card_lesson({"knowledge": RUY_BY_LEVEL})["id"] == "lesson:opening_ruy_lopez"
+    # What it does now, with his games in hand.
+    row = _card_lesson({"knowledge": RUY_BY_LEVEL}, own)
+    assert row["id"] == "lesson:opening_queens_gambit", row["id"]
+    assert row["reason_code"] == "own_opening"
+    # The words must not claim his rating chose it.
+    assert "at your level" not in row["text"]
+
+
+def test_card_a_pick_made_on_evidence_is_left_alone():
+    own = dp.repertoire_refs(S11_WHITE_GAMES)
+    for reason in ("missed", "focus", "objective", "look_back"):
+        pick = {"id": "skill:opening_ruy_lopez", "reason_code": reason,
+                "reason_text": "You missed this twice."}
+        row = _card_lesson({"knowledge": pick}, own)
+        assert row["id"] == "lesson:opening_ruy_lopez", reason
+        assert row["reason_code"] == reason
+
+
+def test_card_an_endgame_chosen_by_level_is_not_displaced_by_an_opening():
+    """His repertoire says nothing about whether he needs an endgame."""
+    own = dp.repertoire_refs(S11_WHITE_GAMES)
+    pick = {"id": "skill:endgame_opposition", "reason_code": "level",
+            "reason_text": "A good next idea at your level."}
+    assert _card_lesson({"knowledge": pick}, own)["id"] == "lesson:endgame_opposition"
+
+
+def test_card_one_game_is_not_a_repertoire():
+    """A single game reaching a line does not displace the curriculum."""
+    thin = {"queens_gambit": {"white": 1}}
+    assert _card_lesson({"knowledge": RUY_BY_LEVEL}, thin)["id"] == "lesson:opening_ruy_lopez"
+    enough = {"queens_gambit": {"white": dp.REPERTOIRE_BEATS_LEVEL}}
+    assert _card_lesson({"knowledge": RUY_BY_LEVEL}, enough)["id"] == "lesson:opening_queens_gambit"
+
+
+def test_card_with_no_games_the_curriculum_pick_stands():
+    assert _card_lesson({"knowledge": RUY_BY_LEVEL}, {})["id"] == "lesson:opening_ruy_lopez"
+    assert _card_lesson({"knowledge": RUY_BY_LEVEL}, None)["id"] == "lesson:opening_ruy_lopez"
