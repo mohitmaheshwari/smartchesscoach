@@ -136,10 +136,9 @@ async def test_a_held_lead_the_evidence_dropped_is_let_go_inside_the_week():
 
 @pytest.mark.asyncio
 async def test_objectives_records_a_change_once(monkeypatch):
-    async def reads(db, uid):
-        return None, None
-    monkeypatch.setattr(co, "_read_focus_and_file", reads)
-    monkeypatch.setattr(co, "_lead_from", lambda f, g: dict(TODAY))
+    async def today(db, uid):
+        return dict(TODAY)
+    monkeypatch.setattr(co, "active_objective", today)
     db = _DB()
     await _write(db, "lesson:steps:threats", "repair", "seen", lead=True)
     out = await co.objectives(db, UID, now=T0, write=False)

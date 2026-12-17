@@ -95,7 +95,8 @@ def test_the_route_serves_the_resolved_objective_beside_the_file():
     source = (BACKEND / "routes" / "home.py").read_text(encoding="utf-8")
     start = source.index("async def coach_file_for(")
     body = source[start:source.index("\n@router", start)]
-    assert "active_objective" in body, (
+    # The shared reader is the week's lead since 9C phase 2 (item 10).
+    assert "lead_objective" in body, (
         "coach_file_for must resolve the objective through the shared reader, "
         "or /learn and Home can name different objectives again")
     assert 'out["objective"]' in body
@@ -109,7 +110,8 @@ def test_the_objective_failing_does_not_take_the_page_down():
     source = (BACKEND / "routes" / "home.py").read_text(encoding="utf-8")
     start = source.index("async def coach_file_for(")
     body = source[start:source.index("\n@router", start)]
-    after = body[body.index("active_objective"):]
+    # The page reads the week's lead since 9C phase 2 (item 10).
+    after = body[body.index("lead_objective"):]
     assert "except Exception" in after, (
         "a coach page must render the rest of itself when the objective "
         "cannot be read")

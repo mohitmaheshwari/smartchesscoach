@@ -482,8 +482,9 @@ async def objectives(db, user_id: str, *, now: Optional[datetime] = None,
     next change waits a week. Only a student's own visit writes (Home, the
     day card); a read for a page that only shows the lead passes False and
     still sees the held lead."""
-    focus, game_read = await _read_focus_and_file(db, user_id)
-    today = _lead_from(focus, game_read)
+    # Today's answer IS active_objective: the one place the old answer
+    # comes from.
+    today = await active_objective(db, user_id)
     topics: List[Dict[str, Any]] = []
     completed: List[Tuple[Dict[str, Any], int]] = []
     try:

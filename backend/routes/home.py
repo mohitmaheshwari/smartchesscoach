@@ -530,7 +530,7 @@ async def coach_file_for(user_id: str) -> Dict[str, Any]:
         out["objective"] = await lead_objective(db, user_id)
         await _attach_objective_extras(user_id, out)
     except Exception as exc:                               # noqa: BLE001
-        # active_objective is documented never to raise. If that ever changes,
+        # lead_objective is documented never to raise. If that ever changes,
         # the coach pages show the rest of themselves rather than failing.
         logger.debug("objective unavailable for %s: %s", user_id, exc)
         out["objective"] = None
