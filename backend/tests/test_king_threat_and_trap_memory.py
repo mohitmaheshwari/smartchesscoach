@@ -40,10 +40,15 @@ REAL_KING_ATTACK = "r5k1/5ppp/8/8/7q/5N2/5PP1/R4RK1 w - - 0 24"
 QUIET_KING_ATTACK = "f3g5"
 
 
-def _mv(fen, uci, san, *, move_number=29, cp_loss=300):
-    return {"fen_before": fen, "move": san, "move_uci": uci,
-            "move_number": move_number, "eval_before": 50, "eval_after": -250,
-            "cp_loss": cp_loss, "is_opponent_move": False}
+def _mv(fen, uci, san, *, move_number=29, cp_loss=300, line=None):
+    row = {"fen_before": fen, "move": san, "move_uci": uci,
+           "move_number": move_number, "eval_before": 50, "eval_after": -250,
+           "cp_loss": cp_loss, "is_opponent_move": False}
+    if line is not None:
+        # The stored engine line after the played move. Since 17 Dec the label
+        # needs its first reply to go at the king (king_threat_is_real).
+        row["pv_after_played"] = line
+    return row
 
 
 # ----------------------------------------------------- the threat test itself
@@ -91,14 +96,15 @@ def test_the_threat_test_is_the_only_thing_stopping_it(monkeypatch):
     "they did defend" escape -- still passes and the label fires. So the
     position is a true pre-fix fire, and the threat test is what stops it.
     """
-    monkeypatch.setattr(cgs, "threatens_the_king", lambda *a, **k: True)
+    monkeypatch.setattr(cgs, "king_threat_is_real", lambda *a, **k: True)
     assert cgs.classify_king_safety(_mv(THREAT_ELSEWHERE, QUIET, "h3"), None, None) \
         == ("ignored_king_attack", "critical")
 
 
 def test_a_real_attack_on_the_king_still_fires():
     subtype, severity = cgs.classify_king_safety(
-        _mv(REAL_KING_ATTACK, QUIET_KING_ATTACK, "Ng5", move_number=24, cp_loss=260),
+        _mv(REAL_KING_ATTACK, QUIET_KING_ATTACK, "Ng5", move_number=24, cp_loss=260,
+            line=["Qh2+", "Kf1", "Qh1+"]),
         None, None)
     assert (subtype, severity) == ("ignored_king_attack", "critical"), (
         "tightening the label must not silence it"
