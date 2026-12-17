@@ -848,6 +848,14 @@ FIX_WORDS = {
     FIX_AFTER_ALONE: (None,
                       "You found last time's {idea} on your own. Here is the next one. "
                       "We will come back to it in a few days."),
+    # No position of the idea he has never been shown is left: one he has
+    # seen, said as a retry (coordinator, 17 Dec). Its answer counts as with
+    # help (answer_memory.find_answered: the row's "retry").
+    "wrong_retry": ("First the idea, then one you have seen before.",
+                    "Last time's {idea} got away from you. Let's go over the idea first, "
+                    "then try {when} again, now that you know the idea."),
+    "help_retry": ("Try one you have seen before, on your own.",
+                   "Last time's {idea} took a hint. Try {when} again, on your own."),
     # Right alone moves ON to another idea (coordinator, 17 Dec: the three
     # answers give three different next positions, not only three wordings).
     "alone_next_idea": (None,
@@ -879,8 +887,56 @@ def last_fix_answer(history: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, 
             if not t.get("answer"):
                 return None
             return {"step_key": t.get("step_key"), "ref": t.get("ref"), "answer": t["answer"],
-                    "day": doc.get("day"), "lesson": t.get("next_lesson")}
+                    "day": doc.get("day"), "lesson": t.get("next_lesson"), "seen": seen_positions(history)}
     return None
+
+
+def seen_positions(history: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
+    """ref -> the first day a position of his games was on his card, as a FIX
+    "find" row or its look back. A position he has seen is never "fresh"
+    (coordinator, 17 Dec: S11's day-3 "fresh" mate was his day-1 FIX row)."""
+    seen: Dict[str, str] = {}
+    for doc in history:
+        day = str(doc.get("day") or "")
+        for t in doc.get("tasks") or []:
+            tid = str(t.get("id") or "")
+            of = str(t.get("of") or "")
+            ref = (t.get("ref") if tid.startswith("fix:find:") else
+                   of[len("fix:find:"):] if of.startswith("fix:find:") else None)
+            if ref and (ref not in seen or day < seen[ref]):
+                seen[ref] = day
+    return seen
+
+
+def _fresh_or_retry(step: Mapping[str, Any], done: Mapping[str, Any], last: Mapping[str, Any]
+                    ) -> Tuple[Optional[Mapping[str, Any]], Optional[str]]:
+    """A position of this step's idea for the row after a wrong or helped
+    answer: (item, None) for one he has never been shown; else (item, "when")
+    for a retry of one he has seen, the one he just answered last; (None,
+    None) when the step has no position at all."""
+    items = [i for i in (step.get("work") or {}).get("find") or [] if i.get("ref")]
+    seen = dict(last.get("seen") or {})
+    tried = set((done.get(step.get("key")) or {}).get("find") or []) | {last.get("ref")} | set(seen)
+    fresh = next((i for i in items if i["ref"] not in tried), None)
+    if fresh:
+        return fresh, None
+    again = (next((i for i in items if i["ref"] != last.get("ref")), None)
+             or next((i for i in items if i["ref"] == last.get("ref")), None))
+    if not again:
+        return None, None
+    return again, _when_seen(seen.get(again["ref"]) or last.get("day"), last.get("day"))
+
+
+def _when_seen(seen_day: Optional[str], answer_day: Optional[str]) -> str:
+    """'the one from Monday' within the week before his answer, else 'one you
+    have seen before'. Words, no dates."""
+    try:
+        seen_d, ans_d = date.fromisoformat(str(seen_day)), date.fromisoformat(str(answer_day))
+    except (TypeError, ValueError):
+        return "one you have seen before"
+    if 0 <= (ans_d - seen_d).days < 7:
+        return f"the one from {seen_d.strftime('%A')}"
+    return "one you have seen before"
 
 
 async def with_fix_lesson(db, user_id: str, history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -914,27 +970,28 @@ def _after_answer(steps: Sequence[Mapping[str, Any]], done: Mapping[str, Any],
     if not step:
         return None
     work = step.get("work") or {}
-    tried = set((done.get(step["key"]) or {}).get("find") or []) | {last.get("ref")}
-    fresh = next((i for i in work.get("find") or [] if i.get("ref") and i["ref"] not in tried), None)
+    fresh, when = _fresh_or_retry(step, done, last)
     idea = step_word(step["key"])
     after = {"ref": last.get("ref"), "answer": code, "day": last.get("day")}
+    retry = {"retry": True} if when else {}
     if code == FIX_WRONG:
         learn = (lesson or {}).get("url") or (work.get("learn") or {}).get("url") or "/learn"
-        key = FIX_AFTER_WRONG if fresh else "wrong_no_fresh"
-        base = _find_task(step, fresh) if fresh else {
+        key = "wrong_retry" if when else FIX_AFTER_WRONG if fresh else "wrong_no_fresh"
+        base = {**_find_task(step, fresh), **retry} if fresh else {
             "id": f"fix:learn:{step['key']}:{last.get('ref')}", "kind": "fix", "action": "open",
             "url": learn, "step_key": step["key"], "plan_action": "learn"}
         title, text = FIX_WORDS[key]
-        return {**base, "title": title, "text": text.format(idea=idea),
+        return {**base, "title": title, "text": text.format(idea=idea, when=when),
                 "lesson": {"url": learn, **({"topic": lesson["topic"]} if (lesson or {}).get("topic") else {})},
                 "reason_code": FIX_AFTER_WRONG, "after": after}
-    key = FIX_AFTER_HELP if fresh else "help_no_fresh"
-    base = _find_task(step, fresh) if fresh else {
+    key = "help_retry" if when else FIX_AFTER_HELP if fresh else "help_no_fresh"
+    base = {**_find_task(step, fresh), **retry} if fresh else {
         "id": f"fix:alone:{step['key']}:{last.get('ref')}", "kind": "fix", "action": "open",
         "url": step.get("practice_url") or (work.get("learn") or {}).get("url") or "/learn",
         "step_key": step["key"], "plan_action": "practise"}
     title, text = FIX_WORDS[key]
-    return {**base, "title": title, "text": text.format(idea=idea), "reason_code": FIX_AFTER_HELP, "after": after}
+    return {**base, "title": title, "text": text.format(idea=idea, when=when),
+            "reason_code": FIX_AFTER_HELP, "after": after}
 
 
 def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any],
@@ -972,7 +1029,7 @@ def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any],
                         "position": {k: item.get(k) for k in ("fen", "user_color", "source_game_id")},
                         "step_key": step.get("key"), "plan_action": "play", "ref": item.get("ref")}
     if last and last.get("answer") == FIX_ALONE:
-        moved = _next_idea_row(steps, done, last.get("step_key"))
+        moved = _next_idea_row(steps, done, last.get("step_key"), last.get("seen"))
         row = moved or row
         if row:
             words = FIX_WORDS["alone_next_idea" if moved else FIX_AFTER_ALONE][1]
@@ -990,7 +1047,7 @@ def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any],
 
 
 def _next_idea_row(steps: Sequence[Mapping[str, Any]], done: Mapping[str, Any],
-                   step_key: Any) -> Optional[Dict[str, Any]]:
+                   step_key: Any, seen: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """After a right-alone answer: the first undone position of ANOTHER step
     (another idea), the steps after his in order, then the ones before. None
     when no other step has one left: then the same step's next item."""
@@ -998,14 +1055,16 @@ def _next_idea_row(steps: Sequence[Mapping[str, Any]], done: Mapping[str, Any],
     if not step_key or step_key not in keys:
         return None
     at = keys.index(step_key)
-    for step in list(steps[at + 1:]) + list(steps[:at]):
-        if step.get("key") == step_key:
-            continue
-        tried = set((done.get(step.get("key")) or {}).get("find") or [])
-        item = next((i for i in (step.get("work") or {}).get("find") or []
-                     if i.get("ref") and i["ref"] not in tried), None)
-        if item:
-            return _find_task(step, item)
+    others = [s for s in list(steps[at + 1:]) + list(steps[:at]) if s.get("key") != step_key]
+    # One he has never been shown first, in any other step; else this week's
+    # next undone one, as before.
+    for skip in (set(seen or {}), set()):
+        for step in others:
+            tried = set((done.get(step.get("key")) or {}).get("find") or []) | skip
+            item = next((i for i in (step.get("work") or {}).get("find") or []
+                         if i.get("ref") and i["ref"] not in tried), None)
+            if item:
+                return _find_task(step, item)
     return None
 
 
@@ -1038,23 +1097,20 @@ def lead_after_answer(lead_task: Optional[Mapping[str, Any]], file: Mapping[str,
     steps = list((file.get("plan") or {}).get("steps") or [])
     done = (week_done or {}).get("done") or {}
     step = next((s for s in steps if s.get("key") == last.get("step_key")), None)
-    fresh = None
-    if step:
-        tried = set((done.get(step["key"]) or {}).get("find") or []) | {last.get("ref")}
-        fresh = next((i for i in (step.get("work") or {}).get("find") or []
-                      if i.get("ref") and i["ref"] not in tried), None)
+    fresh, when = _fresh_or_retry(step, done, last) if step else (None, None)
+    retry = {"retry": True} if when else {}
     if code == FIX_WRONG:
         lesson = ({"url": lead_task["url"], **({"topic": lead_task["topic"]} if lead_task.get("topic") else {})}
                   if lead_task.get("action") == "lesson" and lead_task.get("url")
                   else dict(last.get("lesson") or {}) or {"url": lead_task.get("url") or "/learn"})
-        title, text = FIX_WORDS[FIX_AFTER_WRONG if fresh else "wrong_no_fresh"]
-        base = _find_task(step, fresh) if fresh else dict(lead_task)
-        return {**base, **keep, "title": title, "text": text.format(idea=word), "lesson": lesson,
+        title, text = FIX_WORDS["wrong_retry" if when else FIX_AFTER_WRONG if fresh else "wrong_no_fresh"]
+        base = {**_find_task(step, fresh), **retry} if fresh else dict(lead_task)
+        return {**base, **keep, "title": title, "text": text.format(idea=word, when=when), "lesson": lesson,
                 "reason_code": FIX_AFTER_WRONG, "after": after}
-    title, text = FIX_WORDS[FIX_AFTER_HELP if fresh else "help_no_fresh"]
-    base = (_find_task(step, fresh) if fresh
+    title, text = FIX_WORDS["help_retry" if when else FIX_AFTER_HELP if fresh else "help_no_fresh"]
+    base = ({**_find_task(step, fresh), **retry} if fresh
             else {**lead_task, "url": lead_task.get("drill_url") or lead_task.get("url")})
-    return {**base, **keep, "title": title, "text": text.format(idea=word),
+    return {**base, **keep, "title": title, "text": text.format(idea=word, when=when),
             "reason_code": FIX_AFTER_HELP, "after": after}
 
 
@@ -2401,6 +2457,11 @@ def touched_ids(doc: Mapping[str, Any], started: Iterable[str] = ()) -> set:
     return {i for i in ids if i}
 
 
+# What says why a row is on the card: a re-pick with the same id but another
+# of these takes the fresh row (its words follow its reason).
+REPICK_WHY = ("reason_code", "after", "retry", "lesson")
+
+
 def merge_tasks(stored: Sequence[Mapping[str, Any]], fresh: Sequence[Mapping[str, Any]], keep: set,
                 size: Optional[str]) -> List[Dict[str, Any]]:
     """Today's rows after a re-pick, slot by slot in build_tasks' order.
@@ -2425,6 +2486,10 @@ def merge_tasks(stored: Sequence[Mapping[str, Any]], fresh: Sequence[Mapping[str
         if not pick or any(t.get("id") == pick.get("id") for t in out):
             continue
         same = next((t for t in mine if t.get("id") == pick.get("id")), None)
+        if same is not None and any(same.get(k) != pick.get(k) for k in REPICK_WHY):
+            # The same position, but a new answer changed why it is here: the
+            # new words, never the old ones (coordinator, 17 Dec).
+            same = None
         row = dict(same) if same is not None else dict(pick)
         # Whether it is the lead's step follows today's pick (shown never cuts it).
         row.pop("lead", None)

@@ -258,6 +258,10 @@ def plan_step_topic(step_key: Any) -> str:
 
 
 async def fix_step_topic(db, user_id: str, puzzle_id: str) -> str:
+    return plan_step_topic((await fix_row(db, user_id, puzzle_id)).get("step_key"))
+
+
+async def fix_row(db, user_id: str, puzzle_id: str) -> Dict[str, Any]:
     """The plan step's topic when this find puzzle is a day card FIX row.
 
     The FIX row ("Find the better move in one of your games") is the
@@ -267,7 +271,7 @@ async def fix_step_topic(db, user_id: str, puzzle_id: str) -> str:
     can return nothing and the answer was kept only in puzzle_attempts
     (WELCOME, journey-9g day 1, 17 Dec). One indexed read (dp_user_day) of
     his last FIX_DAYS days, newest first: a row is answered on its day or
-    soon after."""
+    soon after. Returns the row, or {}."""
     game_id, _, move = str(puzzle_id).rpartition("_m")
     if not game_id or not move.isdigit():
         return ""
@@ -277,11 +281,11 @@ async def fix_step_topic(db, user_id: str, puzzle_id: str) -> str:
         async for doc in cursor:
             for task in doc.get("tasks") or []:
                 if task.get("id") == task_id:
-                    return plan_step_topic(task.get("step_key"))
+                    return dict(task)
     except Exception:                                          # noqa: BLE001
         # Not knowing the row is no reason to lose the answer: find_topics keeps it.
         logger.warning("fix row not read for %s", user_id)
-    return ""
+    return {}
 
 
 FIX_DAYS = 14
@@ -353,8 +357,13 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         # at the end of this function. Two reads would be the same answer asked
         # for twice.
         lesson_steps = await _ai_lesson_steps(db, user_id, puzzle_id)
+        row = await fix_row(db, user_id, puzzle_id)
         if tries > 1:
             # A retry: the review showed the better move after the first guess.
+            help_state = "answer"
+        elif row.get("retry"):
+            # The day card set it as a retry of a position he has seen
+            # (daily_plan._fresh_or_retry): the answer-revealed rule.
             help_state = "answer"
         elif hint_used:
             # The page reported the hint was opened before the guess: help,
@@ -376,7 +385,7 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         out: Dict[str, List[str]] = {}
         # A day card FIX answer is kept under its plan step's topic, once: the
         # coach set it for that step. Any other find keeps find_topics.
-        step_topic = await fix_step_topic(db, user_id, puzzle_id)
+        step_topic = plan_step_topic(row.get("step_key"))
         topics = [step_topic] if step_topic else await find_topics(
             db, user_id, puzzle_id, puzzle.get("fen"), puzzle.get("pattern_type"))
         for topic in topics:
