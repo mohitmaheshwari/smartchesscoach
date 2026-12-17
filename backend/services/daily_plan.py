@@ -577,14 +577,21 @@ def done_new_ids(history: Sequence[Mapping[str, Any]]) -> set:
 # pages exist and store every answer (calculation_test_attempts,
 # diagnostic_probe_attempts); nothing linked to them (FOUNDATION/m2/A3).
 # The row is done by answers, never by opening the page.
+# The probe bank's row whose every question asks for the opponent's move
+# (data/probe_items.json: 60 opponent_reply items, row CG-15-06). With no row
+# the page serves the row it knows least about, and only 1 of 5 questions
+# matched "What will they play?" on S11's day 3 (coordinator, 17 Dec).
+DEVELOP_PROBE_ROW = "CG-15-06"
 DEVELOP_KINDS = {
     "calculation": {"url": "/calculation-test", "count": 3,
                     "title": "Work out a line in your head.",
                     "text": "Three positions from your own games. Write the moves you would play, without moving the pieces."},
-    "probe": {"url": "/probe", "count": 5,
+    "probe": {"url": f"/probe?row={DEVELOP_PROBE_ROW}", "count": 5,
               "title": "What will they play?",
-              "text": "Five positions. Say what your opponent will play next, before you choose your own move."},
+              "text": "Five positions. Your move is already played. Say what your opponent will play next."},
 }
+# What each Develop kind's questions must be: the row's title promises it.
+DEVELOP_TASKS = {"probe": "opponent_reply"}
 DEVELOP_TICKS = "answers"
 # Which kind leads is decided by evidence, in this order (coordinator, 16 Dec:
 # adapt by evidence; rating only when there is none):
