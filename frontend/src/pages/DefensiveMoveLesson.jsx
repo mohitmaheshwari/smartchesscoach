@@ -221,7 +221,7 @@ export default function DefensiveMoveLesson({ user }) {
           </div>
         )}
 
-        {phase === "end" && decision && (
+        {phase === "end" && decision && !empty && (
           <div className="space-y-3 rounded-lg border p-4" data-testid="dm-end">
             <p className="text-lg" data-testid="dm-end-state">{STATE_WORDS[decision.state]}</p>
             <p className="text-sm text-muted-foreground" data-testid="dm-end-evidence">

@@ -560,18 +560,25 @@ async def state_and_next(db, user_id: str, missed_in_games: bool = False) -> Dic
 
 
 async def picker(db, user_id: str, missed_in_games: bool = False) -> Optional[Dict[str, Any]]:
-    """The curriculum_map picker as the day card runs it (tactic family).
-    `missed_in_games`: his games show the idea missed (threat_counts), which
-    the picker reads as its "in_games" reason."""
+    """The day card's own NEW pick, made from the inputs Home gives it
+    (daily_plan._picks: past days, the idea record, its priority list, the
+    prepared game and the player file's rating), so "Your day card" on this
+    page names what his day card shows. `missed_in_games` is no longer used:
+    feeding the picker a list Home does not feed it made this page name a
+    different pick than Home (17 Dec, local proof)."""
     from datetime import date, datetime, timezone
 
     from services import daily_plan as dp
-    from services.rating_resolver import resolve_coaching_rating
+    from services import player_coach_file as pcf
 
     try:
-        rating = (await resolve_coaching_rating(db, user_id)).get("rating")
-        plan, _ = await dp.curriculum(db, user_id, rating, [], date.today(), {},
-                                      ["defensive_move"] if missed_in_games else [],
+        day = date.today()
+        history = await db[dp.COLLECTION].find(
+            {"user_id": user_id, "day": {"$lt": day.isoformat()}},
+            {"_id": 0, "day": 1, "size": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
+        file = await db[pcf.COLLECTION].find_one({"user_id": user_id}, {"_id": 0, "rating": 1}) or {}
+        priority, game, rec = await dp._knowledge_and_game(db, user_id, file, history)
+        plan, _ = await dp.curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game,
                                       now=datetime.now(timezone.utc))
     except Exception:                                          # noqa: BLE001
         logger.exception("picker not read for %s", user_id)
