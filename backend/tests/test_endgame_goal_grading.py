@@ -242,15 +242,34 @@ def test_the_personalized_lesson_passes_a_goal_keeping_move(monkeypatch):
     assert r["answer_san"] == "Kd5"
 
 
-def test_a_technique_position_keeps_the_written_moves_only(monkeypatch):
-    """key_squares 1 ("objective": "technique"): b3 keeps the win (Syzygy) but
-    the author rejects it on purpose -- the exercise there is the King walk."""
+@pytest.mark.parametrize("uci,wins", [
+    ("c2d3", True), ("c2c3", True), ("c2b3", True),            # the three written moves
+    ("b2b3", False), ("b2b4", False), ("c2d2", False), ("c2b1", False),
+])
+def test_key_squares_0_tests_the_idea(engine, uci, wins):
+    """key_squares 0 (`8/2k5/8/8/8/8/1PK5/8 w`, replaced 17 Dec 2026): with
+    Black's King on c7, Syzygy says exactly Kd3, Kc3 and Kb3 win; the pawn
+    pushes and the backward King moves only draw. The old position (Black's
+    King on h8) won with all nine moves, so it tested nothing."""
     from services.endgame_theory_service import check_move
 
-    def never(*a, **k):
-        raise AssertionError("the named wrong example is not re-judged")
+    r = check_move("king_and_pawn", "key_squares", 0, uci)
+    assert r["correct"] is wins
+    if not wins and uci == "b2b3":
+        assert r["on_wrong"].startswith("That move only draws.")
 
-    monkeypatch.setattr(goal, "judge", never)
-    r = check_move("king_and_pawn", "key_squares", 0, "b2b3")
-    assert r["correct"] is False
-    assert "can still win" in r["on_wrong"]
+
+def test_the_zugzwang_lesson_is_hidden_with_its_reason():
+    """Positions 0 and 2 ask for the longest resistance in a lost position,
+    which no check here can grade (see the quarantine_reason)."""
+    import json
+    from services.endgame_theory_service import TREE_PATH, get_all_categories, check_move
+
+    raw = json.loads(TREE_PATH.read_text(encoding="utf-8"))
+    lesson = raw["practical_endgames"]["lessons"]["zugzwang"]
+    assert lesson["publication_status"] == "quarantined"
+    assert "Kd3 M-24, Kc3 M-24, Ke3 M-20" in lesson["quarantine_reason"]
+    assert get_verified_lesson_data("practical_endgames", "zugzwang") is None
+    shown = [l["key"] for c in get_all_categories() for l in c["lessons"]]
+    assert "zugzwang" not in shown
+    assert check_move("practical_endgames", "zugzwang", 0, "d4c3") == {"error": "Verified lesson not found"}

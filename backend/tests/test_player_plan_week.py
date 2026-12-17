@@ -54,7 +54,9 @@ def test_decide_moves_on_only_after_kept():
 
 def test_a_too_few_games_verdict_is_judged_again_once_the_games_are_analysed():
     # 2026-11-16, Mohit: row written at 08:43 UTC with analysis paused -> four
-    # games counted, "no_chance"; seven analysed later and one showed the slip.
+    # games counted, "no_chance"; more were analysed later and one showed the
+    # slip. Live, this step is judged on its chance rows (coach memory's
+    # counter, _chance_rows), so that is the path tested here.
     qid = "gap:piece_safety:destination_safety_exact"
     key = f"habit:{qid}"
     started = datetime(2026, 11, 13, 10, 13, tzinfo=timezone.utc)
@@ -64,19 +66,48 @@ def test_a_too_few_games_verdict_is_judged_again_once_the_games_are_analysed():
            "verdict": {"status": "no_chance", "measured": {"games_since": 4}}}
 
     def game(i, analysed=True):
-        return {"game_id": f"g{i}", "is_analyzed": analysed, "played_at_utc": started + timedelta(hours=i)}
+        return {"game_id": f"g{i}", "is_analyzed": analysed, "user_color": "white",
+                "played_at_utc": started + timedelta(hours=i)}
 
-    hit = [{"game_id": "g2", "missed_pattern": "piece_safety", "subtype": "destination_safety_exact"}]
-    # Still too few analysed: nothing changes.
+    def chances(n, missed=()):
+        return [{"game_id": f"g{i}", "ply": 21, "move_number": 11,
+                 "destination_safety_exact": {"eligible": True,
+                                              "outcome": "miss" if i in missed else "handled"}}
+                for i in range(n)]
+
+    # Four analysed, each chance handled: still too few to tell. Nothing changes.
     few = [game(i) for i in range(4)] + [game(i, False) for i in range(4, 8)]
-    assert ppw.refreshed_verdict(row, prev, few, {}, hit) is None
-    # Seven analysed, one slip: the step showed up again (same step, so allowed).
+    assert ppw.refreshed_verdict(row, prev, few, {}, [], chances(4)) is None
+    # Seven analysed, the latest shows the slip: the step showed up again
+    # (same step, so allowed mid-week).
     more = [game(i) for i in range(7)] + [game(7, False)]
-    new = ppw.refreshed_verdict(row, prev, more, {}, hit)
+    new = ppw.refreshed_verdict(row, prev, more, {}, [], chances(7, missed={6}))
     assert new and new["status"] == "not_yet" and new["measured"]["games_since"] == 7
+    assert new["measured"]["missed"] == 1
     # A different step this week, or a replaced verdict, is never touched.
-    assert ppw.refreshed_verdict({**row, "step_key": "habit:other"}, prev, more, {}, hit) is None
-    assert ppw.refreshed_verdict({**row, "verdict": {"status": "no_chance", "replaced": True}}, prev, more, {}, hit) is None
+    hits = chances(7, missed={6})
+    assert ppw.refreshed_verdict({**row, "step_key": "habit:other"}, prev, more, {}, [], hits) is None
+    assert ppw.refreshed_verdict({**row, "verdict": {"status": "no_chance", "replaced": True}},
+                                 prev, more, {}, [], hits) is None
+
+
+def test_the_old_rate_test_waits_when_seven_games_cannot_show_a_change():
+    # The fallback when the chance rows cannot be read (chance_rows=None).
+    # Since 43665c29e (27 Nov) one slip in seven games against a 27% rate is
+    # "waiting", not "same": seven games cannot show a change at that rate.
+    # So the refresh keeps "too few games". This replaced the 16 Nov
+    # expectation of "not_yet", which the rule change made stale.
+    key = "habit:gap:piece_safety:destination_safety_exact"
+    started = datetime(2026, 11, 13, 10, 13, tzinfo=timezone.utc)
+    prev = {"week_start": "2026-11-09", "step_key": key, "step_started": started,
+            "baseline": {"rate": 0.27, "hit_games": 8}}
+    row = {"week_start": "2026-11-16", "step_key": key, "previous_step_key": key,
+           "verdict": {"status": "no_chance", "measured": {"games_since": 4}}}
+    more = [{"game_id": f"g{i}", "is_analyzed": True, "played_at_utc": started + timedelta(hours=i)}
+            for i in range(7)]
+    hit = [{"game_id": "g2", "missed_pattern": "piece_safety", "subtype": "destination_safety_exact"}]
+    assert ppw.habit_verdict(key, started, prev["baseline"], more, hit)["measured"]["state"] == "waiting"
+    assert ppw.refreshed_verdict(row, prev, more, {}, hit) is None
 
 
 def test_a_habit_step_short_of_games_says_games_not_chances():

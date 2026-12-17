@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { API } from "@/App";
 import Layout from "@/components/Layout";
 import LichessBoard from "@/components/LichessBoard";
@@ -24,6 +25,7 @@ const STEP = { FIND: "find", CHOOSE: "choose", RESULT: "result", END: "end" };
 export default function ChecksFirstLesson({ user }) {
   const [lesson, setLesson] = useState(null);
   const [error, setError] = useState(null);
+  const [drillUrl, setDrillUrl] = useState(null);
   const [index, setIndex] = useState(0);
   const [step, setStep] = useState(STEP.FIND);
   const [taps, setTaps] = useState([]);
@@ -38,9 +40,18 @@ export default function ChecksFirstLesson({ user }) {
 
   useEffect(() => {
     fetch(`${API}/lessons/checks-first`, { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then(async (r) => {
+        if (r.ok) return r.json();
+        // Not ready: the server names the same idea's puzzle drill, so the
+        // student is never left at a dead end.
+        const body = await r.json().catch(() => ({}));
+        if (body?.detail?.drill_url) setDrillUrl(body.detail.drill_url);
+        throw new Error(String(r.status));
+      })
       .then(setLesson)
-      .catch(() => setError("This lesson could not be loaded."));
+      .catch((e) => setError(e.message === "503"
+        ? "This lesson is not ready yet. Practise the same idea with puzzles."
+        : "This lesson could not be loaded."));
   }, []);
 
   const position = lesson?.positions?.[index];
@@ -117,7 +128,16 @@ export default function ChecksFirstLesson({ user }) {
   }
 
   if (error && !lesson) {
-    return <Layout user={user}><p className="p-6" data-testid="checks-first-error">{error}</p></Layout>;
+    return (
+      <Layout user={user}>
+        <div className="space-y-3 p-6">
+          <p data-testid="checks-first-error">{error}</p>
+          {drillUrl && (
+            <Button asChild data-testid="checks-first-drill"><Link to={drillUrl}>Practise with puzzles</Link></Button>
+          )}
+        </div>
+      </Layout>
+    );
   }
   if (!lesson) {
     return <Layout user={user}><p className="p-6">Loading…</p></Layout>;

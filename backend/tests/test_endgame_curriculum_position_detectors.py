@@ -25,7 +25,9 @@ def _first_case():
 def test_every_publishable_endgame_lesson_has_an_exact_transfer_detector():
     lesson_ids = curriculum_endgame_lesson_ids()
     detectors = curriculum_endgame_detectors()
-    assert len(lesson_ids) == 20
+    # 20 until Step 8A (16 Dec 2026) quarantined practical_endgames/zugzwang:
+    # its lost positions ask for the longest resistance, which cannot be graded.
+    assert len(lesson_ids) == 19
     assert len(detectors) == len(lesson_ids)
     assert set(detectors) == {detector_id_for_lesson(item) for item in lesson_ids}
 

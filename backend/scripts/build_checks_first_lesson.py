@@ -15,7 +15,8 @@ Method (a proposal, for the reviewer):
     its best move, from the student's side. A forced mate is scored above any
     material, so when the best move mates, only mating moves are accepted.
 
-Positions: Lichess puzzle database (CC0), data/habit_positions.json, plus,
+Positions: Lichess puzzle database (CC0): data/habit_positions.json and the
+puzzle samples in data/lichess/ (opening tactics, endgame puzzles), plus,
 with --profiles, positions from the local cohort profiles. No id, name, date or
 link is written: a position's source is only "lichess" or "student_game".
 
@@ -46,6 +47,8 @@ from services.position_reasons import explain_best_move, is_proved_fork, nets_at
 
 OUT_PATH = BACKEND_DIR / "data" / "lessons" / "checks_first.json"
 HABIT_PATH = BACKEND_DIR / "data" / "habit_positions.json"
+LICHESS_SAMPLES = ((BACKEND_DIR / "data" / "lichess" / "lichess_opening_tactics.json", "families"),
+                   (BACKEND_DIR / "data" / "lichess" / "lichess_endgame_puzzles.json", "types"))
 ACCEPT_WINDOW_CP = 50       # method choice, for the reviewer
 MIN_BEST_CP = 200           # the winning check must win at least this much
 MATE_CP = 100_000
@@ -102,6 +105,22 @@ def gather(profiles: Optional[str]) -> List[Dict[str, Any]]:
             c = candidate(row[2], "lichess", rating)
             if c:
                 out.setdefault(c["fen"], c)
+    # Lichess puzzle samples kept in the repo (CC0, data/lichess/README.md).
+    # A puzzle's FEN is before the opponent's first move; the position to
+    # solve is after it. The habit pools hold no mate among 2-5 checks; these
+    # do (17 Dec: 131 mate candidates at 600-1600).
+    for path, group in LICHESS_SAMPLES:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for row in data[group]:
+            for s in row.get("sample") or []:
+                rating = s.get("rating") or 0
+                if not LICHESS_RATING[0] <= rating <= LICHESS_RATING[1] or not s.get("moves"):
+                    continue
+                board = chess.Board(s["fen"])
+                board.push_uci(s["moves"][0])
+                c = candidate(board.fen(), "lichess", rating)
+                if c:
+                    out.setdefault(c["fen"], c)
     if profiles:
         for path in sorted(glob.glob(str(Path(profiles) / "S*.json"))):
             data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -123,20 +142,26 @@ def _cp(score: chess.engine.PovScore, color: chess.Color) -> int:
     return score.pov(color).score(mate_score=MATE_CP)
 
 
-_ENGINE = None
+def engine_check_chunk(args) -> List[Optional[Dict[str, Any]]]:
+    """One worker's share: one engine, opened here and quit here. A worker
+    that kept its engine open never exited, so the pool waited for it
+    forever after every position was done (17 Dec: 90 minutes, engines idle)."""
+    cands, engine_path, depth = args
+    engine = chess.engine.SimpleEngine.popen_uci([engine_path], timeout=120)
+    try:
+        engine.configure({"Threads": 1, "Hash": 64})
+        return [engine_check(engine, c, depth) for c in cands]
+    finally:
+        engine.quit()
 
 
-def engine_check(args) -> Optional[Dict[str, Any]]:
-    cand, engine_path, depth = args
+def engine_check(engine, cand: Dict[str, Any], depth: int) -> Optional[Dict[str, Any]]:
     board = chess.Board(cand["fen"])
     me = board.turn
-    global _ENGINE
-    if _ENGINE is None:
-        # One engine per worker process; a new game id clears its hash per position.
-        _ENGINE = chess.engine.SimpleEngine.popen_uci([engine_path], timeout=120)
-        _ENGINE.configure({"Threads": 1, "Hash": 64})
-    infos = _ENGINE.analyse(board, chess.engine.Limit(depth=depth),
-                            multipv=board.legal_moves.count(), game=cand["fen"])
+    # A new game id clears the hash per position, so the result is the same
+    # whichever worker checks it.
+    infos = engine.analyse(board, chess.engine.Limit(depth=depth),
+                           multipv=board.legal_moves.count(), game=cand["fen"])
     scored = {}
     for info in infos:
         if info.get("pv"):
@@ -208,8 +233,12 @@ def main() -> int:
         step = max(1, len(rows) // per_kind)
         pool += rows[::step][:per_kind]
     print(f"candidates {len(cands)} (student games {len(own)}); engine-checking {len(pool)}", flush=True)
-    with ProcessPoolExecutor(max_workers=a.jobs) as ex:
-        checked = [r for r in ex.map(engine_check, [(c, a.engine, a.depth) for c in pool]) if r]
+    jobs = max(1, min(a.jobs, len(pool)))
+    chunks = [pool[i::jobs] for i in range(jobs)]
+    with ProcessPoolExecutor(max_workers=jobs) as ex:
+        results = list(ex.map(engine_check_chunk, [(ch, a.engine, a.depth) for ch in chunks]))
+    # Back in the pool's order: position i is chunk i % jobs, place i // jobs.
+    checked = [r for r in (results[i % jobs][i // jobs] for i in range(len(pool))) if r]
     print(f"passed the engine {len(checked)}", flush=True)
     chosen = pick(checked)
     positions = [public_position(i, c) for i, c in enumerate(chosen)]

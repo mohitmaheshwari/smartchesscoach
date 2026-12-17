@@ -231,20 +231,65 @@ def game_task(game: Mapping[str, Any]) -> Dict[str, Any]:
 ANOTHER_WAY_NO_GAME = "This one has been hard. Let's take it slowly, one position at a time."
 
 
+# A curriculum idea -> the lesson that teaches it from checked positions
+# (routes/lessons.py). The day card links there instead of the theme drill
+# only when the module's card_ready says this student has positions for it
+# (no engine call at card time); otherwise the drill link stays as it was.
+LESSON_FOR_IDEA = {
+    "theme:defensive_move": "services.defensive_move_lesson",
+    "theme:mate_in_one": "services.checks_first_lesson",
+}
+LESSON_TASK_COUNT = 3
+# Done by his answers on the page, never by opening it: the same value and
+# meaning as the Develop row's ticks (branch day-card-develop-and-ai-lesson),
+# which DayCard and tick() already read.
+LESSON_TICKS = "answers"
+
+
+def theme_drill_url(key: str, count: int = THEME_PUZZLES) -> str:
+    return f"/training/theme/theme-{key}?count={count}&from=today"
+
+
+async def lesson_link(db, user_id: str, pick: Optional[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
+    """The tactic pick, with {"lesson": ...} added when its idea has a lesson
+    and this student has positions for it. Any failure keeps the drill."""
+    module = LESSON_FOR_IDEA.get(str((pick or {}).get("id") or ""))
+    if not module:
+        return pick
+    try:
+        import importlib
+
+        mod = importlib.import_module(module)
+        if await mod.card_ready(db, user_id):
+            return {**pick, "lesson": {"url": mod.URL, "topic": mod.TOPIC_KEY}}
+    except Exception:                                          # noqa: BLE001
+        import logging
+
+        logging.getLogger(__name__).exception("lesson link not checked for %s", user_id)
+    return pick
+
+
 def curriculum_theme_task(pick: Mapping[str, Any], rating: Optional[int]) -> Optional[Dict[str, Any]]:
     """The curriculum's tactic idea (services/curriculum_map.next_new) as a day
-    task, when Lichess has enough of its puzzles at his level."""
+    task, when Lichess has enough of its puzzles at his level. When the idea
+    has a lesson with positions for him (lesson_link), the task opens it."""
     from services.topic_practice_themes import daily_themes, rating_window
 
     key = str(pick.get("id") or "").split(":", 1)[-1]
     row = daily_themes().get(key)
+    lesson = pick.get("lesson") or {}
+    if row and lesson.get("url"):
+        return {"id": f"theme:{key}", "kind": "theme", "title": row["title"],
+                "text": f"{pick['reason_text']} {row['idea']}", "action": "lesson", "ticks": LESSON_TICKS,
+                "topic": lesson["topic"], "count": LESSON_TASK_COUNT, "reason_code": pick.get("reason_code"),
+                "url": lesson["url"], "drill_url": theme_drill_url(key)}
     low, high = rating_window(rating)
     if not row or supply_in_window(row["theme"], low, high) < MIN_THEME_SUPPLY:
         return None
     return {"id": f"theme:{key}", "kind": "theme", "title": row["title"],
             "text": f"{pick['reason_text']} {row['idea']}", "action": "puzzles",
             "topic": f"theme-{key}", "count": THEME_PUZZLES, "reason_code": pick.get("reason_code"),
-            "url": f"/training/theme/theme-{key}?count={THEME_PUZZLES}&from=today"}
+            "url": theme_drill_url(key)}
 
 
 def curriculum_lesson_task(pick: Mapping[str, Any], rating: Optional[int]) -> Optional[Dict[str, Any]]:
@@ -720,7 +765,9 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
         if t.get("done_at"):
             continue
         ok = False
-        if t.get("action") == "puzzles":
+        if t.get("action") in ("puzzles", "lesson"):
+            # A lesson task's topic is its coach-memory topic (lesson:...),
+            # counted by _proofs from today's answers; never a puzzle topic.
             ok = attempts_by_topic.get(t.get("topic"), 0) >= int(t.get("count") or 1)
         elif t.get("action") == "games":
             ok = clocks_today.get(t.get("clock"), 0) >= int(t.get("count") or 1)
@@ -783,6 +830,9 @@ async def _proofs(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: dat
         async for a in db.puzzle_attempts.find({"user_id": user_id, "topic": {"$in": topics}, "at": {"$gte": start, "$lt": end}},
                                                {"_id": 0, "topic": 1}):
             attempts[a["topic"]] = attempts.get(a["topic"], 0) + 1
+    lesson_topics = [t["topic"] for t in tasks if t.get("action") == "lesson" and not t.get("done_at")]
+    if lesson_topics:
+        attempts.update(await lesson_answers_today(db, user_id, lesson_topics, start, end))
     clocks: Dict[str, int] = {}
     if any(t.get("action") == "games" and not t.get("done_at") for t in tasks):
         from services.standard_chess import is_variant_game
@@ -795,6 +845,26 @@ async def _proofs(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: dat
             if c:
                 clocks[c] = clocks.get(c, 0) + 1
     return attempts, clocks
+
+
+async def lesson_answers_today(db, user_id: str, topics: Sequence[str], start: datetime,
+                               end: datetime) -> Dict[str, int]:
+    """Answers kept today in coach memory (answer_memory.record_answer) under
+    each lesson topic. A tap that names the threat is not an answer to a
+    position (ref id ending ":threat"), so it does not count."""
+    out: Dict[str, int] = {}
+    async for doc in db.coaching_topics.find({"user_id": user_id, "topic_key": {"$in": list(topics)}},
+                                             {"_id": 0, "topic_key": 1, "events": 1}):
+        n = 0
+        for e in doc.get("events") or ():
+            at = e.get("at")
+            if isinstance(at, datetime) and at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            rid = str((e.get("ref") or {}).get("id") or "")
+            if e.get("answer") and isinstance(at, datetime) and start <= at < end and not rid.endswith(":threat"):
+                n += 1
+        out[doc["topic_key"]] = n
+    return out
 
 
 async def find_attempts(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: date, tz) -> set:
@@ -1238,6 +1308,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
                                      skip=done_lessons, from_game=from_game, needs=needs,
                                      missed=obj_missed, focus=obj_focus, objective=obj_title),
         }
+        plan["tactic"] = await lesson_link(db, user_id, plan["tactic"])
         offered = practice_offered(history)
         plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
                                      new_to_chess=new_to_chess, focus=focus, objective=objective,
