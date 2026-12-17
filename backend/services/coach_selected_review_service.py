@@ -336,6 +336,12 @@ async def _load_candidates(
 async def _focus_key(db, user_id: str) -> str:
     """The topic the player is working on, or "" when there isn't one.
 
+    9C phase 2, item 10 (signed 17 Dec): Game Review reads the week's lead
+    (coaching_objective.lead_objective), so it names the same objective as
+    Home and the day card. The lead's focus read keeps only weaknesses
+    (focus_bridge.get_active_focus_bundle), which is the reason below. The
+    direct read stays as the fallback when the lead cannot be read.
+
     user_active_focus holds strengths as well as weaknesses. Selecting on
     status alone returned a STRENGTH for 39 of the 54 production users with an
     active focus, and focus_match is the first sort key in rank_candidates --
@@ -344,6 +350,14 @@ async def _focus_key(db, user_id: str) -> str:
 
     The filter is owned by focus_bridge, which owns this collection.
     """
+    try:
+        from services.coaching_objective import lead_objective
+
+        lead = await lead_objective(db, user_id)
+        if lead and lead.get("topic_key"):
+            return str(lead["topic_key"]).strip()
+    except Exception:                                          # noqa: BLE001
+        pass
     from services.focus_bridge import ACTIVE_WEAKNESS_FILTER
 
     focus = await db.user_active_focus.find_one(

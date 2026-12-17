@@ -923,11 +923,15 @@ async def _beginner_inputs(db, user_id: str) -> Tuple[Optional[str], frozenset, 
     try:
         said = ((await db.users.find_one({"user_id": user_id}, {"_id": 0, "self_assessed_level": 1})) or {}
                 ).get("self_assessed_level")
-        from services.coaching_objective import active_objective, objective_title
+        # The week's lead (9C phase 2, item 10: the day card is a moved reader).
+        from services.coaching_objective import lead_objective, objective_title
 
-        obj = await active_objective(db, user_id) or {}
+        obj = await lead_objective(db, user_id) or {}
         objective_key = obj.get("topic_key")
-        objective = objective_title(objective_key) if objective_key else None
+        if obj.get("chosen_from") == "coach_lead":
+            objective = obj.get("title")
+        else:
+            objective = objective_title(objective_key) if objective_key else None
         async for d in db[cr.COLLECTION].find({"user_id": user_id, "watch": {"$exists": True}},
                                               {"_id": 0, "topic_key": 1, "watch": 1, "events": {"$slice": -50}}):
             if cr.on_watchlist(d) and not str(d.get("topic_key") or "").startswith("lesson:"):

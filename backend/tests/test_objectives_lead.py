@@ -192,3 +192,24 @@ def test_the_lead_step_takes_its_slot_and_the_rest_keep_their_order():
     got = dp.build_tasks(file, {}, [], date(2026, 12, 17), lead_task=new_task)
     assert [t["id"] for t in got if t["slot"] == "new"] == ["objective:x:a"]
     assert dp.build_tasks(file, {}, [], date(2026, 12, 17), lead_task=None) == base
+
+
+# ------------------------------------------------------------ item 10: moved readers
+@pytest.mark.asyncio
+async def test_game_review_selects_on_the_weeks_lead(monkeypatch):
+    from services import coach_selected_review_service as csr
+
+    async def lead(db, uid, **kw):
+        return {"topic_key": "lesson:steps:threats", "chosen_from": "coach_lead"}
+    monkeypatch.setattr(co, "lead_objective", lead)
+    assert await csr._focus_key(_DB(), UID) == "lesson:steps:threats"
+
+
+@pytest.mark.asyncio
+async def test_the_day_card_names_the_coachs_lead(monkeypatch):
+    async def lead(db, uid, **kw):
+        return {"topic_key": "lesson:steps:threats", "title": "Answer the threat to your king first",
+                "chosen_from": "coach_lead"}
+    monkeypatch.setattr(co, "lead_objective", lead)
+    said, habits, objective = await dp._beginner_inputs(_DB(), UID)
+    assert objective == "Answer the threat to your king first"
