@@ -484,6 +484,8 @@ def _add_chance(out: List[Tuple[Any, int, Dict[str, Any]]], game: Mapping[str, A
         # another read. Not a judgement: the outcome above is the field's.
         "fen_before": row.get("fen_before"), "move_san": row.get("move_san"),
         "move_uci": row.get("move_uci"),
+        # The game page's ?move= is the move number (progress_two's href).
+        "move_number": row.get("move_number"),
     }))
 
 
@@ -1449,11 +1451,16 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         ref_id = str((sel.get("ref") or {}).get("id") or "")
         gid, _, ply = ref_id.rpartition(":")
         doc = next((d for d in topics if d.get("topic_key") == sel_key), None)
-        move = {"game_id": gid, "ply": _int_or_str(ply)} if gid else None
+        # The same move as on the first load, with its board and words: the
+        # selection stores only a pointer (no free text rides on an event), so
+        # the move is read again (playwithcoach, 16 Dec: a reload returned a
+        # bare {game_id, ply} and lost note, reason and fen).
+        move = await _move_again(db, user_id, sel["pick"], sel_key, gid, _int_or_str(ply),
+                                 games, rows) if gid else None
         # The selection points at the move the page talks about: for a follow-up
-        # that went well it is `also`, as on the first load; a good decision is
-        # itself the move (the praise talk, services/praise_talk).
-        if sel["pick"] == "follow_up_applied":
+        # that went well it is `also` (the miss) when there was one, as on the
+        # first load; a good decision is itself the move (the praise talk).
+        if sel["pick"] == "follow_up_applied" and (move or {}).get("outcome") != "handled":
             moment, also = None, move
         else:
             moment, also = move, None
@@ -1518,6 +1525,38 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
     return _payload(pick["pick"], key, doc, verdicts, pick.get("moment"), pick.get("also"),
                     method, objective_key, ids, new, pending, moments,
                     learning=_learning_of(key, topics, games, rows))
+
+
+_FOLLOW_UP_PICKS = ("follow_up_applied", "follow_up_repeated")
+
+
+async def _move_again(db, user_id: str, pick: str, key: Optional[str], game_id: str, ply: Any,
+                      games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]
+                      ) -> Dict[str, Any]:
+    """The picked move as the first load gave it, read again from where that
+    load found it. A follow-up's move is one of the topic's chances, which
+    are already loaded here; any other pick's move is a moment or a praised
+    move, read the way Home 2 reads them (home_two_student.moment_at,
+    praise_talk.good_move_at). Never raises: a move not found is the bare
+    pointer, as before."""
+    pointer = {"game_id": game_id, "ply": ply}
+    try:
+        if pick in _FOLLOW_UP_PICKS and key:
+            for c in chances(key, games, rows):
+                if str(c.get("game_id")) == str(game_id) and str(c.get("ply")) == str(ply):
+                    return dict(c)
+            return pointer
+        from services import praise_talk
+        if pick == "good_decision":
+            return await praise_talk.good_move_at(db, user_id, game_id, ply) or pointer
+        from services import home_two_student
+        found = await home_two_student.moment_at(db, user_id, game_id, ply)
+        if found is None and pick == "unfinished":
+            found = await praise_talk.good_move_at(db, user_id, game_id, ply)
+        return found or pointer
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("next_conversation: move not read again (%s)", str(exc)[:160])
+        return pointer
 
 
 def _learning_of(key: Any, topics: Sequence[Mapping[str, Any]], games: Sequence[Mapping[str, Any]],
