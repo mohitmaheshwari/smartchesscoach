@@ -184,8 +184,8 @@ def test_row1_quiet_moment_is_never_given_words_that_promise_a_check():
 def test_row11_his_own_openings_are_read_off_the_coach_file():
     own = dp.own_opening_refs({"openings": [{"line": "Caro-Kann Defense", "side": "black"}],
                                "last_game": {"opening": "London System", "user_color": "white"}})
-    assert own.get("caro_kann") == {"black"}
-    assert own.get("london_system") == {"white"}
+    assert own.get("caro_kann") == {"black": 0}
+    assert own.get("london_system") == {"white": 0}
 
 
 def test_row11_a_lesson_in_an_opening_he_plays_comes_first():
@@ -272,28 +272,43 @@ def test_row11_the_opening_move_is_read_off_the_name():
     assert sum(1 for g in S11_WHITE_GAMES if dp.opening_move_of(g["opening"]) == "d4") == 14
 
 
-def test_row11_a_d4_player_gets_a_white_d4_lesson_not_the_petroff():
+def test_row11_a_d4_player_gets_the_lesson_his_games_actually_reach():
+    """Not just "a d4 lesson": his Averbakh / Nimzo / Slav games all go 2.c4,
+    so the Queen's Gambit is his line and the London (2.Bf4) is not. Matching
+    the first move alone could not tell them apart."""
+    assert dp.opening_move_counts(S11_WHITE_GAMES, "white").get("c4") == 14
+    assert "Bf4" not in dp.opening_move_counts(S11_WHITE_GAMES, "white")
     own = dp.repertoire_refs(S11_WHITE_GAMES)
-    # Read off his opening MOVE, not off any game's opening name.
-    assert own.get("london_system") == {"white"}
-    assert own.get("queens_gambit") == {"white"}
+    assert own.get("queens_gambit") == {"white": 14}
+    assert own.get("london_system", {}).get("white") in (None, 0)
     rows = dp.lesson_candidates(1800, set(), own)
-    first = rows[0]
-    assert first["id"] == "lesson:opening_london_white", first["id"]
-    assert dp._lesson_side("opening_london_white", "london_system") == "white"
+    assert rows[0]["id"] == "lesson:opening_queens_gambit", rows[0]["id"]
+    assert rows[0]["reach"] == 14
     fits = {c["id"]: c["fit"] for c in rows}
     assert fits["lesson:opening_petrov_defense"] == 1
     assert fits.get("lesson:opening_kings_indian_defense") == 1
+
+
+def test_row11_two_of_his_moves_must_agree_and_three_are_compared():
+    """The two bars this rests on, each with the case that set it."""
+    ruy = ("e4", "e5", "Nf3", "Nc6", "Bb5")
+    italian = ("e4", "e5", "Nf3", "Nc6", "Bc4")
+    # Three compared: the Ruy and the Italian only part on White's third move.
+    assert not dp.reaches_line(italian, ruy, "white")
+    assert dp.reaches_line(italian, italian, "white")
+    # Two required: a line offering one move of his is evidence of nothing.
+    assert not dp.reaches_line(("d4", "Nf6", "c4", "g6"), ("d4", "e5"), "white")
+    assert dp.reaches_line(("d4", "Nf6", "c4", "g6"), ("d4", "d5", "c4"), "white")
 
 
 def test_row11_his_games_beat_his_rating_band():
     """The white-side 1.d4 lessons sit at 1000-1499 and 1400-1799, so for an
     1800+ player a window-first ladder can only answer with someone else's
     opening. An opening his games show is admitted outside his band."""
-    assert not dp.in_window(dp.skill_tree()["opening_london_white"], 1800)
+    assert not dp.in_window(dp.skill_tree()["opening_queens_gambit"], 1800)
     assert [c["id"] for c in dp.lesson_candidates(1800, set())][0] == "lesson:opening_ruy_lopez"
     own = dp.repertoire_refs(S11_WHITE_GAMES)
-    assert [c["id"] for c in dp.lesson_candidates(1800, set(), own)][0] == "lesson:opening_london_white"
+    assert [c["id"] for c in dp.lesson_candidates(1800, set(), own)][0] == "lesson:opening_queens_gambit"
 
 
 def test_row11_nothing_same_side_falls_back_to_the_rating_order():

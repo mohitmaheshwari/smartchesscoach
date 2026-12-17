@@ -214,61 +214,88 @@ def _curriculum_key(name: Optional[str]) -> Optional[str]:
 
 
 @lru_cache(maxsize=1)
-def _first_move_by_opening() -> Dict[str, str]:
-    """slug(opening name) -> the first move of the line that reaches it.
+def _moves_by_opening() -> Dict[str, tuple]:
+    """slug(opening name) -> the moves of the line that reaches it.
 
     Off Lichess's own list (3,865 names), because the curriculum has 79 and a
-    game's stored opening name is usually not one of them. Needed because the
-    opening NAME does not say what the student opened with: every one of
-    S11's 1.d4 games as White is named after a system Black chooses (King's
-    Indian, Nimzo-Indian, Slav), so matching by name finds him nothing he
-    could be taught from the white side.
+    game's stored opening name is usually not one of them. The whole line, not
+    just the first move: which lesson a player belongs in is decided by his
+    SECOND and third moves, not his first. S11 opens 1.d4 and so does the
+    London lesson, but his line goes 2.c4 (King's Indian Averbakh, Nimzo,
+    Slav) and the London goes 2.Bf4, so first-move matching put him in the
+    wrong one.
     """
     import json
 
     from services.lichess_openings_local import DATA
     from services.opening_coach import _slug
 
-    out: Dict[str, str] = {}
+    out: Dict[str, tuple] = {}
     try:
         rows = json.loads(DATA.read_text(encoding="utf-8"))["openings"]
     except Exception:  # pragma: no cover - the ladder still works without it
         return out
     for o in rows:
-        moves = str(o.get("pgn") or "").split()
-        first = next((m for m in moves if not m.endswith(".")), None)
-        if not first:
+        moves = tuple(m for m in str(o.get("pgn") or "").split() if not m.endswith("."))
+        if not moves:
             continue
         for name in (o.get("name"), o.get("family")):
             if name:
-                out.setdefault(_slug(str(name)), first)
+                out.setdefault(_slug(str(name)), moves)
     return out
 
 
-def opening_move_of(name: Optional[str]) -> Optional[str]:
-    """The first move of an opening, by name ("King's Indian Defense" -> d4)."""
+def _side_moves(line: Sequence[str], side: str) -> tuple:
+    """Just the moves one side played, in order."""
+    start = 0 if side == "white" else 1
+    return tuple(line[start::2])
+
+
+# How many of HIS OWN moves are compared, and how many must agree.
+#
+# Three compared, because two is not enough to tell openings apart: the Ruy
+# and the Italian both go e4 then Nf3 and only part at the third move, so at
+# two S11's Italian games scored him as a Ruy player, which he is not.
+# Two required, because a line that offers only one of his moves cannot be
+# evidence of anything: the Englund response is d4 and nothing else, so at a
+# floor of one it matched every d4 game he has ever played.
+REPERTOIRE_PREFIX = 3
+REPERTOIRE_MIN_AGREE = 2
+
+
+def reaches_line(game_line: Sequence[str], lesson_line: Sequence[str], side: str) -> bool:
+    """Did this game go down this lesson's line, as far as his own moves show?"""
+    his = _side_moves(game_line, side)
+    book = _side_moves(lesson_line, side)
+    k = min(REPERTOIRE_PREFIX, len(his), len(book))
+    return k >= REPERTOIRE_MIN_AGREE and his[:k] == book[:k]
+
+
+def opening_line_of(name: Optional[str]) -> tuple:
+    """The moves of an opening, by name. () when the name is not known."""
     if not name:
-        return None
-    from services.opening_coach import _slug
+        return ()
+    from services.opening_coach import _slug, family_of
 
-    table = _first_move_by_opening()
-    slug = _slug(str(name))
-    if slug in table:
-        return table[slug]
-    from services.opening_coach import family_of
-
+    table = _moves_by_opening()
     fam = (family_of(str(name)) or {}).get("name")
-    if fam and _slug(str(fam)) in table:
-        return table[_slug(str(fam))]
+    for candidate in (name, fam):
+        if candidate and _slug(str(candidate)) in table:
+            return table[_slug(str(candidate))]
     # Lichess and the curriculum do not always spell an opening the same way
     # ("Petrov Defense" here, "Petrov's Defense" there), and a miss is silent,
     # so fall back to the curriculum's own main_line for the names it knows.
     for candidate in (name, fam):
-        key = _curriculum_key(candidate)
-        line = (_main_lines().get(key or "") or ())
+        line = _main_lines().get(_curriculum_key(candidate) or "")
         if line:
-            return line[0]
-    return None
+            return line
+    return ()
+
+
+def opening_move_of(name: Optional[str]) -> Optional[str]:
+    """The first move of an opening, by name ("King's Indian Defense" -> d4)."""
+    line = opening_line_of(name)
+    return line[0] if line else None
 
 
 @lru_cache(maxsize=1)
@@ -292,48 +319,31 @@ def _main_lines() -> Dict[str, tuple]:
     return out
 
 
-@lru_cache(maxsize=1)
-def _openings_by_first_move() -> Dict[tuple, set]:
-    """(first move, side) -> the curriculum keys written for that side that
-    open with that move. This is what turns "he opens 1.d4 as White" into a
-    lesson he can actually be given."""
-    from services.opening_unified_source import get_unified_source
-
-    out: Dict[tuple, set] = {}
-    try:
-        allo = get_unified_source().get_all_openings()
-    except Exception:  # pragma: no cover
-        return out
-    for key, node in (allo or {}).items():
-        if not isinstance(node, Mapping):
-            continue
-        line = node.get("main_line") or []
-        if isinstance(line, str):
-            line = line.split()
-        colour = str(node.get("color") or "").lower()
-        if not line or colour not in ("white", "black"):
-            continue
-        out.setdefault((str(line[0]), colour), set()).add(key)
-    return out
-
-
 REPERTOIRE_GAMES = 40
 
 
-def repertoire_refs(games: Sequence[Mapping[str, Any]]) -> Dict[str, set]:
-    """curriculum key -> the sides he plays it from, out of his own GAMES.
+def repertoire_refs(games: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, int]]:
+    """curriculum key -> {side he plays it from: how many of his games reach
+    that lesson's line}, out of his own GAMES.
 
     STANDING RULE (feedback_adaptive_by_evidence_not_rating): teach what the
     student's games show; rating is the fallback for a student with no games.
-    Two readings of the same games, because an opening name alone is not
+    Two readings of the same games, because the opening NAME alone is not
     enough:
       * by name -- "he plays the Caro-Kann as Black";
-      * by opening move -- "he opens 1.d4 as White", which is the only one
-        that finds anything for a player whose d4 games are all named after
-        Black's systems. S11: 14 of 19 White games open 1.d4.
+      * by MOVE ORDER -- how many of his games go down each lesson's line,
+        comparing his own moves. Every one of S11's fourteen 1.d4 games as
+        White is named after a system Black chooses (King's Indian,
+        Nimzo-Indian, Slav), so matching by name finds a white-side 1.d4
+        player nothing at all, and matching only the FIRST move cannot tell
+        the London (2.Bf4) from the Queen's Gambit (2.c4) -- his games play
+        2.c4 fourteen times out of fourteen.
+
+    The count is what ranks his own openings against each other, so the
+    lesson he most often actually plays comes first.
     """
-    out: Dict[str, set] = {}
-    moves: Dict[str, Dict[str, int]] = {"white": {}, "black": {}}
+    out: Dict[str, Dict[str, int]] = {}
+    mine: List[tuple] = []
     for g in games[:REPERTOIRE_GAMES]:
         if not isinstance(g, Mapping):
             continue
@@ -345,18 +355,31 @@ def repertoire_refs(games: Sequence[Mapping[str, Any]]) -> Dict[str, set]:
 
         key = _curriculum_key((family_of(name) or {}).get("name"))
         if key:
-            out.setdefault(key, set()).add(side)
-        mv = opening_move_of(name)
-        if mv:
-            moves[side][mv] = moves[side].get(mv, 0) + 1
-    # The move he actually opens with, per colour, and every lesson written
-    # for that colour that starts with it.
-    for side, counted in moves.items():
-        if not counted:
+            out.setdefault(key, {}).setdefault(side, 0)
+        line = opening_line_of(name)
+        if line:
+            mine.append((side, line))
+    colours = _curriculum_colors()
+    for key, book in _main_lines().items():
+        colour = colours.get(key)
+        if colour not in ("white", "black"):
             continue
-        top = max(counted, key=lambda m: (counted[m], m))
-        for key in _openings_by_first_move().get((top, side), ()):  # noqa: B007
-            out.setdefault(key, set()).add(side)
+        n = sum(1 for side, line in mine if side == colour and reaches_line(line, book, colour))
+        if n:
+            out.setdefault(key, {})[colour] = n
+    return out
+
+
+def opening_move_counts(games: Sequence[Mapping[str, Any]], side: str) -> Dict[str, int]:
+    """His second moves as `side`, counted. Reporting only -- how the pick is
+    explained to a coach ("2.c4 in 14 of 14")."""
+    out: Dict[str, int] = {}
+    for g in games:
+        if not isinstance(g, Mapping) or str(g.get("user_color") or "").lower() != side:
+            continue
+        his = _side_moves(opening_line_of(str(g.get("opening") or "")), side)
+        if len(his) >= 2:
+            out[his[1]] = out.get(his[1], 0) + 1
     return out
 
 
@@ -370,8 +393,11 @@ async def student_repertoire(db, user_id: str) -> Dict[str, set]:
         return {}
 
 
-def own_opening_refs(file: Mapping[str, Any]) -> Dict[str, set]:
-    """curriculum key -> the sides he plays it from, out of his own games.
+def own_opening_refs(file: Mapping[str, Any]) -> Dict[str, Dict[str, int]]:
+    """curriculum key -> {side he plays it from: 0}, out of his own games.
+
+    Same shape as repertoire_refs but with no counts: the coach file does not
+    say how often, so these rank among themselves by tier as they always did.
 
     STANDING RULE (feedback_adaptive_by_evidence_not_rating): teach what the
     student's own games show. Rating is the fallback for a student with no
@@ -384,7 +410,7 @@ def own_opening_refs(file: Mapping[str, Any]) -> Dict[str, set]:
     """
     from services.opening_coach import family_of
 
-    out: Dict[str, set] = {}
+    out: Dict[str, Dict[str, int]] = {}
     rows = list(file.get("openings") or [])
     last = file.get("last_game") or {}
     if last.get("opening"):
@@ -397,9 +423,9 @@ def own_opening_refs(file: Mapping[str, Any]) -> Dict[str, set]:
         if not key:
             continue
         side = str(row.get("side") or "").strip().lower()
-        out.setdefault(key, set())
+        out.setdefault(key, {})
         if side in ("white", "black"):
-            out[key].add(side)
+            out[key].setdefault(side, 0)
     return out
 
 
@@ -497,12 +523,15 @@ def lesson_candidates(rating: Optional[int], done_ids: set,
         # removed from the ladder -- it keeps its rating position, so the
         # fallback is exactly what it was -- it just never counts as his.
         # A "how to play against X" lesson is a separate idea, filed.
-        out.append({**lesson, "fit": 0 if his else 1})
+        # Among his own openings, the one his games actually reach most
+        # often comes first; tier only breaks a tie.
+        reach = sides.get(side) if (his and isinstance(sides, Mapping) and side) else 0
+        out.append({**lesson, "fit": 0 if his else 1, "reach": reach or 0})
     # An opening he plays, from his side, comes first. Everything else --
     # openings he does not play, the other side of ones he does, and every
     # endgame lesson, which carries no opening at all -- keeps the old tier
     # order behind them.
-    out.sort(key=lambda o: (o["fit"], o["tier"]))
+    out.sort(key=lambda o: (o["fit"], -o["reach"], o["tier"]))
     return out
 
 
