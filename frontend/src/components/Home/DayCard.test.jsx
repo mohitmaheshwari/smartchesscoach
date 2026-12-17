@@ -120,3 +120,19 @@ test("a lesson task opens the lesson and waits for answers, not the open, to tic
   expect(global.fetch.mock.calls.some(([url]) => String(url).includes("/daily-plan/tick"))).toBe(false);
   expect(host.querySelector('[data-testid="day-task-new"] [aria-label="done"]')).toBeNull();
 });
+
+test("a FIX row after a wrong answer offers the lesson first, then the fresh position", async () => {
+  const fixDay = { ...DAY, tasks: [
+    { id: "fix:find:g2:31", slot: "fix", action: "open", ticks: "attempt", reason_code: "fix_after_wrong",
+      title: "First the idea, then one from your games.",
+      text: "Last time's mate got away from you. Let's go over the idea first, then find another one in your own games.",
+      url: "/game/g2?move=31&find=1", lesson: { url: "/lessons/checks-first", topic: "lesson:checks_first" }, done: false },
+  ] };
+  const host = await render(fixDay);
+  const links = [...host.querySelectorAll('[data-testid="day-task-fix"] a')].map((a) => a.getAttribute("href"));
+  expect(links).toEqual(["/lessons/checks-first", "/game/g2?move=31&find=1"]);
+  expect(host.textContent).toContain("Learn the idea first");
+  // Ticked by the guess on the position, never by opening it.
+  await act(async () => { host.querySelectorAll('[data-testid="day-task-fix"] a')[1].click(); });
+  expect(global.fetch.mock.calls.some(([url]) => String(url).includes("/daily-plan/tick"))).toBe(false);
+});
