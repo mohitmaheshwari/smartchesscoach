@@ -893,7 +893,11 @@ _HIS_RECORD_RX = re.compile(
     r"repertoire|your own game|times|games we(?:'ve)? (?:read|looked|reviewed)|"
     r"(?:a number|many|most|several|some|a few) (?:of )?games|your rule|your habit|"
     r"(?:has been|been|keeps?|has) cost(?:ing)? you|working on|your focus|"
-    r"you (?:already |usually |often )?play\b[^.]*\bas (?:white|black))\b", re.I)
+    r"you (?:already |usually |often )?play\b[^.]*\bas (?:white|black)|"
+    # What he told us about one of his moves (the briefing's HE TOLD US line
+    # names the move): "you told me that with d4 you did not see ..." was
+    # refused as talk about a board on Home (loop check, 17 Dec).
+    r"(?:last time )?you (?:told|said to) me|you said)\b", re.I)
 _RIGHT_HERE_RX = re.compile(r"\b(?:here|right now|this (?:position|game|move))\b", re.I)
 
 

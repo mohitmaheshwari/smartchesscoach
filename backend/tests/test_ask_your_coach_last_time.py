@@ -164,3 +164,22 @@ def test_the_chat_may_now_say_last_time_you_told_me():
         text, briefing=student_briefing(told), question="What should I work on?")]
     assert "invented_memory" in [v["check"] for v in cc.student_violations(
         text, briefing=student_briefing(plain), question="What should I work on?")]
+
+
+def test_the_move_he_told_us_about_may_be_named_with_no_board():
+    # Loop check, 17 Dec (model on): "Yes, you told me that with d4, you didn't
+    # see what your opponent's move threatened." was refused as no_board, and
+    # the retry opened "I don't know that yet". The move is in the briefing.
+    told = StudentContext(past_answers=({"reading": "he did not see what their move threatened",
+                                         "about": "the move d4"},))
+    briefing = student_briefing(told)
+    ok = "Yes, you told me that with d4, you didn't see what your opponent's move threatened."
+    got = [v["check"] for v in cc.violations_in(ok, question="Do you remember?", briefing=briefing,
+                                                facts=None, read=None, pos=None, reveal=True)]
+    assert "no_board" not in got and "move_not_evaluated" not in got, got
+    # A move the briefing does not carry is still checked.
+    other = "You told me that with Nf3 you didn't see their threat."
+    got = [v["check"] for v in cc.violations_in(other, question="Do you remember?",
+                                                briefing=briefing, facts=None, read=None,
+                                                pos=None, reveal=True)]
+    assert got, got
