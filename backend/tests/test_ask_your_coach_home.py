@@ -24,6 +24,34 @@ FIX = {"id": "fix:find:g1:20", "slot": "fix", "kind": "fix", "plan_action": "fin
 LEAD = {"id": "theme:hanging_piece", "slot": "new", "title": "Hanging pieces", "url": "/lessons/x",
         "objective": "piece_safety", "lead": True}
 FORK_NEW = {"id": "theme:fork", "slot": "new", "title": "Fork", "url": "/lessons/fork", "topic_key": "fork"}
+# The shape daily_plan really writes (S11 copy, 17 Dec): the idea is only in the id.
+FORK_REAL = {"id": "theme:fork", "kind": "theme", "title": "Fork", "action": "puzzles",
+             "topic": "theme-fork", "count": 6, "reason_code": "in_games", "slot": "new",
+             "url": "/training/theme/theme-fork?count=6&from=today"}
+KING_FIX = {**FIX, "id": "fix:find:G-S11-03:23", "step_key": "habit:gap:king_safety:ignored_king_attack"}
+
+
+def test_with_no_day_card_on_home_the_step_is_the_topics_own_drill():
+    # The other Home has no day card (DayCard mounts only in the coach panel),
+    # so "See today's plan" would point at nothing there.
+    assert cc.practice_step([], "missed_tactic", day_card=False) == {
+        "kind": "pattern", "id": None, "label": "Practise it: Spotting what you can win",
+        "href": "/training/pattern/missed_tactic"}
+    assert cc.practice_step([], "missed_tactic", day_card=True)["kind"] == "plan"
+    # a topic with no drill: a game with the coach, never a dead end
+    assert cc.practice_step([], "time_management", day_card=False)["href"] == "/play-with-coach"
+    # a real row still comes first
+    assert cc.practice_step([FORK_REAL], "missed_tactic", day_card=False)["id"] == "theme:fork"
+
+
+def test_a_real_theme_row_is_found_by_its_id():
+    step = cc.practice_step([KING_FIX, FORK_REAL], "missed_tactic")
+    assert step == {"kind": "row", "id": "theme:fork", "label": "Practise it: Fork",
+                    "href": "/training/theme/theme-fork?count=6&from=today"}
+    assert cc.practice_step([KING_FIX, FORK_REAL], "king_safety")["id"] == "fix:find:G-S11-03:23"
+    # with only the id to go on, too
+    bare = {k: v for k, v in FORK_REAL.items() if k != "topic"}
+    assert cc.practice_step([bare], "missed_tactic")["id"] == "theme:fork"
 
 
 

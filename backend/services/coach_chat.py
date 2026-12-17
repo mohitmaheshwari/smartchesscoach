@@ -1469,14 +1469,23 @@ def named_weakness(text: str, student: StudentContext) -> Optional[str]:
     return own if rx is not None and rx.search(str(text or "").replace("\u2019", "'")) else None
 
 
-def practice_step(tasks: Sequence[Mapping[str, Any]], topic: Optional[str]) -> Optional[Dict[str, Any]]:
+# The pattern drill (/training/pattern/:pattern) takes a cognitive gap.
+PATTERN_DRILLS = ("piece_safety", "missed_tactic", "tactical_oversight", "calculation_depth",
+                  "king_safety", "pawn_structure", "piece_activity", "opening_knowledge",
+                  "endgame_technique")
+
+
+def practice_step(tasks: Sequence[Mapping[str, Any]], topic: Optional[str],
+                  day_card: bool = True) -> Optional[Dict[str, Any]]:
     """Today's practice for the weakness an answer names (scope point 3:
     naming is not teaching). Code, not the coach's words: the chat may not
     prescribe. Today's day card, in this order, a step not yet done:
       the lead objective's row on that topic, the FIX row of a plan step on
       that topic, any other row on that topic.
     With a weakness named and no row for it: "See today's plan" (kind
-    "plan"). No weakness named: None."""
+    "plan") where Home shows the day card (`day_card`, the coach pages).
+    Where it does not, the topic's own drill (kind "pattern"), else a game
+    with the coach. No weakness named: None."""
     if not topic:
         return None
     from services.coaching_relationship import counted_topic, same_topic
@@ -1487,8 +1496,20 @@ def practice_step(tasks: Sequence[Mapping[str, Any]], topic: Optional[str]) -> O
         parts = str(step_key or "").split(":")
         return counted_topic(parts[2]) if len(parts) >= 4 and parts[0] == "habit" else ""
 
+    def plain(value: Any) -> str:
+        # A day card's theme rows name their idea as a puzzle topic
+        # ("theme-fork") or in the id ("theme:fork", a look-back's "of"); a
+        # lesson as "lesson:<skill>". S11's copy, 17 Dec: the answer named
+        # forks and today's "Fork" row carried only topic "theme-fork".
+        v = str(value or "")
+        for prefix in ("lesson:theme:", "theme:", "theme-", "lesson:"):
+            if v.startswith(prefix):
+                return counted_topic(v[len(prefix):])
+        return v
+
     def topic_of_row(t: Mapping[str, Any]) -> str:
-        return str(t.get("objective") or step_topic(t.get("step_key")) or t.get("topic_key") or "")
+        return plain(t.get("objective") or step_topic(t.get("step_key")) or t.get("topic")
+                     or t.get("topic_key") or t.get("of") or t.get("id"))
 
     open_rows = [t for t in tasks or () if not t.get("done_at") and t.get("url")]
     ranked = ([t for t in open_rows if t.get("objective") and same_topic(topic_of_row(t), topic)]
@@ -1498,7 +1519,16 @@ def practice_step(tasks: Sequence[Mapping[str, Any]], topic: Optional[str]) -> O
         row = ranked[0]
         return {"kind": "row", "id": row.get("id"), "label": f"Practise it: {row.get('title') or 'today'}",
                 "href": row["url"]}
-    return {"kind": "plan", "id": None, "label": "See today's plan", "href": "/home#today"}
+    if day_card:
+        return {"kind": "plan", "id": None, "label": "See today's plan", "href": "/home#today"}
+    key = counted_topic(topic)
+    if key in PATTERN_DRILLS:
+        from services.coaching_objective import objective_title
+
+        name = objective_title(key)
+        return {"kind": "pattern", "id": None, "href": f"/training/pattern/{key}",
+                "label": f"Practise it: {name}" if name else "Practise it"}
+    return starter_step("complete")
 
 
 # A coach always gives the next step (coordinator, 17 Dec: "never end on a
@@ -1551,7 +1581,9 @@ async def after_home_answer(db: Any, user_id: str, answer: Mapping[str, Any],
 
         day = dp.local_day(datetime.now(timezone.utc), dp.zone(tz_name)).isoformat()
         doc = await db[dp.COLLECTION].find_one({"user_id": user_id, "day": day}, {"_id": 0, "tasks": 1}) or {}
-        step = practice_step(doc.get("tasks") or [], topic)
+        from services import player_coach_file as pcf
+
+        step = practice_step(doc.get("tasks") or [], topic, day_card=pcf.is_enabled_for(user_id))
         key = cr.counted_topic(topic)
         if cr.valid_topic(key):
             chat_id = f"{HOME_SURFACE}:{user_id}:{int(time.time() * 1000)}"
