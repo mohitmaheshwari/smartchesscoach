@@ -175,3 +175,23 @@ async def test_a_refused_reading_is_logged_not_written():
     log = await orr.read_new_games(db, UID, now=T0)
     assert log["proposed"] == [] and log["refused"] and "mate" in log["refused"][0]["why"]
     assert await _obj(db, "missed_tactic") is None
+
+
+# ------------------------------------------------------------ the switch
+def test_the_ai_reading_is_off_unless_switched_on(monkeypatch):
+    monkeypatch.delenv(orr.AI_READING_FLAG, raising=False)
+    assert orr.ai_reading_enabled() is False
+    for on in ("true", "1", "on"):
+        monkeypatch.setenv(orr.AI_READING_FLAG, on)
+        assert orr.ai_reading_enabled() is True
+    monkeypatch.setenv(orr.AI_READING_FLAG, "false")
+    assert orr.ai_reading_enabled() is False
+
+
+def test_next_conversation_reads_new_games_only_when_switched_on():
+    """Source check: the call sits behind the flag and a student's own visit
+    (write) with new games."""
+    import inspect
+    src = inspect.getsource(cr.next_conversation)
+    at = src.index("read_new_games(db")
+    assert "if ai_reading_enabled():" in src[src.rindex("if write and new:", 0, at):at]

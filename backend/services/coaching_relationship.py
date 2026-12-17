@@ -1522,6 +1522,14 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
 
     finished = await pwc_completions(db, user_id, topics, now) if write else False
     verdicts = await watch_check(db, user_id, topics, games, rows, now, write=write)
+    if write and new:
+        # New games since his last visit: the coach's reading may propose a
+        # suspected objective (9C phase 2, objective_reading; flag, off by
+        # default). Never raises.
+        from services.objective_reading import ai_reading_enabled, read_new_games
+
+        if ai_reading_enabled():
+            await read_new_games(db, user_id, now=now)
     if verdicts or finished:
         topics = await read_topics(db, user_id)
 

@@ -43,6 +43,17 @@ from services import coaching_objective as co
 logger = logging.getLogger(__name__)
 
 PROPOSER = "ai_reading"
+# (a) runs on the product path only when this is on. OFF by default: the
+# signed 9C scope keeps "the AI proposing objectives on production" out
+# until phase 1 is proven (coordinator, 17 Dec: a flag, off; the S11 journey
+# turns it on locally).
+AI_READING_FLAG = "OBJECTIVES_AI_READING_ENABLED"
+
+
+def ai_reading_enabled() -> bool:
+    import os
+
+    return os.environ.get(AI_READING_FLAG, "").strip().lower() in ("1", "true", "yes", "on")
 EXPLAIN_CODES = ("clock", "did_not_see")
 CLOCK_TOPIC = "time_management"
 # The Home talk's own answer codes (home_two_student.CLOCK_CHOICES, the

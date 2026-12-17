@@ -503,7 +503,8 @@ async def objectives(db, user_id: str, *, now: Optional[datetime] = None,
         out = {"lead": today, "strands": {s: None for s in STRANDS}}
     out["lead_today"] = dict(today) if today else None
     try:
-        lead, change = choose_lead(today, topics, now or datetime.now(timezone.utc))
+        context = await _lead_context(db, user_id, topics)
+        lead, change = choose_lead(today, topics, now or datetime.now(timezone.utc), context)
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("objectives: lead rule failed: %s", exc)
         lead, change = (dict(today) if today else None), None
@@ -517,6 +518,25 @@ async def objectives(db, user_id: str, *, now: Optional[datetime] = None,
         except Exception as exc:                               # noqa: BLE001
             logger.debug("objectives: lead not recorded: %s", exc)
     return out
+
+
+async def _lead_context(db, user_id: str, topics: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """What activity_of needs beyond the objective: the clock habit his games
+    back, read only when a clock objective could lead (one games read, the
+    clock note's own)."""
+    candidates = [coach_lead_of(topics)]
+    last = last_lead(topics)
+    if last:
+        candidates += [objective_of(d) for d in topics if d.get("topic_key") == last["topic_key"]]
+    if not any(clock_linked(c) for c in candidates if c):
+        return {}
+    try:
+        from services.both_sides_review import clock_habit_for
+
+        return {"clock_habit": await clock_habit_for(db, user_id)}
+    except Exception as exc:                                   # noqa: BLE001
+        logger.debug("objectives: clock habit unread: %s", exc)
+        return {}
 
 
 async def lead_objective(db, user_id: str, *, now: Optional[datetime] = None,
@@ -574,17 +594,42 @@ def lesson_idea(obj: Mapping[str, Any]) -> Optional[str]:
     return ((obj.get("teach") or {}).get("idea")) or None
 
 
-def activity_of(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+def clock_linked(obj: Optional[Mapping[str, Any]]) -> bool:
+    """The objective is about his clock: the clock note's own topic, or a
+    teach pointer to it."""
+    obj = obj or {}
+    return obj.get("topic_key") == "time_management" or (obj.get("teach") or {}).get("habit") == "clock"
+
+
+def activity_of(obj: Mapping[str, Any], context: Optional[Mapping[str, Any]] = None
+                ) -> Optional[Dict[str, Any]]:
     """The built teaching activity for an objective, or None ("not built").
 
-    - suspected: its checking items, when at least one is ready;
-    - seen: the lesson of a map idea the day card can open (a theme drill,
-      a First Steps class, a skill-tree lesson);
-    and in both cases its strand's slot must exist on the day card (Develop
-    has none until day-card-develop-and-ai-lesson is merged)."""
+    - suspected: its checking items, when at least one is ready (its
+      strand's slot);
+    - seen, in this order:
+        the lesson of a map idea the day card can open (a theme drill, a
+        First Steps class, a skill-tree lesson), in its strand's slot;
+        the Develop row kind its teach pointer names, in the develop slot;
+        the clock note's habit, when his own games back one
+        (context["clock_habit"], clock_note.choose_habit), in the play slot:
+        the habit is practised in his next game and the watch checks it
+        game by game (9F, Q5 signed 17 Dec).
+    The slot must exist on the day card."""
     from services import daily_plan as dp
 
     slot = STRAND_SLOT.get(str(obj.get("strand")))
+    if obj.get("status") == "seen":
+        develop = (obj.get("teach") or {}).get("develop")
+        if develop:
+            ok = develop in dp.DEVELOP_KINDS and "develop" in dp.SLOT_ORDER
+            return {"slot": "develop", "kind": "develop", "develop": develop} if ok else None
+        habit = (context or {}).get("clock_habit")
+        if clock_linked(obj) and not lesson_idea(obj):
+            if habit and habit.get("habit") and "play" in dp.SLOT_ORDER:
+                return {"slot": "play", "kind": "clock_habit", "habit": habit["habit"],
+                        "line": habit.get("line") or ""}
+            return None
     if slot not in dp.SLOT_ORDER:
         return None
     if obj.get("status") == "suspected":
@@ -628,7 +673,8 @@ def _aware(t: datetime) -> datetime:
 
 
 def choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[str, Any]],
-                now: datetime) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, str]]]:
+                now: datetime, context: Optional[Mapping[str, Any]] = None
+                ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, str]]]:
     """Pure: (the week's lead, the change to record or None).
 
     Rule Y plus the guard, then the week: a lead named less than LEAD_HOLD
@@ -638,7 +684,7 @@ def choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[str
     today = dict(today) if today else None
     has_objectives = any(objective_of(d) for d in topics or ())
     coach = coach_lead_of(topics)
-    act = activity_of(coach) if coach else None
+    act = activity_of(coach, context) if coach else None
     target = _as_lead(coach, act) if (coach and act) else today
     if not has_objectives:
         return today, None
@@ -648,7 +694,7 @@ def choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[str
         if today and last["topic_key"] == today.get("topic_key"):
             return today, None
         held = next((objective_of(d) for d in topics or () if d.get("topic_key") == last["topic_key"]), None)
-        held_act = activity_of(held) if held and held["status"] != "dropped" else None
+        held_act = activity_of(held, context) if held and held["status"] != "dropped" else None
         if held and held_act:
             return _as_lead(held, held_act), None
     if not target_key or (last and last["topic_key"] == target_key):
@@ -750,13 +796,30 @@ def _clean_investigate(items: Any) -> List[Dict[str, Any]]:
 _URL_RX = re.compile(r"^/(?!/)[A-Za-z0-9_\-./?=&%:,]{0,300}$")
 
 
+TEACH_HABITS = ("clock",)
+
+
 def _clean_teach(teach: Any) -> Optional[Dict[str, str]]:
     """The built activity that teaches an objective whose topic does not name
-    one (a need:): {"idea": <map idea id>}. Checked against the map when the
-    lead is chosen, not here: the map can change."""
+    one (a need:). One of:
+      {"idea": <map idea id>}           a lesson on the day card
+      {"develop": "calculation"|"probe"} the day card's Develop row
+      {"habit": "clock"}                the after-game clock note and its watch
+    Checked against what exists when the lead is chosen, not here."""
     if not teach:
         return None
-    idea = str((teach or {}).get("idea") or "")
+    teach = dict(teach)
+    if "develop" in teach:
+        kind = str(teach.get("develop") or "")
+        if not re.match(r"^[a-z_]{1,30}$", kind):
+            raise ObjectiveRefused(f"bad teach develop: {kind!r}")
+        return {"develop": kind}
+    if "habit" in teach:
+        habit = str(teach.get("habit") or "")
+        if habit not in TEACH_HABITS:
+            raise ObjectiveRefused(f"bad teach habit: {habit!r}")
+        return {"habit": habit}
+    idea = str(teach.get("idea") or "")
     if not _IDEA_RX.match(idea):
         raise ObjectiveRefused(f"bad teach idea: {idea!r}")
     return {"idea": idea}

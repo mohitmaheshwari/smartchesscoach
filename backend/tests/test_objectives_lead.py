@@ -74,13 +74,71 @@ def test_a_teach_pointer_must_be_a_map_id():
 
 
 @pytest.mark.asyncio
-async def test_develop_has_no_slot_on_this_branch():
-    """The Develop row (day-card-develop-and-ai-lesson) is not merged here."""
-    assert "develop" not in dp.SLOT_ORDER
+async def test_a_develop_lead_needs_the_row_kind_that_teaches_it():
+    """The Develop row is merged (develop-row-147): one develop slot. A
+    Develop lead passes only when it names the row kind that teaches it."""
+    assert "develop" in dp.SLOT_ORDER
     db = _DB()
-    await _write(db, "lesson:theme:fork", "develop", "seen", lead=True)
-    lead, _ = co.choose_lead(TODAY, await _topics(db), T0)
-    assert lead == TODAY
+    await _write(db, "need:forcing_moves_when_ahead", "develop", "seen", lead=True, title="See the forcing moves")
+    assert co.choose_lead(TODAY, await _topics(db), T0)[0] == TODAY
+    await _write(db, "need:forcing_moves_when_ahead", "develop", "seen", lead=True, title="See the forcing moves",
+                 teach={"develop": "calculation"})
+    lead, change = co.choose_lead(TODAY, await _topics(db), T0)
+    assert lead["activity"] == {"slot": "develop", "kind": "develop", "develop": "calculation"}
+    assert change == {"topic_key": "need:forcing_moves_when_ahead", "strand": "develop"}
+    day = date(2026, 12, 17)
+    task = dp.objective_task(lead, 1500, (), day, [])
+    assert task["slot"] == "develop" and task["url"] == "/calculation-test"
+    assert task["id"] == f"develop:calculation:{dp.week_days(day)[0].isoformat()}"
+    assert task["text"].startswith("This is part of what we are working on: see the forcing moves.")
+    done = [{"day": day.isoformat(), "tasks": [{"slot": "develop", "done_at": T0}]}]
+    assert dp.objective_task(lead, 1500, (), day, done) is None          # once a week, like the row
+
+
+def test_a_develop_pointer_must_name_a_row_kind():
+    lead = {"strand": "develop", "status": "seen", "topic_key": "need:x", "teach": {"develop": "chess_vision"}}
+    assert co.activity_of(lead) is None
+
+
+@pytest.mark.asyncio
+async def test_a_clock_lead_is_taught_by_the_clock_note_when_his_games_back_a_habit():
+    """S11-shaped: the clock objective, the clock note's habit (9F), checked
+    game by game by the watch; its step is the play row."""
+    db = _DB()
+    await _write(db, "need:endgame_clock", "repair", "seen", kind="does_not_apply", lead=True,
+                 title="Reach the endgame with time left", teach={"habit": "clock"})
+    assert co.choose_lead(TODAY, await _topics(db), T0, {})[0] == TODAY       # no habit his games back
+    habit = {"habit": "twice_your_time", "line": "Next game: when they have twice your time, stop hunting "
+                                                 "for the best move. Play safe moves fast."}
+    lead, change = co.choose_lead(TODAY, await _topics(db), T0, {"clock_habit": habit})
+    assert lead["activity"]["slot"] == "play" and lead["activity"]["habit"] == "twice_your_time"
+    task = dp.objective_task(lead, 1895, {"play:coach"})                       # played yesterday: still shown
+    assert task["slot"] == "play" and task["id"] == "play:coach"
+    assert task["text"] == ("This is part of what we are working on: reach the endgame with time left. "
+                            + habit["line"])
+
+
+def test_a_teach_habit_must_be_the_clock():
+    with pytest.raises(co.ObjectiveRefused, match="bad teach habit"):
+        co.check_objective("need:x", strand="repair", status="suspected", kind="other",
+                           proposed_by="coach_pass", words={"title": "X"}, teach={"habit": "patience"})
+
+
+@pytest.mark.asyncio
+async def test_the_clock_is_read_only_when_a_clock_objective_could_lead(monkeypatch):
+    from services import both_sides_review as bsr
+    calls = []
+
+    async def habit(db, uid):
+        calls.append(uid)
+        return None
+    monkeypatch.setattr(bsr, "clock_habit_for", habit)
+    db = _DB()
+    await _write(db, "lesson:steps:threats", "repair", "seen", lead=True)
+    assert await co._lead_context(db, UID, await _topics(db)) == {} and calls == []
+    await _write(db, "time_management", "repair", "seen", kind="does_not_apply", lead=True,
+                 when=T0 + timedelta(days=1))
+    assert await co._lead_context(db, UID, await _topics(db)) == {"clock_habit": None} and calls == [UID]
 
 
 @pytest.mark.asyncio

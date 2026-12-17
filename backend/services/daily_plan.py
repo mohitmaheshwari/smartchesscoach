@@ -330,7 +330,8 @@ def idea_has_task(idea: str) -> bool:
 
 
 def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
-                   done: Iterable[str] = ()) -> Optional[Dict[str, Any]]:
+                   done: Iterable[str] = (), today: Optional[date] = None,
+                   history: Sequence[Mapping[str, Any]] = ()) -> Optional[Dict[str, Any]]:
     """The lead's next step as a day task, for its strand's slot (9C phase 2,
     item 11), or None: no coach's lead, nothing built, or the step is done.
 
@@ -352,6 +353,23 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
         task = {"id": f"objective:{lead['topic_key']}:{item['id']}", "kind": "check", "action": "open",
                 "title": title or "A position to check.", "url": item["url"],
                 "text": f"Position {n} of {of}. {reason}".strip(), "reason_code": "objective"}
+    elif act.get("kind") == "develop" and act.get("develop") in DEVELOP_KINDS and today is not None:
+        # The Develop row, of the kind the objective names; once a week, like
+        # the row itself.
+        if develop_done_this_week(history, today):
+            return None
+        kind = act["develop"]
+        spec = DEVELOP_KINDS[kind]
+        task = {"id": f"develop:{kind}:{week_days(today)[0].isoformat()}", "kind": "develop", "develop": kind,
+                "action": "open", "ticks": DEVELOP_TICKS, "title": spec["title"],
+                "text": f"{reason} {spec['text']}".strip(), "url": spec["url"], "count": spec["count"],
+                "reason_code": "objective"}
+    elif act.get("kind") == "clock_habit" and act.get("line"):
+        # The clock note's habit, practised in his next game; the watch
+        # checks it. Same id as the coach game row, so it ticks the same way.
+        task = {"id": "play:coach", "kind": "play", "action": "open", "url": "/play-with-coach",
+                "title": "Play a game with a clock.", "text": f"{reason} {act['line']}".strip(),
+                "reason_code": "objective"}
     elif act.get("kind") == "lesson" and act.get("idea"):
         idea = str(act["idea"])
         pick = {"id": idea, "reason_code": "focus", "reason_text": reason}
@@ -362,7 +380,8 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
             task = curriculum_basics_task(pick)
         elif family == "skill":
             task = curriculum_lesson_task(pick, rating)
-    if not task or task.get("id") in set(done):
+    # A game row is done every day it is played; the habit is for every game.
+    if not task or (task.get("id") in set(done) and act.get("kind") != "clock_habit"):
         return None
     return {**task, "slot": act.get("slot"), "objective": lead.get("topic_key")}
 
@@ -1768,7 +1787,7 @@ async def _picks(db, user_id: str, file: Mapping[str, Any], week_done: Mapping[s
     plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game, now=now)
     lead = await lead_for_day(db, user_id, now, write)
     level = (plan or {}).get("level") or file.get("rating")
-    lead_task = objective_task(lead, level, done_ids_all(history))
+    lead_task = objective_task(lead, level, done_ids_all(history), day, history)
     return history, game, plan, build_tasks(file, week_done, history, day, game, priority, plan, due,
                                             lead_task=lead_task)
 
