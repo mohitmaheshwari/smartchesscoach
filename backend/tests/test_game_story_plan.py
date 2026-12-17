@@ -91,6 +91,25 @@ class TestWords:
         assert "winning position was gone" in event_text(e, {})
         assert event_text({**e, "decisive": False}, {}) == "Ng5 was a mistake."
 
+    def test_a_level_game_turning_lost_does_not_say_the_win_was_gone(self):
+        # A real case from the 9G journey check: the player was never better,
+        # the score before was -0.48 and after -3.40. Severity calls that
+        # "decisive" (level to losing), but there was no win to lose.
+        e = mistake(san="h5", move_number=32, tier="serious",
+                    eval_before=-48, eval_after=-340,
+                    danger={"kind": "chance", "reply": "g4"}, punished=True,
+                    evidence={"best": "g5", "their_reply": "Rh1"})
+        assert event_text(e, {}) == "h5 was a mistake."
+
+    def test_the_win_is_gone_only_from_a_winning_score(self):
+        e = mistake(danger={"kind": "chance", "reply": "Qxd5"}, punished=True,
+                    evidence={"best": "Bxc3", "their_reply": "e4"},
+                    eval_before=200, eval_after=-150)
+        assert "winning position was gone" in event_text(e, {})
+        # Just under the "winning" cut: a clear edge, not a win.
+        assert event_text({**e, "eval_before": 199}, {}) == "Ng5 was a mistake."
+        assert event_text({**e, "eval_before": None}, {}) == "Ng5 was a mistake."
+
     def test_an_allowed_name_is_used(self):
         e = mistake(danger={"kind": "chance", "reply": "Qxd5"})
         assert event_text(e, {(16, "Ng5"): "Left a piece undefended"}) == (

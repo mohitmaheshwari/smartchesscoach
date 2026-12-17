@@ -167,6 +167,17 @@ def _named(event, names: Mapping[Tuple[Any, Any], str]) -> Optional[str]:
     return names.get((event.get("move_number"), event.get("san")))
 
 
+def _was_winning(e: Mapping[str, Any]) -> bool:
+    """The stored score before the move was winning for the player.
+
+    The ledger keeps eval_before from the player's side; the cut is the one
+    severity uses for "winning", so the two never disagree.
+    """
+    from services.severity import DECISIVENESS_WINNING_CP
+    before = e.get("eval_before")
+    return isinstance(before, (int, float)) and before >= DECISIVENESS_WINNING_CP
+
+
 def _mistake_text(e: Mapping[str, Any], name: Optional[str]) -> str:
     san = e["san"]
     danger = e.get("danger") or {}
@@ -224,10 +235,13 @@ def _mistake_text(e: Mapping[str, Any], name: Optional[str]) -> str:
         # often a quiet move such as Kg7, and "punished it with Kg7" reads as
         # an attack that did not happen.
         return f"{san} was a mistake, and they found the best reply, {reply}."
-    # "Decisive" means the move took the player out of a winning position
-    # (severity.classify_severity_practical), so only then is the win gone.
+    # "Decisive" (severity.classify_severity_practical) means the player's state
+    # got worse: winning to not winning, OR level to losing. Only the first is
+    # a win that was gone, so the stored score before the move (player's side)
+    # must have been winning too. On one student's 40 games 8 of 13 of these
+    # sentences came from a level game turning lost (score before -0.48).
     # A punished mistake in a still-winning position is only "a mistake".
-    if e.get("decisive"):
+    if e.get("decisive") and _was_winning(e):
         return f"{san} was a mistake, and your winning position was gone."
     return f"{san} was a mistake."
 
