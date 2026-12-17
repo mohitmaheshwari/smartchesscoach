@@ -103,6 +103,41 @@ describe("LastGameCard", () => {
     expect(container.querySelector("[data-testid='clock-icon']")).toBeNull();
   });
 
+  test("the clock note shows its line and habit in words, with no number", async () => {
+    mock(200, {
+      ...CARD,
+      clock_note: {
+        line: "By the ending they had more than twice your time.",
+        habit_line: "Next game: when they have twice your time, stop hunting for the best move. Play safe moves fast.",
+        habit: "twice_your_time",
+        panel_url: "/training/pattern/time_management",
+        measured: { move: 35, games_read: 36 },
+      },
+    });
+    await render();
+    const note = container.querySelector("[data-testid='last-game-clock-note']");
+    expect(note).toBeTruthy();
+    expect(note.textContent).toContain("more than twice your time");
+    expect(note.textContent).toContain("Play safe moves fast.");
+    expect(note.textContent).not.toMatch(/\d/);
+    const button = Array.from(note.querySelectorAll("button")).find((b) => b.textContent.includes("See your clock"));
+    await act(async () => button.click());
+    expect(mockNavigate).toHaveBeenCalledWith("/training/pattern/time_management");
+  });
+
+  test("no clock note, no clock block", async () => {
+    mock(200, { ...CARD, clock_note: null });
+    await render();
+    expect(container.querySelector("[data-testid='last-game-clock-note']")).toBeNull();
+  });
+
+  test("a note without a backed habit shows only the line", async () => {
+    mock(200, { ...CARD, clock_note: { line: "By the middle of the game you had used much more of your clock than they had.", habit_line: null } });
+    await render();
+    expect(container.querySelector("[data-testid='clock-note-line']")).toBeTruthy();
+    expect(container.querySelector("[data-testid='clock-note-habit']")).toBeNull();
+  });
+
   test("a 204 renders nothing at all", async () => {
     mock(204, null);
     await render();
