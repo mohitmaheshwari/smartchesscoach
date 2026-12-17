@@ -629,8 +629,11 @@ export default function PersonalizedLessonWorkspace({
                 {!feedback.correct && feedback.answer_san && (
                   <p className="mt-2">Play it on the board, then say what it fixes.</p>
                 )}
+                {/* A wrong move always gets the answer when one is known
+                    (Mohit, 22 Sep). This line is only for a position where no
+                    single move could be checked, so it must not say "hidden". */}
                 {!feedback.correct && !feedback.answer_san && (
-                  <p className="mt-2">The answer stays hidden on this new position. Use the correction and try again.</p>
+                  <p className="mt-2">I have no single move I can show you here. Use the correction and try again.</p>
                 )}
               </div>
             )}

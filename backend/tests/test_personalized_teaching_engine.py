@@ -394,7 +394,12 @@ def test_missing_reason_cannot_claim_independent_proof(monkeypatch):
     assert result["earned_state"] == "learning"
 
 
-def test_wrong_transfer_never_reveals_answer(monkeypatch):
+def test_wrong_transfer_shows_the_answer_and_a_retry_counts_as_helped(monkeypatch):
+    """Mohit, 22 Sep (6c5ed0f6b): "If I make a wrong move, you have to tell the
+    right move and with reason. This is my learning and you have to help me
+    here, not take my test." So a wrong move on a transfer position shows the
+    answer too. What keeps mastery honest is the retry: once the answer was
+    shown, a right move on that position is help, never "alone"."""
     _install(monkeypatch, correct=False)
     db = _DB()
     _start(db)
@@ -406,9 +411,31 @@ def test_wrong_transfer_never_reveals_answer(monkeypatch):
     ))
 
     assert result["correct"] is False
-    assert result["answer_san"] is None
+    assert result["answer_san"] == "Kf3" and result["answer_uci"] == "e2f3"
     assert result["misconception"] == "piece_left_unsafe"
     assert result["next_stage"] == "contrast"
+
+    _install(monkeypatch, correct=True)
+    retry = asyncio.run(process_lesson_move(
+        db,
+        "session-1",
+        "e2f3",
+        interaction_id="move-5",
+        reason_choice="checked_landing_square",
+    ))
+    assert retry["correct"] is True
+    assert retry["earned_state"] == "can_do_with_help"
+
+    fresh = _DB()
+    _start(fresh)
+    alone = asyncio.run(process_lesson_move(
+        fresh,
+        "session-1",
+        "e2f3",
+        interaction_id="move-5",
+        reason_choice="checked_landing_square",
+    ))
+    assert alone["earned_state"] == "can_do_alone"
 
 
 def test_session_reader_enforces_user_ownership(monkeypatch):
