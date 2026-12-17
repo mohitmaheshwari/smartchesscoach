@@ -431,6 +431,95 @@ def _pin_is_provable(board, best) -> bool:
         return False
 
 
+# How many of the skewering piece's own moves the engine line may take to
+# collect the piece behind. Two, because the engine often checks again before
+# taking: Rc8+ Kd6 Rc6+ Ke5 Rxc4 is the skewer on the c-file, paid one move late.
+SKEWER_PAYOFF_MOVES = 2
+
+
+def _skewer_targets(board: chess.Board, square: int, mover_color: bool):
+    """Back squares of every skewer the piece on `square` makes, as the same
+    walk as _check_line_pin_or_skewer reads them (first enemy piece worth more
+    than the one behind it)."""
+    piece = board.piece_at(square)
+    backs = set()
+    if piece is None:
+        return backs
+    for df, dr in _sliding_directions(piece.piece_type):
+        f, r = chess.square_file(square) + df, chess.square_rank(square) + dr
+        first_val = None
+        while 0 <= f < 8 and 0 <= r < 8:
+            sq = chess.square(f, r)
+            p = board.piece_at(sq)
+            if p:
+                if p.color == mover_color:
+                    break
+                v = _ALIGNMENT_VALUES.get(p.symbol().lower(), 0)
+                if first_val is None:
+                    first_val = v
+                else:
+                    if v < first_val:
+                        backs.add(sq)
+                    break
+            f += df
+            r += dr
+    return backs
+
+
+def _skewer_is_provable(board: chess.Board, best: str, mv: Dict[str, Any]) -> bool:
+    """Does the engine's own line win the piece behind the skewer?
+
+    The geometry alone said "skewer" for R2xe3 in front of a queen with a pawn
+    behind it, and White simply played fxe3. Measured on the 33 skewer labels
+    in the 12-student cohort (SF 17.1 d20, 17 Dec): 7 were backed by the
+    engine, 26 were not -- perpetual checks, mates by other means, and
+    captures-with-check that are just taken back.
+
+    So, from the stored line after the best move (`pv_after_best`, which starts
+    with the opponent's reply): the reply must not capture the skewering piece,
+    and that same piece must take the back piece within its next
+    SKEWER_PAYOFF_MOVES moves. No stored line, no skewer -- it fails closed
+    like the pin gate, and the move falls through to the generic label.
+    """
+    try:
+        b = board.copy()
+        move = chess.Move.from_uci(str(best))
+        mover = b.turn
+        b.push(move)
+        backs = _skewer_targets(b, move.to_square, mover)
+        line = mv.get("pv_after_best") or []
+        if not backs or not isinstance(line, list) or not line:
+            return False
+        at = move.to_square
+        own_moves = 0
+        for i, token in enumerate(line):
+            if i >= 2 * SKEWER_PAYOFF_MOVES:
+                return False
+            try:
+                step = b.parse_san(str(token))
+            except ValueError:
+                step = chess.Move.from_uci(str(token))
+                if step not in b.legal_moves:
+                    return False
+            if b.turn != mover:
+                if i == 0 and step.to_square == at:
+                    return False          # the skewering piece is just taken back
+            elif step.from_square == at:
+                own_moves += 1
+                target = b.piece_at(step.to_square)
+                if step.to_square in backs and target is not None and target.color != mover:
+                    return True
+                at = step.to_square
+                if own_moves >= SKEWER_PAYOFF_MOVES:
+                    return False
+            b.push(step)
+            if b.piece_at(at) is None or b.piece_at(at).color != mover:
+                return False              # the skewering piece is gone
+        return False
+    except Exception:
+        return False
+
+
 # Above this, a named motif is the better lesson -- see the precedence note in
 # classify_missed_tactic.
 SHORT_MATE_PLIES = 2
@@ -562,7 +651,13 @@ def classify_missed_tactic(mv, opponent_previous, opp_next) -> Tuple[Optional[st
             return ("missed_pin", _promote_severity("moderate", mv))
         tactic = None
     if tactic == "skewer":
-        return ("missed_skewer", _promote_severity("critical", mv))
+        # GATED ON THE ENGINE'S OWN LINE, the way the pin is gated on its
+        # prover: a skewer is named only when the stored best line wins the
+        # piece behind (see _skewer_is_provable). A skewer the line does not
+        # back falls through to missed_generic_tactic below, as a pin does.
+        if _skewer_is_provable(board, best, mv):
+            return ("missed_skewer", _promote_severity("critical", mv))
+        tactic = None
     if tactic == "discovered_attack":
         return ("missed_discovered_attack", _promote_severity("critical", mv))
     # A deep mate still beats "generic tactic" -- it is specific, true, and
