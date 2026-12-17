@@ -480,6 +480,19 @@ def build_moment(obs: Mapping[str, Any], game: Mapping[str, Any], engine) -> Opt
         # the docstring) and dropping it silences a true moment, while the flag
         # only stops the words promising a check that is not there. Flagged to
         # the coordinator: one of the two implementations should go.
+        #
+        # The gate wins. trap-and-king-safety-tags' own test
+        # (test_the_step_is_not_built_when_nothing_is_hitting_the_king) holds a
+        # position where the threat is on the other wing and the ring check
+        # still passes, so the ring alone is not enough and the flag would have
+        # shipped the step anyway. The flag stays for the words.
+        from services.cognitive_gap_subtypes import threatens_the_king
+        if not threatens_the_king(after, me):
+            return None
+        # DEAD at this site while the gate stands: the gate and _forcing_at_king
+        # are the same predicate, so forcing is always True here. Kept because
+        # rule_options and academy_coach_plan still read it, and because a
+        # future, wider gate would make it speak again.
         m["forcing"] = _forcing_at_king(after, me, king)
     elif kind == "development":
         # The claim is "a knight or bishop should have come out here". It is

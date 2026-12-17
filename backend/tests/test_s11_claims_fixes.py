@@ -160,11 +160,18 @@ def test_row1_the_board_facts_this_test_rests_on():
     assert cp._forcing_at_king(b, chess.WHITE, b.king(chess.WHITE)) is False
 
 
-def test_row1_a_quiet_threat_is_recorded_as_not_forcing():
+def test_row1_a_quiet_threat_is_not_made_into_a_step_at_all():
+    # Stale against the gate, and rewritten in the release-148 merge. This test
+    # first said the quiet moment survives with forcing False, so the words
+    # could soften. trap-and-king-safety-tags then gated the same moment on the
+    # same predicate (cognitive_gap_subtypes.threatens_the_king), and the
+    # coordinator kept the gate: a step telling a student their king is under
+    # attack when nothing is at it is worse than a missed moment. So the row is
+    # not built. The board facts it rested on are unchanged -- see
+    # test_row1_the_board_facts_this_test_rests_on above.
     m = cp.build_moment(_obs(KING, QUIET_FEN, "a1b1"), _GAME,
                         ScoredEngine({"a1b1": 10}))
-    assert m is not None
-    assert m["forcing"] is False
+    assert m is None
 
 
 def test_row1_quiet_moment_is_never_given_words_that_promise_a_check():
