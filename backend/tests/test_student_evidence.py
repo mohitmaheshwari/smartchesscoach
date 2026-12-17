@@ -442,3 +442,55 @@ def test_the_why_he_loses_example_has_to_show_it_too():
     why = evidence(*[lost(i, D4_ROW) for i in range(6)])["losses"]
     assert why["cause"]["topic"] == "missed_tactic"
     assert why["cause"]["detail"] == "" and "game_id" not in why["cause"]
+
+
+# ------------------------------------- a reply that links a game never denies it
+# WELCOME's model-on smoke, 17 Dec: "Show me a game where it happened." got
+# "I don't know which game it was yet. ..." while the reply linked
+# /game/G-S11-06?move=18. The model is told a game is shown under its answer
+# (no id, no date), a reply that denies it is refused, and the no-model
+# answer says "Here is one of those games."
+from tests.test_coach_chat import ask, says  # noqa: E402
+
+SHOW = "Show me a game where it happened."
+DENIAL = ("I don't know which game it was yet. I do know that in one of your games your "
+          "king was under attack.")
+GOOD = "Here is one of those games: your king was under attack and you played Qe7."
+
+
+def _shown():
+    return knows(KING_STUDENT, own_games=KING_GAME, losses=None)
+
+
+def test_a_reply_with_a_link_never_says_it_does_not_know_the_game():
+    student = _shown()
+    who = cc.for_this_question(student, SHOW)
+    assert cc.game_link(who) == "/game/g7?move=19"
+    assert "denies_the_game_shown" in [v["check"] for v in cc.voice_violations(
+        DENIAL, student=who, question=SHOW)]
+    assert "denies_the_game_shown" not in [v["check"] for v in cc.voice_violations(
+        GOOD, student=who, question=SHOW)]
+
+
+def test_with_no_link_saying_so_is_allowed():
+    who = cc.for_this_question(KING_STUDENT, SHOW)
+    assert cc.game_link(who) is None
+    assert "denies_the_game_shown" not in [v["check"] for v in cc.voice_violations(
+        DENIAL, student=who, question=SHOW)]
+
+
+def test_the_model_is_told_a_game_is_shown_and_a_denial_is_sent_back():
+    llm = says(DENIAL, GOOD)
+    out = ask(SHOW, student=_shown(), llm=llm)
+    assert cc.SHOWN_GAME_NOTE in llm.state["prompts"][0]
+    assert "g7" not in cc.SHOWN_GAME_NOTE and "date" in cc.SHOWN_GAME_NOTE
+    assert out["link"] == "/game/g7?move=19"
+    assert "don't know which game" not in out["text"].lower(), out
+
+
+def test_with_no_model_the_answer_gives_the_game_it_links():
+    llm = says(RuntimeError("no model"))
+    out = ask(SHOW, student=_shown(), llm=llm)
+    assert out["source"] == "checked_facts" and out["link"] == "/game/g7?move=19"
+    assert out["text"].startswith("Here is one of those games."), out["text"]
+    assert "can't be sure" not in out["text"] and "won't guess" not in out["text"]

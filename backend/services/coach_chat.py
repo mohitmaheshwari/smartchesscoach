@@ -63,6 +63,7 @@ from services.student_briefing import (
     _topic,
     _violation,
     HIS_WORK_RX,
+    SHOW_A_GAME_RX,
     HOW_OFTEN_STEPS,
     how_often,
     how_often_words,
@@ -1063,10 +1064,28 @@ def loss_violations(text: str, why: Mapping[str, Any]) -> List[Dict[str, str]]:
     return out
 
 
+# "I don't know which game it was yet", under a reply that links the game
+# (WELCOME's model-on smoke, 17 Dec, /game/G-S11-06?move=18).
+_DENIES_GAME_RX = re.compile(
+    r"\b(?:don't|do not|can't|cannot|not sure|no idea)\b[^.?!]*\b(?:which|what|show)\b[^.?!]*\bgames?\b",
+    re.I)
+SHOWN_GAME_NOTE = (
+    "--- shown under your answer ---\n"
+    "A link to the game in the example above is shown under your answer, so he can "
+    "open it there. If he asks for a game, say something like \"Here is one of those "
+    "games.\" Never say you don't know which game it was or that you can't show it. "
+    "Do not give the game's id or its date.")
+
+
 def voice_violations(text: str, *, student: StudentContext, question: str = "",
                      in_a_game: bool = False) -> List[Dict[str, str]]:
     """One objective, in his coach's own words."""
     out: List[Dict[str, str]] = []
+    if game_link(student) and _DENIES_GAME_RX.search(text.replace("\u2019", "'")):
+        out.append(_violation(
+            "denies_the_game_shown",
+            "says you do not know which game, but the game is shown under your answer. "
+            "Say something like: here is one of those games."))
     objective = student.current_objective or {}
     stored = [str(r) for r in (
         objective.get("what_to_do"),
@@ -1213,6 +1232,9 @@ def plain_answer(*, student: StudentContext, subject: Subject,
         parts.append("I've looked at the games of yours I read that you lost, and no "
                      "one thing keeps deciding them.")
     first_fix = bool((student.game_read or {}).get("why_from_his_objective"))
+    if not parts and game_link(student) and SHOW_A_GAME_RX.search(question):
+        # The game opens under this answer: never deny it.
+        parts.append("Here is one of those games.")
     if not parts and not (about and (HIS_WORK_RX.search(question) or first_fix)):
         parts.append("I can't be sure about that one, so I won't guess."
                      + ("" if subject.kind == "none" else
@@ -1378,6 +1400,7 @@ async def answer_student(
         f"{briefing or 'Nothing yet. You have not read any of his games.'}\n\n"
         f"--- the chess that has been checked ---\n{chess_part}\n\n"
         + (f"--- the conversation so far ---\n{talk}\n\n" if talk else "")
+        + (f"{SHOWN_GAME_NOTE}\n\n" if game_link(who) else "")
         + f"--- he asks ---\n{question}\n")
 
     from llm_service import usage_context
