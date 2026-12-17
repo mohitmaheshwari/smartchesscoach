@@ -86,7 +86,7 @@ export default function RookEndingsCheck({ user }) {
         {view === "intro" && (
           <div className="space-y-3 rounded-lg border p-4" data-testid="rec-intro">
             <p data-testid="rec-suspicion">{page.suspicion}</p>
-            <p>{page.total} positions. In each one, find a move. There are no hints.</p>
+            <p data-testid="rec-how">{page.how}</p>
             {answeredBefore > 0 && <p className="text-sm text-muted-foreground">You have answered {answeredBefore} already.</p>}
             <Button onClick={() => setStarted(true)} disabled={!items.length} data-testid="rec-start">Start</Button>
           </div>

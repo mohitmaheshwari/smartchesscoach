@@ -8,14 +8,18 @@ positions with no clock settle it (agreed with 9B for S11, 17 Dec):
   - own_game: one rook ending from his own games, found here, graded by
     Stockfish (Threads=1, fresh hash, depth 18): right = within 100 cp of the
     best move, and the page says "keeps the game close", not "draws".
-2 of 3 right drops the suspicion; 2 of 3 missed confirms it. A confirmed
-verdict passes the curriculum ideas of the missed theory positions to the
-picker as `missed` (curriculum_map, branch picker-missed-knowledge), which
-then offers them in its own order. Nothing else decides what comes next.
+The suspicion is a Step 9C objective (services/coaching_objective.py):
+`suspicion_spec` is what a loader passes to write_objective, the one writer
+(strand learn, suspected, kind does_not_know, the three positions as its
+checking items, decide 2 and 2). This module decides nothing: every answer
+goes through answer_memory.record_answer with help "none", and 9C's vote
+hook (answer_voted) counts the first answer per item and writes
+objective_seen or objective_dropped. The page reads that status back.
+Which ideas go to the picker is 9C's too (daily_plan.objective_picks adds the
+`idea` of each item voted "confirm"), so the day card and this page offer
+the same next lesson.
 
-Every answer goes to coach memory through answer_memory.record_answer with
-help "none": the page names no idea and gives no hint. No new store: the
-verdict is read back from those answers. Every chess fact the student reads
+The page names no idea and gives no hint. Every chess fact the student reads
 is a move list from the tablebase or the engine; no sentence explains why.
 """
 from __future__ import annotations
@@ -41,8 +45,9 @@ ORDER = ("own_game", "philidor_defence", "lucena_moment")
 # The curriculum idea each theory position is an example of. The own-game
 # position is evidence for the verdict only: it names no idea.
 IDEA_FOR = {"philidor_defence": "skill:endgame_philidor", "lucena_moment": "skill:endgame_lucena"}
-CONFIRM_AT = 2          # wrong first answers that confirm the suspicion
-DROP_AT = 2             # right first answers that drop it
+# The objective's own rule, written into it (9C `decide`): 2 of 3 decides.
+DECIDE = {"confirm_at": 2, "drop_at": 2}
+STRAND, KIND = "learn", "does_not_know"
 
 # The own-game position (engine).
 DEPTH = 18
@@ -53,7 +58,9 @@ MAX_KEEPS = 3
 CANDIDATES_READ = 40
 
 WORDS = {
-    "title": "Three endgame positions",
+    "title": "Rook endings with no clock",
+    "how": "Up to {total} positions. There are no hints. Your coach stops as soon as two answers agree.",
+    "none": "Your coach has nothing to check about rook endings right now.",
     "suspect": "{n} of your games reached a rook ending, and {lost} of them were lost. "
                "Your coach wants to know whether that was the clock or the ending itself. "
                "There is no clock here.",
@@ -67,9 +74,9 @@ WORDS = {
     "wrong_own_one": "Not this one. {keepers} keeps the game close.",
     "wrong_own_many": "Not this one. {keepers} keep the game close.",
     "your_game": "In your game you played {played}.",
-    "dropped": "You found {right} of {asked} with no clock. So the endings you lost were most likely the clock, "
+    "dropped": "You found {right} of {asked} with no clock, and two answers that agree are enough. So the endings you lost were most likely the clock, "
                "not the ending itself. Your coach drops this.",
-    "confirmed": "You missed {wrong} of {asked}, with no clock. So the rook ending itself needs work.",
+    "confirmed": "You missed {wrong} of {asked} with no clock, and two answers that agree are enough. So the rook ending itself needs work.",
     "open": "Answer the next position.",
     "short": "Those are all the positions your coach has for this now, so there is no answer yet.",
     "keep_lead": "Your coach keeps working on: {objective}.",
@@ -242,33 +249,86 @@ async def record(db, user_id: str, item: Mapping[str, Any], correct: bool, now=N
 # --------------------------------------------------------------------------
 # The verdict, read back from coach memory, and what comes next
 # --------------------------------------------------------------------------
-async def first_answers(db, user_id: str) -> Dict[str, bool]:
-    """item key -> right on his first answer (later answers do not count)."""
-    doc = await db.coaching_topics.find_one({"user_id": user_id, "topic_key": TOPIC_KEY},
-                                            {"_id": 0, "events": 1}) or {}
-    out: Dict[str, bool] = {}
-    for e in doc.get("events") or ():
-        rid = str((e.get("ref") or {}).get("id") or "")
-        key = rid.split(":", 1)[-1]
-        if e.get("surface") != SURFACE or key not in ORDER or key in out or not e.get("answer"):
-            continue
-        out[key] = str(e["answer"]).startswith("right")
+# The objective's words. They pass write_objective's checks: no move, no
+# score, no judgement of a position.
+OBJECTIVE_WORDS = {
+    "title": "Rook endings with no clock",
+    "why": "Your rook endings went wrong when your clock was short, so your games cannot say "
+           "whether it was the clock or the ending.",
+    "what_to_do": "Answer up to three rook-ending positions with no clock.",
+}
+EVIDENCE_READ = 5
+
+
+def suspicion_spec(evidence: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
+    """The write_objective arguments for this suspicion (topic_key apart).
+    Right = a vote to drop, wrong = a vote to confirm; a theory position
+    names the map idea it is an example of (9C `idea`), the own game none."""
+    investigate = []
+    for key in ORDER:
+        it: Dict[str, Any] = {"ref": {"kind": REF_KIND, "id": item_id(key)}, "if_right": "drop", "if_wrong": "confirm"}
+        if key in IDEA_FOR:
+            it["idea"] = IDEA_FOR[key]
+        investigate.append(it)
+    return {"strand": STRAND, "status": "suspected", "kind": KIND, "words": dict(OBJECTIVE_WORDS),
+            "evidence": list(evidence), "investigate": investigate, "decide": dict(DECIDE)}
+
+
+async def evidence_moves(db, user_id: str) -> List[Dict[str, str]]:
+    """His costliest rook-ending moves as game_move refs ("<game_id>:<ply>")."""
+    rows = await db.move_observations.find(
+        {"user_id": user_id, "cp_loss": {"$gte": MIN_LOSS_CP}},
+        {"_id": 0, "fen_before": 1, "game_id": 1, "ply": 1, "cp_loss": 1}).sort("cp_loss", -1).limit(400).to_list(None)
+    out = []
+    for r in rows:
+        if r.get("fen_before") and r.get("game_id") and r.get("ply") is not None \
+                and rook_ending(chess.Board(r["fen_before"])):
+            out.append({"kind": "game_move", "id": f"{r['game_id']}:{r['ply']}"})
+        if len(out) >= EVIDENCE_READ:
+            break
     return out
 
 
-def verdict_of(firsts: Mapping[str, bool]) -> Dict[str, Any]:
-    right = [k for k in ORDER if firsts.get(k) is True]
-    wrong = [k for k in ORDER if firsts.get(k) is False]
-    status = "confirmed" if len(wrong) >= CONFIRM_AT else "dropped" if len(right) >= DROP_AT else "open"
-    return {"status": status, "right": right, "wrong": wrong, "asked": len(right) + len(wrong),
-            "missed_ideas": [IDEA_FOR[k] for k in wrong if k in IDEA_FOR] if status == "confirmed" else []}
+async def topic_doc(db, user_id: str) -> Dict[str, Any]:
+    from services import coaching_relationship as cr
+
+    return await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": TOPIC_KEY},
+                                            {"_id": 0, "topic_key": 1, "events": 1,
+                                             "objective_plan": 1, "objective_words": 1}) or {}
 
 
-async def next_pick(db, user_id: str, missed: Sequence[str], now: Optional[datetime] = None
-                    ) -> Optional[Dict[str, Any]]:
+def answered(doc: Mapping[str, Any]) -> List[str]:
+    """The positions he has answered on this page (any answer: a retry is
+    never asked again)."""
+    out: List[str] = []
+    for e in doc.get("events") or ():
+        key = str((e.get("ref") or {}).get("id") or "").split(":", 1)[-1]
+        if e.get("surface") == SURFACE and e.get("answer") and key in ORDER and key not in out:
+            out.append(key)
+    return out
+
+
+_STATUS = {"suspected": "open", "seen": "confirmed", "dropped": "dropped"}
+
+
+def verdict_of(doc: Mapping[str, Any]) -> Dict[str, Any]:
+    """The 9C objective's status, in this page's words, with the votes it
+    counted (right = drop, wrong = confirm). No objective: "none"."""
+    from services.coaching_objective import objective_status
+
+    plan = doc.get("objective_plan") or {}
+    status = _STATUS.get(objective_status(doc.get("events")) or "", "none") if plan else "none"
+    by_item = {str(v.get("item")).split(":", 1)[-1]: v.get("vote") for v in plan.get("votes") or ()}
+    right = [k for k in ORDER if by_item.get(k) == "drop"]
+    wrong = [k for k in ORDER if by_item.get(k) == "confirm"]
+    return {"status": status, "right": right, "wrong": wrong, "asked": len(right) + len(wrong)}
+
+
+async def next_pick(db, user_id: str, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
     """The day card's knowledge pick for him, made from the inputs Home gives
-    it (as defensive_move_lesson.picker), with `missed` as this check found
-    it. With `missed` empty it is exactly the pick his day card shows."""
+    it (as defensive_move_lesson.picker). A seen objective reaches the picker
+    inside daily_plan.curriculum (9C objective_picks), so this is exactly what
+    his day card shows."""
     from datetime import date
 
     from services import daily_plan as dp
@@ -282,7 +342,7 @@ async def next_pick(db, user_id: str, missed: Sequence[str], now: Optional[datet
         file = await db[pcf.COLLECTION].find_one({"user_id": user_id}, {"_id": 0, "rating": 1}) or {}
         priority, game, rec = await dp._knowledge_and_game(db, user_id, file, history)
         plan, _ = await dp.curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game,
-                                      now=now or datetime.now(timezone.utc), knowledge_missed=list(missed))
+                                      now=now or datetime.now(timezone.utc))
     except Exception:                                          # noqa: BLE001
         logger.exception("knowledge pick not read for %s", user_id)
         return None
@@ -329,45 +389,53 @@ async def suspicion(db, user_id: str) -> str:
     return WORDS["suspect"].format(n=len(gids), lost=lost)
 
 
-async def state(db, user_id: str) -> Dict[str, Any]:
+async def state(db, user_id: str, doc: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The verdict so far and, once there is one, what the coach teaches next.
     `verdict_text`, not `text`: the answer route adds this to the grade, whose
     own `text` (right or wrong) must not be overwritten."""
-    from services.coaching_objective import active_objective, objective_title
+    from services.coaching_objective import objective_title, objectives
 
-    v = verdict_of(await first_answers(db, user_id))
-    if v["status"] == "open" and not await items_for(db, user_id):
-        # Nothing left to ask (his own position could not be found) and no
-        # 2 of 3: no verdict, and nothing in his plan changes.
-        v = {**v, "status": "short"}
+    doc = await topic_doc(db, user_id) if doc is None else doc
+    v = verdict_of(doc)
     out: Dict[str, Any] = {"verdict": v}
+    if v["status"] == "none":
+        out["verdict_text"] = WORDS["none"]
+        return out
+    if v["status"] == "open" and not await items_for(db, user_id, doc):
+        # Nothing left to ask (his own position could not be found) and no
+        # 2 that agree: no verdict, and nothing in his plan changes.
+        v["status"] = "short"
     if v["status"] == "open":
         out["verdict_text"] = WORDS["open"]
         return out
     if v["status"] == "confirmed":
         out["verdict_text"] = WORDS["confirmed"].format(wrong=len(v["wrong"]), asked=v["asked"])
-        out["next"] = await next_pick(db, user_id, v["missed_ideas"])
+        out["next"] = await next_pick(db, user_id)
         if out["next"] and out["next"].get("title"):
             out["next_text"] = WORDS["next_confirmed"].format(title=out["next"]["title"])
         return out
     out["verdict_text"] = (WORDS["short"] if v["status"] == "short" else
-                   WORDS["dropped"].format(right=len(v["right"]), asked=v["asked"]))
-    obj = None
+                           WORDS["dropped"].format(right=len(v["right"]), asked=v["asked"]))
+    lead = None
     try:
-        obj = await active_objective(db, user_id)
+        lead = (await objectives(db, user_id)).get("lead")
     except Exception:                                          # noqa: BLE001
-        logger.exception("active objective not read for %s", user_id)
-    title = (obj or {}).get("title") or objective_title((obj or {}).get("topic_key"))
+        logger.exception("lead objective not read for %s", user_id)
+    title = (lead or {}).get("title") or objective_title((lead or {}).get("topic_key"))
     out["lead"] = WORDS["keep_lead"].format(objective=title) if title else WORDS["keep_plan"]
-    out["next"] = await next_pick(db, user_id, [])
+    out["next"] = await next_pick(db, user_id)
     if out["next"] and out["next"].get("title"):
         out["next_text"] = WORDS["next_same"].format(title=out["next"]["title"])
     return out
 
 
-async def items_for(db, user_id: str) -> List[Dict[str, Any]]:
-    """The positions, in order, that he has not answered yet."""
-    done = await first_answers(db, user_id)
+async def items_for(db, user_id: str, doc: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+    """The positions, in order, that he has not answered yet. None while no
+    suspicion is written, and none once the objective is decided."""
+    doc = await topic_doc(db, user_id) if doc is None else doc
+    if verdict_of(doc)["status"] not in ("open", "short"):
+        return []
+    done = answered(doc)
     theory = theory_items()
     out = []
     for key in ORDER:

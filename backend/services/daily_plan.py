@@ -1057,16 +1057,11 @@ async def next_new_task(db, user_id: str, now: Optional[datetime] = None) -> Opt
 
 async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[Mapping[str, Any]],
                      today_: date, rec: Mapping[str, Any], priority: Sequence[str],
-                     game: Optional[Mapping[str, Any]] = None, now: Optional[datetime] = None,
-                     knowledge_missed: Sequence[str] = ()
+                     game: Optional[Mapping[str, Any]] = None, now: Optional[datetime] = None
                      ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """The curriculum's NEW picks and look back (services/curriculum_map.py,
     chessguru_tasks/CURRICULUM/scope.md). (None, None) if it cannot be read,
-    so the day falls back to the old ladder rather than failing.
-
-    `knowledge_missed`: knowledge ideas a check found he lacks (the rook
-    endings investigation, services/rook_ending_check.py). Empty for the day
-    card, so its knowledge pick is what it always was."""
+    so the day falls back to the old ladder rather than failing."""
     from services import curriculum_map as cm
 
     try:
@@ -1118,8 +1113,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
                                   opening_ideas=opening_ideas, missed=[f"theme:{k}" for k in priority],
                                   from_game=from_game, needs=needs),
             "knowledge": cm.next_new(ideas, standings, level, now=now, family_order=("knowledge",),
-                                     skip=done_lessons, from_game=from_game, needs=needs,
-                                     missed=list(knowledge_missed)),
+                                     skip=done_lessons, from_game=from_game, needs=needs),
         }
         plan["tactic"] = await lesson_link(db, user_id, plan["tactic"])
         offered = practice_offered(history)

@@ -123,96 +123,105 @@ def test_own_position_grade_says_close_and_shows_his_game_move():
 
 
 # --------------------------------------------------------------------------
-# The verdict, read from coach memory
+# The suspicion is a 9C objective; 9C's hook decides it
 # --------------------------------------------------------------------------
-def _event(key, answer, surface=rec.SURFACE, typ="attempted"):
-    return {"type": typ, "surface": surface, "answer": answer, "ref": {"kind": "lesson", "id": rec.item_id(key)}}
+def test_the_suspicion_passes_the_one_writer_and_names_only_theory_ideas():
+    from services import coaching_objective as co
+
+    spec = rec.suspicion_spec([{"kind": "game_move", "id": "G-S11-01:63"}])
+    words, plan = co.check_objective(rec.TOPIC_KEY, proposed_by="coach_pass", **spec)
+    assert plan["strand"] == "learn" and plan["kind"] == "does_not_know"
+    assert plan["decide"] == {"confirm_at": 2, "drop_at": 2}
+    assert plan["investigate_ids"] == [rec.item_id(k) for k in rec.ORDER]
+    ideas = {i["ref"]["id"]: i.get("idea") for i in spec["investigate"]}
+    assert ideas == {"rook_endings:own_game": None, "rook_endings:philidor_defence": "skill:endgame_philidor",
+                     "rook_endings:lucena_moment": "skill:endgame_lucena"}
+    assert all(i["if_right"] == "drop" and i["if_wrong"] == "confirm" for i in spec["investigate"])
 
 
-class _Topics:
-    def __init__(self, events):
-        self.doc = {"user_id": "u", "topic_key": rec.TOPIC_KEY, "events": events}
+class _Topic:
+    """One coaching_topics document, enough for 9C's answer_voted."""
 
-    async def find_one(self, flt, proj=None):
-        return self.doc if flt == {"user_id": "u", "topic_key": rec.TOPIC_KEY} else None
+    def __init__(self, doc):
+        self.doc = doc
+
+    def find(self, flt, proj=None):
+        hit = flt["objective_plan.investigate_ids"] in self.doc["objective_plan"]["investigate_ids"]
+        docs = [self.doc] if hit and flt["user_id"] == self.doc["user_id"] else []
+
+        class _C:
+            def __aiter__(s):
+                s.it = iter(docs)
+                return s
+
+            async def __anext__(s):
+                try:
+                    return next(s.it)
+                except StopIteration:
+                    raise StopAsyncIteration
+        return _C()
+
+    async def update_one(self, flt, upd):
+        for k, v in upd["$set"].items():
+            self.doc["objective_plan"][k.split(".", 1)[1]] = v
 
 
-class _Db:
-    def __init__(self, events):
-        self.coaching_topics = _Topics(events)
+async def _vote_run(monkeypatch, answers):
+    from services import coaching_objective as co
+    from services import coaching_relationship as cr
+
+    _, plan = co.check_objective(rec.TOPIC_KEY, proposed_by="coach_pass", **rec.suspicion_spec())
+    doc = {"user_id": "u", "topic_key": rec.TOPIC_KEY, "objective_plan": plan,
+           "events": [{"type": "objective_suspected", "at": datetime(2026, 12, 17, tzinfo=timezone.utc)}]}
+    topic = _Topic(doc)
+
+    async def record(db, uid, key, event_type, surface, now=None, **kw):
+        doc["events"].append({"type": event_type, "surface": surface, "at": now})
+
+    monkeypatch.setattr(cr, "record", record)
+    db = {cr.COLLECTION: topic}
+    for key, correct in answers:
+        await co.answer_voted(db, "u", rec.item_id(key), correct, "none")
+        doc["events"].append({"type": "attempted", "surface": rec.SURFACE, "answer": "right_alone" if correct else "wrong",
+                              "ref": {"kind": "lesson", "id": rec.item_id(key)}})
+    return doc
 
 
 @pytest.mark.asyncio
-async def test_only_the_first_answer_to_each_position_counts():
-    db = _Db([_event("own_game", "wrong"), _event("own_game", "wrong", typ="introduced"),
-              _event("own_game", "right_alone"),                      # a retry: not counted
-              _event("lucena_moment", "right_alone", surface="other"),  # another surface: not counted
-              _event("philidor_defence", "right_alone")])
-    assert await rec.first_answers(db, "u") == {"own_game": False, "philidor_defence": True}
+async def test_two_wrong_answers_confirm_through_the_9c_hook(monkeypatch):
+    doc = await _vote_run(monkeypatch, [("own_game", False), ("philidor_defence", False)])
+    v = rec.verdict_of(doc)
+    assert v == {"status": "confirmed", "right": [], "wrong": ["own_game", "philidor_defence"], "asked": 2}
+    assert [e["type"] for e in doc["events"] if e["type"].startswith("objective_")][-1] == "objective_seen"
 
 
-@pytest.mark.parametrize("firsts,status,missed", [
-    ({}, "open", []),
-    ({"own_game": False}, "open", []),
-    ({"own_game": False, "philidor_defence": True}, "open", []),
-    ({"own_game": True, "philidor_defence": True}, "dropped", []),
-    ({"own_game": False, "philidor_defence": True, "lucena_moment": True}, "dropped", []),
-    ({"own_game": False, "philidor_defence": False}, "confirmed", ["skill:endgame_philidor"]),
-    ({"own_game": True, "philidor_defence": False, "lucena_moment": False}, "confirmed",
-     ["skill:endgame_philidor", "skill:endgame_lucena"]),
-    ({"own_game": False, "philidor_defence": True, "lucena_moment": False}, "confirmed",
-     ["skill:endgame_lucena"]),
-])
-def test_two_of_three_decides_and_only_missed_theory_ideas_go_to_the_picker(firsts, status, missed):
-    v = rec.verdict_of(firsts)
-    assert v["status"] == status and v["missed_ideas"] == missed
-
-
-# --------------------------------------------------------------------------
-# The two runs split at the picker
-# --------------------------------------------------------------------------
 @pytest.mark.asyncio
-async def test_confirmed_passes_the_missed_ideas_and_dropped_passes_none(monkeypatch):
-    from services import daily_plan as dp
+async def test_two_right_answers_drop_through_the_9c_hook(monkeypatch):
+    doc = await _vote_run(monkeypatch, [("own_game", True), ("philidor_defence", True)])
+    assert rec.verdict_of(doc)["status"] == "dropped"
 
-    seen = []
 
-    async def curriculum(db, uid, rating, history, day, rec_, priority, game, now=None, knowledge_missed=()):
-        seen.append(list(knowledge_missed))
-        return {"knowledge": {"id": "skill:x", "title": "X"}}, None
+@pytest.mark.asyncio
+async def test_one_each_stays_open_and_a_retry_is_not_a_second_vote(monkeypatch):
+    doc = await _vote_run(monkeypatch, [("own_game", True), ("philidor_defence", False), ("philidor_defence", False)])
+    v = rec.verdict_of(doc)
+    assert v["status"] == "open" and v["asked"] == 2
+    assert rec.answered(doc) == ["own_game", "philidor_defence"]
 
-    async def knowledge_and_game(db, uid, file, history):
-        return [], None, {}
 
-    class _Find:
-        def sort(self, *a):
-            return self
+def test_no_suspicion_written_means_nothing_to_check():
+    assert rec.verdict_of({})["status"] == "none"
+    assert rec.verdict_of({"events": [{"type": "attempted"}]})["status"] == "none"
 
-        def limit(self, n):
-            return self
 
-        async def to_list(self, n):
-            return []
-
-    class _Coll:
-        def find(self, *a, **k):
-            return _Find()
-
-        async def find_one(self, *a, **k):
-            return {"rating": 1600}
-
-    class _AnyDb(dict):
-        def __getitem__(self, k):
-            return _Coll()
-
-    monkeypatch.setattr(dp, "curriculum", curriculum)
-    monkeypatch.setattr(dp, "_knowledge_and_game", knowledge_and_game)
-    await rec.next_pick(_AnyDb(), "u", ["skill:endgame_lucena"])
-    await rec.next_pick(_AnyDb(), "u", [])
-    assert seen == [["skill:endgame_lucena"], []]
+def test_answers_on_other_surfaces_are_not_this_page():
+    doc = {"events": [{"surface": "other", "answer": "wrong", "ref": {"id": rec.item_id("own_game")}},
+                      {"surface": rec.SURFACE, "answer": "right_alone", "ref": {"id": rec.item_id("lucena_moment")}}]}
+    assert rec.answered(doc) == ["lucena_moment"]
 
 
 def test_the_picker_offers_the_missed_endgame_idea_and_nothing_changes_without_it():
+    # What 9C's objective_picks feeds (the confirmed items' `idea`) moves the pick.
     from services import curriculum_map as cm
 
     ideas = cm.curriculum_map()
@@ -221,36 +230,52 @@ def test_the_picker_offers_the_missed_endgame_idea_and_nothing_changes_without_i
         base = cm.next_new(ideas, {}, rating, now=now, family_order=("knowledge",))
         got = cm.next_new(ideas, {}, rating, now=now, family_order=("knowledge",),
                           missed=["skill:endgame_philidor"])
-        assert got["id"] == "skill:endgame_philidor"
-        assert base["id"] != "skill:endgame_philidor"
-        assert cm.next_new(ideas, {}, rating, now=now, family_order=("knowledge",), missed=[])["id"] == base["id"]
+        assert got["id"] == "skill:endgame_philidor" and base["id"] != "skill:endgame_philidor"
 
 
 @pytest.mark.asyncio
 async def test_no_verdict_when_nothing_is_left_to_ask(monkeypatch):
     # His own position could not be found and the two theory answers split.
-    async def firsts(db, uid):
-        return {"philidor_defence": True, "lucena_moment": False}
-
-    async def nothing(db, uid):
-        return []
-
-    async def pick(db, uid, missed, now=None):
-        return {"id": "skill:same", "title": "Same as before", "missed": list(missed)}
-
-    async def no_objective(db, uid):
-        return None
-
     from services import coaching_objective
 
-    monkeypatch.setattr(rec, "first_answers", firsts)
+    doc = {"objective_plan": {"strand": "learn", "votes": [
+        {"item": rec.item_id("philidor_defence"), "vote": "drop"},
+        {"item": rec.item_id("lucena_moment"), "vote": "confirm"}]},
+        "events": [{"type": "objective_suspected"}]}
+
+    async def nothing(db, uid, d=None):
+        return []
+
+    async def pick(db, uid, now=None):
+        return {"id": "skill:same", "title": "Same as before"}
+
+    async def no_objectives(db, uid):
+        return {"lead": None}
+
     monkeypatch.setattr(rec, "items_for", nothing)
     monkeypatch.setattr(rec, "next_pick", pick)
-    monkeypatch.setattr(coaching_objective, "active_objective", no_objective)
-    out = await rec.state(None, "u")
-    assert out["verdict"]["status"] == "short" and out["verdict"]["missed_ideas"] == []
-    assert out["verdict_text"] == rec.WORDS["short"]
-    assert out["next"]["missed"] == [] and out["next_text"] == "Your next lesson stays the same: Same as before."
+    monkeypatch.setattr(coaching_objective, "objectives", no_objectives)
+    out = await rec.state(None, "u", doc)
+    assert out["verdict"]["status"] == "short" and out["verdict_text"] == rec.WORDS["short"]
+    assert out["next_text"] == "Your next lesson stays the same: Same as before."
+
+
+@pytest.mark.asyncio
+async def test_the_drop_line_names_the_9c_lead(monkeypatch):
+    from services import coaching_objective
+
+    doc = {"objective_plan": {"strand": "learn", "votes": []}, "events": [{"type": "objective_dropped"}]}
+
+    async def lead(db, uid):
+        return {"lead": {"topic_key": "time_management", "title": "Using your clock"}}
+
+    async def pick(db, uid, now=None):
+        return None
+
+    monkeypatch.setattr(coaching_objective, "objectives", lead)
+    monkeypatch.setattr(rec, "next_pick", pick)
+    out = await rec.state(None, "u", doc)
+    assert out["lead"] == "Your coach keeps working on: Using your clock."
 
 
 def test_the_answer_keeps_its_own_words_next_to_the_verdict(monkeypatch):

@@ -236,15 +236,17 @@ async def rook_endings_check(user: User = Depends(get_current_user)):
         rec.theory_items()
     except (OSError, ValueError, KeyError):
         raise HTTPException(status_code=503, detail={"code": "lesson_not_ready", "message": cf.NOT_READY})
+    doc = await rec.topic_doc(db, user.user_id)
     return {"title": rec.WORDS["title"], "suspicion": await rec.suspicion(db, user.user_id),
-            "total": len(rec.ORDER), "items": await rec.items_for(db, user.user_id),
-            **await rec.state(db, user.user_id)}
+            "how": rec.WORDS["how"].format(total=len(rec.ORDER)), "total": len(rec.ORDER),
+            "items": await rec.items_for(db, user.user_id, doc), **await rec.state(db, user.user_id, doc)}
 
 
 @router.post("/rook-endings-check/answer")
 async def rook_endings_check_answer(body: RecAnswerIn, user: User = Depends(get_current_user)):
     """One answer, graded on the stored list of moves that keep the result,
-    kept in coach memory with no help (the page names no idea)."""
+    kept in coach memory with no help (the page names no idea). 9C's vote
+    hook inside record_answer moves the objective; state reads it back."""
     item = rec.read_item(body.token)
     if item is None:
         raise HTTPException(status_code=400, detail="Unknown position")
