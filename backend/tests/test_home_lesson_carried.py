@@ -62,7 +62,7 @@ def test_the_game_says_the_lesson_and_keeps_the_focus():
     before = copy.deepcopy(CONTEXT)
     shown = cgs.show_home_lesson(CONTEXT, lesson)
     assert shown["primary_focus"]["instruction_text"] == mr.CHECK_HABIT
-    assert shown["primary_focus"]["label"] == "The checks they get next"
+    assert shown["primary_focus"]["label"] == "The checks your opponent can give next"
     # What the opponent and the records read is the same focus.
     assert shown["primary_focus"]["focus_id"] == "f1"
     assert shown["primary_focus"]["topic_key"] == "piece_safety"
@@ -79,7 +79,7 @@ def test_a_student_with_no_focus_still_hears_the_lesson():
     for context in (None, {"context_id": "c2", "primary_focus": None}):
         shown = cgs.show_home_lesson(context, lesson)["primary_focus"]
         assert shown["instruction_text"] == mr.CHECK_HABIT
-        assert shown["label"] == "The checks they get next"
+        assert shown["label"] == "The checks your opponent can give next"
         # Nothing that would make it look like a checked focus.
         assert "instruction_id" not in shown and "focus_id" not in shown
 
