@@ -560,3 +560,18 @@ def test_a_king_habit_instance_needs_the_king_under_attack():
     assert ex["san"] == "Kf1"                       # the first one that shows it
     other = student_read(_habit_doc("piece_left", quiet))["habit"]["example"]
     assert other["san"] == "Bb7"                    # other habits are told as they are
+
+
+def test_i_do_not_know_to_show_me_a_game_is_a_denial_when_one_is_linked():
+    # Cohort check, 17 Dec (S10): "I don't know that yet. I do know that in
+    # one of your games as Black, your rook could be taken." under a link.
+    s10 = "I don't know that yet. I do know that in one of your games your king was under attack."
+    student = _shown()
+    who = cc.for_this_question(student, SHOW)
+    assert "denies_the_game_shown" in [v["check"] for v in cc.voice_violations(
+        s10, student=who, question=SHOW)]
+    other = "Am I getting better?"                       # honest there
+    assert "denies_the_game_shown" not in [v["check"] for v in cc.voice_violations(
+        s10, student=cc.for_this_question(student, other), question=other)]
+    assert "denies_the_game_shown" not in [v["check"] for v in cc.voice_violations(
+        GOOD, student=who, question=SHOW)]

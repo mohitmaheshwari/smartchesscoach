@@ -1073,6 +1073,12 @@ def loss_violations(text: str, why: Mapping[str, Any]) -> List[Dict[str, str]]:
 _DENIES_GAME_RX = re.compile(
     r"\b(?:don't|do not|can't|cannot|not sure|no idea)\b[^.?!]*\b(?:which|what|show)\b[^.?!]*\bgames?\b",
     re.I)
+# "I don't know that yet. I do know that in one of your games ..." as the
+# answer to "Show me a game where it happened", with the game linked under it
+# (cohort check, 17 Dec, S10). Only for a request to see a game: to "Am I
+# getting better?" the same opening is honest.
+_OPENS_WITH_NO_RX = re.compile(r"^\s*I\s+(?:don't|do not)\s+know\b|^\s*I\s+can't\s+(?:be sure|say|show)\b",
+                               re.I)
 SHOWN_GAME_NOTE = (
     "--- shown under your answer ---\n"
     "A link to the game in the example above is shown under your answer, so he can "
@@ -1085,7 +1091,9 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
                      in_a_game: bool = False) -> List[Dict[str, str]]:
     """One objective, in his coach's own words."""
     out: List[Dict[str, str]] = []
-    if game_link(student) and _DENIES_GAME_RX.search(text.replace("\u2019", "'")):
+    plain = text.replace("\u2019", "'")
+    if game_link(student) and (_DENIES_GAME_RX.search(plain) or (
+            SHOW_A_GAME_RX.search(question or "") and _OPENS_WITH_NO_RX.search(plain))):
         out.append(_violation(
             "denies_the_game_shown",
             "says you do not know which game, but the game is shown under your answer. "
