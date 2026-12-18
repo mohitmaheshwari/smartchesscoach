@@ -67,6 +67,20 @@ const THINKING_MESSAGES = [
   "Checking the candidates...",
 ];
 
+// One in-flight clock-practice request at a time, shared by both mounts of
+// this page (it mounts twice on a client-side arrival).
+let pendingClockPractice = null;
+function sharedClockPracticeRequest() {
+  if (!pendingClockPractice) {
+    pendingClockPractice = fetch(`${API}/coach/play/clock-practice`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .finally(() => {
+        pendingClockPractice = null;
+      });
+  }
+  return pendingClockPractice;
+}
+
 const CoachPlay = ({ user }) => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -1350,11 +1364,14 @@ const CoachPlay = ({ user }) => {
       // Positions are kept after each analysed game, so this is usually
       // instant. For games analysed before that, the server reads them in
       // the background and says `preparing`: ask again until they are there.
+      // The page mounts twice on a client-side arrival (see below): the
+      // first mount's loop is cancelled, and both share one request.
       let tries = 0;
       let told = false;
-      const load = () => fetch(`${API}/coach/play/clock-practice`, { credentials: "include" })
-        .then((res) => (res.ok ? res.json() : null))
+      let cancelled = false;
+      const load = () => sharedClockPracticeRequest()
         .then((data) => {
+          if (cancelled) return;
           const p = data?.positions?.[0];
           if (!p) {
             if (data?.preparing && tries < 40) {
@@ -1387,7 +1404,9 @@ const CoachPlay = ({ user }) => {
           /* no positions: the page stays an ordinary setup screen */
         });
       load();
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
     if (urlParams.get('mode') === 'practice') {
       const practiceData = sessionStorage.getItem('practice_position');

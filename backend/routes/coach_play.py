@@ -1145,10 +1145,15 @@ async def clock_practice_positions(user: User = Depends(get_current_user)):
     doc = await kept(db, user.user_id)
     positions = to_serve(doc)
     preparing = user.user_id in _clock_refreshing
-    if len(positions) < DRILL_SIZE and not preparing and await has_unread(db, user.user_id, doc):
+    if len(positions) < DRILL_SIZE and not preparing:
+        # Claimed before the next await, so two requests arriving together
+        # (the page mounts twice) start one engine job, not two.
         _clock_refreshing.add(user.user_id)
-        _asyncio.create_task(_clock_refresh(user.user_id))
-        preparing = True
+        if await has_unread(db, user.user_id, doc):
+            _asyncio.create_task(_clock_refresh(user.user_id))
+            preparing = True
+        else:
+            _clock_refreshing.discard(user.user_id)
     return {"positions": positions, "preparing": preparing}
 
 

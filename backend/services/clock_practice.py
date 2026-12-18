@@ -302,6 +302,30 @@ async def refresh(db, user_id: str, engine_factory, checks: int = ENGINE_CHECKS)
     return len(found)
 
 
+async def keep_game(db, user_id: str, game_id: str, engine_factory) -> int:
+    """One analysed game: its position (if any) kept, its id marked read.
+    The worker calls this at the end of a job; it never reads other games."""
+    doc = await kept(db, user_id)
+    if game_id in set(doc.get("clock_games_read") or []):
+        return 0
+    game = await db.games.find_one({"game_id": game_id, "user_id": user_id}, GAME_FIELDS)
+    if not game or not game.get("pgn"):
+        return 0
+    import asyncio
+
+    def run():
+        eng = engine_factory()
+        try:
+            return read_games_sync(user_id, [game], eng)
+        finally:
+            eng.quit()
+
+    found, read = await asyncio.to_thread(run)
+    order = [g["game_id"] for g in await own_games(db, user_id, fields={"_id": 0, "game_id": 1})]
+    await keep(db, user_id, found, read, order)
+    return len(found)
+
+
 async def has_unread(db, user_id: str, doc: Dict[str, Any]) -> bool:
     done = set(doc.get("clock_games_read") or [])
     games = await own_games(db, user_id, fields={"_id": 0, "game_id": 1})

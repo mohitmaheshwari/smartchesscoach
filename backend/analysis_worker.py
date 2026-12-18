@@ -2350,32 +2350,6 @@ def _process_job(db, job):
         except Exception as puzzle_err:
             logger.warning(f"[puzzle-extraction] failed for {game_id} (non-fatal): {puzzle_err}")
 
-        # Clock practice (9H): pick this game's clock position now, so the
-        # drill serves at once. Kept on the time_management topic.
-        try:
-            import asyncio as _asyncio_clock
-            import chess.engine as _clock_chess_engine
-            from motor.motor_asyncio import AsyncIOMotorClient as _AsyncMotor_clock
-
-            def _clock_engine():
-                from config import ANALYSIS_STOCKFISH_PATH
-                eng = _clock_chess_engine.SimpleEngine.popen_uci(ANALYSIS_STOCKFISH_PATH)
-                eng.configure({"Threads": 1, "Hash": 64})
-                return eng
-
-            async def _clock_positions():
-                _client = _AsyncMotor_clock(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))
-                _db = _client[os.environ.get("DB_NAME", "chess_coach")]
-                try:
-                    from services.clock_practice import refresh as _clock_refresh
-                    return await _clock_refresh(_db, user_id, _clock_engine)
-                finally:
-                    _client.close()
-
-            _asyncio_clock.run(_clock_positions())
-        except Exception as clock_err:
-            logger.warning(f"[clock-practice] failed for {game_id} (non-fatal): {clock_err}")
-
         # Per-user opening profile refresh (Phase-3 Component 1).
         # The newly-analyzed game is now in the corpus; recompute the
         # user's opening identity so Lab / Play-with-Coach / /openings
@@ -3357,6 +3331,41 @@ def _process_job(db, job):
         except Exception as _verify_err:
             logger.warning("[ANALYSIS NOT VERIFIED] check itself failed for "
                            "%s: %r", game_id, _verify_err)
+
+        # Clock practice (9H): this game's clock position, kept on the
+        # time_management topic so the drill serves at once. LAST in the job
+        # on purpose: it is engine work (median 0.02 s, slowest 1 in 10 about
+        # 5 s, max 8 s on S11's 40 games), so nothing a student is waiting
+        # for -- move notes, story, home card -- may queue behind it. Skipped
+        # on the express first-game job; that game is read on his first
+        # visit to the drill instead (routes/coach_play.py, in the background).
+        from services.first_game import FIRST_GAME_PRIORITY as _CLOCK_SKIP_AT
+        if (job.get("priority") or 0) < _CLOCK_SKIP_AT:
+            try:
+                import asyncio as _asyncio_clock
+                import chess.engine as _clock_chess_engine
+                from motor.motor_asyncio import AsyncIOMotorClient as _AsyncMotor_clock
+
+                def _clock_engine():
+                    from config import ANALYSIS_STOCKFISH_PATH
+                    eng = _clock_chess_engine.SimpleEngine.popen_uci(ANALYSIS_STOCKFISH_PATH)
+                    eng.configure({"Threads": 1, "Hash": 64})
+                    return eng
+
+                async def _clock_position():
+                    _client = _AsyncMotor_clock(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))
+                    _db = _client[os.environ.get("DB_NAME", "chess_coach")]
+                    try:
+                        from services.clock_practice import keep_game as _clock_keep_game
+                        return await _clock_keep_game(_db, user_id, game_id, _clock_engine)
+                    finally:
+                        _client.close()
+
+                _clock_t0 = time.time()
+                _asyncio_clock.run(_clock_position())
+                logger.info(f"[clock-practice] {game_id}: {time.time() - _clock_t0:.2f}s")
+            except Exception as clock_err:
+                logger.warning(f"[clock-practice] failed for {game_id} (non-fatal): {clock_err}")
 
         logger.info(f"[SUCCESS] Analyzed game {game_id} (accuracy: {accuracy}%, duration: {elapsed:.1f}s)")
         return True

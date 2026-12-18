@@ -173,3 +173,58 @@ def test_every_game_is_read_once_until_the_budget_runs_out():
     games = [{"game_id": f"G{i}", "pgn": "", "user_color": "white"} for i in range(4)]
     found, read = cp.read_games_sync("u", games, FakeEngine([]))
     assert found == [] and read == ["G0", "G1", "G2", "G3"]               # no clocks: read, nothing kept
+
+
+def test_the_worker_runs_the_clock_step_last_and_skips_the_first_game_job():
+    """Mohit's worry is the first words' wait: the clock step is engine work,
+    so nothing a student waits for may queue behind it."""
+    src = open(os.path.join(os.path.dirname(__file__), "..", "analysis_worker.py"), encoding="utf-8").read()
+    clock = src.index("keep_game as _clock_keep_game")
+    for earlier in ('"is_analyzed": True,', "PHASE 3.3a: DERIVE MOVE OBSERVATIONS", "GAME STORY (2026-10-21)",
+                    "The home card's both-sides review", "PHASE 9: GAME DECRYPTION"):
+        assert src.index(earlier) < clock, earlier
+    assert clock < src.index('logger.info(f"[SUCCESS] Analyzed game')
+    assert "_CLOCK_SKIP_AT" in src[src.index("Clock practice (9H)"):clock]
+    assert src.count("services.clock_practice import") == 1     # one call site in the worker
+
+
+class _Games:
+    def __init__(self, games):
+        self.games, self.found = games, []
+
+    async def find_one(self, q, proj=None):
+        self.found.append(q.get("game_id"))
+        return next((g for g in self.games if g["game_id"] == q.get("game_id")), None)
+
+    def find(self, q, proj=None):
+        games = self.games
+
+        class _Cur:
+            def sort(self, *a, **k):
+                return self
+
+            def limit(self, n):
+                return self
+
+            async def to_list(self, n):
+                return [{"game_id": g["game_id"]} for g in games]
+        return _Cur()
+
+
+def test_keep_game_reads_only_that_game_and_only_once():
+    db = _Db()
+    db.games = _Games([{"game_id": "G1", "pgn": "1. e4 e5 *", "user_color": "white"},
+                       {"game_id": "G2", "pgn": "1. d4 d5 *", "user_color": "white"}])
+    asyncio.run(cp.keep_game(db, "u", "G2", lambda: _Quit()))
+    assert db.games.found == ["G2"]
+    assert db.coaching_topics.docs[0]["clock_games_read"] == ["G2"]
+    asyncio.run(cp.keep_game(db, "u", "G2", lambda: _Quit()))
+    assert db.games.found == ["G2"]                                  # read once
+
+
+class _Quit(FakeEngine):
+    def __init__(self):
+        super().__init__([])
+
+    def quit(self):
+        pass
