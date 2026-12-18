@@ -28,7 +28,9 @@ def _session(*stops):
 PIRC_STOP = _stop(
     Q,
     ("You played Nxe5, so your bishop on f4 was safe again. But Nxe5 was a mistake.", "played", 1),
-    ("Your opponent played Nh5, attacking your bishop on f4, but missed the chance to continue.", "played", 2),
+    # Not "but missed the chance to continue": Nh5 IS the punishing line's move, so that sentence
+    # is false and false_claims holds the stop (Mohit's S01 m11 stop, 18 Dec).
+    ("Your opponent played Nh5, attacking your bishop on f4.", "played", 2),
     ("Suppose you answered with g3, protecting your bishop. After the moves in between, Nxf4 would take it, "
      "as gxf4 would take their knight.", "position", 0))
 

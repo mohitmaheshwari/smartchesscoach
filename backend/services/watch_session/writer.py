@@ -717,6 +717,10 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     problems += tense_problems(ans, stop)
     problems += reason_problems(ans, stop)
     problems += when_problems(ans, stop)
+    # Chess claims the stop's own lines prove false (false_claims.py; rated 18 Dec, 9 of 120 shown
+    # stops). The same check runs again when a saved lesson is served (view.playable_stops).
+    from services.watch_session.false_claims import false_claims
+    problems += false_claims(ans, stop)
     return problems
 
 
