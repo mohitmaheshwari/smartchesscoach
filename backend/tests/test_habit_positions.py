@@ -149,10 +149,10 @@ def test_the_day_card_names_the_new_position_and_says_it_is_new():
     due = {"id": "steps:captures", "reason_code": "due", "first_practised": None, "item": "real-win_free-00d6g"}
     task = dp.basics_look_back(due, date(2026, 12, 14))
     assert task["url"] == "/learn-the-moves?class=captures&recall=1&item=real-win_free-00d6g"
-    assert task["text"] == "You learned this more than a week ago. One new position from a real game, to show it stuck."
+    assert task["text"] == "You learned this more than a week ago. A new position from a real game, to show it stuck."
     plain = dp.basics_look_back({**due, "id": "steps:opening_basics", "item": None}, date(2026, 12, 14))
     assert plain["url"] == "/learn-the-moves?class=opening_basics&recall=1"
-    assert plain["text"] == "You learned this more than a week ago. One position, to show it stuck."
+    assert plain["text"] == "You learned this more than a week ago. A position, to show it stuck."
 
 
 class _Sessions:
@@ -201,7 +201,7 @@ def test_the_practice_card_names_its_positions_in_words():
     task = dp.curriculum_basics_task(pick)
     assert task["id"] == "practice:steps:captures" and task["of"] == "steps:captures" and task["practice"] is True
     assert task["title"] == "Practise it on real games: spot every capture."
-    assert task["text"] == "You passed it yesterday. Three positions from real games, near your level."
+    assert task["text"] == "You passed it yesterday. A few positions from real games, near your level."
     assert task["url"] == ("/learn-the-moves?class=captures&practice=1"
                            "&items=real-win_free-007OE,real-win_free-00d6g,real-save-0AaC0")
     assert dp.curriculum_basics_task({**pick, "items": []}) is None

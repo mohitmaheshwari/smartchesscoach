@@ -79,6 +79,23 @@ EVIDENCE_PATH = BACKEND_DIR / "data" / "lesson_line_evidence.json"
 REVIEW_PATH = BACKEND_DIR / "data" / "lesson_lines_review.json"
 
 START_FEN = chess.STARTING_FEN
+
+# THE GRADED DEPTH.  Every bar below is calibrated to it, so every lesson is
+# graded here and verdicts stay comparable between lessons.
+#
+# This is a decision, not a default (coordinator, 17 Dec 2026).  Measured that
+# day on Stockfish 17.1: deeper search lowers the measured loss systematically,
+# and never raised it.  Every near-bar decision in the corpus fell between
+# depth 18 and depth 22 -- czech_benoni 9.f4 116 -> 99, nimzo_nf3 6.Bc4
+# 133 -> 91, qi_fianchetto 10.Bf4 114 -> 102, the Grunfeld break 184 -> 150 at
+# depth 20 -> 146.  So re-grading at any other depth re-opens an arbitrary set
+# of past decisions, in the lenient direction only, and a lesson cleared at a
+# depth no other line was graded at cannot be compared with any of them.
+#
+# Do not re-grade one lesson deeper to settle an argument about it.  To change
+# the depth, re-baseline the whole corpus and say so in the evidence file.
+GRADED_DEPTH = 18
+
 MAX_STUDENT_LOSS_CP = 50
 MAX_REPLY_LOSS_CP = 50
 HARD_LOSS_CP = 150   # a student move losing this much (or allowing mate) fails

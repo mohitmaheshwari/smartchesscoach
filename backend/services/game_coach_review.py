@@ -262,6 +262,22 @@ def _result_label(result_str: str, user_color: str) -> str:
     return f"as {color.title()}"
 
 
+def _opening_chooser(opening_name: str) -> Optional[str]:
+    """"white" / "black" -- the side that chooses this opening -- or None when
+    neither side alone does, or when we cannot tell.
+
+    Asked about the opening's FAMILY: inside a named opening the variation is
+    often the other player's choice, so the full name answers the wrong
+    question. opening_coach owns both steps; nothing is re-derived here.
+    """
+    try:
+        from services.opening_coach import family_of, opening_side
+        fam = family_of(opening_name) or {}
+        return opening_side(fam.get("name") or opening_name)
+    except Exception:  # pragma: no cover - naming must never break the story
+        return None
+
+
 def _pick_principle_template(gap: str, phase: str) -> Dict[str, str]:
     """Look up the principle for this gap+phase, fall back to phase-only."""
     return _PRINCIPLE_TABLE.get((gap, phase)) or _FALLBACK_BY_PHASE.get(phase) or _FALLBACK_BY_PHASE["middlegame"]
@@ -523,10 +539,28 @@ def compose_story(
     # name. Branch the sentence instead of the noun.
     op = (opening_name or "").strip()
     rl = result_arc["result_label"]
-    # `rl` already reads "you lost as White" / "you won as Black", so the
-    # no-opening branch must not prepend another "you".
-    lead = (f"You played the {op} and {rl}. " if op
-            else f"In this game {rl}. ")
+    # Repair 1.7: "You played the King's Indian Defense" went to a student who
+    # was WHITE against it (S11, E73 Averbakh; board check 17 Dec). The King's
+    # Indian is Black's choice, so the sentence credited him with the opening
+    # his opponent chose. Ask the side off the opening itself.
+    #
+    # Two things matter here. The side is read from opening_coach.opening_side
+    # -- the one place that answers this, off Lichess's own list -- and NOT
+    # re-derived, and it is asked about the FAMILY, never the full name: a
+    # variation is chosen by the other player, so opening_side says "white"
+    # for "King's Indian Defense, Averbakh Variation" and "black" for "Ruy
+    # Lopez, Berlin Defense" (measured, 2 of 4 names flip). Where no one side
+    # owns the opening (the Four Knights) nobody is credited.
+    lead = f"In this game {rl}. "
+    if op:
+        side = _opening_chooser(op)
+        mine = (user_color or "").strip().lower()
+        if side and mine and side != mine:
+            lead = f"You played against the {op} and {rl}. "
+        elif side and mine:
+            lead = f"You played the {op} and {rl}. "
+        else:
+            lead = f"This game was a {op}, and {rl}. "
     opener = (
         lead
         + f"The game turned at move {turning['move_number']} in the {turning['phase']}."

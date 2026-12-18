@@ -292,9 +292,12 @@ class PracticalSeverity:
       winprob_delta       : after - before (negative if move hurts mover).
       state_before        : 'winning' / 'balanced' / 'losing' (mover POV).
       state_after         : same, post-move.
-      decisiveness_changed: True when state_before != state_after AND
-                            state_before == 'winning' (the most pedagogically
-                            important transition — losing the winning edge).
+      decisiveness_changed: True when the move drops a rank: winning ->
+                            balanced/losing, OR balanced -> losing. It does
+                            NOT mean he was winning (the bump at the bottom of
+                            classify_severity_practical adds that test itself),
+                            so a caption about a lost win must check
+                            state_before, never this flag alone.
       stayed_winning      : True when both states are 'winning'. The
                             softening signal — caption can downgrade
                             the harshness even on mid-cp losses.

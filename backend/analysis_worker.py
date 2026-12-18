@@ -3254,6 +3254,27 @@ def _process_job(db, job):
         except Exception as train_err:
             logger.warning(f"[TRAINING] Position extraction failed (non-critical): {train_err}")
 
+        # ============ THE COACH READS THE NEW GAME ============
+        # Mohit, 17 Dec: the coach reviews newly analysed games automatically
+        # and compares them with what it already knows, with no page opened.
+        # After move_observations (phase 3.3a), which it reads. Switched by
+        # OBJECTIVES_AI_READING_ENABLED. Only the FIRST analysis of a game
+        # played in the last 7 days is read (objective_reading.skip_reason):
+        # `game` is the game as this job found it, so an `analyzed_at` on it
+        # means a re-analysis; a rebuild or an import of old games reads
+        # nothing new. A student never read before gets his one first reading
+        # of history here, once his games are all analysed
+        # (objective_reading.first_reading). Non-fatal like its neighbours.
+        try:
+            from services.objective_reading import read_after_analysis_sync
+
+            _read = read_after_analysis_sync(user_id, game_id, game=game, job=job, sync_db=db)
+            if _read:
+                logger.info("[COACH-READING] %s: %s", game_id,
+                            {k: (v if k == "skipped" else len(v)) for k, v in _read.items() if v})
+        except Exception as read_err:
+            logger.warning(f"[COACH-READING] failed (non-critical): {read_err}")
+
         # =========================================================================
         # PHASE 10: COACHING ENGINE -- REMOVED 2026-12-08
         #

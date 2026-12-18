@@ -410,6 +410,11 @@ async def record_verified_puzzle_attempt(
 
         await find_answered(db, user_id, stored, puzzle, asked_first=asked_first,
                             hint_used=hint_used)
+        # The answer closes its day card FIX row, with no Home open needed
+        # (9G journey, item 2). Never raises.
+        from services.daily_plan import close_fix_row
+
+        await close_fix_row(db, user_id, str(stored.get("puzzle_id") or ""), stored.get("at"))
 
     event_emitted = False
     if idempotency_proven and identity is not None:

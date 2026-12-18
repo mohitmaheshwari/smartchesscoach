@@ -85,6 +85,9 @@ def test_the_gate_does_not_swallow_the_other_motifs(monkeypatch):
                              ("discovered_attack", "missed_discovered_attack")):
         monkeypatch.setattr(mod, "_detect_tactic_on_move",
                             lambda b, m, t=tactic: t)
+        # The skewer has its own gate (the engine's line); pass it here so
+        # this test keeps asking only whether the pin gate swallows it.
+        monkeypatch.setattr(mod, "_skewer_is_provable", lambda b, m, mv: True)
         subtype, _ = classify_missed_tactic(
             mv("4k3/8/8/4n3/8/8/8/R5K1 w - - 0 1", "a1e1"), None, None)
         assert subtype == expected

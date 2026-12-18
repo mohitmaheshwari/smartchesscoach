@@ -373,6 +373,19 @@ async def get_home_coach_conversation(user: User = Depends(get_current_user)):
     return {"has_conversation": True, "punish_line": punish_line, **conversation}
 
 
+@router.get("/home/follow-up")
+async def get_home_follow_up(request: Request, tz: Optional[str] = None,
+                             user: User = Depends(get_current_user)):
+    """Home 1's "did it hold?" line: the watch's verdict on new games for the
+    topic the coach gave advice on (coaching_relationship.next_conversation,
+    the read Home 2 uses). {"follow_up": None} when the coach has nothing to
+    follow up yet. View-as reads and records nothing."""
+    from services.home_two_student import home_follow_up
+
+    viewing_as = bool(getattr(getattr(request, "state", None), "view_as", None))
+    return {"follow_up": await home_follow_up(db, user.user_id, write=not viewing_as, tz=tz)}
+
+
 @router.get("/progress/area-grades")
 async def get_area_grades(user: User = Depends(get_current_user)):
     """Where the player stands in every part of their game.
@@ -524,12 +537,13 @@ async def coach_file_for(user_id: str) -> Dict[str, Any]:
     # with the one answer and show the examples only when they are examples OF
     # it.
     try:
-        from services.coaching_objective import active_objective
+        # The week's lead (9C phase 2, item 10: a moved reader).
+        from services.coaching_objective import lead_objective
 
-        out["objective"] = await active_objective(db, user_id)
+        out["objective"] = await lead_objective(db, user_id)
         await _attach_objective_extras(user_id, out)
     except Exception as exc:                               # noqa: BLE001
-        # active_objective is documented never to raise. If that ever changes,
+        # lead_objective is documented never to raise. If that ever changes,
         # the coach pages show the rest of themselves rather than failing.
         logger.debug("objective unavailable for %s: %s", user_id, exc)
         out["objective"] = None
@@ -669,13 +683,34 @@ async def get_trap_school(user: User = Depends(get_current_user)):
 
 @router.get("/trap-school/{slug}")
 async def get_trap_school_trap(slug: str, user: User = Depends(get_current_user)):
-    """One trap: the line move by move with its explanation, and real games."""
+    """One trap: the line move by move with its explanation, and real games.
+
+    Opening the page introduces the idea, on the same coaching_topics ladder as
+    every other lesson. Before this the trap school wrote nothing at all, so a
+    trap the student had already been taught came back as if it were new.
+    """
+    from services import coaching_relationship as cr
     from services import trap_school as ts
 
     trap = ts.by_slug(slug)
     if trap is None:
         raise HTTPException(status_code=404, detail="No such trap.")
+    await cr.trap_opened(db, user.user_id, slug)
     return trap
+
+
+@router.post("/trap-school/{slug}/finished")
+async def post_trap_school_finished(slug: str, user: User = Depends(get_current_user)):
+    """He reached the end of this trap's line. Practice WITH HELP: the page
+    showed him every move. 404 for a trap that is not in the school, so a bad
+    slug cannot invent a topic."""
+    from services import coaching_relationship as cr
+    from services import trap_school as ts
+
+    if ts.by_slug(slug) is None:
+        raise HTTPException(status_code=404, detail="No such trap.")
+    await cr.trap_finished(db, user.user_id, slug)
+    return {"ok": True}
 
 
 @router.get("/home/prepared-focus")

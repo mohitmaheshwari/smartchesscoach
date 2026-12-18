@@ -167,6 +167,26 @@ def _named(event, names: Mapping[Tuple[Any, Any], str]) -> Optional[str]:
     return names.get((event.get("move_number"), event.get("san")))
 
 
+# Below this (player's side, after the move) the player is no longer clearly
+# better. A drop from winning to +1.00..+1.99 is still clearly better, and
+# "your winning position was gone" would be false there (coordinator, 17 Dec).
+CLEARLY_BETTER_CP = 100
+
+
+def _win_was_lost(e: Mapping[str, Any]) -> bool:
+    """The stored score before the move was winning, and after it the player
+    is no longer clearly better.
+
+    The ledger keeps eval_before/eval_after from the player's side; the
+    "winning" cut is the one severity uses, so the two never disagree.
+    """
+    from services.severity import DECISIVENESS_WINNING_CP
+    before, after = e.get("eval_before"), e.get("eval_after")
+    if not isinstance(before, (int, float)) or not isinstance(after, (int, float)):
+        return False
+    return before >= DECISIVENESS_WINNING_CP and after < CLEARLY_BETTER_CP
+
+
 def _mistake_text(e: Mapping[str, Any], name: Optional[str]) -> str:
     san = e["san"]
     danger = e.get("danger") or {}
@@ -224,10 +244,26 @@ def _mistake_text(e: Mapping[str, Any], name: Optional[str]) -> str:
         # often a quiet move such as Kg7, and "punished it with Kg7" reads as
         # an attack that did not happen.
         return f"{san} was a mistake, and they found the best reply, {reply}."
-    # "Decisive" means the move took the player out of a winning position
-    # (severity.classify_severity_practical), so only then is the win gone.
-    # A punished mistake in a still-winning position is only "a mistake".
-    if e.get("decisive"):
+    # Saying a WIN was thrown away needs a winning score on record. "Decisive"
+    # does not carry that: severity.decisiveness_changed is any drop across a
+    # boundary, balanced -> losing included, so a game that never got above
+    # level was told "your winning position was gone" (G-S11-01, best stored
+    # score -0.02). `was_winning` is the ledger's own state_before == "winning",
+    # i.e. at least DECISIVENESS_WINNING_CP ahead -- the existing threshold.
+    #
+    # winning-gone-truth added a second, independent test on the same sentence
+    # (_win_was_lost): the raw eval_before must be winning AND eval_after must
+    # no longer be clearly better, because +3.36 to +1.98 is a mistake, not a
+    # lost win. Both tests are kept. `was_winning` is the ledger's own verdict
+    # on the score before; _win_was_lost re-reads that score and adds the after
+    # side, which `was_winning` says nothing about.
+    #
+    # _win_was_lost wins outright, and `was_winning` is not ANDed in. The newer
+    # test says that with no after score the sentence must NOT fire
+    # (test_a_drop_that_leaves_the_player_clearly_better_is_only_a_mistake),
+    # and a claim this strong should wait for the number. `was_winning` adds
+    # nothing on top: it is the ledger's verdict on the same before score.
+    if e.get("decisive") and _win_was_lost(e):
         return f"{san} was a mistake, and your winning position was gone."
     return f"{san} was a mistake."
 

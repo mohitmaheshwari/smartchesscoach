@@ -10,11 +10,26 @@ the ones Black had lost (found 2026-11-10).
 The king-safety position is a real Black move from production that the
 classifier labels ignored_king_attack.
 """
+import pytest
+
 from services import cognitive_gap_subtypes as cgs
 from services.move_observation_deriver import _classify_piece_safety_severity
 
 BLACK_KING_ATTACK = {"fen_before": "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P1P1/2PP1Q1P/PP3P2/RNB1K1NR b KQ - 0 7",
                      "move_uci": "h7h6", "move": "h6", "cp_loss": 237}
+
+
+@pytest.fixture(autouse=True)
+def _king_reply_is_not_under_test(monkeypatch):
+    """These tests are about which SIDE the stored eval is read from.
+
+    Since 17 Dec the label also needs the engine's reply to go at the king
+    (king_threat_is_real). Here the engine's reply to 7...h6 is 8.g5, a pawn
+    storm with no check and no capture next to the king (SF 17.1 d22), so the
+    label no longer fires on this row at all. Holding that check open keeps
+    these tests on the eval-side gate they were written for.
+    """
+    monkeypatch.setattr(cgs, "king_threat_is_real", lambda *a, **k: True)
 
 
 def test_mover_cp_flips_for_black_only():

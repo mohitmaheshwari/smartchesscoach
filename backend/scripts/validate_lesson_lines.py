@@ -26,6 +26,7 @@ from services.lesson_line_validation import (  # noqa: E402
     DEFENDER_CLEAR_CP,
     EVIDENCE_PATH,
     GAMBIT_NOTE,
+    GRADED_DEPTH,
     OPENING_PHASE_LAST_MOVE,
     OPENING_REPLY_MAX_CP,
     REVIEW_PATH,
@@ -58,7 +59,9 @@ def _work(args):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--engine", required=True, help="engine command line")
-    parser.add_argument("--depth", type=int, default=18)
+    # Defaults to the graded depth.  Pass another only to investigate a line,
+    # never to re-decide one: see GRADED_DEPTH in lesson_line_validation.
+    parser.add_argument("--depth", type=int, default=GRADED_DEPTH)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--threads", type=int, default=1,
                         help="engine threads per job; 1 keeps the scores repeatable")

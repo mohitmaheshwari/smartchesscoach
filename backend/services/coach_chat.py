@@ -32,6 +32,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime, timezone
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -62,6 +63,10 @@ from services.student_briefing import (
     _topic,
     _violation,
     HIS_WORK_RX,
+    SHOW_A_GAME_RX,
+    HOW_OFTEN_STEPS,
+    how_often,
+    how_often_words,
     TOUCH_WORDS,
     for_this_question,
     move_verdict,
@@ -888,7 +893,11 @@ _HIS_RECORD_RX = re.compile(
     r"repertoire|your own game|times|games we(?:'ve)? (?:read|looked|reviewed)|"
     r"(?:a number|many|most|several|some|a few) (?:of )?games|your rule|your habit|"
     r"(?:has been|been|keeps?|has) cost(?:ing)? you|working on|your focus|"
-    r"you (?:already |usually |often )?play\b[^.]*\bas (?:white|black))\b", re.I)
+    r"you (?:already |usually |often )?play\b[^.]*\bas (?:white|black)|"
+    # What he told us about one of his moves (the briefing's HE TOLD US line
+    # names the move): "you told me that with d4 you did not see ..." was
+    # refused as talk about a board on Home (loop check, 17 Dec).
+    r"(?:last time )?you (?:told|said to) me|you said)\b", re.I)
 _RIGHT_HERE_RX = re.compile(r"\b(?:here|right now|this (?:position|game|move))\b", re.I)
 
 
@@ -967,9 +976,6 @@ def _words(text: str) -> List[str]:
     return re.findall(r"[a-z']+", text.replace("\u2019", "'").lower())
 
 
-_N_OF_M_RX = re.compile(
-    r"(?<![\w.])(\d+|" + "|".join(_NUMBER_WORDS) + r") (?:out )?of (?:the |your |those |"
-    r"these )?(?:last |recent )?(\d+|" + "|".join(_NUMBER_WORDS) + r")(?![\w.])", re.I)
 _MOST_LOSSES_RX = re.compile(
     r"\b(?:most|majority|mostly|main|mainly|biggest|usually|always|every|all|each)\b"
     r"[^.!?]*\b(?:loss(?:es)?|los[et]|losing|games?)\b|"
@@ -984,36 +990,114 @@ _EACH_ITS_OWN_RX = re.compile(
     r"\bdifferent (?:reason|thing|cause|mistake)s?\b|\bcost(?:ing)? you\b", re.I)
 
 
+# How often he hears it happened, in words (student_briefing.how_often). Each
+# pattern must reach one of his losses, so "every move" or "most players" is
+# not a claim about them.
+_OF_HIS_LOSSES = r"[^.!?;:]{0,30}?(?:\bloss(?:es)?\b|\blost\b|\bof (?:them|those)\b)"
+_HOW_OFTEN_RX = {
+    "every": re.compile(r"\b(?:every|each|all)\b" + _OF_HIS_LOSSES, re.I),
+    "most": re.compile(r"\b(?:most|majority|more than half|many|mostly|usually)\b"
+                       + _OF_HIS_LOSSES, re.I),
+    "some": re.compile(r"\b(?:some|several|a few|a couple|a number|more than once|"
+                       r"more than one)\b" + _OF_HIS_LOSSES, re.I),
+    "one": re.compile(r"\b(?:one|once)\b" + _OF_HIS_LOSSES + r"|\bone of (?:your|his) games\b",
+                      re.I),
+}
+_SPOKEN_COUNT_WORDS = ("two three four five six seven eight nine ten eleven twelve "
+                       "thirteen fourteen fifteen sixteen seventeen eighteen nineteen "
+                       "twenty thirty forty fifty dozen hundred").split()
+# A digit not on a square or in a move (c6, Nf3, exd5): squares always follow
+# a letter. A number word only where it counts games or times.
+_COUNT_DIGIT_RX = re.compile(r"(?<![A-Za-z\d])\d+|%")
+_COUNT_WORD_RX = re.compile(
+    r"\b(?:" + "|".join(_SPOKEN_COUNT_WORDS) + r")\b(?=(?:\s+(?:of|out|the|your|his|"
+    r"those|these|last|recent|games?|loss(?:es)?|times|them|you|lost|played|read)\b)+)",
+    re.I)
+
+
+# "I've read one of your games", "from the one game I've looked at": a count
+# of how much of his chess the coach has seen, "one" included (coordinator,
+# 17 Dec). "In one of your games, ..." brings in a game; it counts nothing.
+_SEEN = r"(?:read|looked at|seen|gone through|gone over|analy[sz]ed|studied|watched)"
+_HOW_MANY = r"(?:one|a single|just one|only one|\d+|" + "|".join(_SPOKEN_COUNT_WORDS) + r")"
+_GAMES_SEEN_RX = re.compile(
+    rf"\b{_SEEN}\s+(?:only\s+|just\s+)?{_HOW_MANY}\s+(?:of\s+(?:your|his)\s+)?games?\b|"
+    rf"\b{_HOW_MANY}\s+games?\s+(?:that\s+)?(?:I(?:'ve| have)?|we(?:'ve| have)?)\s+"
+    rf"(?:only\s+|just\s+)?{_SEEN}\b", re.I)
+
+
+def games_seen_violations(text: str) -> List[Dict[str, str]]:
+    m = _GAMES_SEEN_RX.search(str(text or "").replace("\u2019", "'"))
+    if not m:
+        return []
+    return [_violation("counts_his_games",
+                       f"says how many of his games you have seen ({m.group(0)}). Say "
+                       "\"I've only seen a little of your chess so far\" instead.")]
+
+
+def number_violations(text: str) -> List[Dict[str, str]]:
+    """No count reaches him as a number (Mohit, 25 Sep: no numbers, ever)."""
+    m = _COUNT_DIGIT_RX.search(text) or _COUNT_WORD_RX.search(text)
+    if not m:
+        return []
+    return [_violation("says_a_number",
+                       f"says a number ({m.group(0)}). Say how often in words, never "
+                       "as a number.")]
+
+
 def loss_violations(text: str, why: Mapping[str, Any]) -> List[Dict[str, str]]:
-    """What he is told about why he loses is the count, and no more than it."""
-    n, lost, window = why["cause"]["in_games"], why["lost"], why["window"]
+    """Why he loses is said as how often, in words, and never more often than counted.
 
-    def number(word: str) -> int:
-        return int(_NUMBER_WORDS.get(word.lower(), word))
-
+    The count picks the step (student_briefing.how_often). The answer must say
+    that step, may not say a higher one, and may not say the number itself."""
+    n, lost = why["cause"]["in_games"], why["lost"]
+    step, words = how_often(n, lost), how_often_words(n, lost)
     out: List[Dict[str, str]] = []
-    said = {number(m) for m in re.findall(
-        r"(?<![\w.])(\d+|" + "|".join(_NUMBER_WORDS) + r")(?![\w.])", text, re.I)}
-    if n not in said:
-        out.append(_violation("leaves_out_the_count",
-                              f"does not say that this was {n} of the {lost} games he lost."))
-    for m in _N_OF_M_RX.finditer(text):
-        if (number(m.group(1)), number(m.group(2))) not in (
-                (n, lost), (lost, window), (n, window)):
-            out.append(_violation("loss_count_is_wrong",
-                                  f"says {m.group(0)}. It was {n} of the {lost} he lost, "
-                                  f"out of {window} read."))
+    spoken = [s for s in HOW_OFTEN_STEPS if _HOW_OFTEN_RX[s].search(text)]
+    if step not in spoken:
+        out.append(_violation("leaves_out_how_often",
+                              f"does not say how often it happened: say \"{words}\"."))
+    higher = [s for s in spoken if HOW_OFTEN_STEPS.index(s) > HOW_OFTEN_STEPS.index(step)]
+    if higher:
+        out.append(_violation("says_more_often_than_counted",
+                              f"makes it sound more often than it was. It was \"{words}\"."))
     if 2 * n <= lost and _MOST_LOSSES_RX.search(text) or _THE_OTHERS_RX.search(text):
         out.append(_violation("blames_more_than_was_counted",
-                              f"says more than that it was {n} of the {lost} games "
-                              "he lost. Nobody has worked out the others."))
+                              f"says more than that it happened {words}. Nobody has "
+                              "worked out the others."))
     return out
+
+
+# "I don't know which game it was yet", under a reply that links the game
+# (WELCOME's model-on smoke, 17 Dec, /game/G-S11-06?move=18).
+_DENIES_GAME_RX = re.compile(
+    r"\b(?:don't|do not|can't|cannot|not sure|no idea)\b[^.?!]*\b(?:which|what|show)\b[^.?!]*\bgames?\b",
+    re.I)
+# "I don't know that yet. I do know that in one of your games ..." as the
+# answer to "Show me a game where it happened", with the game linked under it
+# (cohort check, 17 Dec, S10). Only for a request to see a game: to "Am I
+# getting better?" the same opening is honest.
+_OPENS_WITH_NO_RX = re.compile(r"^\s*I\s+(?:don't|do not)\s+know\b|^\s*I\s+can't\s+(?:be sure|say|show)\b",
+                               re.I)
+SHOWN_GAME_NOTE = (
+    "--- shown under your answer ---\n"
+    "A link to the game in the example above is shown under your answer, so he can "
+    "open it there. If he asks for a game, say something like \"Here is one of those "
+    "games.\" Never say you don't know which game it was or that you can't show it. "
+    "Do not give the game's id or its date.")
 
 
 def voice_violations(text: str, *, student: StudentContext, question: str = "",
                      in_a_game: bool = False) -> List[Dict[str, str]]:
     """One objective, in his coach's own words."""
     out: List[Dict[str, str]] = []
+    plain = text.replace("\u2019", "'")
+    if game_link(student) and (_DENIES_GAME_RX.search(plain) or (
+            SHOW_A_GAME_RX.search(question or "") and _OPENS_WITH_NO_RX.search(plain))):
+        out.append(_violation(
+            "denies_the_game_shown",
+            "says you do not know which game, but the game is shown under your answer. "
+            "Say something like: here is one of those games."))
     objective = student.current_objective or {}
     stored = [str(r) for r in (
         objective.get("what_to_do"),
@@ -1040,6 +1124,9 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
         out.append(_violation("not_his_last_game",
                               "says it was his newest or last game. It was one of his "
                               "games; say it that way."))
+    out += games_seen_violations(plain)
+    if why:
+        out += number_violations(plain)
     if why.get("cause"):
         out += loss_violations(plain, why)
     elif why and _EACH_ITS_OWN_RX.search(plain):
@@ -1095,9 +1182,11 @@ def _to_him(text: str) -> str:
 def _why_he_loses(why: Mapping[str, Any], how: str) -> str:
     cause = why["cause"]
     how = how or _SPOKEN.get(cause["topic"], ("", ""))[1]
+    words = how_often_words(cause["in_games"], why["lost"])
+    turned = "this" if how_often(cause["in_games"], why["lost"]) == "one" else "the same thing"
     return " ".join(p for p in (
-        f"I looked at the {why['lost']} games you lost out of the last {why['window']} I "
-        f"read. In {cause['in_games']} of them the game turned on the same thing: "
+        "I looked at where the games you lost turned. "
+        f"{words[:1].upper()}{words[1:]}, the game turned on {turned}: "
         + _to_him(cause["what"]), _to_him(cause["detail"]), how) if p)
 
 
@@ -1152,9 +1241,12 @@ def plain_answer(*, student: StudentContext, subject: Subject,
     if not parts and why.get("cause"):
         return _why_he_loses(why, how)
     if not parts and why:
-        parts.append(f"I've looked at the {why['lost']} games you lost out of the last "
-                     f"{why['window']} I read, and no one thing keeps deciding them.")
+        parts.append("I've looked at the games of yours I read that you lost, and no "
+                     "one thing keeps deciding them.")
     first_fix = bool((student.game_read or {}).get("why_from_his_objective"))
+    if not parts and game_link(student) and SHOW_A_GAME_RX.search(question):
+        # The game opens under this answer: never deny it.
+        parts.append("Here is one of those games.")
     if not parts and not (about and (HIS_WORK_RX.search(question) or first_fix)):
         parts.append("I can't be sure about that one, so I won't guess."
                      + ("" if subject.kind == "none" else
@@ -1166,11 +1258,11 @@ def plain_answer(*, student: StudentContext, subject: Subject,
             _to_him(((student.game_read or {}).get("own_game") or {}).get("detail") or "")
         ) if p))
     elif student.game_read and HIS_WORK_RX.search(question):
-        parts = ["I've read some of your games, and there isn't one thing I'd pick out "
-                 "for you yet."]
+        parts = ["I've seen some of your chess, and nothing stands out yet as the one "
+                 "thing to fix. Here's how we find it."]
     elif not student.game_read:
-        parts.append("I haven't read enough of your games yet to say what you "
-                     "should work on.")
+        parts.append("I've only seen a little of your chess so far, so I haven't picked "
+                     "one thing for you yet. Here's how we find it.")
     return " ".join(parts)
 
 
@@ -1264,6 +1356,72 @@ def too_many(user_id: str) -> bool:
     return False
 
 
+# A move he names from his own games (coordinator, 17 Dec, F10 of the loop
+# check): all 22 such questions in the cohort check got "I don't know that
+# yet", even about the move the coach had just named as the one that decided
+# his last game. With no board the chat still does not judge the move: it
+# opens it in Game Review, which does, or asks which game it was.
+OWN_MOVE_FOUND = "Here is that move in your game. The review goes through it."
+OWN_MOVE_WHICH = "Which game was it?"
+GAMES_LIST = "/games"
+GAMES_LIST_LABEL = "Your games"
+_MOVE_NUMBER_RX = re.compile(r"\bmove\s+(\d{1,3})\b", re.I)
+# "Do you remember what I told you about d4?" is about what he said, not a
+# move to open (a544ffc83 answers it from coach memory).
+_ABOUT_WHAT_HE_SAID_RX = re.compile(r"\b(?:told|said|remember)\b", re.I)
+# "d4" alone is as often a square as a move: a pawn move counts only when the
+# question says it was played ("I played d4", "was d4 on move 6").
+_PAWN_ONLY_RX = re.compile(r"^[a-h][1-8]$")
+_PLAYED_BEFORE_RX = re.compile(r"\b(?:played|play|playing|was|my move)\s+$", re.I)
+_PLAYED_AFTER_RX = re.compile(r"^\s+on\s+move\s+\d", re.I)
+
+
+def named_own_move(question: str) -> Tuple[List[str], Optional[int]]:
+    """The moves a question names (check signs dropped) and the move number
+    it gives, or ([], None)."""
+    from services.coaching_conversation import _SAN_RX as SAN_RX
+
+    text = str(question or "")
+    if _ABOUT_WHAT_HE_SAID_RX.search(text):
+        return [], None
+    sans: List[str] = []
+    for m in SAN_RX.finditer(text):
+        token = m.group(0).rstrip("+#")
+        if _PAWN_ONLY_RX.match(token) and not (
+                _PLAYED_BEFORE_RX.search(text[max(0, m.start() - 12):m.start()])
+                or _PLAYED_AFTER_RX.match(text[m.end():m.end() + 16])):
+            continue
+        sans.append(token)
+    number = _MOVE_NUMBER_RX.search(text)
+    return sans, (int(number.group(1)) if number and sans else None)
+
+
+def own_move_reply(found: Sequence[Mapping[str, Any]]) -> Dict[str, Optional[str]]:
+    """Exactly one move of his: open it in Game Review. Several or none:
+    ask which game, with his games list."""
+    if len(found) == 1:
+        return {"text": OWN_MOVE_FOUND, "link": f"/game/{found[0]['game_id']}?move={found[0]['move']}",
+                "link_label": None}
+    return {"text": OWN_MOVE_WHICH, "link": GAMES_LIST, "link_label": GAMES_LIST_LABEL}
+
+
+async def _own_move_answer(db: Any, user_id: str, question: str) -> Optional[Dict[str, Any]]:
+    """The reply to a question naming one of his moves, or None when it
+    names none. His games unavailable count as no match."""
+    sans, number = named_own_move(question)
+    if not sans:
+        return None
+    from services.student_evidence import his_moves_named, recent_games
+
+    try:
+        found = his_moves_named(await recent_games(db, user_id), sans, number)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach chat: his games unavailable for a named move: %s",
+                       type(exc).__name__)
+        found = []
+    return own_move_reply(found)
+
+
 async def answer_student(
     db: Any,
     *,
@@ -1280,6 +1438,15 @@ async def answer_student(
     question = " ".join(str(question or "").split())[:MAX_QUESTION]
     pos = position_from_session(session)
     subject = subject_of(question, pos)
+    if pos is None:
+        own = await _own_move_answer(db, user_id, question)
+        if own is not None:
+            total = int((time.perf_counter() - started) * 1000)
+            logger.info("coach chat: own_move link=%s total_ms=%d", own["link"], total)
+            return {"text": own["text"], "source": "own_move", "subject": subject.kind,
+                    "attempts": 0, "held": [],
+                    "timing": {"context_ms": total, "model_ms": 0, "total_ms": total},
+                    "link": own["link"], "link_label": own["link_label"], "topic": None}
 
     async def _facts() -> Optional[MomentFacts]:
         if subject.kind not in ("played", "considering"):
@@ -1320,6 +1487,7 @@ async def answer_student(
         f"{briefing or 'Nothing yet. You have not read any of his games.'}\n\n"
         f"--- the chess that has been checked ---\n{chess_part}\n\n"
         + (f"--- the conversation so far ---\n{talk}\n\n" if talk else "")
+        + (f"{SHOWN_GAME_NOTE}\n\n" if game_link(who) else "")
         + f"--- he asks ---\n{question}\n")
 
     from llm_service import usage_context
@@ -1386,4 +1554,155 @@ async def answer_student(
                 subject.kind, attempts, [v["check"] for v in held], timing)
     return {"text": text, "source": source, "subject": subject.kind,
             "attempts": attempts, "held": [v["check"] for v in held],
-            "timing": timing, "link": game_link(who)}
+            "timing": timing, "link": game_link(who), "topic": named_weakness(text, who)}
+
+
+# --------------------------------------------------------------------------
+# Ask your coach on Home 1 (ASK_YOUR_COACH_HOME1_scope.md, signed 17 Dec)
+# --------------------------------------------------------------------------
+HOME_SURFACE = "home_chat"
+# The limit's words with no game on the board: "play a few moves" is wrong there.
+LIMIT_WORDS_GAME = "That's a lot of questions for one hour. Play a few moves and come back to me."
+LIMIT_WORDS_NO_GAME = "That's a lot of questions for now. Let's pick this up a little later."
+
+
+def limit_words(in_a_game: bool) -> str:
+    return LIMIT_WORDS_GAME if in_a_game else LIMIT_WORDS_NO_GAME
+
+
+def named_weakness(text: str, student: StudentContext) -> Optional[str]:
+    """The weakness this answer is about, or None: the one topic the answer
+    may be about (topic_of), when its words are in the answer. The same words
+    the verifiers use to tell one topic from another (_TOPIC_WORDS)."""
+    own = topic_of(student)
+    rx = _TOPIC_WORDS.get(own)
+    return own if rx is not None and rx.search(str(text or "").replace("\u2019", "'")) else None
+
+
+# The pattern drill (/training/pattern/:pattern) takes a cognitive gap.
+PATTERN_DRILLS = ("piece_safety", "missed_tactic", "tactical_oversight", "calculation_depth",
+                  "king_safety", "pawn_structure", "piece_activity", "opening_knowledge",
+                  "endgame_technique")
+
+
+def practice_step(tasks: Sequence[Mapping[str, Any]], topic: Optional[str],
+                  day_card: bool = True) -> Optional[Dict[str, Any]]:
+    """Today's practice for the weakness an answer names (scope point 3:
+    naming is not teaching). Code, not the coach's words: the chat may not
+    prescribe. Today's day card, in this order, a step not yet done:
+      the lead objective's row on that topic, the FIX row of a plan step on
+      that topic, any other row on that topic.
+    With a weakness named and no row for it: "See today's plan" (kind
+    "plan") where Home shows the day card (`day_card`, the coach pages).
+    Where it does not, the topic's own drill (kind "pattern"), else a game
+    with the coach. No weakness named: None."""
+    if not topic:
+        return None
+    from services.coaching_relationship import counted_topic, same_topic
+
+    def step_topic(step_key: Any) -> str:
+        # "habit:<kind>:<pattern>:<sub>" (player_coach_plan): the pattern's
+        # topic. The same parse as answer_memory.plan_step_topic.
+        parts = str(step_key or "").split(":")
+        return counted_topic(parts[2]) if len(parts) >= 4 and parts[0] == "habit" else ""
+
+    def plain(value: Any) -> str:
+        # A day card's theme rows name their idea as a puzzle topic
+        # ("theme-fork") or in the id ("theme:fork", a look-back's "of"); a
+        # lesson as "lesson:<skill>". S11's copy, 17 Dec: the answer named
+        # forks and today's "Fork" row carried only topic "theme-fork".
+        v = str(value or "")
+        for prefix in ("lesson:theme:", "theme:", "theme-", "lesson:"):
+            if v.startswith(prefix):
+                return counted_topic(v[len(prefix):])
+        return v
+
+    def topic_of_row(t: Mapping[str, Any]) -> str:
+        return plain(t.get("objective") or step_topic(t.get("step_key")) or t.get("topic")
+                     or t.get("topic_key") or t.get("of") or t.get("id"))
+
+    open_rows = [t for t in tasks or () if not t.get("done_at") and t.get("url")]
+    ranked = ([t for t in open_rows if t.get("objective") and same_topic(topic_of_row(t), topic)]
+              + [t for t in open_rows if t.get("slot") == "fix" and same_topic(topic_of_row(t), topic)]
+              + [t for t in open_rows if same_topic(topic_of_row(t), topic)])
+    if ranked:
+        row = ranked[0]
+        return {"kind": "row", "id": row.get("id"), "label": f"Practise it: {row.get('title') or 'today'}",
+                "href": row["url"]}
+    if day_card:
+        return {"kind": "plan", "id": None, "label": "See today's plan", "href": "/home#today"}
+    key = counted_topic(topic)
+    if key in PATTERN_DRILLS:
+        from services.coaching_objective import objective_title
+
+        name = objective_title(key)
+        return {"kind": "pattern", "id": None, "href": f"/training/pattern/{key}",
+                "label": f"Practise it: {name}" if name else "Practise it"}
+    return starter_step("complete")
+
+
+# A coach always gives the next step (coordinator, 17 Dec: "never end on a
+# bare I don't know"). With no weakness picked yet, the step is the one that
+# lets the coach pick one: the positions that show how he thinks, while he
+# has not done them; after that, a game with the coach.
+DIAGNOSTIC_OPEN = ("not_started", "in_progress", "skipped")
+
+
+def starter_step(diagnostic_status: Optional[str]) -> Dict[str, Any]:
+    if diagnostic_status in DIAGNOSTIC_OPEN:
+        return {"kind": "start", "id": None, "label": "Show me how I think",
+                "href": "/diagnostic"}
+    return {"kind": "start", "id": None, "label": "Play a game with me",
+            "href": "/play-with-coach"}
+
+
+def asks_for_a_step(question: str, answer_text: str) -> bool:
+    """He asked what to work on or why he loses, or the coach said it does not
+    know yet: the answer must not end there."""
+    from services.student_briefing import asks_why_he_loses
+
+    return bool(HIS_WORK_RX.search(question or "") or asks_why_he_loses(question or "", False)
+                or _NOT_KNOWN_RX.search(str(answer_text or "").replace("\u2019", "'")))
+
+
+async def after_home_answer(db: Any, user_id: str, answer: Mapping[str, Any],
+                            tz_name: Optional[str] = None, question: str = "",
+                            diagnostic_status: Optional[Callable[[], Awaitable[Optional[str]]]] = None
+                            ) -> Optional[Dict[str, Any]]:
+    """What a Home 1 answer adds: today's practice step for the weakness it
+    names, and what coach memory keeps (scope point 4, no new store):
+    `responded` on that topic (history only), and `practice_assigned` when a
+    day card row was offered. With no weakness named, when he asked what to
+    work on or the coach does not know yet: starter_step. Returns the step,
+    or None. Never raises."""
+    topic = answer.get("topic")
+    if not topic:
+        if not asks_for_a_step(question, answer.get("text") or ""):
+            return None
+        status = None
+        try:
+            status = await diagnostic_status() if diagnostic_status else None
+        except Exception as exc:                               # noqa: BLE001
+            logger.warning("coach chat: diagnostic status unread (%s)", type(exc).__name__)
+        return starter_step(status)
+    try:
+        from services import coaching_relationship as cr
+        from services import daily_plan as dp
+
+        day = dp.local_day(datetime.now(timezone.utc), dp.zone(tz_name)).isoformat()
+        doc = await db[dp.COLLECTION].find_one({"user_id": user_id, "day": day}, {"_id": 0, "tasks": 1}) or {}
+        from services import player_coach_file as pcf
+
+        step = practice_step(doc.get("tasks") or [], topic, day_card=pcf.is_enabled_for(user_id))
+        key = cr.counted_topic(topic)
+        if cr.valid_topic(key):
+            chat_id = f"{HOME_SURFACE}:{user_id}:{int(time.time() * 1000)}"
+            await cr.record(db, user_id, key, "responded", HOME_SURFACE,
+                            ref={"kind": "reflection", "id": chat_id})
+            if step and step["kind"] == "row":
+                await cr.record_once(db, user_id, key, "practice_assigned", HOME_SURFACE,
+                                     ref={"kind": "daily_task", "id": str(step["id"])})
+        return step
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach chat: home answer not kept (%s)", type(exc).__name__)
+        return None

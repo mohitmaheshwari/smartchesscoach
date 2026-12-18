@@ -722,8 +722,12 @@ def public_item(item: ProbeItem) -> Dict[str, Any]:
                          if item.task == "opponent_reply" else ""),
         # Offered on every item, so that offering it is not itself a clue.
         "may_answer_unsure": True,
+        # opponent_reply too: its controls are positions where his move
+        # was mate, and the true answer is "no reply". Not offered, they
+        # could not be answered at all (S11, 17 Dec: 2 of 5 questions).
         "may_answer_none": item.task in ("threat_id",
-                                         "concept_discrimination"),
+                                         "concept_discrimination",
+                                         "opponent_reply"),
         "asks_confidence": True,
     }
 

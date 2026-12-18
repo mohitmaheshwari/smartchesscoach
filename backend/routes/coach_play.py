@@ -2645,9 +2645,9 @@ async def coach_chat_message(
             raise HTTPException(status_code=403, detail="Play mode - no coaching")
 
     if coach_chat.too_many(user.user_id):
+        # With no game on the board, "play a few moves" is the wrong advice.
         return {"success": True, "source": "limit",
-                "response": "That's a lot of questions for one hour. Play a few "
-                            "moves and come back to me."}
+                "response": coach_chat.limit_words(in_a_game=session_doc is not None)}
     try:
         answer = await coach_chat.answer_student(
             db, user_id=user.user_id, question=message,
@@ -2655,9 +2655,23 @@ async def coach_chat_message(
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")
-    return {"success": True, "response": answer["text"],
-            "source": answer["source"], "subject": answer["subject"],
-            "link": answer.get("link")}
+    out = {"success": True, "response": answer["text"],
+           "source": answer["source"], "subject": answer["subject"],
+           "link": answer.get("link")}
+    if answer.get("link_label"):
+        # The link is not a game ("Which game was it?" links his games list).
+        out["link_label"] = answer["link_label"]
+    if request.get("surface") == "home" and session_doc is None:
+        # Ask your coach on Home 1: today's practice for the weakness the
+        # answer names, and what coach memory keeps of it. Never raises.
+        async def diagnostic_status():
+            from routes.diagnostic import get_status
+            return (await get_status(user)).get("status")
+
+        out["next_step"] = await coach_chat.after_home_answer(
+            db, user.user_id, answer, tz_name=str(request.get("tz") or "") or None,
+            question=message, diagnostic_status=diagnostic_status)
+    return out
 
 
 async def _append_move_atomically(

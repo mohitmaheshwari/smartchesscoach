@@ -47,6 +47,10 @@ VERDICT_WORDS = {
     "not_yet": "Last week's step showed up again. One more week, with fresh positions.",
     "no_chance": "Last week your games did not give that step enough chances. Same step this week.",
 }
+# A step kept mid-week moves the plan on at once (Mohit, 17 Dec: switch_step),
+# so VERDICT_WORDS["kept"] is true then too. Only when every other step is
+# already kept does the step stay, and then nothing "next" is promised.
+KEPT_NO_NEXT_WORDS = "Last week's step: kept."
 # Said instead of the verdict's words when last week's step no longer exists.
 REPLACED_WORDS = "Last week's step is no longer in your plan, so this week has a new one."
 # A habit step has no count of chances, only of games since it began
@@ -82,6 +86,8 @@ def verdict_words(week_row: Mapping[str, Any]) -> str:
         return CANNOT_COUNT_WORDS
     if v["status"] == "no_chance" and str(week_row.get("previous_step_key") or "").startswith("habit:"):
         return HABIT_TOO_FEW_WORDS
+    if v["status"] == "kept" and v.get("no_next"):
+        return KEPT_NO_NEXT_WORDS
     return VERDICT_WORDS[v["status"]]
 
 
@@ -240,7 +246,11 @@ def _verdict_for(prev: Mapping[str, Any], games: Sequence[Mapping[str, Any]],
     key = prev.get("step_key") or ""
     start, end = week_bounds(prev["week_start"])
     if key.startswith("opening:"):
-        return opening_verdict(key, _games_in(games, start, end), first_rows)
+        # Counted from when the step was set, as a habit step is: a game played
+        # before the step existed cannot show the student using it
+        # (coordinator, 17 Dec). A step carried over keeps its first start.
+        started = max(start, _when(prev.get("step_started")) or start)
+        return opening_verdict(key, _games_in(games, started, end), first_rows)
     if key.startswith("habit:"):
         started = _when(prev.get("step_started")) or start
         before = _games_in(games, datetime.min.replace(tzinfo=timezone.utc), started)
@@ -258,9 +268,7 @@ def build_row(user_id: str, week_start: str, plan: Optional[Mapping[str, Any]], 
     if not steps:
         return None
     verdict = _verdict_for(prev, games, first_rows, observations, chance_rows) if prev else None
-    kept = [h["step_key"] for h in history if (h.get("verdict_on_step") or {}).get("status") == "kept"]
-    if verdict and verdict["status"] == "kept":
-        kept.append(prev["step_key"])
+    kept = kept_keys(history, prev, verdict)
     prev_gone = bool(prev) and gone_step(plan, prev.get("step_key"))
     step = decide(prev, verdict, steps, kept, prev_gone=prev_gone)
     if not step:
@@ -269,10 +277,8 @@ def build_row(user_id: str, week_start: str, plan: Optional[Mapping[str, Any]], 
         verdict = {**verdict, "replaced": True}
     same = bool(prev and step.get("key") == prev.get("step_key"))
     return {
-        "user_id": user_id, "week_start": week_start, "step_key": step.get("key"),
-        "step": {k: v for k, v in step.items() if k != "this_week"},
-        "step_started": (prev.get("step_started") if same else now),
-        "baseline": (prev.get("baseline") if same else (habit_baseline if str(step.get("key", "")).startswith("habit:") else None)),
+        "user_id": user_id, "week_start": week_start,
+        **(_carried_step(prev, step) if same else new_step_fields(step, habit_baseline, now)),
         "verdict": verdict,
         "previous_step_key": (prev or {}).get("step_key"),
         "created_at": now,
@@ -287,17 +293,70 @@ def refreshed_verdict(row: Mapping[str, Any], prev: Optional[Mapping[str, Any]],
     are analysed. 2026-11-16: Mohit's row was written at 08:43 UTC while
     analysis was paused, so four of his eight games counted and the card said
     there were not enough; with seven analysed the same rule says the step
-    showed up again. Only "not_yet" replaces it: that keeps the same step, so
-    the week's step never changes mid-week."""
+    showed up again.
+
+    "not_yet" and "kept" replace it (R148: a habit that became "resolved" or
+    "improving" mid-week kept saying "too few games" until the week ended,
+    against the rule that the plan updates live). A "not_yet" keeps the
+    step; a "kept" moves the plan on at once (switch_step). Another
+    "no_chance" changes nothing."""
     v = row.get("verdict") or {}
     if v.get("status") != "no_chance" or v.get("replaced") or not prev:
         return None
     if prev.get("step_key") != row.get("step_key"):
         return None
     new = _verdict_for(prev, games, first_rows, observations, chance_rows)
-    if new and new.get("status") == "not_yet":
+    if new and new.get("status") in ("not_yet", "kept"):
         return new
     return None
+
+
+def kept_keys(history: Sequence[Mapping[str, Any]], prev: Optional[Mapping[str, Any]],
+              verdict: Optional[Mapping[str, Any]]) -> List[str]:
+    """Steps already kept: every row's verdict on its previous step, plus the
+    step this verdict keeps. Sunday (build_row) and mid-week (switch_step)
+    read it the same way."""
+    kept = [h["step_key"] for h in history if (h.get("verdict_on_step") or {}).get("status") == "kept"]
+    if prev and verdict and verdict.get("status") == "kept":
+        kept.append(prev["step_key"])
+    return kept
+
+
+def new_step_fields(step: Mapping[str, Any], habit_baseline: Optional[Mapping[str, Any]],
+                    now: datetime) -> Dict[str, Any]:
+    """The row fields for a step that starts now, on Sunday or mid-week."""
+    key = step.get("key")
+    return {"step_key": key, "step": {k: v for k, v in step.items() if k != "this_week"},
+            "step_started": now,
+            "baseline": habit_baseline if str(key or "").startswith("habit:") else None}
+
+
+def _carried_step(prev: Mapping[str, Any], step: Mapping[str, Any]) -> Dict[str, Any]:
+    return {"step_key": step.get("key"), "step": {k: v for k, v in step.items() if k != "this_week"},
+            "step_started": prev.get("step_started"), "baseline": prev.get("baseline")}
+
+
+def switch_step(row: Mapping[str, Any], prev: Mapping[str, Any], verdict: Mapping[str, Any], plan,
+                history: Sequence[Mapping[str, Any]], habit_baseline: Optional[Mapping[str, Any]],
+                now: datetime) -> Dict[str, Any]:
+    """The $set for a row whose carried step was just judged again.
+
+    Mohit, 17 Dec: when a habit is kept mid-week, the next step appears at
+    once, not on Sunday. The same picker as Sunday (decide) chooses it, from
+    the same kept list. The row's verdict stays the verdict on the old step,
+    so next Sunday's history still lists it kept. A "not_yet" keeps the step;
+    a "kept" with no other step left keeps it too, marked `no_next`."""
+    out: Dict[str, Any] = {"verdict": dict(verdict), "verdict_refreshed_at": now}
+    if verdict.get("status") != "kept":
+        return out
+    steps = list((plan or {}).get("steps") or [])
+    step = decide(prev, verdict, steps, kept_keys(history, prev, verdict)) if steps else None
+    if not step or not step.get("key") or step.get("key") == row.get("step_key"):
+        out["verdict"]["no_next"] = True
+        return out
+    out.update(new_step_fields(step, habit_baseline, now))
+    out["replaced_mid_week"] = {"step_key": row.get("step_key"), "at": now}
+    return out
 
 
 def _chance_query(user_id: str, prev: Optional[Mapping[str, Any]],
@@ -335,6 +394,10 @@ def _chance_rows_sync(db, user_id: str, prev, games) -> Optional[List[Mapping[st
         return None
 
 
+def _as_history(h: Mapping[str, Any]) -> Dict[str, Any]:
+    return {"step_key": h.get("previous_step_key"), "verdict_on_step": h.get("verdict")}
+
+
 async def ensure_week(db, user_id: str, week_start: str, plan, games, first_rows, observations,
                       habit_baseline, now: Optional[datetime] = None) -> Optional[Mapping[str, Any]]:
     now = now or datetime.now(timezone.utc)
@@ -346,9 +409,11 @@ async def ensure_week(db, user_id: str, week_start: str, plan, games, first_rows
             new = refreshed_verdict(row, prev, games, first_rows, observations,
                                     await _chance_rows(db, user_id, prev, games))
             if new:
-                await db[COLLECTION].update_one({"user_id": user_id, "week_start": week_start},
-                                                {"$set": {"verdict": new, "verdict_refreshed_at": now}})
-                row = {**row, "verdict": new}
+                history = [_as_history(h) for h in await db[COLLECTION].find(
+                    {"user_id": user_id}, {"_id": 0, "verdict": 1, "previous_step_key": 1}).to_list(200)]
+                fields = switch_step(row, prev, new, plan, history, habit_baseline, now)
+                await db[COLLECTION].update_one({"user_id": user_id, "week_start": week_start}, {"$set": fields})
+                row = {**row, **fields}
         return row
     prev = await db[COLLECTION].find_one({"user_id": user_id, "week_start": {"$lt": week_start}}, {"_id": 0},
                                          sort=[("week_start", -1)])
@@ -374,9 +439,11 @@ def ensure_week_sync(db, user_id: str, week_start: str, plan, games, first_rows,
             new = refreshed_verdict(row, prev, games, first_rows, observations,
                                     _chance_rows_sync(db, user_id, prev, games))
             if new:
-                db[COLLECTION].update_one({"user_id": user_id, "week_start": week_start},
-                                          {"$set": {"verdict": new, "verdict_refreshed_at": now}})
-                row = {**row, "verdict": new}
+                history = [_as_history(h) for h in db[COLLECTION].find(
+                    {"user_id": user_id}, {"_id": 0, "verdict": 1, "previous_step_key": 1})]
+                fields = switch_step(row, prev, new, plan, history, habit_baseline, now)
+                db[COLLECTION].update_one({"user_id": user_id, "week_start": week_start}, {"$set": fields})
+                row = {**row, **fields}
         return row
     prev = db[COLLECTION].find_one({"user_id": user_id, "week_start": {"$lt": week_start}}, {"_id": 0},
                                    sort=[("week_start", -1)])

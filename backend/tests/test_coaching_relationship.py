@@ -217,6 +217,53 @@ def test_good_news_first_then_the_miss():
     assert pick["moment"]["game_id"] == "g1" and pick["also"]["game_id"] == "g2"
 
 
+def test_good_news_with_no_miss_of_its_own_then_a_new_miss():
+    # S11 journey, D4: every threat answered, so the follow-up has no miss of
+    # its own; the good news is said, then the new games' first real miss.
+    v = cr.judge(cr.chances("opponent_threats", [_game("g1", 1), _game("g2", 2)],
+                            [_threat("g1", 5, True), _threat("g2", 8, True)]))
+    live = [{"game_id": "g2", "ply": 31, "pattern": "piece_safety"}]
+    pick = cr.choose_next(now=NOW, topics=[_watched("opponent_threats")], verdicts={"opponent_threats": v},
+                          new_games=2, moments=live)
+    assert pick["pick"] == "follow_up_applied" and pick["topic_key"] == "opponent_threats"
+    assert pick["moment"]["game_id"] == "g2" and pick["moment"]["ply"] == 8     # the newest answered
+    assert pick["also"] == live[0] and pick["reason"]["also_topic"] == "piece_safety"
+    # Its own miss still comes first when there is one.
+    v2 = cr.judge(cr.chances("opponent_threats", [_game("g1", 1), _game("g2", 2)],
+                             [_threat("g1", 5, True), _threat("g2", 8, False)]))
+    pick = cr.choose_next(now=NOW, topics=[_watched("opponent_threats")], verdicts={"opponent_threats": v2},
+                          new_games=2, moments=live)
+    assert pick["also"]["game_id"] == "g2" and pick["also"]["ply"] == 8
+    assert pick["reason"]["also_topic"] == "opponent_threats"
+    # Nothing to talk about: no `also`, as before.
+    pick = cr.choose_next(now=NOW, topics=[_watched("opponent_threats")], verdicts={"opponent_threats": v},
+                          new_games=2)
+    assert pick["also"] is None and pick["reason"]["also_topic"] is None
+
+
+def test_a_miss_carried_over_is_offered_with_no_new_game():
+    # S11 journey, D5: no new games; a miss from a recent game no visit spoke
+    # about (next_conversation filters the spoken ones) is still a lesson.
+    carried = [{"game_id": "g4", "ply": 17, "pattern": "piece_safety"}]
+    pick = cr.choose_next(now=NOW, topics=[], verdicts={}, new_games=0, moments=carried)
+    assert pick["pick"] == "teaching_moment" and pick["moment"]["game_id"] == "g4"
+    talked = _doc("piece_safety", [cr.make_event("discussed", NOW, "home_2",
+                                                 ref=cr.move_ref("g4", 17))], watch=False)
+    pick = cr.choose_next(now=NOW, topics=[talked], verdicts={}, new_games=0, moments=carried)
+    assert pick["pick"] in ("look_back", "teach_new")
+
+
+def test_with_no_new_game_an_unfinished_talk_comes_before_a_carried_miss():
+    shown = _doc("opponent_threats", [cr.make_event("presented", NOW - timedelta(days=1), "home_2",
+                                                    ref=cr.move_ref("g3", 9))], watch=False)
+    carried = [{"game_id": "g4", "ply": 17, "pattern": "piece_safety"}]
+    pick = cr.choose_next(now=NOW, topics=[shown], verdicts={}, new_games=0, moments=carried)
+    assert pick["pick"] == "unfinished" and pick["moment"]["game_id"] == "g3"
+    # With new games the moments still come first, as before.
+    pick = cr.choose_next(now=NOW, topics=[shown], verdicts={}, new_games=1, moments=carried)
+    assert pick["pick"] == "teaching_moment"
+
+
 def test_not_the_newest_game_by_default():
     moments = [{"game_id": "new", "ply": 4, "pattern": "pawn_structure"},
                {"game_id": "old", "ply": 9, "pattern": "piece_safety"}]

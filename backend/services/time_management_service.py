@@ -229,6 +229,10 @@ def build_time_profile(games: List[Dict[str, Any]]) -> Dict[str, Any]:
         "long_thinks_per_game": round(_mean([s["long_thinks"] for s in focus]), 1),
         "longest_think_phase": phases,
         "burn_moments": burn_moments[:10],
+        # Their clock against the opponent's in the middle of the game, in
+        # words (9F clock note scope). `games` must arrive newest first, as
+        # get_time_profile sorts them.
+        "clock_gap": _clock_gap(games),
         "games_with_long_think": sum(1 for c in long_counts if c >= 1),
         "median_long_thinks": long_counts[len(long_counts) // 2],
     }
@@ -349,6 +353,16 @@ def time_profile_words(profile: Dict[str, Any]) -> Dict[str, Any]:
             for m in profile.get("burn_moments") or []
         ],
     }
+
+
+def _clock_gap(games: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    from services import clock_note
+
+    try:
+        return clock_note.gap_summary(clock_note.read_game(g) for g in games)
+    except Exception as err:                                   # noqa: BLE001
+        logger.warning(f"clock gap could not be read: {err}")
+        return None
 
 
 async def get_time_profile(db, user_id: str, limit: int = 60) -> Dict[str, Any]:
