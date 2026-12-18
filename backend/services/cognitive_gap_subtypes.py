@@ -191,7 +191,66 @@ def king_threat_is_real(after_move, defender_colour, line) -> bool:
         b.push(step)
         if b.is_checkmate():
             return b.turn == defender_colour
-    return False
+    return forced_king_attack(after_move, defender_colour, line)
+
+
+#: A king attack that lands later counts only this close to the move, in plies.
+FORCED_HIT_PLIES = 6
+#: ...and only if the line then wins at least this much (or mates).
+FORCED_WIN_PAWNS = 3
+_KING_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
+
+
+def forced_king_attack(after_move, defender_colour, line) -> bool:
+    """The engine's line goes at the king a little later, and the defender cannot dodge it.
+
+    131699d70 counted only an attack on the very first reply, and so lost 16 of the cohort's
+    king attacks that arrive a few moves later -- G-S09-04 Nc7 (f3 gxf3 Qxf2+ ... Nxf3+) among
+    them. Coordinator's rule, 18 Dec: allow one only when the way to it is forced and it pays.
+      - the check or king-ring capture comes within FORCED_HIT_PLIES;
+      - before it the attacker makes at most ONE quiet move; every other move is a check or
+        a capture;
+      - every defender reply before it is forced: it answers a check, takes the piece that
+        just moved, or is the only legal move;
+      - the line then ends in mate against him, or the attacker is FORCED_WIN_PAWNS ahead.
+    Measured on the 63 labels 131699d70 removed: 2 of the 16 late attacks come back, 0 of
+    the 47 that never reach the king. Pawn storms that need a search of the defender's
+    choices stay out (a new detector, deferred)."""
+    king = after_move.king(defender_colour)
+    if king is None or not isinstance(line, list) or not line:
+        return False
+    b = after_move.copy()
+    hit, quiet, balance, prev = False, 0, 0, None
+    for i, token in enumerate(line):
+        try:
+            step = b.parse_san(str(token))
+        except ValueError:
+            return False
+        attacker = b.turn != defender_colour
+        taken = b.piece_type_at(step.to_square) if b.is_capture(step) else None
+        if not hit:
+            if attacker:
+                ring = taken is not None and chess.square_distance(step.to_square, b.king(defender_colour)) <= KING_ZONE
+                if b.gives_check(step) or ring:
+                    if i > FORCED_HIT_PLIES:
+                        return False
+                    hit = True
+                elif taken is None:
+                    quiet += 1
+                    if quiet > 1:
+                        return False
+            else:
+                forced = (b.is_check() or b.legal_moves.count() == 1
+                          or (taken is not None and prev is not None and step.to_square == prev.to_square))
+                if not forced:
+                    return False
+        if taken is not None:
+            balance += _KING_VALUE[taken] if attacker else -_KING_VALUE[taken]
+        b.push(step)
+        prev = step
+        if b.is_checkmate():
+            return hit and b.turn == defender_colour
+    return hit and balance >= FORCED_WIN_PAWNS
 
 
 def classify_king_safety(mv, opponent_previous, opp_next) -> Tuple[Optional[str], Optional[str]]:
