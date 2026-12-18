@@ -34,15 +34,17 @@ _SENT = re.compile(r"[^.!?]+[.!?]?")
 _TAKES_YOUR = re.compile(r"\b(?:take|takes|taken|took|taking|captur\w*)\s+(?:your|their)\s+"
                          r"(?:pawn|knight|bishop|rook|queen)\b", re.I)
 _TRADE_WORDS = re.compile(r"\b(?:trade[sd]?|take[sn]? (?:\w+ ){0,2}back|took (?:\w+ ){0,2}back|taking (?:\w+ ){0,2}back|"
-                          r"gets? (?:\w+ ){0,3}back|got (?:\w+ ){0,3}back|in return|come out even)\b", re.I)
+                          r"gets? (?:\w+ ){0,3}back|got (?:\w+ ){0,3}back|in return|come out even|recaptur\w*|capture that answers|"
+                          r"when (?:they|your opponent) (?:take|takes|capture|captures))\b", re.I)
 # A capture told as a LOSS lesson, not narrated as one half of an exchange: the habit line, or
 # a warning ("check whether ... can take it", "left where it can be taken", "for free").
 _LOSS_FRAME = re.compile(r"\b(?:check (?:whether|if)|can be taken|left where|for free|free piece|"
                          r"would let|let \w+ take|piece-left|leaves? .{0,20}(?:to be taken|where))", re.I)
 _CHANCE = re.compile(r"\bpunish\w*|\bmiss(?:ed|es|ing)?\s+(?:the |this |a |that |his |her |their |your )?"
                      r"(?:chance|punishment)", re.I)
-_WITH_MOVE = re.compile(r"(?:punish\w*[^.!?]*?\bwith|could have played|could have answered with)\s+(" + SAN + ")",
-                        re.I)
+# Only "punished it with X": its position is known (after the punished move). "could have played X"
+# is often inside a suppose-line, about a later position (sampled 18 Dec: 2 wrong holds).
+_WITH_MOVE = re.compile(r"punish\w*[^.!?]*?\bwith\s+(" + SAN + ")", re.I)
 _THEY_LEAVE = re.compile(r"^\s*when\s+(?:they|your opponent)\s+(?:leave|leaves|put|puts|hang|hangs|left)\b", re.I)
 
 
@@ -118,6 +120,19 @@ def _names_a_legal_move(board: chess.Board, token: str) -> bool:
     return token in names or (token[-1:] not in "+#" and any(_bare(n) == token for n in names))
 
 
+def _other_half(stop: Dict[str, Any], san: str) -> Optional[str]:
+    """The capture on the same square just before or just after `san` in a line, if any."""
+    for line in _lines(stop):
+        steps = _replay(stop["fen"], list(line["line_san"]))
+        for i, (board, mv) in enumerate(steps):
+            if _bare(board.san(mv)) != _bare(san):
+                continue
+            for j in (i - 1, i + 1):
+                if 0 <= j < len(steps) and steps[j][0].is_capture(steps[j][1]) and steps[j][1].to_square == mv.to_square:
+                    return steps[j][0].san(steps[j][1])
+    return None
+
+
 def _shared(a: List[str], b: List[str]) -> int:
     n = 0
     for x, y in zip(a, b):
@@ -149,6 +164,14 @@ def false_claims(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, An
                     continue
                 if where != "remember" and not _LOSS_FRAME.search(sent):
                     continue          # narrating both halves of an exchange is true
+                if re.search(r"\b(?:your|their)\s+(?:pawn|knight|bishop|rook|queen|king)\b",
+                             sent[movs[-1].end():m.start()], re.I):
+                    continue          # "exd5 would lead to your rook taking ...": the taker is another piece
+                pair = _other_half(stop, movs[-1].group(0))
+                if pair and re.search(r"\b" + re.escape(_bare(pair)) + r"[+#]?,?\s+(?:would |could |then )?"
+                                      r"(?:have )?(?:take|takes|taken|took|taking|captur\w*)\b", sent):   # case matters: bxc6 is not Bxc6
+                    continue          # "Nxc2 took your bishop, and Qxc2 took their knight": told as a trade
+                                      # ("... after Rxb2" is not: #61 still says a rook is lost)
                 if _capture_is_a_trade(stop, movs[-1].group(0)) is True:
                     out.append({"beat": where, "check": "trade_told_as_lost",
                                 "detail": f"{movs[-1].group(0)} is a take-back or is taken back: a trade, not a piece lost"})
@@ -166,7 +189,7 @@ def false_claims(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, An
                                 "detail": "the game followed the punishing line past its first reply: nothing was missed there"})
             # 3. a move that is not legal where the sentence puts it
             for m in _WITH_MOVE.finditer(sent):
-                punish = m.group(0).lower().startswith("punish")
+                punish = True
                 if punish and missed is None:
                     continue
                 # "punished it with X": X is the punisher's reply, so only the position after the

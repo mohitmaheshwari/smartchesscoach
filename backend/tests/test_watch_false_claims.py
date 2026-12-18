@@ -127,3 +127,45 @@ def test_a_saved_stop_with_a_false_claim_is_not_served():
 
 def test_a_saved_stop_without_one_is_served():
     assert len(playable_stops(_saved("Before you take, count the pieces: here gxf6 takes your knight back."))) == 1
+
+
+# ------------------------------------------------------------- not held (sampled 18 Dec: 7 wrong holds in 40)
+
+def test_a_trade_with_both_captures_told_is_not_held():
+    stop = _stop(TRADE, [{"label": "played", "san": "Nxf6+", "line_san": ["Nxf6+", "gxf6"]}])
+    assert _checks(stop, remember="Before you take, check whether they can take one of your pieces: here "
+                                  "Nxf6+ took their knight, and gxf6 took your knight.") == []
+
+
+def test_naming_the_other_capture_without_telling_it_is_still_held():
+    stop = _stop(TRADE, [{"label": "played", "san": "Nxf6+", "line_san": ["Nxf6+", "gxf6"]}])
+    assert _checks(stop, remember="Before you take, check whether a pawn can take it: here gxf6 would take "
+                                  "your knight after Nxf6+.") == ["trade_told_as_lost"]
+
+
+def test_a_recapture_lesson_is_not_held():
+    stop = _stop(TRADE, [{"label": "played", "san": "Nxf6+", "line_san": ["Nxf6+", "gxf6"]}])
+    assert _checks(stop, remember="When they take your knight, look for your recapture: here gxf6 took "
+                                  "their knight.") == []
+
+
+def test_another_piece_doing_the_taking_is_not_pinned_on_the_named_move():
+    stop = _stop(TRADE, [{"label": "played", "san": "Nxf6+", "line_san": ["Nxf6+", "gxf6"]}])
+    assert _checks(stop, remember="Before you take, check: here gxf6 would lead to your rook taking their "
+                                  "pawn.") == []
+
+
+def test_a_could_have_played_move_inside_a_suppose_line_is_not_checked_for_legality():
+    stop = _stop(QUIET, _missed(-200))
+    assert _checks(stop, beats=[{"say": "If you had played Rb1, your opponent could have played Qa5.",
+                                 "board": "played"}]) == []
+
+
+def test_a_pawn_capture_is_not_mistaken_for_the_piece_capture_with_the_same_letters():
+    # Bxc6+ bxc6: "bxc6 took their bishop" must not be read as naming Bxc6+.
+    fen = "4k3/1p6/2n5/8/4B3/8/8/4K3 w - - 0 1"
+    board = chess.Board(fen)
+    assert board.san(board.parse_san("Bxc6+")) == "Bxc6+"
+    stop = _stop(fen, [{"label": "played", "san": "Bxc6+", "line_san": ["Bxc6+", "bxc6"]}])
+    assert _checks(stop, remember="When they give check with a bishop, look for a pawn that can take it: here "
+                                  "bxc6 took their bishop.") == ["trade_told_as_lost"]
