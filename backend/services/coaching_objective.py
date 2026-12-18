@@ -667,12 +667,15 @@ def _method_activity(obj: Mapping[str, Any], current: Optional[Dict[str, Any]]) 
     why = (obj.get("method") or {}).get("why") if obj.get("status") == "seen" else None
     if not current or why not in METHODS:
         return current
+    # When he said it: a Develop row already done this week comes back once
+    # after a newer explanation (daily_plan.objective_task, 9G-R148 gate).
+    said_at = (obj.get("method") or {}).get("at")
     develop = METHOD_DEVELOP.get(why)
     if develop and develop in dp.DEVELOP_KINDS and "develop" in dp.SLOT_ORDER:
         if current.get("kind") == "develop" and current.get("develop") == develop:
-            return {**current, "method": why}
-        return {"slot": "develop", "kind": "develop", "develop": develop, "method": why}
-    return {**current, "method": why}
+            return {**current, "method": why, "said_at": said_at}
+        return {"slot": "develop", "kind": "develop", "develop": develop, "method": why, "said_at": said_at}
+    return {**current, "method": why, "said_at": said_at}
 
 
 async def set_method(db, user_id: str, topic_key: str, why: str, *, now: Optional[datetime] = None) -> bool:
@@ -753,7 +756,7 @@ def _with_lead_method(lead: Dict[str, Any], topics: Sequence[Mapping[str, Any]])
     if not develop or develop not in dp.DEVELOP_KINDS or "develop" not in dp.SLOT_ORDER:
         return lead
     return {**lead, "activity": {"slot": "develop", "kind": "develop", "develop": develop,
-                                 "method": newest["why"]}}
+                                 "method": newest["why"], "said_at": newest.get("at")}}
 
 
 async def set_lead_method(db, user_id: str, topic_key: str, why: str, *,

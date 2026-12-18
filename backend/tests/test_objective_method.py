@@ -73,7 +73,7 @@ async def test_two_explanations_give_two_activities_and_the_same_lead():
     assert out["method_changed"] == [{"topic_key": LEAD, "method": "did_not_see"}]
     seen = await _lead(db)
     assert seen["topic_key"] == LEAD and seen["status"] == "seen" and seen["kind"] == "does_not_notice"
-    assert seen["activity"] == {"slot": "develop", "kind": "develop", "develop": "probe", "method": "did_not_see"}
+    assert _no_time(seen["activity"]) == {"slot": "develop", "kind": "develop", "develop": "probe", "method": "did_not_see"}
     task = dp.objective_task(seen, 1500, today=DAY)
     assert task["url"] == dp.DEVELOP_KINDS["probe"]["url"] and task["objective"] == LEAD
     assert co.METHOD_REASONS["did_not_see"] in task["text"]
@@ -104,7 +104,7 @@ async def test_the_clock_has_no_built_practice_so_the_step_stays_and_says_why():
     lead = await _lead(db)
     # The kind moved (does_not_apply), and yet the activity is not calculation.
     assert lead["topic_key"] == LEAD and lead["kind"] == "does_not_apply"
-    assert lead["activity"] == {"slot": "fix", "kind": "lesson", "idea": "steps:threats", "method": "clock"}
+    assert _no_time(lead["activity"]) == {"slot": "fix", "kind": "lesson", "idea": "steps:threats", "method": "clock"}
     after = dp.objective_task(lead, 1500, today=DAY)
     assert {k: after[k] for k in ("id", "slot", "url")} == {k: before[k] for k in ("id", "slot", "url")}
     assert co.METHOD_REASONS["clock"] in after["text"] and co.METHOD_REASONS["clock"] not in before["text"]
@@ -180,7 +180,7 @@ async def test_s11_a_focus_lead_with_no_objective_changes_method_and_keeps_the_l
     assert out["method_changed"] == [{"topic_key": "missed_tactic", "method": "did_not_see", "on": "lead"}]
     lead = (await co.objectives(db, UID, now=T0 + timedelta(hours=1)))["lead"]
     assert lead["topic_key"] == "missed_tactic" and lead["chosen_from"] == today["chosen_from"]
-    assert lead["activity"] == {"slot": "develop", "kind": "develop", "develop": "probe", "method": "did_not_see"}
+    assert _no_time(lead["activity"]) == {"slot": "develop", "kind": "develop", "develop": "probe", "method": "did_not_see"}
     task = dp.objective_task(lead, 1500, today=DAY)
     assert task["slot"] == "develop" and task["url"] == dp.DEVELOP_KINDS["probe"]["url"]
     assert co.METHOD_REASONS["did_not_see"] in task["text"] and "spotting what you can win" in task["text"]
@@ -222,11 +222,18 @@ async def test_the_clock_on_a_focus_lead_changes_no_step():
 # Every code Home 2 and the move talk can send as `answer` (the tapped
 # choice ids in home_two_student, and the codes said_on_board reads from
 # typed words), and what it does to the teaching method (loop check F11).
+def _no_time(activity):
+    """The activity without when he said it: that time is checked on its own
+    (said_at, the 9G-R148 Develop-again rule)."""
+    assert activity.get("said_at"), activity
+    return {k: v for k, v in activity.items() if k != "said_at"}
+
+
 TAP_TABLE = {
     # did not see it -> probe
     "missed": "did_not_see", "missed_threat": "did_not_see",
     # saw it, judged it wrong -> calculation
-    "saw": "miscalculated", "considered": "miscalculated",
+    "saw": "miscalculated", "considered": "miscalculated", "saw_misjudged": "miscalculated",
     # the clock -> the step stays (when the clock record backs him)
     "clock_low": "clock", "clock_fast": "clock", "time": "clock",
     # no change

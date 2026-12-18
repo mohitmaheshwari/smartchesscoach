@@ -372,7 +372,8 @@ CANDIDATE_MIN_CP_LOSS = 150
 
 
 async def pick_test_positions(db, user_id: str, count: int = 3,
-                              engine=None, depth: int = 16) -> List[Dict[str, Any]]:
+                              engine=None, depth: int = 16,
+                              skip: Optional[set] = None) -> List[Dict[str, Any]]:
     """Positions from this player's OWN games where they missed a line.
 
     Their own games on purpose: a position they have already sat in is one they
@@ -412,6 +413,10 @@ async def pick_test_positions(db, user_id: str, count: int = 3,
             fen, best = mv.get("fen_before"), mv.get("best_move")
             pv = mv.get("pv_after_best") or []
             if not fen or not best or len(pv) < MIN_REQUIRED_PLY:
+                continue
+            if skip and f"{doc['game_id']}:{mv.get('move_number')}" in skip:
+                # Already worked out: a Develop row that comes back after his
+                # explanation must bring positions he has not seen (9G-R148).
                 continue
             if not isinstance(cp_loss, (int, float)) or cp_loss < CANDIDATE_MIN_CP_LOSS:
                 continue

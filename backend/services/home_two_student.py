@@ -75,7 +75,18 @@ HEARD = {
     "plan": "A plan is the right thing to have.",
     "missed": "That happens to all of us.",
     "unsure": "That is a fair answer.",
+    "saw_misjudged": "Then it came down to working out what happens next.",
 }
+# "I saw it, but judged it wrong": always one of the follow-up's choices, so a
+# student who saw the danger and got the sum wrong can say so (9G-R148 gate,
+# 18 Dec: the follow-up offered only aims and "not sure"). Read as
+# "miscalculated" (objective_reading._MISCALC_ANSWERS).
+MISJUDGED = {"id": "saw_misjudged", "label": "I saw it, but I judged it wrong"}
+_SAW_IT_IDS = ("saw", "considered", "saw_misjudged")
+# A typed answer said back after a reload. His words are not kept (Ask your
+# coach, Home 1, signed by Mohit 17 Dec: keep only the reading), so they are
+# never replaced by a choice he did not tap.
+OWN_WORDS = "You answered in your own words."
 # Retired 14 Dec: every typed answer got this and nothing else (the Qd4
 # talk). Typed answers are read on the board now (read_said). Kept so an old
 # test or page that names it still imports.
@@ -618,7 +629,7 @@ def _label(choice: str, one: Optional[Mapping[str, Any]] = None) -> str:
     if (one or {}).get("praise"):
         from services.praise_talk import CHOICES as PRAISE_CHOICES
         return next((c["label"] for c in PRAISE_CHOICES if c["id"] == choice), "")
-    for known in (choices_for(one) if one else []) + CHOICES + list(CLOCK_CHOICES.values()):
+    for known in (choices_for(one) if one else []) + CHOICES + [MISJUDGED] + list(CLOCK_CHOICES.values()):
         if known["id"] == choice:
             return known["label"]
     return ""
@@ -829,6 +840,15 @@ def _ignored_board(one: Optional[Mapping[str, Any]], threat: Mapping[str, Any]) 
             "href": (one or {}).get("href") or None}
 
 
+def misjudged_end(one: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """The end of the talk for "I saw it, but judged it wrong", with no
+    further question: heard, the better move and its line, then a game."""
+    return ([{"id": "s1h", "kind": "say", "lines": [HEARD["saw_misjudged"]]}]
+            + _lesson(one)
+            + _then_a_game(["Before you move, play the line out in your head to the end.",
+                            habit(one)], one))
+
+
 def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> List[Dict[str, Any]]:
     """The answer to what he actually said.
 
@@ -891,7 +911,12 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                 + _then_a_game(["When two moves look good, check what each one leaves loose.",
                                 habit(one)], one))
 
-    if choice == "saw" and them:
+    if choice == "saw_misjudged" and not them:
+        # He saw it and judged it wrong, and no piece of his can be pointed
+        # at: the better move and its line, then working it out before moving.
+        return [mine] + misjudged_end(one)
+
+    if choice in ("saw", "saw_misjudged") and them:
         # He saw it and went ahead: that is a sum he did, so it is asked about
         # rather than corrected (section 23, calculation).
         return [mine,
@@ -1065,7 +1090,11 @@ def follow_up(one: Optional[Mapping[str, Any]], code: str, said: str = "") -> Di
     saw = said_he_saw(said)
     board = [c for c in choices_for(one) if c["id"] != "unsure"
              and not (saw and c["id"] in DID_NOT_SEE_IDS)]
-    choices = (clock + board)[:3] + [dict(CHOICES[2])]
+    picked = (clock + board)[:3]
+    if not any(c["id"] in _SAW_IT_IDS for c in picked):
+        # Always a way to say "I saw it, but judged it wrong".
+        picked = picked[:2] + [dict(MISJUDGED)]
+    choices = picked + [dict(CHOICES[2])]
     if code == "time" and clock:
         text = FOLLOW_CLOCK_ASK
     elif code == "time" and clock_backs_time((one or {}).get("clock")) is False:
@@ -1079,7 +1108,17 @@ def read_said(one: Optional[Mapping[str, Any]], said: str, turn_id: str,
               last: bool = False) -> List[Dict[str, Any]]:
     """The reply to his own words. `last`: this was already a second question,
     so nothing more is asked in words; what cannot be checked is kept."""
+    from services.objective_reading import said_misjudged
     from services.said_on_board import claim
+
+    if said_misjudged(said):
+        # "I saw it but worked it out wrong": the same answer as the tap, so
+        # it is heard the same way and read as a sum got wrong (9G-R148 gate).
+        mine = _you(turn_id, said)
+        mine["read"] = MISJUDGED["id"]
+        if last:
+            return [mine] + misjudged_end(one)
+        return [mine] + reply_turns(one, MISJUDGED["id"], "")[1:]
 
     c = claim(str((one or {}).get("fen") or ""),
               str(((one or {}).get("played") or {}).get("uci") or ""), said)
@@ -1197,6 +1236,11 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
                     + _lesson(one) + _then_a_game([habit(one)], one))
         if not choice:
             return None
+        if choice == MISJUDGED["id"]:
+            # Already the second question: no third one.
+            mine = _you(FOLLOW, MISJUDGED["label"])
+            mine["read"] = choice
+            return [mine] + misjudged_end(one)
         rest = reply_turns(one, choice, "")
         return [_you(FOLLOW, _label(choice, one) or choice)] + rest[1:]
 
@@ -1447,7 +1491,7 @@ async def talk(db: Any, user_id: str, write: bool = True,
     # What he has already answered today, said back in order, so a reload
     # carries on from his answer instead of asking again (tester, 14 Dec).
     for payload in await _answers_so_far(db, user_id, cid):
-        turns.extend(_reply(one, payload))
+        turns.extend(replayed(one, payload))
     topic = (nxt.get("topic") or {}).get("key")
     lesson = lesson_for(lesson_key(one))
     return {"id": cid, "mine": True, "turns": turns,
@@ -1569,12 +1613,17 @@ async def _remember(db: Any, user_id: str, one: Mapping[str, Any],
     from services.coaching_conversation_runtime import REFLECTION_KIND
 
     turn_id = str(payload.get("turn_id") or "")
-    keep = {k: payload[k] for k in ("turn_id", "choice", "said", "move", "move_san")
-            if payload.get(k) not in (None, "")}
+    keep = {k: payload[k] for k in ("turn_id", "choice", "said", "move", "move_san", "typed")
+            if payload.get(k) not in (None, "", False)}
     said = str(keep.get("said") or "")[:2000]
     if said:
         keep["said"] = said
-    mode = "typed" if said else ("board" if keep.get("move") else "tapped")
+    typed = bool(said or keep.get("typed"))
+    mode = "typed" if typed else ("board" if keep.get("move") else "tapped")
+    # A typed answer whose words are not kept is kept as its reading only:
+    # never as the label of a choice he did not tap (9G-R148 gate, 18 Dec).
+    shown = said if said else ("" if typed else (keep.get("move_san")
+                                                  or _label(str(keep.get("choice") or ""), one)))
     now = datetime.now(timezone.utc)
     try:
         await db.reflection_sessions.update_one(
@@ -1583,7 +1632,7 @@ async def _remember(db: Any, user_id: str, one: Mapping[str, Any],
                       "reflection_kind": REFLECTION_KIND, "surface": SURFACE,
                       "user_id": user_id, "conversation_id": cid, "payload": keep,
                       "updated_at": now, "insight": turn_id,
-                      "answer": said or keep.get("move_san") or _label(str(keep.get("choice") or ""), one),
+                      "answer": shown,
                       "coaching": {"about": f"the move {((one.get('played') or {}).get('san'))}",
                                    "position_fen": str(one.get("fen") or ""),
                                    "input_mode": mode,
@@ -1616,6 +1665,8 @@ def reading_only(payload: Mapping[str, Any], turns: Sequence[Mapping[str, Any]])
     if str(payload.get("said") or "").strip():
         keep["choice"] = next((str(t.get("read") or "") for t in turns
                                if t.get("kind") == "student" and t.get("read")), "")
+        # He typed it: a reload says so instead of showing a choice's label.
+        keep["typed"] = True
     return keep
 
 
@@ -1657,6 +1708,61 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any],
         await _remember(db, user_id, one, str(payload.get("conversation_id")),
                         kept if keep_words else reading_only(kept, turns))
     return {"turns": turns}
+
+
+def _tapped_ids(one: Optional[Mapping[str, Any]]) -> set:
+    """Every answer id a tap on this talk can send."""
+    known = (choices_for(one) if one else []) + CHOICES + [MISJUDGED] + list(CLOCK_CHOICES.values())
+    return {c["id"] for c in known}
+
+
+def _was_typed(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> bool:
+    """A kept answer he typed: marked so since 18 Dec, or, on an older row,
+    a code no tap sends ("unread", a reading of his words)."""
+    if payload.get("typed"):
+        return True
+    if payload.get("said") or payload.get("move"):
+        return False
+    choice = str(payload.get("choice") or "")
+    return bool(choice) and choice not in _tapped_ids(one)
+
+
+def replayed(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """A kept answer said back after a reload. A tap or a move gets the reply
+    it got (_reply). A typed answer kept as its reading only (his words are
+    not kept) is said back as "You answered in your own words.", never as a
+    choice he did not make, and the coach carries on from the reading; a
+    reading that settles nothing is asked again (9G-R148 gate, 18 Dec)."""
+    if (one or {}).get("praise") or not _was_typed(one, payload) or payload.get("said"):
+        return _reply(one, payload)
+    turn_id = str(payload.get("turn_id") or "")
+    code = str(payload.get("choice") or "")
+    mine = _you(turn_id, OWN_WORDS)
+    mine["read"] = code or "unread"
+    settled = (_tapped_ids(one) - {"unsure"}) | {"missed_threat"}
+    return _shaped(one, turn_id, _replayed_turns(one, turn_id, code, mine, settled))
+
+
+def _replayed_turns(one: Optional[Mapping[str, Any]], turn_id: str, code: str,
+                    mine: Dict[str, Any], settled: set) -> List[Dict[str, Any]]:
+    if turn_id == ASK:
+        if code in settled:
+            return [mine] + reply_turns(one, code, "")[1:]
+        return [mine, follow_up(one, "unread", "")]
+    if turn_id == FOLLOW:
+        if code == MISJUDGED["id"]:
+            return [mine] + misjudged_end(one)
+        if code in CLOCK_HEARD:
+            return ([mine, {"id": "s1h4", "kind": "say", "lines": [CLOCK_HEARD[code]]}]
+                    + _lesson(one) + _then_a_game([habit(one)], one))
+        if code in settled:
+            return [mine] + reply_turns(one, code, "")[1:]
+        # The follow-up was the last question in words: what cannot be
+        # checked is kept, as when it was first said.
+        return [mine, {"id": "s1h4", "kind": "say", "lines": [KEPT]}] + _lesson(one) + _then_a_game([habit(one)], one)
+    # A free answer to a later question (what he hoped, what he expected):
+    # nothing to replay without his words, so that question stays open.
+    return []
 
 
 def _reply(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
