@@ -670,11 +670,8 @@ def better(one: Optional[Mapping[str, Any]]) -> str:
     reason = (one or {}).get("reason") or None
     if not reason or (one or {}).get("mate"):
         return ""
-    line = reason.get("line") or []
-    words = f"{reason['best_san']} was better."
-    if len(line) > 1:
-        words += " One way it goes: " + ", ".join(line) + "."
-    return words
+    # No bare list of moves after it (the 2 Oct rule): the lesson board plays the line.
+    return reason.get("better_words") or f"{reason['best_san']} was better."  # allow-noncentral-caption
 
 
 def _lesson(one: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
