@@ -128,3 +128,32 @@ def test_the_proved_reason_in_plain_words_passes(monkeypatch):
          "moves": ["Qe6"]}])
     assert _because("Qa4 was a mistake because you lose more than you get.") == []
     assert _because("Qa4 was a mistake because it leaves the king open.") == ["reason_not_proved"]
+
+
+# --- fix 3: "missed the chance" only when the chance wins material or mates ----------------------
+
+QUIET = "4k3/8/8/8/8/8/8/R3K3 w - - 0 1"
+
+
+def _chance_stop(material, mate=False, is_user=True):
+    return {"fen": QUIET, "is_user": is_user,
+            "branches": [{"label": "played", "san": "Ra2", "line_san": ["Ra2", "Kd7", "Ra7+", "Kc6"], "missed": True,
+                          "cp_at_end_for_mover": -200, "material_for_mover": material, "ends_in_mate": mate,
+                          "game_line_san": ["Ra2", "Kf8"]}]}
+
+
+def _chance(stop, text):
+    return _checks(false_claims({"beats": [{"say": text, "board": "played", "upto": 2}], "remember": ""}, stop))
+
+
+def test_a_missed_chance_that_wins_nothing_is_held():
+    # Shape from the re-rate: "b6, missing the chance to attack your queen with c6" (the c6 line wins nothing).
+    assert _chance(_chance_stop(0), "Your opponent played Kf8, missing the chance.") == ["chance_wins_nothing"]
+    # Shape of "f5 gave you a chance ... you missed it".
+    assert _chance(_chance_stop(0, is_user=False),
+                   "Their move gave you a chance, and you played Kf8 instead.") == ["chance_wins_nothing"]
+
+
+def test_a_missed_chance_that_wins_material_or_mates_passes():
+    assert _chance(_chance_stop(-1), "Your opponent played Kf8, missing the chance.") == []
+    assert _chance(_chance_stop(0, mate=True), "Your opponent played Kf8, missing the chance.") == []

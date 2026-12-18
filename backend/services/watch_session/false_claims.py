@@ -41,7 +41,8 @@ _TRADE_WORDS = re.compile(r"\b(?:trade[sd]?|take[sn]? (?:\w+ ){0,2}back|took (?:
 _LOSS_FRAME = re.compile(r"\b(?:check (?:whether|if)|can be taken|left where|for free|free piece|"
                          r"would let|let \w+ take|piece-left|leaves? .{0,20}(?:to be taken|where))", re.I)
 _CHANCE = re.compile(r"\bpunish\w*|\bmiss(?:ed|es|ing)?\s+(?:the |this |a |that |his |her |their |your )?"
-                     r"(?:chance|punishment)", re.I)
+                     r"(?:chance|punishment)|\b(?:gave|gives|give|giving)\s+(?:you|them|your opponent)\s+"
+                     r"(?:a|the|this|that)\s+chance\b", re.I)
 # Only "punished it with X": its position is known (after the punished move). "could have played X"
 # is often inside a suppose-line, about a later position (sampled 18 Dec: 2 wrong holds).
 _WITH_MOVE = re.compile(r"punish\w*[^.!?]*?\bwith\s+(" + SAN + ")", re.I)
@@ -182,6 +183,17 @@ def _shared(a: List[str], b: List[str]) -> int:
     return n
 
 
+def _wins_nothing(missed: Dict[str, Any]) -> bool:
+    """A chance is something to win: material for the punisher, or a mate the punisher gives.
+    Re-rate 18 Dec: 4 of 4 invented stops still shown called a better-looking line "the chance"
+    though it won nothing. The punisher is the side that did NOT play the missed line's first move.
+    A line saved without the material count is not judged here."""
+    if "material_for_mover" not in missed:
+        return False
+    punisher_mates = bool(missed.get("ends_in_mate")) and len(missed.get("line_san") or []) % 2 == 0
+    return missed["material_for_mover"] > -1 and not punisher_mates
+
+
 def _missed_line(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return next((b for b in stop.get("branches") or [] if b.get("missed")), None)
 
@@ -241,6 +253,10 @@ def false_claims(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, An
                 elif n >= 2 and n % 2 == 0:
                     out.append({"beat": where, "check": "punish_not_proved",
                                 "detail": "the game followed the punishing line past its first reply: nothing was missed there"})
+                elif _wins_nothing(missed):
+                    out.append({"beat": where, "check": "chance_wins_nothing",
+                                "detail": "the punishing line wins no material and gives no mate: say only that "
+                                          "another move was stronger"})
             # 3. a move that is not legal where the sentence puts it
             for m in _WITH_MOVE.finditer(sent):
                 punish = True
