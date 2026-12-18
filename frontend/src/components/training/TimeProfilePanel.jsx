@@ -75,11 +75,22 @@ export default function TimeProfilePanel({ focusLabel = "your clock" }) {
         <div className="cg-hero mb-8">
           <p className="cg-eyebrow">Today with your coach</p>
           <h1 className="cg-title">Let&rsquo;s look at your clock.</h1>
+          {/* Clock practice (9H) replaces "there is nothing to solve here":
+              teaching the clock needs practice (Mohit, 17 Dec). The mirror of
+              where his time goes stays below. */}
           <p className="cg-lede">
-            There is nothing to solve here. Losing on time is not a puzzle you
-            can practise &mdash; so first, here is what your own games say about
-            where your time goes.
+            Here you practise your clock: safe moves, played fast, in endings
+            from your own games.
           </p>
+          <button
+            type="button"
+            onClick={() => navigate("/play-with-coach?mode=practice&clock=1")}
+            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-[13.5px] font-medium text-primary-foreground hover:bg-primary/90"
+            data-testid="clock-practice-start"
+          >
+            <Clock className="h-4 w-4" strokeWidth={1.75} />
+            Practise my clock
+          </button>
         </div>
 
         {state === "loading" && (

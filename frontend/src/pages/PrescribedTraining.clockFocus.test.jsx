@@ -206,3 +206,14 @@ test("a board focus reached the same way is NOT swallowed by the guard", async (
 
   expect(container.querySelector('[data-testid="time-profile-panel"]')).toBeNull();
 });
+
+test("the clock page is where the clock is practised: it opens clock practice", async () => {
+  await render();
+  const panel = container.querySelector('[data-testid="time-profile-panel"]');
+  expect(panel.textContent).toContain("Here you practise your clock");
+  expect(panel.textContent).not.toContain("nothing to solve here");
+  await act(async () => {
+    container.querySelector('[data-testid="clock-practice-start"]').click();
+  });
+  expect(mockNavigate).toHaveBeenCalledWith("/play-with-coach?mode=practice&clock=1");
+});
