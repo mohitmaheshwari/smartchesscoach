@@ -64,6 +64,7 @@ jest.mock("@/components/coach/CoachPlaySidebar", () => (props) => (
   <div>
     <span data-testid="sidebar-session">{props.session?.session_id || "none"}</span>
     <span data-testid="chat-messages">{props.chatMessages.map((message) => message.content || message.message).join("|")}</span>
+    <button data-testid="clock-next" onClick={props.onClockNext}>Next position</button>
   </div>
 ), { virtual: true });
 jest.mock("@/components/streak", () => ({ PostGameStreakResult: () => null }), { virtual: true });
@@ -1070,6 +1071,14 @@ describe("clock practice starts as a plain game", () => {
             topic_key: "time_management",
             time_control: "1+0",
             seconds: 20,
+          }, {
+            position_id: "pos-2",
+            fen: CLOCK_FEN,
+            to_move: "white",
+            game_id: "game-10",
+            topic_key: "time_management",
+            time_control: "1+0",
+            seconds: 20,
           }],
         }));
       }
@@ -1134,6 +1143,38 @@ describe("clock practice starts as a plain game", () => {
     const attempt = calls.find((c) => c.url.endsWith("/coach/play/clock-practice/attempt"));
     expect(attempt).toBeDefined();
     expect(calls.some((c) => c.url.endsWith("/coach/play/practice-attempt"))).toBe(false);
+  });
+
+  test("after a clock position ends in mate, the next position takes moves", async () => {
+    const calls = withClockPositions();
+    const plain = global.fetch.getMockImplementation();
+    let moves = 0;
+    global.fetch.mockImplementation((url, options) => {
+      if (String(url).endsWith("/coach/play/move")) {
+        moves += 1;
+        calls.push({ url: String(url), body: null });
+        // The first move ends the game, as a mate would.
+        return Promise.resolve(response(moves === 1
+          ? { current_fen: AFTER_E4, game_over: true, result: "win" }
+          : { current_fen: AFTER_E4, awaiting_coach: false, game_over: false }));
+      }
+      return plain(url, options);
+    });
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+    await act(async () => container.querySelector("[data-testid='start-game']").click());
+    await flush();
+    act(() => container.querySelector("[data-testid='make-e4']").click());
+    await flush();
+    expect(moves).toBe(1);
+
+    await act(async () => container.querySelector("[data-testid='clock-next']").click());
+    await flush();
+    act(() => container.querySelector("[data-testid='make-e4']").click());
+    await flush();
+
+    expect(calls.filter((c) => c.url.endsWith("/coach/play/start"))).toHaveLength(2);
+    expect(moves).toBe(2);
   });
 
   test("an ordinary replay of a position is still a coached game", async () => {

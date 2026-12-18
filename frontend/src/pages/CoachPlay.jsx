@@ -1513,6 +1513,12 @@ const CoachPlay = ({ user }) => {
     });
     setPracticeVerdict(null);
     practiceGradedRef.current = false;
+    // A clock position can end its game (a mating move). Only newGame cleared
+    // that, and this goes straight to the next start, so the next board
+    // refused every move (18 Dec run, try five after a mate on four).
+    setGameOver(false);
+    setGameResult(null);
+    setSummary(null);
     // The verdict opened the coach sheet on a phone; the next position needs
     // the board, so close it (it covered the board, 18 Dec run).
     setCoachSheetOpen(false);
