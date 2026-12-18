@@ -324,7 +324,7 @@ METHOD_DEVELOP = {"did_not_see": "probe", "miscalculated": "calculation"}
 # The card's reason when the method changed: plain words, no numbers.
 METHOD_REASONS = {
     "did_not_see": "You said you did not see it. So the practice changes: first look at what your opponent can play.",
-    "miscalculated": "You said you saw it but chose another move. So the practice changes: work out the line before you move.",
+    "miscalculated": "You said you saw it, but it went wrong after that. So the practice changes: work out the line before you move.",
     "clock": "You said the clock was the problem. Practice for that is not ready yet, so the practice stays the same.",
 }
 _STATUS_OF_EVENT = {"objective_suspected": "suspected", "objective_seen": "seen",

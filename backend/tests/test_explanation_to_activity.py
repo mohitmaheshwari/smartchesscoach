@@ -224,3 +224,10 @@ async def test_two_analysis_rows_of_one_game_give_its_position_once():
         game_analyses = _Coll([{"game_id": "G1", "stockfish_analysis": {"move_evaluations": [_move(10)]}}] * 2)
 
     assert [p["move_number"] for p in await pick_test_positions(DB(), "u", count=3)] == [10]
+
+
+def test_the_card_never_says_he_chose_another_move():
+    # B typed "I saw it but worked it out wrong": the row must not quote him
+    # as saying something else (9G-R148 re-run, D6).
+    from services import coaching_objective as co
+    assert "chose another move" not in co.METHOD_REASONS["miscalculated"]
