@@ -743,12 +743,23 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
                 "text": f"Position {n} of {of}. {reason}".strip(), "reason_code": "objective"}
     elif act.get("kind") == "develop" and act.get("develop") in DEVELOP_KINDS and today is not None:
         # The Develop row, of the kind the objective names; once a week, like
-        # the row itself.
-        if develop_done_this_week(history, today):
+        # the row itself -- except once after a NEWER explanation: what he
+        # said must change what he sees, even when this week's row is done
+        # (9G-R148 gate, 18 Dec: "I didn't see it" on Wednesday left
+        # Thursday's card as it was, because Monday's row was done).
+        done_at = develop_done_at_this_week(history, today)
+        said_at = _as_aware(act.get("said_at"))
+        again = bool(done_at and act.get("method") and said_at and said_at > done_at)
+        if done_at and not again:
             return None
         kind = act["develop"]
         spec = DEVELOP_KINDS[kind]
-        task = {"id": f"develop:{kind}:{week_days(today)[0].isoformat()}", "kind": "develop", "develop": kind,
+        tid = f"develop:{kind}:{week_days(today)[0].isoformat()}"
+        if again:
+            # Its own id, so it shows once for this explanation and is not
+            # taken for the row already done.
+            tid = f"{tid}:said:{said_at.strftime('%Y%m%dT%H%M%S')}"
+        task = {"id": tid, "kind": "develop", "develop": kind,
                 "action": "open", "ticks": DEVELOP_TICKS, "title": spec["title"],
                 "text": f"{reason} {spec['text']}".strip(), "url": spec["url"], "count": spec["count"],
                 "reason_code": "objective"}
@@ -1484,6 +1495,36 @@ def develop_done_this_week(history: Sequence[Mapping[str, Any]], today: date) ->
     week = {d.isoformat() for d in week_days(today)}
     return any(t.get("slot") == "develop" and t.get("done_at")
                for doc in history if doc.get("day") in week for t in doc.get("tasks") or [])
+
+
+def _as_aware(value: Any) -> Optional[datetime]:
+    """A stored time as an aware UTC datetime (Mongo gives naive UTC; a
+    string is ISO), or None."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def develop_done_at_this_week(history: Sequence[Mapping[str, Any]], today: date) -> Optional[datetime]:
+    """When this week's newest Develop row was done, or None. A row marked
+    done with no readable time counts as done at the start of the week."""
+    week = {d.isoformat() for d in week_days(today)}
+    newest: Optional[datetime] = None
+    for doc in history:
+        if doc.get("day") not in week:
+            continue
+        for t in doc.get("tasks") or []:
+            if t.get("slot") != "develop" or not t.get("done_at"):
+                continue
+            at = _as_aware(t.get("done_at")) or datetime.combine(week_days(today)[0], datetime.min.time(),
+                                                                tzinfo=timezone.utc)
+            newest = at if newest is None or at > newest else newest
+    return newest
 
 
 def pick_develop(history: Sequence[Mapping[str, Any]], today: date, level: Optional[int],

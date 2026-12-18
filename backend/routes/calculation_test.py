@@ -43,10 +43,13 @@ async def get_positions(count: int = VALIDATION_COUNT,
     from stockfish_service import StockfishEngine
 
     count = max(1, min(int(count or 1), 5))
+    # Positions he has already worked out are not served again, so a Develop
+    # row that comes back after his explanation brings new ones (9G-R148).
+    done = set(await db[ATTEMPTS].distinct("position_id", {"user_id": user.user_id}))
     try:
         with StockfishEngine() as wrapper:
             picked = await pick_test_positions(db, user.user_id, count=count,
-                                               engine=wrapper.engine)
+                                               engine=wrapper.engine, skip=done)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Engine unavailable: %s" % exc)
 

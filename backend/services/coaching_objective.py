@@ -324,7 +324,7 @@ METHOD_DEVELOP = {"did_not_see": "probe", "miscalculated": "calculation"}
 # The card's reason when the method changed: plain words, no numbers.
 METHOD_REASONS = {
     "did_not_see": "You said you did not see it. So the practice changes: first look at what your opponent can play.",
-    "miscalculated": "You said you saw it but chose another move. So the practice changes: work out the line before you move.",
+    "miscalculated": "You said you saw it, but it went wrong after that. So the practice changes: work out the line before you move.",
     "clock": "You said the clock was the problem. Practice for that is not ready yet, so the practice stays the same.",
 }
 _STATUS_OF_EVENT = {"objective_suspected": "suspected", "objective_seen": "seen",
@@ -667,12 +667,15 @@ def _method_activity(obj: Mapping[str, Any], current: Optional[Dict[str, Any]]) 
     why = (obj.get("method") or {}).get("why") if obj.get("status") == "seen" else None
     if not current or why not in METHODS:
         return current
+    # When he said it: a Develop row already done this week comes back once
+    # after a newer explanation (daily_plan.objective_task, 9G-R148 gate).
+    said_at = (obj.get("method") or {}).get("at")
     develop = METHOD_DEVELOP.get(why)
     if develop and develop in dp.DEVELOP_KINDS and "develop" in dp.SLOT_ORDER:
         if current.get("kind") == "develop" and current.get("develop") == develop:
-            return {**current, "method": why}
-        return {"slot": "develop", "kind": "develop", "develop": develop, "method": why}
-    return {**current, "method": why}
+            return {**current, "method": why, "said_at": said_at}
+        return {"slot": "develop", "kind": "develop", "develop": develop, "method": why, "said_at": said_at}
+    return {**current, "method": why, "said_at": said_at}
 
 
 async def set_method(db, user_id: str, topic_key: str, why: str, *, now: Optional[datetime] = None) -> bool:
@@ -753,7 +756,7 @@ def _with_lead_method(lead: Dict[str, Any], topics: Sequence[Mapping[str, Any]])
     if not develop or develop not in dp.DEVELOP_KINDS or "develop" not in dp.SLOT_ORDER:
         return lead
     return {**lead, "activity": {"slot": "develop", "kind": "develop", "develop": develop,
-                                 "method": newest["why"]}}
+                                 "method": newest["why"], "said_at": newest.get("at")}}
 
 
 async def set_lead_method(db, user_id: str, topic_key: str, why: str, *,
