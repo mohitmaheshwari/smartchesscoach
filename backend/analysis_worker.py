@@ -2300,15 +2300,16 @@ def _process_job(db, job):
             }},
         )
 
-        # The student's wait, split. Written after is_analyzed because the
-        # moment the page may open is the end of it. Never fails the analysis.
+        # The student's wait, split. Written after is_analyzed; the end of the
+        # wait is rows_seconds, below. Never fails the analysis.
         try:
             _to_ready = time.time() - job_started
             db.game_analyses.update_one(
                 {"game_id": game_id, "user_id": user_id},
                 {"$set": {"analysis_timings": {
-                    # to_ready_seconds is the one that matters to a student:
-                    # the page may say "I've read your first game" from here.
+                    # to_ready_seconds: the game is marked read. The page
+                    # says "I've read your first game" only once the move
+                    # rows exist too: rows_seconds, written after them.
                     # moment_seconds: when the waiting page could show the
                     # moment checked before the full read (None when there was
                     # no such step, or it found nothing provable).
@@ -2656,6 +2657,16 @@ def _process_job(db, job):
                 "[ANALYSIS-EVIDENCE] completion failed (non-fatal, retryable): %s",
                 evidence_err,
             )
+
+        # The moment the page may say "I've read your first game": the status
+        # it polls waits for these move rows (routes/games.py). Never fails it.
+        try:
+            db.game_analyses.update_one(
+                {"game_id": game_id, "user_id": user_id},
+                {"$set": {"analysis_timings.rows_seconds": round(time.time() - job_started, 2)}},
+            )
+        except Exception as _r_err:
+            logger.warning(f"[timings] {game_id}: {_r_err}")
 
         # Similar moments (docs/similar_moments_scope.md): tag the tempting
         # dangerous moments this player handled soundly, so a weaker player's
