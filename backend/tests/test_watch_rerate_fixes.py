@@ -157,3 +157,45 @@ def test_a_missed_chance_that_wins_nothing_is_held():
 def test_a_missed_chance_that_wins_material_or_mates_passes():
     assert _chance(_chance_stop(-1), "Your opponent played Kf8, missing the chance.") == []
     assert _chance(_chance_stop(0, mate=True), "Your opponent played Kf8, missing the chance.") == []
+
+
+# --- fix 4: no Remember line when no habit is proved ---------------------------------------------
+
+def _habit_line(label, sans, *, mat=0, cp=0, mate=False, **kw):
+    return {"label": label, "san": sans[0], "line_san": list(sans), "events": [], "captures": [],
+            "mover_lost": [], "other_lost": [], "material_for_mover": mat, "ends_in_mate": mate,
+            "cp_at_end_for_mover": cp, **kw}
+
+
+def _habit_stop(lines):
+    return {"fen": QUIET, "is_user": True, "kinds": ["played_vs_stronger"], "branches": lines, "ply": 0,
+            "move_number": 1, "mover": "white"}
+
+
+NO_HABIT = [_habit_line("played", ["Ra2", "Kd7"], cp=-80, happened=True), _habit_line("stronger", ["Ra8+", "Kd7"], cp=-20)]
+
+
+def test_the_remember_line_is_dropped_when_no_habit_is_proved():
+    # Re-rate: 15 shown stops had a Remember line that only said "look at Kc4: its line ends about level".
+    ans = {"beats": [{"say": "What would you play?", "board": "position", "upto": 0}],
+           "remember": "Before you move, look at Ra8+: its line ends about level."}
+    assert w.finish_script(ans, _habit_stop(NO_HABIT))["remember"] == ""
+
+
+def test_a_saved_stop_without_a_proved_habit_is_served_without_its_remember_line():
+    from services.watch_session.view import public_stop
+    stop = {**_habit_stop(NO_HABIT), "script": {"beats": [{"say": "What would you play?", "board": "position",
+                                                           "upto": 0}],
+                                                "remember": "Before you move, look at Ra8+."}}
+    assert public_stop(stop)["remember"] == ""
+
+
+def test_the_remember_line_stays_when_a_habit_is_proved():
+    from services.watch_session.habit import habit_to_teach
+    stop = _habit_stop([_habit_line("played", ["Ra2", "Kd7"], cp=0, happened=True),
+                        _habit_line("stronger", ["Rxa8", "Kd7"], mat=3, cp=300, other_lost=["knight"],
+                                    captures=[{"i": 0, "san": "Rxa8", "by": "mover", "took": "knight"}])])
+    assert habit_to_teach(stop) is not None
+    ans = {"beats": [], "remember": "Before you settle on a move, look for a capture: here Rxa8 takes a knight."}
+    assert w.finish_script(ans, stop)["remember"] == ans["remember"]
+

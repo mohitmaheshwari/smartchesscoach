@@ -48,6 +48,9 @@ def public_stop(stop: Dict[str, Any]) -> Dict[str, Any]:
     from services.watch_session.lesson_checks import remember_problems
     if out["remember"] and remember_problems(script, stop):
         out["remember"] = ""
+    # No habit proved here: no Remember line (writer.finish_script; re-rate 18 Dec).
+    from services.watch_session.writer import finish_script
+    out["remember"] = finish_script({"remember": out["remember"]}, stop)["remember"]
     try:
         out["beats"] = board_steps(stop["fen"], lines, script.get("beats") or [])
     except Unplayable as exc:

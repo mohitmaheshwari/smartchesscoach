@@ -83,11 +83,14 @@ def test_a_rule_built_from_one_move_name_is_caught():
                                       "check.") == []
 
 
-def test_a_saved_stop_keeps_its_beats_and_loses_only_the_bad_remember_line():
+def test_a_saved_stop_keeps_its_beats_and_loses_only_the_bad_remember_line(monkeypatch):
     stop = {**_viewer_stop(100), "ply": 0, "move_number": 1, "mover": "white", "kinds": ["played_vs_stronger"],
             "script": {"beats": [{"say": "What would you play here?", "board": "position", "upto": 0}],
                        "remember": "Before you move your rook, look for a check: here Ra8+ would give check."}}
     out = public_stop(stop)
     assert out["remember"] == "" and out["beats"]
     stop["branches"][1]["cp_at_end_for_mover"] = 300
+    # Since the re-rate fixes a Remember line also needs a proved habit (writer.finish_script).
+    from services.watch_session import habit
+    monkeypatch.setattr(habit, "habit_to_teach", lambda s: {"habit": "look for a check", "move": "Ra8+"})
     assert public_stop(stop)["remember"].startswith("Before you move your rook")

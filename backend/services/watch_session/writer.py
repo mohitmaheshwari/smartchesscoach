@@ -1335,6 +1335,16 @@ def gift_question(stop: Dict[str, Any]) -> Optional[str]:
     return f"Your opponent {did}. Is there something here for you?"
 
 
+def finish_script(ans: Dict[str, Any], stop: Dict[str, Any]) -> Dict[str, Any]:
+    """No Remember line when no habit is proved here (habit.habit_to_teach is None). Re-rate 18 Dec:
+    the commonest fault left was a Remember line that only said which move was stronger. The same
+    rule hides it on saved stops (view.public_stop)."""
+    from services.watch_session.habit import habit_to_teach
+    if ans.get("remember") and habit_to_teach(stop) is None:
+        return {**ans, "remember": ""}
+    return ans
+
+
 def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = WRITER_MODEL,
                checker_model: Optional[str] = CHECKER_MODEL,
                student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -1353,6 +1363,7 @@ def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = 
         q = gift_question(stop)
         if q and ans.get("beats"):
             ans["beats"][0] = {**ans["beats"][0], "say": q, "board": "position", "upto": 0}
+        ans = finish_script(ans, stop)
         cost += c or 0
         probs = code_checks(ans, stop, user_color)
         if not probs and checker_model:
