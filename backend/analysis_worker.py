@@ -661,10 +661,15 @@ def claim_next_job(db):
     Returns:
         The job document if found, None otherwise
     """
+    from services.first_game import EXPRESS_HOLD_FIELD
     job = db.analysis_queue.find_one_and_update(
         {
             "status": "pending",
-            **({"priority": {"$gte": MIN_PRIORITY}} if MIN_PRIORITY else {}),
+            # The express worker takes only first games. Every other worker
+            # leaves a first game alone while it is held for the express
+            # worker (services/first_game.express_hold), then may take it.
+            **({"priority": {"$gte": MIN_PRIORITY}} if MIN_PRIORITY else
+               {"$nor": [{EXPRESS_HOLD_FIELD: {"$gt": datetime.now(timezone.utc)}}]}),
             # Optional: Add retry logic for failed jobs
             "$or": [
                 {"retry_count": {"$exists": False}},
