@@ -22,6 +22,11 @@ def mistake(san="Ng5", move_number=16, **kw):
             "tier": "blunder", "decisive": True, "punished": False,
             "danger": {"kind": "queen_trapped", "reply": "Rh1"},
             "evidence": {"best": "Bxc3", "their_reply": "f4"},
+            # +633 really is winning, so this fixture may say the win was lost.
+            # `decisive` alone no longer licenses that sentence: it is true of
+            # balanced -> losing as well, which is how a game whose best score
+            # was -0.02 came to be told its winning position was gone.
+            "was_winning": True,
             "eval_before": 633, "eval_after": -307, "fen_before": "x", "uci": "h3g5"}
     base.update(kw)
     return base
@@ -90,6 +95,41 @@ class TestWords:
                     evidence={"best": "Bxc3", "their_reply": "e4"})
         assert "winning position was gone" in event_text(e, {})
         assert event_text({**e, "decisive": False}, {}) == "Ng5 was a mistake."
+
+    def test_a_level_game_turning_lost_does_not_say_the_win_was_gone(self):
+        # A real case from the 9G journey check: the player was never better,
+        # the score before was -0.48 and after -3.40. Severity calls that
+        # "decisive" (level to losing), but there was no win to lose.
+        e = mistake(san="h5", move_number=32, tier="serious",
+                    eval_before=-48, eval_after=-340,
+                    danger={"kind": "chance", "reply": "g4"}, punished=True,
+                    evidence={"best": "g5", "their_reply": "Rh1"})
+        assert event_text(e, {}) == "h5 was a mistake."
+
+    def test_the_win_is_gone_only_from_a_winning_score(self):
+        e = mistake(danger={"kind": "chance", "reply": "Qxd5"}, punished=True,
+                    evidence={"best": "Bxc3", "their_reply": "e4"},
+                    eval_before=200, eval_after=-150)
+        assert "winning position was gone" in event_text(e, {})
+        # Just under the "winning" cut: a clear edge, not a win.
+        assert event_text({**e, "eval_before": 199}, {}) == "Ng5 was a mistake."
+        assert event_text({**e, "eval_before": None}, {}) == "Ng5 was a mistake."
+
+    def test_a_drop_that_leaves_the_player_clearly_better_is_only_a_mistake(self):
+        # A real case from the 9G journey check: +3.36 to +1.98. Severity calls
+        # it "decisive" (winning to not winning), but the player is still
+        # clearly better, so the win was not gone.
+        e = mistake(san="cxd6", move_number=14, tier="serious",
+                    eval_before=336, eval_after=198,
+                    danger={"kind": "chance", "reply": "Qxd5"}, punished=True,
+                    evidence={"best": "Bxc3", "their_reply": "e4"})
+        assert event_text(e, {}) == "cxd6 was a mistake."
+        assert event_text({**e, "eval_after": 100}, {}) == "cxd6 was a mistake."
+        assert event_text({**e, "eval_after": None}, {}) == "cxd6 was a mistake."
+        # Control: the same move falling to almost level is a lost win.
+        assert event_text({**e, "eval_after": 40}, {}) == (
+            "cxd6 was a mistake, and your winning position was gone.")
+        assert "winning position was gone" in event_text({**e, "eval_after": 99}, {})
 
     def test_an_allowed_name_is_used(self):
         e = mistake(danger={"kind": "chance", "reply": "Qxd5"})

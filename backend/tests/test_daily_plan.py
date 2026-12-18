@@ -32,10 +32,11 @@ def _day(day, tasks, size="normal"):
 def test_a_day_runs_fix_new_look_back_play_and_fix_is_the_next_undone_plan_work():
     week = {"done": {"habit:piece_safety:x": {"find": ["g1:12"], "play": []}}}
     tasks = dp.build_tasks(_file(), week, [], TODAY)
-    assert [t["slot"] for t in tasks] == ["fix", "new", "play"]
+    # Develop: once a week (test_day_card_develop.py).
+    assert [t["slot"] for t in tasks] == ["fix", "new", "develop", "play"]
     assert tasks[0]["ref"] == "g2:20" and tasks[0]["url"] == "/game/g2?move=20"
     assert tasks[1]["kind"] == "theme" and tasks[1]["id"] == "theme:back_rank_mate"
-    assert tasks[2]["title"] == "Two games at 5+3."
+    assert tasks[3]["title"] == "A few games at 5+3."
 
 
 def test_kinds_take_turns_and_nothing_done_comes_back():
@@ -97,8 +98,10 @@ def test_proofs_tick_puzzles_games_and_plan_work():
     # the fix row waits for a guess on the board (test_find_first.py).
     week = {"done": {"habit:piece_safety:x": {"find": ["g1:12"]}}}
     assert dp.apply_proofs(tasks, {new["topic"]: dp.THEME_PUZZLES}, {"5+3": 2}, week, NOW)
-    assert [t["slot"] for t in tasks if not t.get("done_at")] == ["fix"]
-    assert dp.apply_proofs(tasks, {}, {}, week, NOW, found_today={"g1_m12"})
+    assert [t["slot"] for t in tasks if not t.get("done_at")] == ["fix", "develop"]
+    develop = next(t for t in tasks if t["slot"] == "develop")
+    assert dp.apply_proofs(tasks, {}, {}, week, NOW, found_today={"g1_m12"},
+                           develop_today={develop["develop"]: develop["count"]})
     assert all(t.get("done_at") for t in tasks)
 
 

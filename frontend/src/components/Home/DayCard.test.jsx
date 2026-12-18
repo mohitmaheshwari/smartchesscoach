@@ -23,7 +23,7 @@ const DAY = {
   tasks: [
     { id: "fix:find:g2:20", slot: "fix", action: "open", title: "Find the better move in one of your games.", text: "This week's step: x.", url: "/game/g2?move=20", done: false },
     { id: "theme:pin", slot: "new", action: "puzzles", title: "Pin", text: "A piece cannot move.", url: "/training/theme/theme-pin?count=6&from=today", count: 6, done: false },
-    { id: "play:clock:5+3", slot: "play", action: "games", title: "Two games at 5+3.", text: "Your 5+3 games go better.", done: true },
+    { id: "play:clock:5+3", slot: "play", action: "games", title: "A few games at 5+3.", text: "Your 5+3 games go better.", done: true },
   ],
   week: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, i) => ({ day: `d${i}`, label, state: i === 0 ? "done" : "none", today: i === 2 })),
 };
@@ -43,7 +43,7 @@ test("shows the server's tasks in order, with the browser's time zone in the req
   expect(global.fetch.mock.calls[0][0]).toMatch(/^\/api\/daily-plan\?tz=/);
   const slots = [...host.querySelectorAll("li")].map((li) => li.getAttribute("data-testid"));
   expect(slots).toEqual(["day-task-fix", "day-task-new", "day-task-play"]);
-  expect(host.textContent).toContain("Two games at 5+3.");
+  expect(host.textContent).toContain("A few games at 5+3.");
   expect(host.textContent).not.toMatch(/missed/i);
 });
 
@@ -55,6 +55,17 @@ test("opening a task that is done by opening ticks it; a puzzle task waits for i
   const tick = global.fetch.mock.calls.find(([url]) => String(url).includes("/daily-plan/tick"));
   expect(JSON.parse(tick[1].body).task_id).toBe("fix:find:g2:20");
   expect(host.querySelector('[data-testid="day-task-fix"] [aria-label="done"]')).not.toBeNull();
+});
+
+test("the Develop row is named Develop and opening it does not tick it: his answers do", async () => {
+  const develop = { id: "develop:calculation:2026-11-16", slot: "develop", action: "open", ticks: "answers",
+    title: "Work out a line in your head.", text: "A few positions from your own games.", url: "/calculation-test", done: false };
+  const host = await render({ ...DAY, tasks: [DAY.tasks[0], develop] });
+  const row = host.querySelector('[data-testid="day-task-develop"]');
+  expect(row.textContent).toContain("Develop");
+  await act(async () => { row.querySelector("a").click(); });
+  expect(global.fetch.mock.calls.some(([url]) => String(url).includes("/daily-plan/tick"))).toBe(false);
+  expect(row.querySelector('[aria-label="done"]')).toBeNull();
 });
 
 test("renders nothing for a player without the coach pages", async () => {
@@ -108,4 +119,20 @@ test("a lesson task opens the lesson and waits for answers, not the open, to tic
   await act(async () => { link.click(); });
   expect(global.fetch.mock.calls.some(([url]) => String(url).includes("/daily-plan/tick"))).toBe(false);
   expect(host.querySelector('[data-testid="day-task-new"] [aria-label="done"]')).toBeNull();
+});
+
+test("a FIX row after a wrong answer offers the lesson first, then the fresh position", async () => {
+  const fixDay = { ...DAY, tasks: [
+    { id: "fix:find:g2:31", slot: "fix", action: "open", ticks: "attempt", reason_code: "fix_after_wrong",
+      title: "First the idea, then one from your games.",
+      text: "Last time's mate got away from you. Let's go over the idea first, then find another one in your own games.",
+      url: "/game/g2?move=31&find=1", lesson: { url: "/lessons/checks-first", topic: "lesson:checks_first" }, done: false },
+  ] };
+  const host = await render(fixDay);
+  const links = [...host.querySelectorAll('[data-testid="day-task-fix"] a')].map((a) => a.getAttribute("href"));
+  expect(links).toEqual(["/lessons/checks-first", "/game/g2?move=31&find=1"]);
+  expect(host.textContent).toContain("Learn the idea first");
+  // Ticked by the guess on the position, never by opening it.
+  await act(async () => { host.querySelectorAll('[data-testid="day-task-fix"] a')[1].click(); });
+  expect(global.fetch.mock.calls.some(([url]) => String(url).includes("/daily-plan/tick"))).toBe(false);
 });

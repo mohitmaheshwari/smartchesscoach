@@ -137,6 +137,37 @@ test("the fetched URL is exactly right, prefix and all", async () => {
   expect(calls[0].url).toBe("https://api.test/diagnostic/probe/next");
 });
 
+test("the Develop row's ?row= asks only that row's questions", async () => {
+  // The day card opens /probe?row=CG-15-06 so every question asks for the
+  // opponent's move, as the row's title says.
+  window.history.pushState({}, "", "/probe?row=CG-15-06");
+  try {
+    await mount();
+    expect(calls[0].url).toBe("https://api.test/diagnostic/probe/next?row_id=CG-15-06");
+  } finally {
+    window.history.pushState({}, "", "/");
+  }
+});
+
+test("an opponent_reply control can be answered 'There is no reply'", async () => {
+  // S11, 17 Dec: "You played Qxg2#" was checkmate, so no reply existed, and
+  // the page offered no way to say so.
+  served = { ...REPLY_ITEM, item_id: "p1506c-004yJ", may_answer_none: true,
+             prompt: "You played Qxg2. What is the opponent's strongest reply?" };
+  await mount();
+  await clickText("There is no reply");
+  await clickText("Certain");
+  const answer = calls.find((c) => String(c.url).includes("/probe/answer"));
+  expect(answer.body.answered_none).toBe(true);
+  expect(answer.body.answer).toBeUndefined();
+});
+
+test("a move question that cannot be 'none' shows no such button", async () => {
+  served = REPLY_ITEM;                       // may_answer_none: false
+  await mount();
+  expect(buttonsByText().some((b) => b.textContent.includes("There is no reply"))).toBe(false);
+});
+
 test("the answer URL is exactly right too", async () => {
   await mount();
   await clickText("Yes");

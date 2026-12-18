@@ -64,6 +64,14 @@ const profile = {
   long_thinks_per_game: 0.8,
   longest_think_phase: { moves_1_10: 3, moves_11_20: 6, moves_21_30: 4, moves_31_plus: 1 },
   burn_moments: [{ game_id: "g1", move_number: 7, seconds: 141, lost_on_time: true }],
+  words: {
+    summary: "Some of your recent games ended with your clock running out. What follows comes from the games you lost on time, so it is your own clock, not an average player's.",
+    pace: "By the middle of the game, most of the time you use is already gone.",
+    long_thinks: "In many of your games, one move takes you over a minute.",
+    long_thinks_note: "You are not slow. One or two decisions per game run long.",
+    longest: "Your longest think was over a minute.",
+    moments: [{ where: "In the opening", length: "over a minute", lost_on_time: true, href: "/game/g1?move=7" }],
+  },
 };
 
 beforeEach(() => {
@@ -101,12 +109,23 @@ test("a clock focus shows the time profile, not a puzzle board", async () => {
   expect(container.textContent).not.toContain("Nothing to solve here right now");
 });
 
-test("it reports the player's own clock numbers", async () => {
+test("it shows the server's words and no number at all", async () => {
   await render();
-  expect(container.textContent).toContain("42.8%");
-  expect(container.textContent).toContain("76.7%");
-  expect(container.textContent).toContain("14");
-  expect(container.textContent).toContain("2m 21s"); // 141s worst think
+  const panel = container.querySelector('[data-testid="time-profile-panel"]');
+  expect(panel.textContent).toContain(profile.words.summary);
+  expect(panel.textContent).toContain(profile.words.pace);
+  expect(panel.textContent).toContain(profile.words.long_thinks);
+  expect(panel.textContent).toContain(profile.words.longest);
+  expect(panel.textContent).toContain("In the opening");
+  // The numbers are still in the reply; none of them reaches the student.
+  expect(panel.textContent).not.toMatch(/\d/);
+});
+
+test("a moment opens the game at that exact move", async () => {
+  await render();
+  const row = container.querySelector('[data-testid="time-profile-moment"]');
+  act(() => row.click());
+  expect(mockNavigate).toHaveBeenCalledWith("/game/g1?move=7");
 });
 
 test("it stays silent when there is not enough clock data", async () => {
@@ -120,8 +139,8 @@ test("it stays silent when there is not enough clock data", async () => {
     })
   );
   await render();
-  expect(container.textContent).toContain("enough games with clock data");
-  expect(container.textContent).not.toContain("42.8%");
+  expect(container.textContent).toContain("a few more games with a clock");
+  expect(container.querySelector('[data-testid="time-profile-panel"]').textContent).not.toMatch(/\d/);
 });
 
 test("a board pattern still uses the puzzle surface", async () => {

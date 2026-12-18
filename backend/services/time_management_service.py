@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 _CLK = re.compile(r"\[%clk\s+([0-9:.]+)\]")
+_TC_TAG = re.compile(r'\[TimeControl\s+"([^"]*)"\]')
 
 # A think worth naming. Below this the move is ordinary play, not a decision
 # that ate the clock.
@@ -59,6 +60,24 @@ def _increment_seconds(time_control: Any) -> int:
         return int(text.split("+", 1)[1].strip())
     except (ValueError, IndexError):
         return 0
+
+
+def _time_control(game: Dict[str, Any]) -> str:
+    """The game's real time control, e.g. '900+10'.
+
+    `games.time_control` mostly holds the platform's category ("rapid",
+    "blitz"): 458 of the cohort's 480 games, 17 Dec. The control itself is in
+    the PGN tag, so the tag comes first; without it the increment was never
+    added back and every think in a 900+10 game read ten seconds short.
+    """
+    match = _TC_TAG.search(str(game.get("pgn") or ""))
+    return ((match.group(1) if match else "") or str(game.get("time_control") or "")).strip()
+
+
+def _is_daily(time_control: str) -> bool:
+    """'1/86400' is a day per move: its "thinks" are hours away from the board.
+    Same rule as clock_note.base_and_increment."""
+    return "/" in time_control
 
 
 def _user_lost_on_time(game: Dict[str, Any]) -> bool:
@@ -118,9 +137,10 @@ def _phase(move_number: int) -> str:
 def summarise_game(game: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """One game's clock story, or None when it has no usable stamps."""
     user_is_white = str(game.get("user_color") or "").lower().startswith("w")
-    spent = extract_own_move_times(
-        game.get("pgn") or "", user_is_white, game.get("time_control")
-    )
+    time_control = _time_control(game)
+    if _is_daily(time_control):
+        return None
+    spent = extract_own_move_times(game.get("pgn") or "", user_is_white, time_control)
     if len(spent) < 8:
         return None
     total = sum(spent)
@@ -154,6 +174,7 @@ def build_time_profile(games: List[Dict[str, Any]]) -> Dict[str, Any]:
             "reason": "not_enough_clock_data",
             "games_with_clock_data": len(summaries),
             "games_needed": MIN_GAMES_FOR_PROFILE,
+            "words": {"not_enough": NOT_ENOUGH_WORDS},
         }
 
     timeout_losses = [s for s in summaries if s["lost_on_time"]]
@@ -193,7 +214,8 @@ def build_time_profile(games: List[Dict[str, Any]]) -> Dict[str, Any]:
         key=lambda m: -m["seconds"],
     )
 
-    return {
+    long_counts = sorted(s["long_thinks"] for s in focus)
+    profile = {
         "eligible": True,
         "games_with_clock_data": len(summaries),
         "timeout_losses": len(timeout_losses),
@@ -207,7 +229,140 @@ def build_time_profile(games: List[Dict[str, Any]]) -> Dict[str, Any]:
         "long_thinks_per_game": round(_mean([s["long_thinks"] for s in focus]), 1),
         "longest_think_phase": phases,
         "burn_moments": burn_moments[:10],
+        # Their clock against the opponent's in the middle of the game, in
+        # words (9F clock note scope). `games` must arrive newest first, as
+        # get_time_profile sorts them.
+        "clock_gap": _clock_gap(games),
+        "games_with_long_think": sum(1 for c in long_counts if c >= 1),
+        "median_long_thinks": long_counts[len(long_counts) // 2],
     }
+    profile["words"] = time_profile_words(profile)
+    return profile
+
+
+# ---------------------------------------------------------------------------
+# What the student reads. No digit in any of it (Mohit, 25 Sep: no numbers,
+# ever). The numbers above stay in the reply; they only choose the sentence.
+# Every cut-off is the plain meaning of its word -- "most" is more than half,
+# "many games" is at least half -- so the sentence is true by itself, not
+# tuned. Counts behind them, 12 cohort students, 17 Dec:
+# chessguru_tasks/FOUNDATION/m9/time_profile_numbers_note.md.
+# test_time_profile_words.py walks every sentence below.
+# ---------------------------------------------------------------------------
+NOT_ENOUGH_WORDS = ("I need a few more games with a clock before I can say anything useful "
+                    "about your time. Play a few more and this will fill in on its own.")
+FLAG_WORDS = {
+    "none": "None of your recent games ended with your clock running out. Here is where your time goes anyway.",
+    "some": "Some of your recent games ended with your clock running out.",
+    "many": "Many of your recent games ended with your clock running out.",
+}
+SAMPLE_WORDS = {
+    "timeout_losses": "What follows comes from the games you lost on time, so it is your own clock, "
+                      "not an average player's.",
+    "all_games": "What follows comes from your own recent games, so it is your own clock, "
+                 "not an average player's.",
+}
+# Shares of the time the student USED in the game, not of their clock: a
+# student who ends with time left has used less than their clock.
+PACE_WORDS = {
+    "opening": "You spend most of your time in the opening.",
+    "middle": "By the middle of the game, most of the time you use is already gone.",
+    "later": "You keep most of your time for the later part of the game.",
+}
+LONG_THINK_WORDS = {
+    "none": "Most of your games have no move that takes you over a minute.",
+    "one": "In many of your games, one move takes you over a minute.",
+    "few": "In many of your games, a few moves take you over a minute.",
+    "many": "In many of your games, lots of moves take you over a minute.",
+}
+LONG_THINK_NOTE = "You are not slow. One or two decisions per game run long."
+THINK_LENGTH_WORDS = {
+    "under_a_minute": "less than a minute",
+    "over_a_minute": "over a minute",
+    "few_minutes": "a few minutes",
+    "many_minutes": "many minutes",
+}
+LONGEST_WORDS = "Your longest think was {length}."
+WHERE_WORDS = {
+    "opening": "In the opening",
+    "middle": "In the middle of the game",
+    "late": "Late in the game",
+}
+
+
+def think_length(seconds: Any) -> str:
+    s = float(seconds or 0)
+    if s < 60:
+        return "under_a_minute"
+    if s < 180:
+        return "over_a_minute"
+    if s < 600:
+        return "few_minutes"
+    return "many_minutes"
+
+
+def where_in_game(move_number: Any) -> str:
+    n = int(move_number or 0)
+    if n <= 10:
+        return "opening"
+    if n <= 30:
+        return "middle"
+    return "late"
+
+
+def flag_key(timeout_losses: int, games: int) -> str:
+    if timeout_losses <= 0:
+        return "none"
+    return "many" if timeout_losses * 2 >= games else "some"
+
+
+def pace_key(pct_by_10: float, pct_by_20: float) -> str:
+    if pct_by_10 > 50:
+        return "opening"
+    if pct_by_20 > 50:
+        return "middle"
+    return "later"
+
+
+def long_think_key(games_with_long: int, sample: int, median: int) -> str:
+    if games_with_long * 2 < sample:
+        return "none"
+    if median >= 3:
+        return "many"
+    return "few" if median == 2 else "one"
+
+
+def time_profile_words(profile: Dict[str, Any]) -> Dict[str, Any]:
+    """The sentences the panel shows, chosen from the profile's numbers."""
+    long_key = long_think_key(profile["games_with_long_think"], profile["sample_size"],
+                              profile["median_long_thinks"])
+    return {
+        "summary": f'{FLAG_WORDS[flag_key(profile["timeout_losses"], profile["games_with_clock_data"])]} '
+                   f'{SAMPLE_WORDS[profile["sample"]]}',
+        "pace": PACE_WORDS[pace_key(profile["pct_clock_by_move_10"], profile["pct_clock_by_move_20"])],
+        "long_thinks": LONG_THINK_WORDS[long_key],
+        "long_thinks_note": LONG_THINK_NOTE if long_key in ("one", "few") else None,
+        "longest": LONGEST_WORDS.format(length=THINK_LENGTH_WORDS[think_length(profile["worst_think_seconds"])]),
+        "moments": [
+            {
+                "where": WHERE_WORDS[where_in_game(m["move_number"])],
+                "length": THINK_LENGTH_WORDS[think_length(m["seconds"])],
+                "lost_on_time": bool(m.get("lost_on_time")),
+                "href": f'/game/{m["game_id"]}?move={int(m["move_number"])}',
+            }
+            for m in profile.get("burn_moments") or []
+        ],
+    }
+
+
+def _clock_gap(games: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    from services import clock_note
+
+    try:
+        return clock_note.gap_summary(clock_note.read_game(g) for g in games)
+    except Exception as err:                                   # noqa: BLE001
+        logger.warning(f"clock gap could not be read: {err}")
+        return None
 
 
 async def get_time_profile(db, user_id: str, limit: int = 60) -> Dict[str, Any]:

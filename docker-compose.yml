@@ -339,6 +339,12 @@ services:
       # was recreated. A flag declared in a file nobody loads is not a flag.
       # Checked 2026-10-24: SIGNUPS_OPEN appears in no other compose file.
       - SIGNUPS_OPEN=${SIGNUPS_OPEN:-false}
+      # THE COACH READS NEW GAMES (9C, services/objective_reading.py): new
+      # games are read against what the coach already has (lessons, answers,
+      # explanations) and may add evidence or progress to an objective, or
+      # propose a SUSPECTED one; never the lead or the plan step. Mohit,
+      # 17 Dec: "switch it on in R148". Default ON; set false to stop it.
+      - OBJECTIVES_AI_READING_ENABLED=${OBJECTIVES_AI_READING_ENABLED:-true}
       # LIVE OPENING NUDGE (2026-06-02, docs/pwc_realtime_opening_guidance.md):
       # per-move in-book curriculum coaching during live PWC play. Only fires
       # when the session has a detected/taught opening AND the position is
@@ -452,6 +458,12 @@ services:
       - HUMAN_POLICY_ELO_MAX=${HUMAN_POLICY_ELO_MAX:-}
       - PUZZLE_HUMAN_DIFFICULTY_SHADOW_ENABLED=${PUZZLE_HUMAN_DIFFICULTY_SHADOW_ENABLED:-false}
       - HUMAN_CHESS_ANALYSIS_ENRICHMENT_ENABLED=${HUMAN_CHESS_ANALYSIS_ENRICHMENT_ENABLED:-false}
+      # THE COACH READS NEW GAMES (9C): each game this worker finishes is read
+      # against what the coach already has (lessons, answers, explanations)
+      # and may add evidence or progress to an objective, or
+      # propose a SUSPECTED one; never the lead or the plan step. Mohit,
+      # 17 Dec: "switch it on in R148". Default ON; set false to stop it.
+      - OBJECTIVES_AI_READING_ENABLED=${OBJECTIVES_AI_READING_ENABLED:-true}
       - FATHOM_BINARY_PATH=/opt/chessguru/human_chess/bin/fathom
       - FATHOM_BINARY_SHA256=${FATHOM_BINARY_SHA256:-}
       - SYZYGY_TABLEBASE_PATH=/opt/chessguru/human_chess/syzygy
