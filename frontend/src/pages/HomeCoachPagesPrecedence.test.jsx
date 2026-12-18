@@ -35,6 +35,9 @@ jest.mock("@/components/experience/CanonicalFocusRail", () => () => <div />, { v
 jest.mock("@/components/HomeLoadingSkeleton", () => () => <div />, { virtual: true });
 jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }), { virtual: true });
 jest.mock("@/components/Home/LastGameCard", () => () => <div />, { virtual: true });
+// HomePageNew -> AskYourCoach -> HomeConversation -> LichessBoard imports chessground, an
+// ES-module-only package jest does not transform: without this the suite never started.
+jest.mock("@/components/LichessBoard", () => () => <div />, { virtual: true });
 jest.mock("@/components/Home/BetweenGamesPanel", () => () => <div />, { virtual: true });
 jest.mock("@/components/curriculum/CurriculumHome", () => () => (
   <div data-testid="curriculum-home-sentinel" />
