@@ -721,6 +721,9 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     # stops). The same check runs again when a saved lesson is served (view.playable_stops).
     from services.watch_session.false_claims import false_claims
     problems += false_claims(ans, stop)
+    # A Remember line its own lines do not back (lesson_checks.py; the commonest fault, 18 Dec).
+    from services.watch_session.lesson_checks import remember_problems
+    problems += remember_problems(ans, stop)
     return problems
 
 
