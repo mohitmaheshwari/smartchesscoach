@@ -190,6 +190,62 @@ def _endgame_context(
         )
 
 
+def _discovery_on_this_move(
+    board: chess.Board, focus_uci: str, fact: Mapping[str, Any]
+) -> Optional[str]:
+    """The discovered-attack sentence, said only when the board shows it.
+
+    The proof stores the discovery where it happens in the line. When that is
+    a later move, its slider, vacated square and target describe a later
+    board, and a discovered check keeps the king's square as `checked_square`,
+    not `target_square`. R148 gate run 2 put both on the first move: "Rxf6
+    clears h7, uncovering the rook on h1 against the king on None" -- Rxf6
+    left h6, and the pawn still on h7 blocked the rook. So the sentence is
+    rebuilt from the board after the move, or not said.
+    """
+    move = _legal_move(board, focus_uci)
+    if move is None or fact.get("discovery_is_immediate") is False:
+        return None
+    try:
+        vacated = chess.parse_square(str(fact.get("vacated_square")))
+        slider_square = chess.parse_square(str(fact.get("slider_square")))
+        target_square = chess.parse_square(
+            str(fact.get("target_square") or fact.get("checked_square")))
+    except ValueError:
+        return None
+    if vacated != move.from_square or slider_square == move.from_square:
+        return None
+    us = board.turn
+    slider = board.piece_at(slider_square)
+    if (
+        slider is None
+        or slider.color != us
+        or slider.piece_type not in (chess.BISHOP, chess.ROOK, chess.QUEEN)
+        or chess.piece_name(slider.piece_type) != fact.get("slider_piece")
+    ):
+        return None
+    after = board.copy(stack=False)
+    after.push(move)
+    target = after.piece_at(target_square)
+    if (
+        target is None
+        or target.color == us
+        or chess.piece_name(target.piece_type) != fact.get("target_piece")
+        or move.from_square not in chess.SquareSet(
+            chess.between(slider_square, target_square))
+        or slider_square in board.attackers(us, target_square)
+        or slider_square not in after.attackers(us, target_square)
+    ):
+        return None
+    return (
+        f"{board.san(move)} clears {chess.square_name(vacated)}, uncovering "
+        f"the {chess.piece_name(slider.piece_type)} on "
+        f"{chess.square_name(slider_square)} against the "
+        f"{chess.piece_name(target.piece_type)} on "
+        f"{chess.square_name(target_square)}."
+    )
+
+
 def _specific_context(
     board: chess.Board,
     admission: Mapping[str, Any],
@@ -349,11 +405,9 @@ def _specific_context(
             )
         return why, remember
     if concept == "tactic.discovered_attack":
-        slider, slider_square = fact.get("slider_piece"), fact.get("slider_square")
-        target, target_square = fact.get("target_piece"), fact.get("target_square")
-        vacated = fact.get("vacated_square")
+        sentence = _discovery_on_this_move(board, focus_uci, fact)
         return (
-            f"{best_san} clears {vacated}, uncovering the {slider} on {slider_square} against the {target} on {target_square}.",
+            sentence or _move_effect(board, focus_uci),
             "Whenever one of your pieces moves, re-scan the rook, bishop and queen lines it opens.",
         )
     if concept == "tactic.removal_of_defender":
