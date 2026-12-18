@@ -55,6 +55,8 @@ SCREEN_DEPTH = 10
 SCREENS = 120
 
 QUESTION = "They have twice your time. Find a safe move, fast."
+# Where the drill opens: Play with Coach from a position, clock on.
+ENTRY_URL = "/play-with-coach?mode=practice&clock=1"
 # Scope section 2, words only.
 LINES = {
     "safe_fast": "Safe and fast. That is the habit.",
@@ -344,6 +346,14 @@ async def has_unread(db, user_id: str, doc: Dict[str, Any]) -> bool:
     done = set(doc.get("clock_games_read") or [])
     games = await own_games(db, user_id, fields={"_id": 0, "game_id": 1})
     return any(g.get("game_id") not in done for g in games)
+
+
+async def ready(db, user_id: str) -> bool:
+    """Is clock practice a built activity for this student: at least one
+    kept position? For the 9C guard (a clock lead may show only once its
+    teaching activity exists): coaching_objective can point {"habit":
+    "clock"} at ENTRY_URL when this is true."""
+    return bool((await kept(db, user_id)).get("clock_positions"))
 
 
 async def mark_tried(db, user_id: str, position_id: Optional[str]) -> None:

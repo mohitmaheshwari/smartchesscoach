@@ -234,3 +234,13 @@ class _Quit(FakeEngine):
 
     def quit(self):
         pass
+
+
+def test_ready_means_at_least_one_kept_position():
+    db = _Db()
+    assert asyncio.run(cp.ready(db, "u")) is False
+    asyncio.run(cp.keep(db, "u", [], ["G1"], ["G1"]))
+    assert asyncio.run(cp.ready(db, "u")) is False          # games read, none good
+    asyncio.run(cp.keep(db, "u", [_pos("G2")], ["G2"], ["G2", "G1"]))
+    assert asyncio.run(cp.ready(db, "u")) is True
+    assert cp.ENTRY_URL == "/play-with-coach?mode=practice&clock=1"
