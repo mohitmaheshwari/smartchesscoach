@@ -119,7 +119,7 @@ def clock_moments(pgn: str, colour: chess.Color, from_move: int = FROM_MOVE,
             if mine and theirs and theirs >= TIME_RATIO * mine and _pieces(board) <= max_pieces \
                     and not board.is_game_over():
                 out.append({"fen": board.fen(), "move_number": board.fullmove_number,
-                            "played": nxt.move.uci()})
+                            "played": nxt.move.uci(), "ratio": theirs / mine})
         clk = nxt.clock()
         if clk is not None:
             clocks[board.turn] = float(clk)
@@ -186,9 +186,19 @@ def drill_position(user_id: str, game: Dict[str, Any], moment: Dict[str, Any],
         "move_number": moment["move_number"],
         "seconds": MOVE_SECONDS,
         "time_control": f"{MOVE_SECONDS / 60:g}+0",
+        "their_seconds": their_seconds(moment.get("ratio")),
         "question": QUESTION,
         "topic_key": TOPIC,
     }
+
+
+def their_seconds(ratio: Optional[float]) -> int:
+    """The opponent's clock on the drill board: his game's gap, scaled to
+    the drill's short clock, so "they have far more time than you" is what
+    the two clocks show. A position kept before the gap was stored gets the
+    smallest gap any kept position has (TIME_RATIO)."""
+    r = ratio if ratio and ratio >= TIME_RATIO else TIME_RATIO
+    return int(round(MOVE_SECONDS * min(r, 20.0)))
 
 
 def _colour(game: Dict[str, Any]) -> chess.Color:
@@ -265,7 +275,10 @@ def to_serve(doc: Dict[str, Any], size: int = DRILL_SIZE) -> List[Dict[str, Any]
     """Positions not tried yet first, newest games first; then the tried
     ones, so a student who has done them all still gets a run."""
     tried = set(doc.get("clock_tried") or [])
-    kept_ = list(doc.get("clock_positions") or [])
+    # The question is today's words, not the words stored with the position:
+    # positions kept before a rewording still said "twice your time" (18 Dec).
+    kept_ = [{**p, "question": QUESTION, "their_seconds": p.get("their_seconds") or their_seconds(None)}
+             for p in doc.get("clock_positions") or []]
     fresh = [p for p in kept_ if p.get("position_id") not in tried]
     again = [p for p in kept_ if p.get("position_id") in tried]
     return (fresh + again)[:size]

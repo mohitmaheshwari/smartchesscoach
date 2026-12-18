@@ -60,10 +60,22 @@ def test_bands_and_verdicts():
     assert cp.verdict(False, None) == "slow_unsafe"
 
 
+NUMBER_WORDS = re.compile(
+    r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twice|thrice|half|third|quarter|dozen)\b", re.I)
+
+
 def test_the_four_lines_say_no_number():
-    rx = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twice|half|third|dozen)\b", re.I)
     for line in list(cp.LINES.values()) + list(cp.END_LINES.values()) + [cp.QUESTION] + list(cp.REVIEW_LINES.values()):
-        assert not rx.search(line), line
+        assert not NUMBER_WORDS.search(line), line
+
+
+def test_a_served_position_asks_in_todays_words_not_its_stored_ones():
+    # Kept before the rewording: the stored question still said "twice".
+    old = {"position_id": "game_G1_m30", "game_id": "G1", "fen": KQK,
+           "question": "They have twice your time. Find a safe move, fast."}
+    served = cp.to_serve({"clock_positions": [old], "clock_tried": []})
+    assert served[0]["question"] == cp.QUESTION
+    assert not NUMBER_WORDS.search(served[0]["question"])
 
 
 class FakeEngine:
@@ -109,6 +121,21 @@ def test_a_drill_position_carries_a_short_clock_and_the_question():
     assert p["position_id"] == "game_G1_m40" and p["to_move"] == "white"
     assert p["time_control"] == f"{cp.MOVE_SECONDS / 60:g}+0" and p["topic_key"] == "time_management"
     assert p["question"] == cp.QUESTION
+
+
+def test_the_opponents_drill_clock_keeps_his_games_gap():
+    game = {"game_id": "G1"}
+    # They had five times his time: on the drill board, five times the clock.
+    p = cp.drill_position("u", game, {"fen": KQK, "move_number": 40, "ratio": 5.0}, {})
+    assert p["their_seconds"] == 5 * cp.MOVE_SECONDS
+    # No gap stored (kept before it was): the smallest gap a kept one has.
+    old = cp.drill_position("u", game, {"fen": KQK, "move_number": 40}, {})
+    assert old["their_seconds"] == int(cp.TIME_RATIO * cp.MOVE_SECONDS)
+    served = cp.to_serve({"clock_positions": [{"position_id": "x", "game_id": "G1", "fen": KQK}]})
+    assert served[0]["their_seconds"] == int(cp.TIME_RATIO * cp.MOVE_SECONDS)
+    # The moment carries the gap it was found with.
+    found = cp.clock_moments(_pgn(MOVES, CLOCKS_SHORT), chess.BLACK, from_move=1, max_pieces=32)
+    assert all(m["ratio"] >= cp.TIME_RATIO for m in found)
 
 
 # ---------------------------------------------------------------- kept positions

@@ -67,6 +67,30 @@ test("a clock position shows no eval bar", () => {
   done();
 });
 
+test("a clock position puts both clocks above the board, theirs from his game's gap", () => {
+  const { host, done } = render({
+    clockPractice: true,
+    clockTheirs: 45,
+    session: { session_id: "s-1", move_history: [], user_time_remaining: 15 },
+  });
+  const bar = host.querySelector('[data-testid="clock-practice-clocks"]');
+  expect(bar).not.toBeNull();
+  expect(host.querySelector('[data-testid="clock-practice-theirs"]').textContent).toContain("0:45");
+  expect(host.querySelector('[data-testid="clock-practice-mine"]').textContent).toContain("0:15");
+  // Above the board: it comes before the board in the document.
+  const board = host.querySelector('[data-testid="board"]');
+  expect(bar.compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(host.querySelector('[data-testid="coach-clock"]')).toBeNull();
+  done();
+});
+
+test("an ordinary game keeps the coach bar and no clock-practice clocks", () => {
+  const { host, done } = render({ clockPractice: false });
+  expect(host.querySelector('[data-testid="clock-practice-clocks"]')).toBeNull();
+  expect(host.querySelector('[data-testid="coach-clock"]')).not.toBeNull();
+  done();
+});
+
 test("an ordinary game keeps the eval bar", () => {
   const { host, done } = render({ clockPractice: false });
   expect(host.querySelector('[data-testid="coach-play-eval-bar"]')).not.toBeNull();

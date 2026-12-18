@@ -79,6 +79,7 @@ function clockPracticePosition(p) {
     question: p.question || null,
     timeControl: p.time_control,
     seconds: p.seconds,
+    theirSeconds: p.their_seconds ?? null,
     clock: true,
   };
 }
@@ -4737,6 +4738,7 @@ const CoachPlay = ({ user }) => {
               : null
           }
           clockPractice={Boolean(practiceMode && practicePosition?.clock)}
+          clockTheirs={practiceMode && practicePosition?.clock ? practicePosition.theirSeconds ?? null : null}
           currentFen={momentLine ? momentLine.fen : currentFen}
           boardOrientation={
             isInTeachingMode && activeLesson?.user_color

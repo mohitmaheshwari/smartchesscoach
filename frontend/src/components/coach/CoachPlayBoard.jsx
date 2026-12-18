@@ -42,6 +42,9 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
     // Clock practice: the time his clock started. While set, the clock runs.
     clockRunningSince = null,
     clockPractice = false,
+    // Clock practice: the opponent's clock, in seconds -- his game's gap,
+    // scaled to the drill. It does not run: it is his move.
+    clockTheirs = null,
     currentFen,
     boardOrientation,
     lastMove,
@@ -109,6 +112,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
   const shownClock = clockRunningSince
     ? Math.max(0, storedClock - (clockNow - clockRunningSince) / 1000)
     : storedClock;
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   useEffect(() => {
     if (gameOver && !wasOver.current) playSound("gameEnd");
     wasOver.current = Boolean(gameOver);
@@ -140,7 +144,32 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
           the board grew taller than the column, and because the column
           centres its content, the overflow clipped the TOP of the board --
           rank 8 and the opponent bar both disappeared. */}
-      <div className="w-full mx-auto max-w-[min(96vw,calc(100dvh-340px))] lg:max-w-[min(calc(100vh-230px),100%)]">
+      {/* Clock practice on a phone: the coach sheet is fixed over the foot of
+          the column, so the board is a little smaller and both clocks sit
+          above it. At 390x664 (iPhone 13) the sheet covered the bottom rank
+          and his running clock -- in a clock drill (18 Dec). */}
+      <div className={`w-full mx-auto ${clockPractice
+        ? "max-w-[min(96vw,calc(100dvh-385px))]"
+        : "max-w-[min(96vw,calc(100dvh-340px))]"} lg:max-w-[min(calc(100vh-230px),100%)]`}>
+        {clockPractice ? (
+          <div className="flex items-center justify-between mb-2 p-2 rounded-lg bg-muted/50 text-sm" data-testid="clock-practice-clocks">
+            <span className="flex items-center gap-2 text-muted-foreground">
+              Them
+              <Badge variant="outline" className="text-xs" data-testid="clock-practice-theirs">
+                <Clock className="w-3 h-3 mr-1" />
+                {clockTheirs == null ? "–" : mmss(clockTheirs)}
+              </Badge>
+            </span>
+            <span className="flex items-center gap-2 font-medium">
+              You
+              <Badge variant="outline" className="text-sm font-semibold border-primary/60" data-testid="clock-practice-mine">
+                <Clock className="w-3.5 h-3.5 mr-1" />
+                {mmss(shownClock)}
+              </Badge>
+            </span>
+          </div>
+        ) : (
+        <>
         {/* Coach info bar */}
         <div className="flex items-center justify-between mb-2 p-2 rounded-lg bg-muted/50 text-sm">
           <div className="flex items-center gap-2">
@@ -157,6 +186,8 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
             ).padStart(2, "0")}
           </Badge>
         </div>
+        </>
+        )}
 
         {/* Board + eval bar. The bar was removed on 2026-04-15 (043cc7fe)
             because "coach doesn't give away the position", and Mohit asked
