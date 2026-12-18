@@ -1133,6 +1133,22 @@ async def _clock_refresh(user_id: str) -> None:
         _clock_refreshing.discard(user_id)
 
 
+@router.get("/clock-practice/review-line/{game_id}")
+async def clock_practice_review_line(game_id: str, user: User = Depends(get_current_user)):
+    """Game Review's clock line for one of his games (9H scope item 5): the
+    watch's verdict on this game, at the habit's move, or {"line": None}."""
+    global db
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+    from services.clock_practice import review_line_for
+    try:
+        line = await review_line_for(db, user.user_id, game_id)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("clock review line failed for %s: %s", game_id, str(exc)[:160])
+        line = None
+    return {"game_id": game_id, "line": line}
+
+
 @router.get("/clock-practice")
 async def clock_practice_positions(user: User = Depends(get_current_user)):
     """Up to five positions from his own games, read from the coach memory

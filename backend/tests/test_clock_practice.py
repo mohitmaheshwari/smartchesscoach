@@ -61,8 +61,8 @@ def test_bands_and_verdicts():
 
 
 def test_the_four_lines_say_no_number():
-    rx = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b", re.I)
-    for line in list(cp.LINES.values()) + list(cp.END_LINES.values()) + [cp.QUESTION.replace("twice", "")]:
+    rx = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twice|half|third|dozen)\b", re.I)
+    for line in list(cp.LINES.values()) + list(cp.END_LINES.values()) + [cp.QUESTION] + list(cp.REVIEW_LINES.values()):
         assert not rx.search(line), line
 
 

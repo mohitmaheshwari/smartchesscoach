@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import io
 import logging
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 import chess
 import chess.engine
@@ -63,7 +63,7 @@ ENGINE_CHECKS = 12           # depth-18 checks per request, at most
 SCREEN_DEPTH = 10
 SCREENS = 120
 
-QUESTION = "They have twice your time. Find a safe move, fast."
+QUESTION = "They have far more time than you. Find a safe move, fast."
 # Where the drill opens: Play with Coach from a position, clock on.
 ENTRY_URL = "/play-with-coach?mode=practice&clock=1"
 # Scope section 2, words only.
@@ -452,3 +452,61 @@ async def record_start(db, user_id: str, session_id: Optional[str]) -> None:
                               method="own_game_positions")
     except Exception as exc:                            # noqa: BLE001
         logger.warning("clock practice: start not kept (%s)", str(exc)[:160])
+
+
+# --------------------------------------------------------------------------
+# Game Review: the clock line (9H scope item 5)
+# --------------------------------------------------------------------------
+# One line at the habit's move, for a game the watch judged. It comes from
+# the watch's own call (coaching_relationship.chances on the games since the
+# advice, independent games only), so the review and the coach never
+# disagree. Each line says only what the judge checked: the clock at that
+# move, and whether he lost on time. No numbers, no number words.
+REVIEW_LINES = {
+    ("twice_your_time", "handled"): "Your clock: they had far more time than you here, and you did not lose on time.",
+    ("twice_your_time", "missed"): "Your clock: they had far more time than you here, and the clock ran out.",
+    ("keep_a_third", "handled"): "Your clock: you still had a good part of your time at this move.",
+    ("keep_a_third", "missed"): "Your clock: by this move most of your time was gone.",
+}
+REVIEW_GAME_FIELDS = {"_id": 0, "game_id": 1, "pgn": 1, "user_color": 1, "time_control": 1, "platform": 1, "rated": 1,
+                      "played_at_utc": 1, "played_at": 1, "analyzed_at": 1}
+
+
+def review_line(doc: Optional[Mapping[str, Any]], game: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Pure: {"move_number", "ply", "colour", "outcome", "text"} for this game,
+    or None. `doc`: his time_management topic. None unless the topic is
+    watched with a clock habit, the game was played after the advice, the
+    game is independent, and it gave the habit a chance."""
+    from services import coaching_relationship as cr
+
+    if not doc or not game or not cr.on_watchlist(doc):
+        return None
+    habit = cr._clock_habit(TOPIC, doc)
+    if not habit:
+        return None
+    _, since, _ = cr.split_for_watch([game], doc.get("watch") or {})
+    if not since or not cr.independent_game(game):
+        return None
+    found = cr.chances(TOPIC, since, [], habit)
+    if not found:
+        return None
+    chance = found[0]
+    text = REVIEW_LINES.get((habit, chance["outcome"]))
+    if not text:
+        return None
+    ply = int(chance["ply"] or 0)
+    return {"move_number": (ply + 1) // 2, "ply": ply, "colour": str(game.get("user_color") or ""),
+            "outcome": chance["outcome"], "text": text}
+
+
+async def review_line_for(db, user_id: str, game_id: str) -> Optional[Dict[str, Any]]:
+    """The clock line for one of his games. Two indexed reads: the game, and
+    his time_management topic."""
+    from services.coaching_relationship import COLLECTION
+
+    game = await db.games.find_one({"game_id": game_id, "user_id": user_id}, REVIEW_GAME_FIELDS)
+    if not game:
+        return None
+    doc = await db[COLLECTION].find_one({"user_id": user_id, "topic_key": TOPIC},
+                                        {"_id": 0, "topic_key": 1, "events": 1, "watch": 1})
+    return review_line(doc, game)

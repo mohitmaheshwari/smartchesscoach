@@ -11,6 +11,7 @@ import pytest
 
 from services import clock_practice as clk
 from services import coaching_objective as co
+from services import coaching_relationship as cr
 from services import daily_plan as dp
 from tests.test_coaching_relationship_read import T0, UID
 from tests.test_objectives_lead import TODAY, _topics, _write
@@ -118,3 +119,62 @@ async def test_saying_the_clock_was_the_problem_moves_to_clock_practice_once_rea
     assert co.METHOD_REASONS_READY["clock"] in task["text"]
     assert "not ready yet" not in task["text"]
     assert not any(ch.isdigit() for ch in task["text"])
+
+
+# --------------------------------------------------------------------------
+# Game Review: the clock line (scope item 5), from the watch's own verdict
+# --------------------------------------------------------------------------
+from tests.test_clock_note import game as clock_game  # noqa: E402
+
+ADVICE_AT = datetime(2026, 11, 20, tzinfo=timezone.utc)
+
+
+def _watched(habit="twice_your_time", since=ADVICE_AT, events=None):
+    return {"topic_key": clk.TOPIC, "watch": {"since": since},
+            "events": events if events is not None else [{"type": "advice_given", "habit": habit, "at": since}]}
+
+
+def _flagged(me_white=True):
+    return clock_game(gid="a", me_white=me_white, me=lambda n: 600 - 14 * n, them=lambda n: 600 - 4 * n,
+                      termination="timeout", result="0-1" if me_white else "1-0")
+
+
+def test_the_review_line_is_the_watch_verdict_at_the_habits_move():
+    line = clk.review_line(_watched(), _flagged())
+    assert line == {"move_number": 35, "ply": 69, "colour": "white", "outcome": "missed",
+                    "text": clk.REVIEW_LINES[("twice_your_time", "missed")]}
+    black = clk.review_line(_watched(), _flagged(me_white=False))
+    assert black["move_number"] == 35 and black["ply"] == 70 and black["colour"] == "black"
+    kept = clock_game(gid="b", me=lambda n: 600 - 14 * n, them=lambda n: 600 - 4 * n, result="1-0")
+    assert clk.review_line(_watched(), kept)["outcome"] == "handled"
+    # The same verdict the watch counts for this game.
+    watch = cr.chances(clk.TOPIC, [_flagged()], [], "twice_your_time")
+    assert [c["outcome"] for c in watch] == ["missed"]
+
+
+def test_no_line_where_the_watch_would_not_judge_the_game():
+    g = _flagged()
+    assert clk.review_line(None, g) is None
+    assert clk.review_line({"topic_key": clk.TOPIC, "events": []}, g) is None                  # not watched
+    assert clk.review_line(_watched(events=[{"type": "advice_given", "at": ADVICE_AT}]), g) is None   # no habit
+    assert clk.review_line(_watched(since=datetime(2026, 12, 5, tzinfo=timezone.utc)), g) is None   # before advice
+    assert clk.review_line(_watched(), {**g, "platform": "chessguru"}) is None                 # not independent
+    calm = clock_game(gid="c", me=lambda n: 600 - 6 * n, them=lambda n: 600 - 5 * n)
+    assert clk.review_line(_watched(), calm) is None                                           # no chance
+
+
+def test_review_lines_carry_no_number_and_claim_only_what_was_checked():
+    import re
+    number = re.compile(r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|twice|half|third|dozen)\b", re.I)
+    for text in clk.REVIEW_LINES.values():
+        assert not number.search(text), text
+        assert "safe" not in text.lower()        # the judge checks the clock, never the moves
+
+
+def test_review_line_for_reads_his_game_and_topic():
+    db = _DB()
+    asyncio.run(db.games.update_one({"game_id": "a"}, {"$set": {**_flagged(), "user_id": UID}}, upsert=True))
+    asyncio.run(db.coaching_topics.update_one({"user_id": UID, "topic_key": clk.TOPIC},
+                                              {"$set": _watched()}, upsert=True))
+    assert asyncio.run(clk.review_line_for(db, UID, "a"))["outcome"] == "missed"
+    assert asyncio.run(clk.review_line_for(db, "someone_else", "a")) is None
