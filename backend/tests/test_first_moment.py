@@ -137,11 +137,19 @@ class _Analyses:
 
 
 class _Observations:
-    def __init__(self, rows):
+    def __init__(self, rows, written_after=0):
         self.rows = rows
+        self.looks = 0
+        self.written_after = written_after   # looks before the rows exist
+
+    async def find_one(self, *a, **k):
+        self.looks += 1
+        if self.looks <= self.written_after or not self.rows:
+            return None
+        return {"_id": 1}
 
     def find(self, *a, **k):
-        rows = self.rows
+        rows = self.rows if self.looks >= self.written_after else []
 
         class _Cursor:
             async def to_list(self, length=None):
@@ -149,10 +157,19 @@ class _Observations:
         return _Cursor()
 
 
+class _GameState:
+    def __init__(self, state):
+        self.state = state
+
+    async def find_one(self, *a, **k):
+        return self.state
+
+
 class _ReadDb:
-    def __init__(self, evals, rows):
+    def __init__(self, evals, rows, state=None, written_after=0):
         self.game_analyses = _Analyses(evals)
-        self.move_observations = _Observations(rows)
+        self.move_observations = _Observations(rows, written_after)
+        self.games = _GameState(state or {})
 
 
 class TheReviewOpensOnTheMomentTheyWereTold(unittest.TestCase):
@@ -189,6 +206,55 @@ class TheReviewOpensOnTheMomentTheyWereTold(unittest.TestCase):
         rows = self._rows()
         kept = asyncio.run(fd.load_moment(_ReadDb(rows, rows), GAME))
         self.assertEqual(kept["ply"], self.MATED_PLY)
+
+
+class TheReviewWaitsForTheRowsOfAGameJustRead(unittest.TestCase):
+    """The page says the game is read a few seconds before its move rows are
+    written. A student who taps straight away must still get their moment."""
+
+    def _run(self, db, game=None):
+        import asyncio
+        from datetime import datetime, timezone
+        naps = []
+
+        async def nap(seconds):
+            naps.append(seconds)
+
+        found = asyncio.run(fd._rows_written(
+            db, game or GAME, sleep=nap, now=lambda: datetime.now(timezone.utc)))
+        return found, naps
+
+    def _just_read(self, seconds_ago=3):
+        from datetime import datetime, timedelta
+        # naive, as pymongo returns it
+        return {"is_analyzed": True,
+                "analyzed_at": datetime.utcnow() - timedelta(seconds=seconds_ago)}
+
+    def test_it_looks_again_until_the_rows_are_there(self):
+        rows = [{**_row(PGN, BLUNDER_PLY, 300, before=0), "color": "black"}]
+        _, naps = self._run(_ReadDb(rows, rows, state=self._just_read(), written_after=4))
+        self.assertEqual(naps, [fd.ROWS_POLL_SECONDS] * 4)
+
+    def test_a_tap_before_the_rows_still_gets_the_moment(self):
+        import asyncio
+        rows = [{**_row(PGN, BLUNDER_PLY, 300, before=0), "color": "black"}]
+        db = _ReadDb(rows, rows, state=self._just_read(), written_after=1)
+        m = asyncio.run(fd.load_moment(db, GAME))      # one real half-second wait
+        self.assertIsNotNone(m)
+        self.assertEqual(m["ply"], BLUNDER_PLY)
+
+    def test_a_game_read_long_ago_never_waits(self):
+        db = _ReadDb([], [], state=self._just_read(seconds_ago=fd.JUST_READ_SECONDS + 5))
+        _, naps = self._run(db)
+        self.assertEqual(naps, [])
+
+    def test_a_game_not_yet_read_never_waits(self):
+        _, naps = self._run(_ReadDb([], [], state={"is_analyzed": False}))
+        self.assertEqual(naps, [])
+
+    def test_rows_that_never_come_stop_the_wait_in_time(self):
+        _, naps = self._run(_ReadDb([], [], state=self._just_read()))
+        self.assertEqual(sum(naps), fd.ROWS_WAIT_SECONDS)
 
 
 class KeepsWhatWasSaid(unittest.TestCase):
