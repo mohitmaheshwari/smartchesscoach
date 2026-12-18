@@ -742,6 +742,13 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     try:
         # On a looks-free stop the remember line is about the capture, so it is checked on that line.
         rem_board = "looks_free" if "looks_free" in stop.get("kinds", []) else "stronger"
+        # "check whether it allows mate: here Nc4 allowed mate" is about the line that ends in that
+        # mate, not the stronger line (held-out 18 Dec: two true mates held as "no evidence").
+        from services.watch_session.habit import habit_to_teach as _h
+        mate_habit = _h(stop)
+        if stop.get("is_user") and mate_habit and mate_habit.get("board") \
+                and mate_habit["reason"].startswith("it allows mate"):
+            rem_board = mate_habit["board"]
         v = verify_caption(rem, _facts_for(stop, rem_board, user_color), strict_v2=True)
     except Exception as e:  # noqa: BLE001
         v = [{"check": "verifier_error", "detail": repr(e)[:200]}]
@@ -764,7 +771,23 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     from services.watch_session.habit import habit_to_teach
     h = habit_to_teach(stop)
     problems += remember_problems({**ans, "_habit_move": (h or {}).get("move")}, stop)
+    problems += habit_claim_problems(ans, h)
     return problems
+
+
+# "This is the piece-safety check you are working on": a claim that this move shows his habit.
+_HABIT_CLAIM = re.compile(r"\b(?:you are|you're|we are|we're)\s+(?:working on|practi[sc]ing)\b", re.I)
+
+
+def habit_claim_problems(ans: Dict[str, Any], habit: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Any beat that ties this move to what the student is working on needs a proved habit, as the
+    Remember line does (finish_script drops it when none is proved). Held-out 18 Dec, h28: with no
+    habit proved, the habit claim moved from the Remember line into a played beat and was shown."""
+    if habit is not None:
+        return []
+    return [{"beat": where, "check": "habit_claim_not_proved",
+             "detail": "no habit is proved at this stop: do not say this move is what the student is working on"}
+            for where, text in _texts(ans) if _HABIT_CLAIM.search(text or "")]
 
 
 # --- Checks built from what the Sonnet checker caught (WATCH\\sonnet_catches.md, 16 Dec) ------------
@@ -1221,6 +1244,32 @@ def _says_the_proved_reason(reasons: List[Dict[str, Any]], clause: str) -> bool:
         head = re.sub(r"^\S+ instead\s+", "", head)
         if len(head.split()) >= 3 and head in c:
             return True
+        if _rewords_the_count(r["why"], c):
+            return True
+    return False
+
+
+_COUNT_REASON = re.compile(r"\b(you|your opponent) lose (.+?)(?: to [^,]+(?:, [^,]+)*?)?, and get (.+)$", re.I)
+_CLAUSE_GOT = re.compile(r"\b(you|they|your opponent)\b" + r"(?:(?!\b(?:you|they|your opponent)\b)[^.])*?"
+                         r"\b(?:lose|loses|lost|give|gives|gave)\b[^.]*?\b(?:get|gets|got)\s+(?:back\s+)?"
+                         + _LIST, re.I)
+
+
+def _rewords_the_count(why: str, clause: str) -> bool:
+    """"because you lost both pieces and got nothing back" for the proved "you lose more than you
+    get: you lose knight, bishop ..., and get nothing": the same side, a loss, and the same pieces
+    got back. Held-out 18 Dec, h23: the true reason in other words was held. Whether the pieces
+    named are the line's is check 3's job (pieces_not_the_lines)."""
+    if " lose more than " not in why:
+        return False
+    m = _COUNT_REASON.search(why.split(":", 1)[-1].strip())
+    if not m or m.group(2).strip().lower() == "nothing":
+        return False
+    side_you = m.group(1).lower() == "you"
+    got = _pieces(m.group(3))
+    for c in _CLAUSE_GOT.finditer(clause):
+        if (c.group(1).lower() == "you") == side_you and _pieces(c.group(2)) == got:
+            return True
     return False
 
 
@@ -1278,13 +1327,21 @@ def reason_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str,
                 cands = [b for b in _line_for(stop, beat, sent) if "mover_lost" in b and "cp_at_end_for_mover" in b]
                 # "They lose a pawn and get nothing back": true in material.
                 true = [b for b in cands if _lost(b, viewer, stop["is_user"]) and not _lost(b, not viewer, stop["is_user"])]
-                # "You lose a pawn, and your opponent gets nothing back": Luna's usual wording for the same
-                # fact (Sonnet passed it in 17 of 227 scripts); the meaning is clear, so it is allowed.
-                usual = [b for b in cands if _lost(b, not viewer, stop["is_user"]) and not _lost(b, viewer, stop["is_user"])]
-                if not true and not usual:
+                # "You lose a pawn, and your opponent gets nothing back": Luna's usual wording for "you
+                # get nothing back" (Sonnet passed it in 17 of 227 scripts). Allowed about the student's
+                # own losing move, but NOT when the side said to get nothing is the side whose move the
+                # line is about: then it says their stronger move won them nothing, the opposite of the
+                # lesson (held-out 18 Dec, h10: their Qh3 wins a knight, told as "your opponent would
+                # get nothing back"; s8, s15 and h37 have the same shape).
+                took = [b for b in cands if _lost(b, not viewer, stop["is_user"]) and not _lost(b, viewer, stop["is_user"])]
+                if not true and took and viewer == bool(stop["is_user"]):
+                    out.append({"beat": where, "check": "nothing_back_but_took",
+                                "detail": f"'{m.group(0)}', but that side takes a piece in this line: say that the "
+                                          f"side who gave the piece gets nothing back"})
+                elif not true and not took:
                     out.append({"beat": where, "check": "nothing_back_not_proved",
                                 "detail": f"'{m.group(0)}' does not match the pieces lost in the line"})
-                elif true and not usual and not re.search(r"\bbetter\b", text, re.I) and all(
+                elif not took and not re.search(r"\bbetter\b", text, re.I) and all(
                         _verdict(b, stop["is_user"]).startswith("you" if viewer else "opponent") for b in true):
                     out.append({"beat": where, "check": "nothing_back_but_better",
                                 "detail": f"'{m.group(0)}', but that side is better at the end of the line: say so, "

@@ -6,7 +6,9 @@ something false, every one passed the Sonnet checker, and the code checks of
 Four kinds, each read off the board and the stop's stored lines only:
 
   trade_told_as_lost     "Qxf5 would take your bishop" where that capture is a
-                         take-back, or is itself taken back: a trade.
+                         take-back, or is itself taken back: a trade. "took their
+                         bishop" is the viewer winning a piece and is not judged
+                         here unless it is called free.
   punish_not_proved      "missed the chance / could have punished" when the
                          punishing line does not end better for the punisher,
                          or the game had already followed it past the
@@ -216,6 +218,9 @@ def false_claims(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, An
                     continue
                 if where != "remember" and not _LOSS_FRAME.search(sent):
                     continue          # narrating both halves of an exchange is true
+                if re.search(r"\btheir\b", m.group(0), re.I) and not _LOSS_FRAME.search(sent):
+                    continue          # "Nxe5 took their bishop": a piece the viewer wins, never one he
+                                      # loses. Held-out 18 Dec: 5 of 9 good stops held were this.
                 if re.search(r"\b(?:your|their)\s+(?:pawn|knight|bishop|rook|queen|king)\b",
                              sent[movs[-1].end():m.start()], re.I):
                     continue          # "exd5 would lead to your rook taking ...": the taker is another piece

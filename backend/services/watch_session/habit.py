@@ -174,7 +174,11 @@ def _habit(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     first = bad["san"]
     if mover_is_user:
         start = "Before you take something that looks free" if looks_free else "Before you move"
-        if why.startswith("it allows mate"):
+        if why.startswith("it allows mate") and _ply_of(bad, moves[0]) != 1:
+            # "f6 allows Rxf8#" reads as their very next move, and the claim verifier holds it so
+            # (allows_illegal). Held-out 18 Dec, h55: the mate came thirteen moves later.
+            text = f"{start}: check whether it allows mate. Here after {first}, the line ends in checkmate with {moves[0]}."
+        elif why.startswith("it allows mate"):
             text = f"{start}: check whether it allows mate. Here {first} allows {moves[0]}, checkmate."
         elif why.startswith("it lets ") and "make a queen" in why:
             text = f"{start}: check whether a pawn of theirs can make a queen. Here {first} allows {moves[0]}."
@@ -211,4 +215,5 @@ def _habit(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                     f"{_listed(bad['mover_lost'])} and get {_listed(bad['other_lost'])}.")
         else:
             return None                   # a reason about THEIR better move is not a habit for the viewer
-    return {"habit": text, "move": (moves[0] if moves else (better or {}).get("san")), "reason": why}
+    return {"habit": text, "move": (moves[0] if moves else (better or {}).get("san")), "reason": why,
+            "board": bad.get("label")}

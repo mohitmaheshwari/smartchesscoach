@@ -173,9 +173,32 @@ def test_the_real_labels_and_rules_survive_the_guard():
             assert sf and rule["text"] in sf.values(), rule
 
 
-def test_saying_it_is_the_thing_he_is_working_on_passes_the_code_checks():
+def _knight_left_stop():
+    # Nd4 puts the knight where Nxd4 takes it: a stop that proves "leaving a piece where it can be taken".
+    return {"ply": 4, "move_number": 3, "fen": FEN, "mover": "white", "is_user": True,
+            "kinds": ["played_vs_stronger"], "weight": 300, "levels": [1300, 1700], "best_san": "Bc4",
+            "trap": None,
+            "branches": [_line("played", "Nd4", ["Nd4", "Nxd4"], -300, mover_lost=["knight"],
+                               material_for_mover=-3, captures=[{"i": 1, "san": "Nxd4", "by": "other",
+                                                                 "took": "knight"}]),
+                         _line("stronger", "Bc4", ["Bc4", "Bc5"], 40)]}
+
+
+def test_saying_it_is_the_thing_he_is_working_on_passes_where_the_stop_proves_it():
     # The sentence the new prompt asks for, on a stop that is about that difficulty.
     # If the code checks held this, the feature would quietly hold stops instead.
+    stop = _knight_left_stop()
+    rem = "Before you move, check which of your pieces they can win: here after Nd4, Nxd4 wins your knight."
+    with_student = _ans(("What would you play here?", "position", 0),
+                        ("You played Nd4, and Nxd4 took your knight. This is the thing you are working on: "
+                         "leaving a piece where it can be taken.", "played", 2), remember=rem)
+    assert code_checks(with_student, stop, "white") == []
+
+
+def test_saying_it_is_the_thing_he_is_working_on_is_held_where_no_habit_is_proved():
+    # Nc3 Nf6 loses nothing, so no habit is proved and the sentence is a claim the stop does not back
+    # (held-out check 18 Dec, h28: shown to a student). Changed 18 Dec from "passes": the prompt only
+    # allows the idea "when a line in the facts shows it", and this line does not.
     stop = _stop()
     plain = _ans(("What would you play here?", "position", 0),
                  ("You played Nc3, and your opponent is better after it.", "played", 2))
@@ -183,7 +206,7 @@ def test_saying_it_is_the_thing_he_is_working_on_passes_the_code_checks():
                         ("You played Nc3, and your opponent is better after it. This is the thing you are "
                          "working on: leaving a piece where it can be taken.", "played", 2))
     assert code_checks(plain, stop, "white") == []
-    assert code_checks(with_student, stop, "white") == []
+    assert [p["check"] for p in code_checks(with_student, stop, "white")] == ["habit_claim_not_proved"]
 
 
 def test_the_schema_is_untouched():

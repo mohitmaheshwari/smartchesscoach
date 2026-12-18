@@ -24,7 +24,10 @@ def test_a_move_that_allows_mate_teaches_the_mate_check():
     stop = _stop([_line("played", ["Ra2", "Kd7", "Kd1", "Qd2#"], mate=True, cp=-10000),
                   _line("stronger", ["Ra8+", "Kd7"], cp=0)])
     h = habit_to_teach(stop)
-    assert h["habit"] == "Before you move: check whether it allows mate. Here Ra2 allows Qd2, checkmate."
+    # Qd2# comes after Kd7 Kd1, not as the next move, so it is not worded "Ra2 allows Qd2" (held-out
+    # 18 Dec, h55: the claim verifier holds "allows X" when X is not the next move).
+    assert h["habit"] == ("Before you move: check whether it allows mate. Here after Ra2, the line ends in "
+                          "checkmate with Qd2.")
     assert h["move"] == "Qd2"          # cost_reasons names moves without + or #
 
 

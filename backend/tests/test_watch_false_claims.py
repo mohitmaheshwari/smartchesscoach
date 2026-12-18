@@ -167,5 +167,9 @@ def test_a_pawn_capture_is_not_mistaken_for_the_piece_capture_with_the_same_lett
     board = chess.Board(fen)
     assert board.san(board.parse_san("Bxc6+")) == "Bxc6+"
     stop = _stop(fen, [{"label": "played", "san": "Bxc6+", "line_san": ["Bxc6+", "bxc6"]}])
+    # Called free, the take-back is still held, and Bxc6+ is not taken for the pawn's bxc6.
     assert _checks(stop, remember="When they give check with a bishop, look for a pawn that can take it: here "
-                                  "bxc6 took their bishop.") == ["trade_told_as_lost"]
+                                  "bxc6 took their bishop for free.") == ["trade_told_as_lost"]
+    # Plain "took their bishop" is a piece the viewer wins: no longer held (held-out 18 Dec, 5 good stops).
+    assert _checks(stop, remember="When they give check with a bishop, look for a pawn that can take it: here "
+                                  "bxc6 took their bishop.") == []
