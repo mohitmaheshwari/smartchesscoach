@@ -120,6 +120,7 @@ STYLE RULES. These are as strict as the hard rules above. Read every beat agains
    Example shapes: "Before you put a piece in front of their pawns, check if a pawn can just take it: here exd5 could have taken your bishop." / "When their rook leaves the back row, look for your checks: here Rd8+ would have won."
    <check this> must name ONE concrete thing the viewer can look at on the board, and it must come from the facts: a piece that can take (as in "if a pawn can just take it"), a piece left without a guard, a check, or the pieces each side gives up. Never write a check that points at nothing, such as "check who is better after the reply", "think about the position", "be careful", "look at the whole board" or "calculate first". If the lesson is about trades, the check is counting them: "Before you start a trade, count the pieces each side gives up: here you gave a rook for a bishop and a pawn."
    Never write "Before you ..." about a move the opponent would play. It must NOT replay the line move by move. It must not start with "Remember". It names at most two moves.
+   When the facts give "the habit to teach here", the remember line teaches exactly that habit with the move it names, in simple words; never a different habit. When they say no habit is proved, follow what that fact says.
 
 7. Call a move a mistake ONLY when the fact "why ... cost something" gives a reason, and give that reason in the same beat or the next one: "That was a mistake, because their bishop takes your rook." When that fact says no reason is proved, never call it a mistake or bad: say only that the other move was stronger, using the facts' words for who is better at the end.
 
@@ -482,6 +483,13 @@ def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) ->
                      f"{_who(not mover_is_user)} at the viewer's level, and it walks into this line. "
                      f"This did not happen in the game.")
         p["trap line (board: trap)"] = d
+    # The habit the Remember line teaches, from the proved reason (habit.py, 18 Dec): the model
+    # writes English around it and never picks a habit of its own.
+    from services.watch_session.habit import habit_to_teach
+    h = habit_to_teach(stop)
+    p["the habit to teach here"] = (h["habit"] if h else
+                                    "no habit is proved here: the remember line names only the stronger move "
+                                    "and what its line shows, as the facts word it")
     sf = student_facts(student)
     if sf:
         p["student"] = sf
@@ -723,7 +731,9 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     problems += false_claims(ans, stop)
     # A Remember line its own lines do not back (lesson_checks.py; the commonest fault, 18 Dec).
     from services.watch_session.lesson_checks import remember_problems
-    problems += remember_problems(ans, stop)
+    from services.watch_session.habit import habit_to_teach
+    h = habit_to_teach(stop)
+    problems += remember_problems({**ans, "_habit_move": (h or {}).get("move")}, stop)
     return problems
 
 

@@ -1,0 +1,128 @@
+"""The habit to teach at a Watch stop, from the reason the board proves.
+
+The Remember line was the commonest weak spot in the 18 Dec rating (41 of
+120 shown stops): it was built from whatever move the script named. This
+builds the habit from the stop's PROVED reason instead -- the same reasons
+the packet already gives ("why X cost something", lines.cost_reasons) -- and
+hands it to the writer as a fact, so the model writes English around a
+habit the board backs, never a habit of its own.
+
+One habit, chosen in this order: the move allows mate; it lets the other
+side play a fork, skewer or trap; it loses more than it gets (and what
+takes); the better move has a tactic the played move gave up; the better
+move simply wins more. None when nothing is proved: then the Remember line
+says only which move was stronger.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Optional
+
+from services.watch_session.lines import cost_reasons
+
+_LOST = re.compile(r"lose ([a-z, ]+?) to ([^,]+), and get")
+
+
+LEVEL = 50          # writer.LEVEL
+
+
+def _listed(names: List[str]) -> str:
+    """["rook", "rook", "pawn"] -> "two rooks and a pawn"."""
+    if not names:
+        return "nothing"
+    counts: Dict[str, int] = {}
+    for n in names:
+        counts[n] = counts.get(n, 0) + 1
+    num = {2: "two", 3: "three", 4: "four"}
+    words = [f"{num.get(k, 'several')} {n}s" if k > 1 else f"a {n}" for n, k in counts.items()]
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _who(is_user: bool) -> str:
+    return "you" if is_user else "your opponent"
+
+
+def _pick(reasons: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    def rank(r: Dict[str, Any]) -> int:
+        why = r["why"]
+        if why.startswith("it allows mate"):
+            return 0
+        if why.startswith("it lets "):
+            return 1
+        if " lose more than " in why:
+            return 2
+        if " instead leads to " in why or re.search(r" instead (?:is a|takes a free)", why):
+            return 3
+        return 4
+    return min(reasons, key=rank) if reasons else None
+
+
+def habit_to_teach(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """{"habit": text for the viewer, "move": the move that shows it, "reason": the proved why}, or None.
+    Never raises: a stop whose lines it cannot read simply has no habit."""
+    try:
+        return _habit(stop)
+    except (KeyError, TypeError, IndexError, ValueError):
+        return None
+
+
+def _habit(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    from services.watch_session.writer import _bad_and_better
+
+    bad, better = _bad_and_better(stop)
+    if not bad:
+        return None
+    # Whose decision the stop is about: the side that plays the costly move's first move.
+    mover_is_user = stop["is_user"] if bad.get("label") != "looks_free" or not stop.get("their_move") else stop["is_user"]
+    reasons = cost_reasons(bad, better, _who(mover_is_user), _who(not mover_is_user))
+    r = _pick(reasons)
+    if r is None:
+        return None
+    why, moves = r["why"], r["moves"]
+    if " lose more than " in why:
+        # A material habit only when the line's result agrees with the count (the 18 Dec S01 m11
+        # stop: a pawn up on the count, worse on the board).
+        cp = bad.get("cp_at_end_for_mover")
+        if not isinstance(cp, (int, float)) or cp >= -LEVEL:
+            reasons = [x for x in reasons if x is not r]
+            r = _pick(reasons)
+            if r is None:
+                return None
+            why, moves = r["why"], r["moves"]
+    looks_free = bad.get("label") == "looks_free"
+    first = bad["san"]
+    if mover_is_user:
+        start = (f"Before you take something that looks free, check what they can do back"
+                 if looks_free else "Before you move")
+        if why.startswith("it allows mate"):
+            text = f"{start}: check whether it allows mate. Here {first} allows {moves[0]}, checkmate."
+        elif why.startswith("it lets "):
+            motif = why.rsplit(" ", 1)[-1] if why.endswith(("fork", "skewer")) else "trap"
+            text = f"{start}: check whether it lets them play a {motif}. Here {first} allows {moves[0]}."
+        elif " lose more than " in why:
+            m = _LOST.search(why)
+            piece = (m.group(1).split(",")[0].strip() if m else "piece")
+            taker = moves[0] if moves else None
+            text = (f"{start}: check which of your pieces they can win. Here after {first}, {taker} wins your {piece}."
+                    if taker else f"{start}: count what each side gives up. Here {first} loses more than it gets.")
+        elif " instead leads to " in why or " instead is a" in why or " instead takes a free" in why:
+            text = (f"Before you settle on a move, look for a stronger one that wins something: "
+                    f"here {better['san']} was there. {why[0].upper() + why[1:]}.")
+        else:
+            kind = "a capture" if "x" in better["san"] else "a move"
+            text = (f"Before you settle on a move, look for {kind} that wins more: here {better['san']} "
+                    f"takes {_listed(better.get('other_lost') or [])} and loses {_listed(better.get('mover_lost') or [])}.")
+    else:
+        # Their move cost them: the viewer's habit is to look for what it allows.
+        if why.startswith("it allows mate"):
+            text = f"When they move, look for a checkmate first. Here after {first}, {moves[0]} is checkmate."
+        elif why.startswith("it lets "):
+            motif = why.rsplit(" ", 1)[-1] if why.endswith(("fork", "skewer")) else "trap"
+            text = f"When they move, look for a {motif}. Here after {first}, {moves[0]} is a {motif}."
+        elif " lose more than " in why:
+            # Never pin the gain on one capture of a run of trades: say what the trades leave.
+            text = (f"When they move, look for what you can win. Here after {first}, they give "
+                    f"{_listed(bad['mover_lost'])} and get {_listed(bad['other_lost'])}.")
+        else:
+            return None                   # a reason about THEIR better move is not a habit for the viewer
+    return {"habit": text, "move": (moves[0] if moves else (better or {}).get("san")), "reason": why}

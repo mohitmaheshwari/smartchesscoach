@@ -95,6 +95,10 @@ def remember_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[st
                         "detail": f"{m.group(0)} is offered as the move to find, but no line with it ends "
                                   f"better for the viewer than what was played"})
             break
+    # New scripts: the Remember line names the habit's move (writer.packet gives the habit).
+    if ans.get("_habit_move") and not re.search(r"\b" + re.escape(_bare(ans["_habit_move"])) + r"\b", rem):
+        out.append({"beat": "remember", "check": "remember_not_the_habit",
+                    "detail": f"the habit to teach here shows {ans['_habit_move']}; the remember line does not name it"})
     if _COUNT.search(rem):
         for m in SAN_RE.finditer(example):
             line = next((l for l in _lines(stop) if any(_bare(s) == _bare(m.group(0)) for s in l["line_san"])), None)
