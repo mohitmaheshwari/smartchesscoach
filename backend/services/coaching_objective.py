@@ -318,8 +318,9 @@ READINGS = ("first",)
 METHODS = ("did_not_see", "miscalculated", "clock")
 # The Develop kind (daily_plan.DEVELOP_KINDS) each method is taught with:
 # not seeing it -> "What will they play?" (probe); seeing it and judging it
-# wrong -> "Work out a line in your head" (calculation). The clock has no
-# built practice (9H), so the current activity stays.
+# wrong -> "Work out a line in your head" (calculation). The clock is taught
+# by clock practice (9H) once it holds positions for him (CLOCK_ACTIVITY);
+# until then the current activity stays.
 METHOD_DEVELOP = {"did_not_see": "probe", "miscalculated": "calculation"}
 # The card's reason when the method changed: plain words, no numbers.
 METHOD_REASONS = {
@@ -327,6 +328,21 @@ METHOD_REASONS = {
     "miscalculated": "You said you saw it but chose another move. So the practice changes: work out the line before you move.",
     "clock": "You said the clock was the problem. Practice for that is not ready yet, so the practice stays the same.",
 }
+# The reason once clock practice is ready for him (activity kind clock_practice).
+METHOD_REASONS_READY = {
+    "clock": "You said the clock was the problem. So the practice changes: find a safe move, then play it fast.",
+}
+
+
+def clock_activity(run: int, method: Optional[str] = None) -> Dict[str, Any]:
+    """Clock practice (9H) as an objective's activity, in the develop slot:
+    a habit, like the Develop rows (the play slot is re-picked under a kept
+    NEW, daily_plan.refresh). `run`: clock_practice_ready(topics), the tries
+    that finish a run, so the day card ticks it by his tries."""
+    from services.clock_practice import ENTRY_URL
+
+    act = {"slot": "develop", "kind": "clock_practice", "url": ENTRY_URL, "count": max(int(run), 1)}
+    return {**act, "method": method} if method else act
 _STATUS_OF_EVENT = {"objective_suspected": "suspected", "objective_seen": "seen",
                     "objective_dropped": "dropped"}
 _EVENT_OF_STATUS = {v: k for k, v in _STATUS_OF_EVENT.items()}
@@ -607,14 +623,26 @@ def clock_linked(obj: Optional[Mapping[str, Any]]) -> bool:
     return obj.get("topic_key") == "time_management" or (obj.get("teach") or {}).get("habit") == "clock"
 
 
-def activity_of(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+def clock_practice_ready(topics: Sequence[Mapping[str, Any]]) -> int:
+    """9H's clock practice is built for him when his time_management topic
+    holds kept positions (services/clock_practice.keep). Returns the length
+    of one run (0: not built). Read from the topics already in hand, so the
+    guard stays pure."""
+    from services.clock_practice import DRILL_SIZE, TOPIC
+
+    kept = max((len(d.get("clock_positions") or []) for d in topics or ()
+                if d.get("topic_key") == TOPIC), default=0)
+    return min(kept, DRILL_SIZE)
+
+
+def activity_of(obj: Mapping[str, Any], clock_ready: int = 0) -> Optional[Dict[str, Any]]:
     """The built teaching activity for an objective, or None ("not built"):
     its own (_built_activity), then as his explanation says to teach it
-    (_method_activity)."""
-    return _method_activity(obj, _built_activity(obj))
+    (_method_activity). clock_ready: clock_practice_ready(topics)."""
+    return _method_activity(obj, _built_activity(obj, clock_ready), clock_ready)
 
 
-def _built_activity(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+def _built_activity(obj: Mapping[str, Any], clock_ready: int = 0) -> Optional[Dict[str, Any]]:
     """The built teaching activity for an objective, or None ("not built").
 
     - suspected: its checking items, when at least one is ready (its
@@ -627,8 +655,8 @@ def _built_activity(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
 
     A clock objective with no lesson is never taught by the clock note:
     the note finds the problem, and teaching it needs practice, feedback and
-    then a game review (Mohit, 17 Dec). It stays named, not led, until such
-    a practice is built."""
+    then a game review (Mohit, 17 Dec). It stays named, not led, until clock
+    practice (9H) holds positions for him (clock_ready)."""
     from services import daily_plan as dp
 
     slot = STRAND_SLOT.get(str(obj.get("strand")))
@@ -638,6 +666,10 @@ def _built_activity(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
             ok = develop in dp.DEVELOP_KINDS and "develop" in dp.SLOT_ORDER
             return {"slot": "develop", "kind": "develop", "develop": develop} if ok else None
         if clock_linked(obj) and not lesson_idea(obj):
+            # 9H: the clock is taught by clock practice (positions from his
+            # own games, safe and fast), once it has positions for him.
+            if clock_ready and "develop" in dp.SLOT_ORDER:
+                return clock_activity(clock_ready)
             return None
     if slot not in dp.SLOT_ORDER:
         return None
@@ -656,7 +688,8 @@ def _built_activity(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _method_activity(obj: Mapping[str, Any], current: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _method_activity(obj: Mapping[str, Any], current: Optional[Dict[str, Any]],
+                     clock_ready: int = 0) -> Optional[Dict[str, Any]]:
     """A seen objective's activity after his explanation (`method`): the
     Develop kind the method is taught with (METHOD_DEVELOP), else the
     current one, marked with the method so the card says why. Only an
@@ -667,6 +700,8 @@ def _method_activity(obj: Mapping[str, Any], current: Optional[Dict[str, Any]]) 
     why = (obj.get("method") or {}).get("why") if obj.get("status") == "seen" else None
     if not current or why not in METHODS:
         return current
+    if why == "clock" and clock_ready and "develop" in dp.SLOT_ORDER:
+        return clock_activity(clock_ready, why)
     develop = METHOD_DEVELOP.get(why)
     if develop and develop in dp.DEVELOP_KINDS and "develop" in dp.SLOT_ORDER:
         if current.get("kind") == "develop" and current.get("develop") == develop:
@@ -738,8 +773,8 @@ LEAD_METHOD_FIELD = "lead_method"
 def _with_lead_method(lead: Dict[str, Any], topics: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     """Today's answer, with the Develop kind his explanation of a move on its
     topic is taught with (METHOD_DEVELOP), newest explanation first. The lead
-    topic stays; without such an explanation, or for the clock (nothing
-    built), the lead is returned as it was."""
+    topic stays; the clock gets clock practice once it is ready for him;
+    without such an explanation the lead is returned as it was."""
     from services import coaching_relationship as cr
     from services import daily_plan as dp
 
@@ -749,6 +784,9 @@ def _with_lead_method(lead: Dict[str, Any], topics: Sequence[Mapping[str, Any]])
     if not said:
         return lead
     newest = max(said, key=lambda m: _aware(m["at"]).timestamp() if isinstance(m.get("at"), datetime) else 0.0)
+    run = clock_practice_ready(topics)
+    if newest["why"] == "clock" and run and "develop" in dp.SLOT_ORDER:
+        return {**lead, "activity": clock_activity(run, "clock")}
     develop = METHOD_DEVELOP.get(newest["why"])
     if not develop or develop not in dp.DEVELOP_KINDS or "develop" not in dp.SLOT_ORDER:
         return lead
@@ -785,7 +823,8 @@ def _choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[st
     today = dict(today) if today else None
     has_objectives = any(objective_of(d) for d in topics or ())
     coach = coach_lead_of(topics)
-    act = activity_of(coach) if coach else None
+    ready = clock_practice_ready(topics)
+    act = activity_of(coach, ready) if coach else None
     target = _as_lead(coach, act) if (coach and act) else today
     if not has_objectives:
         return today, None
@@ -795,7 +834,7 @@ def _choose_lead(today: Optional[Mapping[str, Any]], topics: Sequence[Mapping[st
         if today and last["topic_key"] == today.get("topic_key"):
             return today, None
         held = next((objective_of(d) for d in topics or () if d.get("topic_key") == last["topic_key"]), None)
-        held_act = activity_of(held) if held and held["status"] != "dropped" else None
+        held_act = activity_of(held, ready) if held and held["status"] != "dropped" else None
         if held and held_act:
             return _as_lead(held, held_act), None
     if not target_key or (last and last["topic_key"] == target_key):
