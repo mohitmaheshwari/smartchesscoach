@@ -311,7 +311,8 @@ def test_last_weeks_row_is_still_carried():
 # ---------------------------------------------------------------- item 6 --
 # Gate run 3: D3 answers the FIX position wrong, D4 retries it right. Both are
 # practised_with_help on the same solve_attempt, so record_once dropped the D4
-# answer and the day card still said the idea "got away". Through find_answered.
+# answer and the day card still said the idea "got away". A different result is
+# now kept whatever the day; the same result is still one event. Through find_answered.
 async def _find(db, correct, at, pid="g0_m10"):
     from services import answer_memory as am
     from tests.test_answer_memory import FEN
@@ -365,13 +366,27 @@ async def test_the_stored_retry_is_what_the_day_card_reads():
 
 
 @pytest.mark.asyncio
-async def test_a_reload_or_a_same_day_retry_is_still_one_event():
+async def test_a_right_retry_the_same_day_is_stored():
+    # The common case: wrong, the review shows the move, right on the retry, all on one day.
     from datetime import timedelta
 
     from tests.test_fix_answer_memory import _db
 
     db = _db()
     await _find(db, False, D3)
-    await _find(db, False, D3 + timedelta(days=1))           # the same result on a later day: not new
-    await _find(db, True, D3 + timedelta(hours=3))           # another result the same day: not new
+    await _find(db, True, D3 + timedelta(minutes=5))
+    assert [e["answer"] for e in _find_events(db)] == ["wrong", "right_with_help"]
+
+
+@pytest.mark.asyncio
+async def test_the_same_result_again_is_still_one_event():
+    # A reload, or the same result on a later day, is not a new answer.
+    from datetime import timedelta
+
+    from tests.test_fix_answer_memory import _db
+
+    db = _db()
+    await _find(db, False, D3)
+    await _find(db, False, D3)
+    await _find(db, False, D3 + timedelta(days=1))
     assert [e["answer"] for e in _find_events(db)] == ["wrong"]
