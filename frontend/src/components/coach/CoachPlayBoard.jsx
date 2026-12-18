@@ -148,9 +148,12 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
           the column, so the board is a little smaller and both clocks sit
           above it. At 390x664 (iPhone 13) the sheet covered the bottom rank
           and his running clock -- in a clock drill (18 Dec). */}
+      {/* On a desktop the column centres its content and clips at both ends,
+          so the clocks above the board need the board a little shorter too
+          (at 1440x900 the bar was cut off the top). */}
       <div className={`w-full mx-auto ${clockPractice
-        ? "max-w-[min(96vw,calc(100dvh-385px))]"
-        : "max-w-[min(96vw,calc(100dvh-340px))]"} lg:max-w-[min(calc(100vh-230px),100%)]`}>
+        ? "max-w-[min(96vw,calc(100dvh-385px))] lg:max-w-[min(calc(100vh-290px),100%)]"
+        : "max-w-[min(96vw,calc(100dvh-340px))] lg:max-w-[min(calc(100vh-230px),100%)]"}`}>
         {clockPractice ? (
           <div className="flex items-center justify-between mb-2 p-2 rounded-lg bg-muted/50 text-sm" data-testid="clock-practice-clocks">
             <span className="flex items-center gap-2 text-muted-foreground">
