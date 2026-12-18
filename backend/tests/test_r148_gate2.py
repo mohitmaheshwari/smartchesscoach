@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import chess
+import pytest
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
@@ -188,3 +189,48 @@ def test_the_chat_check_then_refuses_the_d5_sentence():
         held = {v["check"] for v in voice_violations(
             d5, student=StudentContext(rating=1300, game_read=read))}
         assert ("trait_not_backed" in held) is refused
+
+
+# ---------------------------------------------------------------- item 3 --
+async def _retried_history():
+    """D3: the FIX row answered wrong. D4: the same position retried, right."""
+    from datetime import datetime, timezone
+
+    from services import answer_memory as am
+    from services import daily_plan as dp
+    from tests.test_coaching_relationship_read import UID, _DB
+    from tests.test_fix_next_step import MATE
+
+    d3 = datetime(2026, 12, 15, 18, tzinfo=timezone.utc)
+    d4 = datetime(2026, 12, 16, 18, tzinfo=timezone.utc)
+
+    def row(done):
+        return {"id": "fix:find:g1:20", "slot": "fix", "kind": "fix", "action": "open",
+                "plan_action": "find", "ref": "g1:20", "url": "/game/g1?move=20",
+                "step_key": MATE, "done_at": done}
+
+    history = [{"day": "2026-12-15", "tasks": [row(d3)]},
+               {"day": "2026-12-16", "tasks": [row(d4)]}]
+    db = _DB()
+    db.coaching_topics.docs.append({"user_id": UID, "topic_key": "missed_tactic", "events": [
+        {"type": "repeated", "surface": am.FIND_SURFACE, "answer": "wrong",
+         "ref": {"kind": "solve_attempt", "id": "g1_m20"}, "at": d3},
+        {"type": "practised_with_help", "surface": am.FIND_SURFACE, "answer": "right_with_help",
+         "ref": {"kind": "solve_attempt", "id": "g1_m20"}, "at": d4}]})
+    return dp, await dp.fix_answers(db, UID, history)
+
+
+@pytest.mark.asyncio
+async def test_a_right_retry_wins_over_the_first_wrong_answer():
+    dp, out = await _retried_history()
+    assert dp.last_fix_answer(out)["answer"] == "right_with_help"
+
+
+@pytest.mark.asyncio
+async def test_the_next_card_does_not_say_the_idea_got_away():
+    from tests.test_fix_next_step import FILE, WEEK
+
+    dp, out = await _retried_history()
+    card = dp.pick_fix(FILE, WEEK, dp.last_fix_answer(out))
+    assert card["reason_code"] != dp.FIX_AFTER_WRONG
+    assert "got away" not in card["text"]

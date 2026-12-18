@@ -1215,9 +1215,15 @@ def lead_after_answer(lead_task: Optional[Mapping[str, Any]], file: Mapping[str,
 
 async def fix_answers(db, user_id: str, history: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
     """The history with each answered FIX "find" row carrying the code coach
-    memory kept for its first answer ("answer"). One indexed read of the
+    memory kept for its LATEST answer ("answer"). One indexed read of the
     step topics (coaching_topics user_id + topic_key). Any failure: no codes,
-    so the FIX row is picked as before."""
+    so the FIX row is picked as before.
+
+    Latest, not first (R148 gate run 2): S11 missed the fork on D3, retried
+    the same position on D4 and found it, and D5 and D6 still said "Last
+    time's fork got away from you", because the D3 answer was read for both
+    rows. Events are kept in the order they were written, so with no time
+    on one of them the later one in the list wins."""
     try:
         from services import answer_memory as am
         from services import coaching_relationship as cr
@@ -1233,7 +1239,7 @@ async def fix_answers(db, user_id: str, history: Sequence[Mapping[str, Any]]) ->
             return list(history)
         docs = await db[cr.COLLECTION].find({"user_id": user_id, "topic_key": {"$in": sorted(set(wanted.values()))}},
                                             {"_id": 0, "topic_key": 1, "events": 1}).to_list(None)
-        first: Dict[str, Tuple[Any, str]] = {}
+        latest: Dict[str, Tuple[Any, str]] = {}
         for d in docs:
             for ev in d.get("events") or []:
                 pid = str((ev.get("ref") or {}).get("id") or "")
@@ -1241,12 +1247,13 @@ async def fix_answers(db, user_id: str, history: Sequence[Mapping[str, Any]]) ->
                 if ev.get("surface") != am.FIND_SURFACE or pid not in wanted or code not in am.ANSWER_CODES:
                     continue
                 when = ev.get("at")
-                if pid not in first or (when is not None and first[pid][0] is not None and when < first[pid][0]):
-                    first[pid] = (when, code)
+                kept = latest.get(pid)
+                if kept is None or when is None or kept[0] is None or when >= kept[0]:
+                    latest[pid] = (when, code)
         out = []
         for doc in history:
-            tasks = [({**t, "answer": first[find_puzzle_id(t)][1]}
-                      if t.get("done_at") and find_puzzle_id(t) in first else t) for t in doc.get("tasks") or []]
+            tasks = [({**t, "answer": latest[find_puzzle_id(t)][1]}
+                      if t.get("done_at") and find_puzzle_id(t) in latest else t) for t in doc.get("tasks") or []]
             out.append({**doc, "tasks": tasks})
         return out
     except Exception:                                          # noqa: BLE001
