@@ -108,3 +108,83 @@ def test_a_fact_whose_squares_do_not_match_the_board_is_not_said():
         _discovery_puzzle(NOW_FEN, "e4g5", wrong), "e4g5", correct=True)
     assert "uncovering" not in out["why"]
     assert "None" not in out["feedback"]
+
+
+# ---------------------------------------------------------------- item 2 --
+# The gate's shape, hand-built: the white knight on c4 has stood on the black
+# queen on b6; Black plays Bc5, leaving it, and Nxb6 takes it.
+STANDING_FEN = "5bk1/8/1q6/8/2N5/8/8/7K b - - 0 1"
+
+
+def _lost_rows(game_id="G-test-1"):
+    return [
+        {"game_id": game_id, "ply": 40, "move_number": 20, "cp_loss": 700,
+         "fen_before": STANDING_FEN, "move_uci": "f8c5"},
+        {"game_id": game_id, "ply": 42, "move_number": 21, "cp_loss": 0,
+         "fen_before": None, "move_uci": None,
+         "opponent_previous": {"move_san": "Nxb6"}},
+    ]
+
+
+def _answered_rows(n, game_id="G-test-2"):
+    return [{"game_id": game_id, "ply": 2 * i, "move_number": i,
+             "responded_to_threat": True, "ignored_opponent_threat": False}
+            for i in range(1, n + 1)]
+
+
+def test_a_piece_left_under_a_standing_attack_is_found():
+    from services import player_behaviour_reading as pbr
+
+    lost = pbr.lost_to_a_standing_threat(_lost_rows())
+    assert lost and lost["piece"] == "queen" and lost["square"] == "b6"
+    assert lost["move_san"] == "Bc5" and lost["reply_san"] == "Nxb6"
+
+
+def test_a_piece_moved_onto_an_attacked_square_is_not_this_rule():
+    from services import player_behaviour_reading as pbr
+
+    rows = _lost_rows()
+    # The queen itself steps to a6, where nothing attacks it: no standing threat.
+    rows[0] = dict(rows[0], move_uci="b6a6")
+    rows[1] = dict(rows[1], opponent_previous={"move_san": "Nb6"})
+    assert pbr.lost_to_a_standing_threat(rows) is None
+
+
+def test_no_threat_praise_when_the_same_games_lost_material_to_a_threat():
+    from services import player_behaviour_reading as pbr
+
+    order = ["G-test-2", "G-test-1"]
+    clean = pbr.axis_rates(_answered_rows(30), game_order=order, band="beginner_high")
+    row = clean["axis:threat_answered"]
+    assert pbr.praise_allowed("axis:threat_answered", row), "a clean record is praised"
+
+    rows = _answered_rows(30) + _lost_rows()
+    axes = pbr.axis_rates(rows, game_order=order, band="beginner_high")
+    row = axes["axis:threat_answered"]
+    assert row["lost_to_threat"]["game_id"] == "G-test-1"
+    # The rate alone would still beat his band ...
+    assert pbr.better_than_peers("axis:threat_answered", row["wrong"], row["chances"], row["band"])
+    # ... but the praise is withheld, in both places that offer it.
+    assert pbr.praise_allowed("axis:threat_answered", row) is None
+    from services.objective_practice import strength_is_a_habit
+    assert strength_is_a_habit("responded_to_threat", axes) is None
+
+
+def test_the_chat_check_then_refuses_the_d5_sentence():
+    """End to end from the stored axes: the coach file's read no longer lists
+    the trait, so the chat check refuses the D5 sentence. With the branch
+    alone it passed, because the trait was listed (gate net log, D5 call)."""
+    from services import player_behaviour_reading as pbr
+    from services.coach_chat import voice_violations
+    from services.coaching_conversation_runtime import StudentContext
+    from services.player_coach_file import student_read
+
+    d5 = "I do know you answer your opponent\u2019s threats well."
+    order = ["G-test-2", "G-test-1"]
+    for rows, refused in ((_answered_rows(30), False),
+                          (_answered_rows(30) + _lost_rows(), True)):
+        axes = pbr.axis_rates(rows, game_order=order, band="beginner_high")
+        read = student_read({"user_id": "u", "behaviour_axes": axes})
+        held = {v["check"] for v in voice_violations(
+            d5, student=StudentContext(rating=1300, game_read=read))}
+        assert ("trait_not_backed" in held) is refused

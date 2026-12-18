@@ -1413,11 +1413,9 @@ def strength_is_a_habit(kind: str, axes: Mapping[str, Any]) -> Optional[Dict[str
 
     key = STRENGTH_AXIS.get(kind)
     row = (axes or {}).get(key) if key else None
-    if not isinstance(row, Mapping) or not isinstance(row.get("wrong"), int) \
-            or not isinstance(row.get("chances"), int):
-        return None
-    peer_key = (pbr.AXES.get(key) or {}).get("peer_key") or key
-    if not pbr.better_than_peers(peer_key, row["wrong"], row["chances"], row.get("band")):
+    # praise_allowed: the rate beats his band AND the same games did not lose
+    # material to that kind of threat (R148 gate run 2).
+    if not isinstance(row, Mapping) or not key or not pbr.praise_allowed(key, row):
         return None
     return {"rate": row.get("rate"), "peer_rate": row.get("peer_rate"), "chances": row["chances"]}
 

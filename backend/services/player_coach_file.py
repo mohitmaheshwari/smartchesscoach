@@ -1057,6 +1057,8 @@ _AXIS_PAIR_FIELDS = ["ignored_opponent_threat", "responded_to_threat",
                      "missed_opponent_blunder", "punished_opponent_blunder"]
 _BEHAVIOUR_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1,
                      "cp_loss": 1, "time_left_seconds": 1,
+                     # pbr.lost_to_a_standing_threat checks these on the board
+                     "fen_before": 1, "move_uci": 1, "opponent_previous.move_san": 1,
                      **{f: 1 for f in RELIABILITY_FIELDS},
                      **{f: 1 for f in _AXIS_PAIR_FIELDS}}
 
@@ -1624,7 +1626,7 @@ def student_read(doc: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         band = row.get("band")
         entry = {"title": row.get("title"), "rate": row.get("rate"),
                  "peer_rate": row.get("peer_rate"), "chances": chances}
-        if pbr.better_than_peers(peer_key, wrong, chances, band):
+        if pbr.praise_allowed(key, row):
             better.append(entry)
         elif pbr.worse_than_peers(peer_key, wrong, chances, band):
             worse.append(entry)
