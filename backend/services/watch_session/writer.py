@@ -644,7 +644,13 @@ _PIECE_AFTER = re.compile(r"^\s+(?:pawn|knight|bishop|rook|queen|king)s?\b", re.
 
 def _names_a_square(text: str, m: "re.Match", landed: set) -> bool:
     """The token is a square a move in the facts lands on, used as a square: "the pawn on h2", "your h2 pawn"."""
-    return m.group(0) in landed and bool(_SQUARE_WORD.search(text[:m.start()]) or _PIECE_AFTER.search(text[m.end():]))
+    # The board's own rule for a square word (board_steps._PLACE_BEFORE: "reaches g2", "ready for c2",
+    # "on g5 and e5"), so the words check and the board never disagree (re-rate 18 Dec: 6 true lessons
+    # held for a square the board read as a square).
+    from services.watch_session.board_steps import _PLACE_BEFORE
+    before = text[:m.start()]
+    return m.group(0) in landed and bool(_SQUARE_WORD.search(before) or _PLACE_BEFORE.search(before)
+                                         or _PIECE_AFTER.search(text[m.end():]))
 
 
 _NAME_RE = re.compile(r"\b((?:[A-Z][\w'\-]*\s+){0,4}(?:Defen[cs]e|Opening|Gambit|Game|Attack|Trap|System|Variation"
@@ -1189,10 +1195,32 @@ def _purpose_differs(stop: Dict[str, Any], does: Dict[str, List[str]], sent: str
     movers = [_bare(m.group(0)) for m in SAN_RE.finditer(sent) if _bare(m.group(0)) in firsts and _bare(m.group(0)) != played]
     if not movers:
         return False
+    # "because it attacks their queen on f5": the piece named must be the one the purpose names, for
+    # both moves. Re-rate 18 Dec: Qe2 attacked a rook, Nd6 the queen, and the true reason was held.
+    tm = _TARGET.search(clause)
+    target = tm.group(0).lower() if tm else None
     for rx, need in _CLAUSE_KIND:
         if re.search(rx, clause, re.I):
-            has = lambda san: any(n in t for t in does.get(san, []) for n in need)  # noqa: E731
+            def has(san: str) -> bool:
+                return any(n in t and (target is None or target in t.lower())
+                           for t in does.get(san, []) for n in need)
             return has(movers[0]) and not (played and has(played))
+    return False
+
+
+_TARGET = re.compile(r"\b(?:your|their)\s+(?:pawn|knight|bishop|rook|queen|king)(?:\s+on\s+[a-h][1-8])?\b", re.I)
+
+
+def _says_the_proved_reason(reasons: List[Dict[str, Any]], clause: str) -> bool:
+    """The clause words a proved reason's own headline: "because you lose more than you get"
+    (re-rate 18 Dec: the proved reason itself was held for naming no piece)."""
+    c = re.sub(r"\s+", " ", clause.lower())
+    for r in reasons:
+        head = r["why"].split(":", 1)[0].lower()
+        head = re.sub(r"^in its line\s+", "", head)
+        head = re.sub(r"^\S+ instead\s+", "", head)
+        if len(head.split()) >= 3 and head in c:
+            return True
     return False
 
 
@@ -1217,7 +1245,8 @@ def reason_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str,
             if why and (_COMPARES.search(sent) or _MISTAKE.search(sent)):
                 clause = why.group(1)
                 said = {_bare(m.group(0)) for m in SAN_RE.finditer(clause)} & r_moves
-                if not said and not (r_words and r_words.search(clause)) and not _purpose_differs(stop, does, sent, clause):
+                if not said and not (r_words and r_words.search(clause)) and not _purpose_differs(stop, does, sent, clause) \
+                        and not _says_the_proved_reason(reasons, clause):
                     out.append({"beat": where, "check": "reason_not_proved",
                                 "detail": f"'because{clause}' is not a proved reason: "
                                           + ("; ".join(r["why"] for r in reasons) or "no reason is proved here, "

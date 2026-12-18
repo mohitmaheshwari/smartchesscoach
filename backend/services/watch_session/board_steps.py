@@ -25,10 +25,14 @@ MOVE = re.compile(r"(?<![\w-])(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]
 _BARE = re.compile(r"^[a-h][1-8][+#]?$")
 # A bare square is a pawn move ("you play e5") unless the words around it make it a place:
 # "on e5", "your e5 pawn", "attacks e5".
+# Also "ready for c2" and the second square of a list, "on g5 and e5" (re-rate 18 Dec: both held
+# true lessons as moves no line plays).
 _PLACE_BEFORE = re.compile(
     r"\b(?:on|to|at|from|onto|into|off|the|square|of|towards?|via|near|behind|around|"
     r"attack(?:s|ed|ing)?|hit(?:s|ting)?|control(?:s|led|ling)?|defend(?:s|ed|ing)?|guard(?:s|ed|ing)?|"
-    r"protect(?:s|ed|ing)?|cover(?:s|ed|ing)?|watch(?:es|ed|ing)?|leave(?:s)?|left|reach(?:es|ed)?)\s+$", re.I)
+    r"protect(?:s|ed|ing)?|cover(?:s|ed|ing)?|watch(?:es|ed|ing)?|leave(?:s)?|left|reach(?:es|ed|ing)?|"
+    r"ready\s+for|head(?:s|ed|ing)?\s+for|aim(?:s|ed|ing)?\s+for)"
+    r"\s+(?:[a-h][1-8],?\s+(?:(?:and|or)\s+)?)*$", re.I)
 _PLACE_AFTER = re.compile(r"^\s+(?:pawn|knight|bishop|rook|queen|king|square)s?\b", re.I)
 # A move named as the one that is NOT played is not put on the board: "g3 instead of Nxe5",
 # "why didn't you play Qxb2". It must still be a real move of the stop.

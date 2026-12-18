@@ -67,3 +67,64 @@ def test_a_piece_said_to_be_left_to_be_taken_when_it_was_traded_is_held():
 def test_a_piece_really_left_to_be_taken_passes():
     stop = _bishop_stop(BISHOP_LOST, ["a6", "Bc5", "Nxc5"])
     assert _left(stop, "Nxc5 took your bishop. Your bishop was left where it could be taken.") == []
+
+
+# --- fix 2: true lessons held by the square, board and reason checks ---------------------------
+
+from services.watch_session.board_steps import moves_named  # noqa: E402
+
+
+def _square(text, token, landed):
+    m = next(x for x in w.SAN_RE.finditer(text) if x.group(0) == token)
+    return w._names_a_square(text, m, set(landed))
+
+
+def test_a_square_a_piece_is_heading_for_is_a_square_not_a_move():
+    # Shapes from the re-rate: G-S01-32 move 12 "before your knight reaches g2", "ready for c2", "on g5 and e5".
+    assert _square("Qxf4 moves their queen away before your knight reaches g2 and attacks it.", "g2", {"g2"})
+    assert _square("Nxd4 gets your knight ready for c2, where it would attack their rook.", "c2", {"c2"})
+    assert _square("You would also take their pawns on g5 and e5.", "e5", {"g5", "e5"})
+    assert [m["san"] for m in moves_named("Nxd4 gets your knight ready for c2.")] == ["Nxd4"]
+    assert [m["san"] for m in moves_named("You would also take their pawns on g5 and e5.")] == []
+
+
+def test_a_pawn_move_is_still_a_move():
+    assert not _square("Then you play e5, attacking the knight.", "e5", {"e5"})
+    assert [m["san"] for m in moves_named("Then you play e5 and g5.")] == ["e5", "g5"]
+
+
+# White: Qa4 attacks the rook on e8; Nd6 attacks the queen on f5 and the rook on e8.
+TARGETS = "4r1k1/1N6/8/5q2/8/8/8/3Q2K1 w - - 0 1"
+_FIELDS = {"material_for_mover": 0, "mover_lost": [], "other_lost": [], "ends_in_mate": False, "events": []}
+
+
+def _targets_stop():
+    return {"fen": TARGETS, "is_user": True, "ply": 0, "move_number": 1, "mover": "white",
+            "kinds": ["played_vs_stronger"],
+            "branches": [{"label": "played", "san": "Qa4", "line_san": ["Qa4", "Rd8"], "cp_at_end_for_mover": -100,
+                          "happened": True, **_FIELDS},
+                         {"label": "stronger", "san": "Nd6", "line_san": ["Nd6", "Qe6"], "cp_at_end_for_mover": 0,
+                          **_FIELDS}]}
+
+
+def _because(text):
+    return _checks(w.reason_problems({"beats": [{"say": text, "board": "stronger", "upto": 1}], "remember": ""},
+                                     _targets_stop()))
+
+
+def test_attacking_a_piece_the_played_move_does_not_attack_is_a_reason():
+    # Shape from the re-rate: "Nd6 was stronger because it attacks their queen on f5" (the move played attacked a rook).
+    assert _because("Nd6 was stronger because it attacks their queen on f5.") == []
+
+
+def test_attacking_the_same_piece_the_played_move_attacks_is_no_reason():
+    assert _because("Nd6 was stronger because it attacks their rook on e8.") == ["reason_not_proved"]
+
+
+def test_the_proved_reason_in_plain_words_passes(monkeypatch):
+    # Shape of "That was a mistake because you lose more than you get" (the proved reason itself).
+    monkeypatch.setattr(w, "_reasons", lambda stop: [
+        {"why": "in its line you lose more than you get: you lose knight, and get pawn", "words": ["knight"],
+         "moves": ["Qe6"]}])
+    assert _because("Qa4 was a mistake because you lose more than you get.") == []
+    assert _because("Qa4 was a mistake because it leaves the king open.") == ["reason_not_proved"]
