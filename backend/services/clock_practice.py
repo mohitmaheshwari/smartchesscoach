@@ -62,6 +62,20 @@ LINES = {
     "fast_unsafe": "Fast, but it gave the game away. Safe first, then fast.",
     "slow_unsafe": "Too slow, and not safe. Look for the quiet move that holds.",
 }
+# The end of a run, by how many tries were safe and fast: more than half,
+# some, or none. Words only (scope section 2).
+END_LINES = {
+    "most": "You kept it safe and fast in most of them. Next game: the same.",
+    "some": "Some were safe and fast. Next game: safe first, then fast.",
+    "none": "Not yet. Next game: find the quiet move that holds, then play it.",
+}
+
+
+def end_key(codes: Sequence[str]) -> str:
+    good = sum(1 for c in codes if c == "safe_fast")
+    if codes and good * 2 > len(codes):
+        return "most"
+    return "some" if good else "none"
 
 
 # --------------------------------------------------------------------------

@@ -1141,7 +1141,7 @@ async def clock_practice_positions(user: User = Depends(get_current_user)):
     global db
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
-    from services.clock_practice import DRILL_SIZE, has_unread, kept, to_serve
+    from services.clock_practice import DRILL_SIZE, END_LINES, has_unread, kept, to_serve
     doc = await kept(db, user.user_id)
     positions = to_serve(doc)
     preparing = user.user_id in _clock_refreshing
@@ -1154,7 +1154,7 @@ async def clock_practice_positions(user: User = Depends(get_current_user)):
             preparing = True
         else:
             _clock_refreshing.discard(user.user_id)
-    return {"positions": positions, "preparing": preparing}
+    return {"positions": positions, "preparing": preparing, "end_lines": END_LINES}
 
 
 class ClockAttemptRequest(BaseModel):

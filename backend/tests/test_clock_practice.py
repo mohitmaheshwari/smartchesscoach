@@ -46,6 +46,12 @@ def test_moments_need_his_turn_the_move_and_twice_the_time():
     assert cp.clock_moments("1. e4 e5 2. Nf3 Nc6 *", chess.BLACK, from_move=1, max_pieces=32) == []
 
 
+def test_the_end_line_follows_how_many_were_safe_and_fast():
+    assert cp.end_key(["safe_fast", "safe_fast", "safe_slow"]) == "most"
+    assert cp.end_key(["safe_fast", "safe_slow", "fast_unsafe", "safe_slow"]) == "some"
+    assert cp.end_key(["safe_slow", "fast_unsafe"]) == "none" and cp.end_key([]) == "none"
+
+
 def test_bands_and_verdicts():
     assert cp.band(250) == 1 and cp.band(-250) == -1 and cp.band(40) == 0
     assert cp.verdict(True, 5) == "safe_fast"
@@ -56,7 +62,7 @@ def test_bands_and_verdicts():
 
 def test_the_four_lines_say_no_number():
     rx = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b", re.I)
-    for line in list(cp.LINES.values()) + [cp.QUESTION.replace("twice", "")]:
+    for line in list(cp.LINES.values()) + list(cp.END_LINES.values()) + [cp.QUESTION.replace("twice", "")]:
         assert not rx.search(line), line
 
 

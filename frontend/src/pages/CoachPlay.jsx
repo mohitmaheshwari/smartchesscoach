@@ -67,6 +67,22 @@ const THINKING_MESSAGES = [
   "Checking the candidates...",
 ];
 
+// A clock-practice position as Play with Coach's practice state.
+function clockPracticePosition(p) {
+  return {
+    fen: p.fen,
+    userColor: p.to_move || "white",
+    source: "clock_practice",
+    gameId: p.game_id || null,
+    objectiveKey: p.topic_key || "time_management",
+    positionId: p.position_id,
+    question: p.question || null,
+    timeControl: p.time_control,
+    seconds: p.seconds,
+    clock: true,
+  };
+}
+
 // One in-flight clock-practice request at a time, shared by both mounts of
 // this page (it mounts twice on a client-side arrival).
 let pendingClockPractice = null;
@@ -1386,16 +1402,11 @@ const CoachPlay = ({ user }) => {
           }
           setPracticeMode(true);
           setPracticePosition({
-            fen: p.fen,
-            userColor: p.to_move || "white",
-            source: "clock_practice",
-            gameId: p.game_id || null,
-            objectiveKey: p.topic_key || "time_management",
-            positionId: p.position_id,
-            question: p.question || null,
-            timeControl: p.time_control,
-            seconds: p.seconds,
-            clock: true,
+            ...clockPracticePosition(p),
+            run: data.positions,
+            index: 0,
+            results: [],
+            endLines: data.end_lines || null,
           });
           setSelectedColor(p.to_move || "white");
           setTimeControl(p.time_control);
@@ -1487,6 +1498,29 @@ const CoachPlay = ({ user }) => {
     setPracticeVerdict(null);
     practiceGradedRef.current = false;
   }, []);
+
+  // Clock practice: the next position of the run, on a fresh game from it.
+  // The start runs after the new position is committed (startGameRef holds
+  // the latest startGame), so it reads the new FEN and clock.
+  const [clockNextToken, setClockNextToken] = useState(0);
+  const clockNext = useCallback(() => {
+    setPracticePosition((prev) => {
+      const next = prev?.run?.[(prev.index || 0) + 1];
+      if (!next) return prev;
+      setSelectedColor(next.to_move || "white");
+      setTimeControl(next.time_control);
+      return { ...prev, ...clockPracticePosition(next), index: (prev.index || 0) + 1 };
+    });
+    setPracticeVerdict(null);
+    practiceGradedRef.current = false;
+    // The verdict opened the coach sheet on a phone; the next position needs
+    // the board, so close it (it covered the board, 18 Dec run).
+    setCoachSheetOpen(false);
+    setClockNextToken((t) => t + 1);
+  }, []);
+  useEffect(() => {
+    if (clockNextToken) startGameRef.current?.();
+  }, [clockNextToken]);
 
   // Keyboard arrow navigation — browse through move history
   const [browseIndex, setBrowseIndex] = useState(-1); // -1 = live position
@@ -3050,6 +3084,11 @@ const CoachPlay = ({ user }) => {
           .then((graded) => {
             if (!graded?.coaching) return;
             setPracticeVerdict(graded);
+            if (clockTry && graded.code) {
+              setPracticePosition((prev) => (prev ? {
+                ...prev, results: [...(prev.results || []), graded.code],
+              } : prev));
+            }
             // Open the sheet on a phone. The collapsed peek is 190px and the
             // verdict was being cut off mid-word behind the Moves bar
             // (measured on a 390x844 screen, 2026-12-08). This is the coach
@@ -4807,6 +4846,7 @@ const CoachPlay = ({ user }) => {
           session={session}
           practiceVerdict={practiceVerdict}
           practiceObjective={practiceMode ? practicePosition : null}
+          onClockNext={clockNext}
           sessionObjective={sessionObjective}
           openingVoice={openingVoice}
           sessionMoment={sessionMoment}

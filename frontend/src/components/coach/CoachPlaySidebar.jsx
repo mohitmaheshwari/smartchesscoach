@@ -13,6 +13,7 @@ import ClickableMoves from "@/components/shared/ClickableMove";
 import { shouldShowWaitingLine } from "@/components/coach/coachWaitingLine";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import ClockRunStep from "./ClockRunStep";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useState } from "react";
@@ -954,6 +955,7 @@ const CoachPlaySidebar = ({
      one move it was about (docs/objective_practice_connection_scope.md) */
   practiceObjective,
   practiceVerdict,
+  onClockNext,
   /* what this session is about and why, composed by the backend since the
      pilot shipped and rendered by nobody until now */
   sessionObjective,
@@ -1184,7 +1186,10 @@ const CoachPlaySidebar = ({
               />
             )}
 
-            {practiceObjective?.objectiveKey && !gameOver && (
+            {/* Clock practice keeps its card after the game ends: a mating
+                move or a move after the clock ran out still gets its line,
+                and the run its Next button. */}
+            {practiceObjective?.objectiveKey && (!gameOver || clockPractice) && (
               <div
                 className={`rounded-lg border px-3.5 py-3 ${
                   practiceVerdict?.verdict === "met"
@@ -1210,7 +1215,11 @@ const CoachPlaySidebar = ({
                   >
                     {practiceVerdict.coaching}
                   </p>
-                ) : (
+                ) : null}
+                {clockPractice && practiceVerdict?.coaching ? (
+                  <ClockRunStep objective={practiceObjective} onNext={onClockNext} />
+                ) : null}
+                {practiceVerdict?.coaching ? null : (
                   <>
                     {practiceObjective.recall && (
                       <p className="text-note leading-relaxed text-muted-foreground">
