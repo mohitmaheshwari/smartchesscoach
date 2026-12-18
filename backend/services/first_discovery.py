@@ -306,50 +306,9 @@ def first_guess(m: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
 
 # ------------------------------------------------------------------ the stores
 
-# The page says "I've read your first game" as soon as the worker marks the game
-# read (analysis_worker sets is_analyzed), but the move rows this reads are
-# written a few seconds after that: 2.5 to 10 s on all ten local test connects
-# of 2026-12-18. A student who tapped straight away was told "I've read your
-# whole game" with nothing to look at -- right after the waiting page had said
-# it had found the moment. So for a game read just now, wait for its rows.
-JUST_READ_SECONDS = 90   # a game read longer ago than this never waits
-ROWS_WAIT_SECONDS = 30   # longest one request waits for them
-ROWS_POLL_SECONDS = 0.5
-
-
-def _utc(when: Any) -> Optional[datetime]:
-    if not isinstance(when, datetime):
-        return None
-    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
-
-
-async def _rows_written(db: Any, game: Mapping[str, Any], *, now=None, sleep=None) -> None:
-    """Return once this game's move rows exist, or when waiting stops making sense."""
-    import asyncio
-
-    sleep = sleep or asyncio.sleep
-    clock = now or (lambda: datetime.now(timezone.utc))
-    key = {"game_id": game["game_id"], "user_id": game["user_id"]}
-    state = await db.games.find_one(key, {"_id": 0, "is_analyzed": 1, "analyzed_at": 1}) or {}
-    read_at = _utc(state.get("analyzed_at"))
-    if not state.get("is_analyzed") or read_at is None:
-        return
-    if (clock() - read_at).total_seconds() > JUST_READ_SECONDS:
-        return
-    for _ in range(int(ROWS_WAIT_SECONDS / ROWS_POLL_SECONDS)):
-        if await db.move_observations.find_one(key, {"_id": 1}):
-            return
-        await sleep(ROWS_POLL_SECONDS)
-    else:
-        if not await db.move_observations.find_one(key, {"_id": 1}):
-            logger.warning("[first-discovery] %s: no move rows %ss after it was read",
-                           game["game_id"], ROWS_WAIT_SECONDS)
-
-
 async def load_moment(db: Any, game: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     import asyncio
 
-    await _rows_written(db, game)
     analysis = await db.game_analyses.find_one(
         {"game_id": game["game_id"]},
         {"_id": 0, "stockfish_analysis.move_evaluations.fen_before": 1,
