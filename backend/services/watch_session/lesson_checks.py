@@ -34,6 +34,11 @@ _OFFERED = re.compile(r"^[+#]?,?\s+(?:would|could|can)(?:\s+have)?\s+(?:give|giv
                       r"win|won|pin|pinned|attack|attacked|take|taken|met|led|lead)\b(?!\s+(?:your|you)\b)", re.I)
 
 
+_LOOK_FOR = re.compile(r"\b(?:look(?:ing)?\s+(?:for|at)|try|consider)\s+(?:the\s+(?:stronger|better|best)\s+"
+                       r"(?:move\s+)?|a\s+move\s+like\s+)?(" + SAN + r")", re.I)
+_THEIRS_FRAME = re.compile(r"\b(?:what|whether|if|how)\s+(?:they|your opponent)\b", re.I)
+
+
 def _viewer(stop: Dict[str, Any]) -> Optional[chess.Color]:
     try:
         side = chess.Board(stop["fen"]).turn
@@ -94,6 +99,31 @@ def remember_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[st
             out.append({"beat": "remember", "check": "lesson_move_does_not_work",
                         "detail": f"{m.group(0)} is offered as the move to find, but no line with it ends "
                                   f"better for the viewer than what was played"})
+            break
+    # The Remember line is the viewer's habit: a move it tells him to look for, or offers as the
+    # thing to find, must be his. Re-rate 18 Dec: 10 shown stops said "look for Bg5" / "look at Ra6"
+    # about the opponent's move. A move of theirs told as a threat to him ("Bxg7 would win your
+    # pawn") is the viewer's side and passes (_OFFERED refuses "your" after the verb).
+    # Who plays it first: in "Qxe6 Qxe6" both sides play Qxe6, and the lesson means the first.
+    first: Dict[str, tuple] = {}
+    for line in _lines(stop):
+        for i, (board, mv) in enumerate(_replay(stop["fen"], list(line["line_san"]))):
+            k = _bare(board.san(mv))
+            if k not in first or i < first[k][0]:
+                first[k] = (i, board.turn == viewer)
+    wrong = [m.group(1) for m in _LOOK_FOR.finditer(rem)]
+    # "look for what they can take back: here Bxd1 would take back": the habit already makes it theirs.
+    if not (":" in rem and _THEIRS_FRAME.search(rem.split(":", 1)[0])):
+        # "h5 would lead to g4 attacking it" tells what follows, not a move to find.
+        wrong += [m.group(0) for m in SAN_RE.finditer(example)
+                  if _OFFERED.match(example[m.end():])
+                  and not re.search(r"\b(?:lead|led|met)\b", _OFFERED.match(example[m.end():]).group(0), re.I)]
+    for san in wrong:
+        key = _bare(san)
+        if key in first and not first[key][1]:
+            out.append({"beat": "remember", "check": "remember_wrong_side",
+                        "detail": f"{san} is your opponent's move in these lines: the remember line is the "
+                                  f"viewer's habit, so it names a move of his or a threat to him"})
             break
     # New scripts: the Remember line names the habit's move (writer.packet gives the habit).
     if ans.get("_habit_move") and not re.search(r"\b" + re.escape(_bare(ans["_habit_move"])) + r"\b", rem):

@@ -199,3 +199,53 @@ def test_the_remember_line_stays_when_a_habit_is_proved():
     ans = {"beats": [], "remember": "Before you settle on a move, look for a capture: here Rxa8 takes a knight."}
     assert w.finish_script(ans, stop)["remember"] == ans["remember"]
 
+
+
+# --- fix 5: a Remember line written from the other side ------------------------------------------
+
+from services.watch_session.lesson_checks import remember_problems  # noqa: E402
+
+# Black (the opponent) to move; White is the viewer. Their king moves, then the white rook checks.
+THEIR_MOVE = "4k3/8/8/8/8/8/8/R3K3 b - - 0 1"
+
+
+def _their_stop():
+    return {"fen": THEIR_MOVE, "is_user": False, "branches": [
+        {"label": "played", "san": "Kd7", "line_san": ["Kd7", "Ra7+", "Kc6"], "cp_at_end_for_mover": -300,
+         "material_for_mover": 0},
+        {"label": "stronger", "san": "Kf7", "line_san": ["Kf7", "Ra7+", "Kg6"], "cp_at_end_for_mover": -100,
+         "material_for_mover": 0}]}
+
+
+def _rem(text):
+    return _checks(remember_problems({"remember": text}, _their_stop()))
+
+
+def test_a_remember_line_that_tells_the_viewer_to_look_for_their_move_is_held():
+    # Shapes from the re-rate: "When they play Qd2, look for Bg5", "look at Ra6" (both the opponent's move).
+    assert "remember_wrong_side" in _rem("When they move their king, look for Kf7: it keeps the king near.")
+    assert "remember_wrong_side" in _rem("Before you move, look at Kf7.")
+    # Played by both sides ("Qxe6 Qxe6" in the re-rate): the lesson means the first, theirs here.
+    # Black to move takes on d4 with the queen, and the white queen takes back: Qxd4 Qxd4.
+    both = {"fen": "3qk3/8/8/8/3P4/8/8/3QK3 b - - 0 1", "is_user": False, "branches": [
+        {"label": "played", "san": "Kf7", "line_san": ["Kf7", "Qf3+"], "cp_at_end_for_mover": -300,
+         "material_for_mover": 0},
+        {"label": "stronger", "san": "Qxd4", "line_san": ["Qxd4", "Qxd4"], "cp_at_end_for_mover": -100,
+         "material_for_mover": 0}]}
+    assert "remember_wrong_side" in _checks(remember_problems({"remember": "Look for Qxd4."}, both))
+    assert "remember_wrong_side" in _rem("When they move their king, look for a safe square: here Kf7 would "
+                                        "attack the rook.")
+
+
+def test_their_move_told_as_a_threat_to_the_viewer_passes():
+    # "Bxg7 would win your pawn", "Qxf5 would take your bishop": the viewer's side, rightly.
+    assert "remember_wrong_side" not in _rem("Before you move, check what they can do: here Kf7 would attack "
+                                            "your rook.")
+    assert "remember_wrong_side" not in _rem("When they move their king, look for a check: here Ra7+ would give "
+                                            "check.")
+    # Shape from the re-rate: "look for what they can take back: here Bxd1 would take back on d1".
+    assert "remember_wrong_side" not in _rem("When they move their king, look for what they can do: here Kf7 "
+                                            "would attack the rook.")
+    # "h5 would lead to g4 attacking it": what follows, a threat to the viewer.
+    assert "remember_wrong_side" not in _rem("When they push a pawn, look at your rook: here Kf7 would lead to "
+                                            "Kg6 attacking it.")
