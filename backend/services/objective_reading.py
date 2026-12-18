@@ -102,9 +102,22 @@ CLOCK_TOPIC = "time_management"
 _CLOCK_ANSWERS = ("time", "clock_low", "clock_fast")
 _MISSED_ANSWERS = ("missed",)
 # "I saw it could be taken, but went ahead" / "I thought about <best>, but
-# chose <move>" (home_two_student's danger and extra choices): he saw it and
-# judged it wrong. Only the tapped answers: typed words are not read for it.
-_MISCALC_ANSWERS = ("saw", "considered")
+# chose <move>" / "I saw it, but I judged it wrong" (home_two_student's danger,
+# extra and follow-up choices): he saw it and judged it wrong. Typed words say
+# the same through _MISJUDGED below (9G-R148 gate, 18 Dec: "I saw it but worked
+# it out wrong" was read as nothing, so the practice never changed).
+_MISCALC_ANSWERS = ("saw", "considered", "saw_misjudged")
+# His own words that say he saw it and got the sum wrong. Plain forms only, so
+# they work with no model at all; anything else goes to the model. Read after
+# the clock pair ("I saw it but had 40 seconds" is the clock).
+_MISJUDGED = re.compile(
+    r"\bworked (?:it|that|this|the line|it all) out wrong"
+    r"|\b(?:calculated|counted|judged|read|worked out) (?:it |that |this |the line |the position )?"
+    r"(?:wrong|wrongly|badly|incorrectly)"
+    r"|\bmis(?:calculat|judg|read|count)\w*"
+    r"|\bgot the (?:line|sum|calculation|maths?|math) wrong"
+    r"|\b(?:i|we)\s+saw (?:it|that|this|the threat|the danger|the attack|their [a-z]+)?\s*,?\s*but\b",
+    re.I)
 # What an explanation says the gap is (Mohit, 17 Dec: keep the objective,
 # change the teaching method). Clock moves the kind as before.
 _KIND_OF_CODE = {"did_not_see": "does_not_notice", "miscalculated": "does_not_apply"}
@@ -128,12 +141,22 @@ def said_he_saw(said: Optional[str]) -> bool:
     return bool(said and _SAW.search(str(said)))
 
 
+def said_misjudged(said: Optional[str]) -> bool:
+    """His words say he saw it and judged it wrong ("I saw it but worked it
+    out wrong"), and not that the clock beat him."""
+    words = str(said or "")
+    return bool(words and _MISJUDGED.search(words)
+                and not (_SAW.search(words) and _TIME.search(words)))
+
+
 def explanation_code(answer: Optional[str], said: Optional[str]) -> Optional[str]:
     """Pure: clock / did_not_see / miscalculated / None, from the talk's
     answer code and his own words."""
     words = str(said or "")
     if words and _SAW.search(words) and _TIME.search(words):
         return "clock"
+    if said_misjudged(words):
+        return "miscalculated"
     code = str(answer or "")
     if code in _CLOCK_ANSWERS:
         return "clock"
@@ -146,28 +169,45 @@ def explanation_code(answer: Optional[str], said: Optional[str]) -> Optional[str
     return None
 
 
-# A small model is enough for one word out of three.
+# A small model is enough for one word out of four.
 EXPLAIN_MODEL = "claude-haiku-4-5"
+# With no Anthropic key, the small model the rest of the app answers with
+# (coach_chat.FAST_MODEL reads the same variable). Prod may have no Anthropic
+# key (not checked), and the explanation must still be read (9G-R148 gate).
+EXPLAIN_FALLBACK_MODEL_ENV = "COACH_CHAT_FAST_MODEL"
 _LLM_SYSTEM = (
     "A chess student explains why they played a move. Answer with ONE word only:\n"
     "clock - they saw the right idea but had no time, or rushed because of the clock;\n"
     "did_not_see - they did not see the danger or the idea at all;\n"
+    "miscalculated - they saw the danger or the idea, but worked out or judged what "
+    "happens next wrongly;\n"
     "other - anything else, or you cannot tell.\n"
     "Do not explain. Do not write any chess.")
+
+
+def explain_model() -> Optional[str]:
+    """The model that reads an explanation, or None when no key is set. A
+    blank key is no model: the client would still send the words."""
+    import os
+
+    if os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        return EXPLAIN_MODEL
+    if os.environ.get("OPENAI_API_KEY", "").strip():
+        return os.environ.get(EXPLAIN_FALLBACK_MODEL_ENV, "").strip() or "gpt-4o-mini"
+    return None
 
 
 async def llm_explanation_code(said: str) -> Optional[str]:
     """A model reads the English and returns one code, or None. It never
     writes the student's words or any chess."""
-    import os
-
-    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+    model = explain_model()
+    if not model:
         # No model configured (a test, a local copy): code only.
         return None
     try:
         from llm_service import call_llm
 
-        out = (await call_llm(_LLM_SYSTEM, str(said)[:500], model=EXPLAIN_MODEL, max_tokens=5) or ""
+        out = (await call_llm(_LLM_SYSTEM, str(said)[:500], model=model, max_tokens=5) or ""
                ).strip().lower()
     except Exception as exc:                                    # noqa: BLE001
         logger.info("explanation not read by the model: %s", exc)

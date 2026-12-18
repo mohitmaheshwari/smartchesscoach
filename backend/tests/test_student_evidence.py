@@ -506,7 +506,10 @@ def _king_row(fen, uci, game="k1", ply=52):
     board = chess.Board(fen)
     return {"game_id": game, "ply": ply, "color": "white" if board.turn else "black",
             "fen_before": fen, "move_uci": uci, "eval_before": 30, "cp_loss": 400,
-            "missed_pattern": "king_safety", "subtype": "ignored_king_attack"}
+            "missed_pattern": "king_safety", "subtype": "ignored_king_attack",
+            # Made by the current deriver: an older king label is not trusted
+            # at all (cognitive_gap_subtypes.king_label_is_backed, 18 Dec).
+            "deriver_identity": {"dependencies": {"cognitive_gap_subtypes": {}}}}
 
 
 QUIET_KING = _king_row("r1br4/6bk/p7/1pp5/3p4/1P4R1/PBP3PP/4R1K1 b - - 2 26", "c8b7")
@@ -516,6 +519,13 @@ MATE_THREAT = _king_row("r5k1/8/8/8/8/8/5PPP/6K1 w - - 0 30", "g1f1", game="k3")
 
 def test_the_stored_label_is_a_king_topic():
     assert se._topic_of(QUIET_KING) == "king_safety"
+
+
+def test_a_king_label_from_before_the_fix_is_no_topic_at_all():
+    old = {k: v for k, v in MATE_THREAT.items() if k != "deriver_identity"}
+    assert se._topic_of(old) is None
+    games = [{"game_id": "k3", "result": "1-0", "user_color": "white"}]
+    assert "king_safety" not in (se.evidence_from(games, [old]).get("own_games") or {})
 
 
 def test_a_king_example_needs_the_king_under_attack_on_the_board():

@@ -98,9 +98,15 @@ ORIGIN_FILES = {chess.QUEEN: "d", chess.KING: "e", chess.ROOK: "ah", chess.BISHO
 
 
 def quality_id(obs: Mapping[str, Any]) -> Optional[str]:
+    # A king label stored before it had to show the engine going at the king
+    # is not a problem he has (cognitive_gap_subtypes.king_label_is_backed).
+    # Every plan, habit, week step and talk reads its problems through here.
+    from services.cognitive_gap_subtypes import king_label_is_backed
+
+    subtype = obs.get("subtype") if king_label_is_backed(dict(obs)) else None
     pattern = obs.get("missed_pattern")
     if pattern:
-        qid = dq.gap_quality_id(str(pattern), obs.get("subtype"))
+        qid = dq.gap_quality_id(str(pattern), subtype)
         if qid in PROBLEMS and dq.can_influence(qid, dq.QualitySurface.PLAN):
             return qid
     # `_development_eligible` is set by the caller only for a child whose

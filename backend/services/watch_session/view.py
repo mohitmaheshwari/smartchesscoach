@@ -68,8 +68,24 @@ def _log_dropped(game_id: Any, version: Any, ply: Any, reason: str, n: int, tota
 
 
 def playable_stops(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """The stops of a session whose words passed and whose moves the board can play."""
-    stops = [public_stop(s) for s in doc.get("stops") or [] if s.get("status") == "passed"]
+    """The stops of a session whose words passed and whose moves the board can play.
+
+    A stop saved before a check existed is checked again here, so a false chess claim already
+    in the database never reaches the page (false_claims.py, 18 Dec: 9 of 120 shown stops,
+    every one passed by the Sonnet checker). The whole stop is held: its beats lean on each other."""
+    from services.watch_session.false_claims import false_claims
+
+    passed = []
+    for s in doc.get("stops") or []:
+        if s.get("status") != "passed":
+            continue
+        wrong = false_claims(s.get("script") or {}, s)
+        if wrong:
+            _log_dropped(doc.get("game_id"), doc.get("created_at"), s.get("ply"), wrong[0]["check"], 1,
+                         len(doc.get("stops") or []))
+            continue
+        passed.append(s)
+    stops = [public_stop(s) for s in passed]
     bad = [s for s in stops if s.get("unplayable")]
     for s in bad:
         _log_dropped(doc.get("game_id"), doc.get("created_at"), s["ply"], s["unplayable"], len(bad), len(stops))
@@ -81,7 +97,9 @@ COUNT_FIELDS = {"_id": 0, "game_id": 1, "created_at": 1, "stops.ply": 1, "stops.
                 "stops.mover": 1, "stops.is_user": 1, "stops.kinds": 1, "stops.status": 1, "stops.script": 1,
                 "stops.trap.line_san": 1, "stops.branches.label": 1, "stops.branches.also": 1,
                 "stops.branches.san": 1, "stops.branches.line_san": 1, "stops.branches.happened": 1,
-                "stops.branches.missed": 1, "stops.branches.game_reply_san": 1, "stops.branches.game_line_san": 1}
+                "stops.branches.missed": 1, "stops.branches.game_reply_san": 1, "stops.branches.game_line_san": 1,
+                # read by false_claims at serve time
+                "stops.branches.cp_at_end_for_mover": 1, "stops.branches.takes_back_on": 1}
 _counts: Dict[Any, int] = {}
 
 

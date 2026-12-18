@@ -488,8 +488,11 @@ async def headline_for_game(db, game: Mapping[str, Any], story: Mapping[str, Any
             {"game_id": game_id},
             {"_id": 0, "subtype": 1, "missed_pattern": 1, "phase": 1,
              "found_best_in_critical": 1, "punished_opponent_blunder": 1,
-             "responded_to_threat": 1},
+             "responded_to_threat": 1, "deriver_identity.dependencies.cognitive_gap_subtypes": 1},
         ).to_list(length=None)
+        from services.cognitive_gap_subtypes import without_unbacked_king_labels
+
+        observations = without_unbacked_king_labels(observations)
         facts = headline_facts(story, game, observations)
         key = facts_key(facts)
         outcome = (story.get("ledger") or {}).get("outcome")

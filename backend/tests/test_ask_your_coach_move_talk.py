@@ -74,7 +74,11 @@ def test_the_home_one_answer_keeps_no_words():
     assert out["turns"]                               # he still gets the coach's reply
     assert saved and WORDS not in json.dumps(saved, default=str)
     assert saved[0]["payload"]["choice"] == "aim_mate"
-    assert saved[0]["coaching"]["input_mode"] == "tapped"
+    # He typed: the row says so (9G-R148 gate), and keeps no words for it,
+    # so a reload never shows a tap he did not make.
+    assert saved[0]["coaching"]["input_mode"] == "typed"
+    assert saved[0]["answer"] == ""
+    assert saved[0]["payload"].get("typed") is True
 
 
 def test_home_two_still_keeps_them_as_before():

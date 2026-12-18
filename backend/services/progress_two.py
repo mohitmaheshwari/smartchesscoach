@@ -60,6 +60,8 @@ _GAME = {"_id": 0, "game_id": 1, "result": 1, "user_color": 1, "platform": 1,
 _MOVE = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
          "fen_before": 1, "move_uci": 1, "move_san": 1, "cp_loss": 1,
          "missed_pattern": 1, "subtype": 1, "severity": 1,
+         # cognitive_gap_subtypes.king_label_is_backed reads it.
+         "deriver_identity.dependencies.cognitive_gap_subtypes": 1,
          # The two stored facts a note may quote, both of them the same ones
          # services/progress_student.py counts for this page's numbers.
          "missed_free_piece": 1, "ignored_opponent_threat": 1,
@@ -422,6 +424,9 @@ async def games_and_moves(db: Any, user_id: str,
     rows = await db.move_observations.find(
         {"user_id": user_id, "game_id": {"$in": [g["game_id"] for g in games]}}, _MOVE,
     ).to_list(None)
+    from services.cognitive_gap_subtypes import without_unbacked_king_labels
+
+    rows = without_unbacked_king_labels(rows)
     colour = {g["game_id"]: g.get("user_color") for g in games}
     mine = [r for r in rows if r.get("color") in (None, colour.get(r.get("game_id")))]
     return games, mine
@@ -655,7 +660,9 @@ async def moment_for(db: Any, user_id: str, game_id: Any, ply: Any) -> Optional[
         {"user_id": user_id, "game_id": str(game_id), "ply": ply_value}, _MOVE)
     if not game or not row:
         return None
-    return moment(row, None, game, "said")
+    from services.cognitive_gap_subtypes import without_unbacked_king_labels
+
+    return moment(without_unbacked_king_labels([row])[0], None, game, "said")
 
 
 def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],

@@ -150,6 +150,85 @@ def threatens_the_king(after_move, defender_colour) -> bool:
     return False
 
 
+#: Project this on any move_observations read whose rows may be turned into
+#: words, so `king_label_is_backed` can tell an old king label from a new one.
+KING_LABEL_IDENTITY_FIELD = "deriver_identity.dependencies.cognitive_gap_subtypes"
+
+
+def king_label_is_backed(row: Any) -> bool:
+    """May a STORED ignored_king_attack be said to a student?
+
+    The label is checked against the engine's reply only since 131699d70
+    (king_threat_is_real). Rows derived before that carry the old label, which
+    passed on any 3 attacked squares near the king: G-S11-32 m25/m27, G-S11-25
+    m29 and G-S11-09 m18 all fail the new rule, and still led S11's week step
+    "Not answering an attack on the king" on every day of the R148 gate.
+
+    A row's deriver identity names the modules that made it. Rows made before
+    this module was in that list (move_observation_deriver.py:132) are not
+    trusted for this label: it fails closed until the row is re-derived
+    (backfill_move_observations.py --rewrite-stale-identity). A row whose
+    identity was not read at all is not trusted either, so a reader must
+    project KING_LABEL_IDENTITY_FIELD. Every other label passes untouched.
+    """
+    if not isinstance(row, dict) or row.get("subtype") != "ignored_king_attack":
+        return True
+    if row.get(KING_LABEL_RECHECKED) is True:
+        return True
+    deps = (row.get("deriver_identity") or {}).get("dependencies") or {}
+    return isinstance(deps, dict) and "cognitive_gap_subtypes" in deps
+
+
+#: Set on an old row by `recheck_unbacked_king_rows` when the current rule,
+#: run on the row's own stored engine line, still finds the king attacked.
+KING_LABEL_RECHECKED = "_king_label_rechecked"
+
+
+def recheck_unbacked_king_rows(rows: Any, lines: Any) -> int:
+    """Run today's rule on old king rows, from their stored engine lines.
+
+    `lines` maps (game_id, move_number, move_uci) to that move's stored
+    `pv_after_played`. A row whose line shows the engine going at the king
+    (king_threat_is_real) is marked backed; every other old king row stays
+    unbacked, so it is dropped as before. Only the step the R148 fix added is
+    re-run: the older gates were already passed when the row was labelled.
+    Returns how many were kept. Mutates the rows; never raises."""
+    kept = 0
+    for row in rows or ():
+        if king_label_is_backed(row):
+            continue
+        line = (lines or {}).get((row.get("game_id"), row.get("move_number"), row.get("move_uci")))
+        try:
+            board = chess.Board(row["fen_before"])
+            mover = board.turn
+            board.push(chess.Move.from_uci(row["move_uci"]))
+            if king_threat_is_real(board, mover, line):
+                row[KING_LABEL_RECHECKED] = True
+                kept += 1
+        except Exception:  # noqa: BLE001 - a row that does not replay stays dropped
+            continue
+    return kept
+
+
+def without_unbacked_king_labels(rows: Any) -> list:
+    """The rows, with an unbacked stored king label emptied (subtype None),
+    so nothing downstream can name it. That is exactly what re-deriving the
+    row gives (the king_safety category stays; only the subtype goes), so a
+    reader sees the same thing before and after the backfill. A copy."""
+    out = []
+    for row in rows or ():
+        out.append(row if king_label_is_backed(row) else {**row, "subtype": None})
+    return out
+
+
+def backed_king_label_query(query: Dict[str, Any]) -> Dict[str, Any]:
+    """The same count query, counting a stored king label only when it is
+    backed (see king_label_is_backed). Other queries come back unchanged."""
+    if query.get("subtype") != "ignored_king_attack":
+        return query
+    return {**query, KING_LABEL_IDENTITY_FIELD: {"$exists": True}}
+
+
 def king_threat_is_real(after_move, defender_colour, line) -> bool:
     """Did the ENGINE's answer to the defender's move go at his king?
 

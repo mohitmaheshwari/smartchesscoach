@@ -1141,8 +1141,12 @@ async def _build_review_surface_context(
             "severity": 1,
             "tactic_opportunity.mate_in_one": 1,
             "destination_safety_exact": 1,
+            "deriver_identity.dependencies.cognitive_gap_subtypes": 1,
         },
     ).to_list(length=None)
+    from services.cognitive_gap_subtypes import without_unbacked_king_labels
+
+    rows = without_unbacked_king_labels(rows)
 
     from services.detector_quality import (
         QualitySurface,

@@ -112,7 +112,8 @@ async def test_saying_the_clock_was_the_problem_moves_to_clock_practice_once_rea
            "teach": {"idea": "steps:threats"}, "method": {"why": "clock", "at": T0}}
     assert co.activity_of(obj)["method"] == "clock" and co.activity_of(obj)["kind"] == "lesson"
     act = co.activity_of(obj, 3)
-    assert act == {"slot": "develop", "kind": "clock_practice", "url": clk.ENTRY_URL, "count": 3, "method": "clock"}
+    assert act == {"slot": "develop", "kind": "clock_practice", "url": clk.ENTRY_URL, "count": 3, "method": "clock",
+                   "said_at": T0}
     lead = {"chosen_from": "coach_lead", "topic_key": "lesson:steps:threats", "title": "Answer the threat first",
             "activity": act}
     task = dp.objective_task(lead, 1200, (), date(2026, 12, 17), [])

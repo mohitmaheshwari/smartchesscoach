@@ -556,7 +556,9 @@ async def compute_today_focus_count(db, user_id: str, focus_topic: str, dominant
     else:
         q = {"user_id": user_id, "game_id": {"$in": day_game_ids},
              "missed_pattern": focus_topic}
-    return await db.move_observations.count_documents(q)
+    from services.cognitive_gap_subtypes import backed_king_label_query
+
+    return await db.move_observations.count_documents(backed_king_label_query(q))
 
 
 # ── PUZZLE DIFFICULTY SCALING (2026-07-09) ────────────────────────

@@ -17,6 +17,9 @@ import { playFrom } from "@/lib/coachFile";
 
 const SLOT_WORDS = { fix: "Fix", new: "New", look_back: "Look back", develop: "Develop", play: "Play" };
 const SIZE_WORDS = { short: "Short", normal: "Normal", long: "Long" };
+// Same pace as lib/coachFile.js, which the plan card below uses.
+const POLL_MS = 6000;
+const MAX_POLLS = 10;
 
 function timeZone() {
   try {
@@ -104,15 +107,38 @@ export default function DayCard({ flush = false, onStage }) {
   const load = useCallback(async () => {
     try {
       const res = await fetch(`${API}/daily-plan?tz=${encodeURIComponent(timeZone())}`, { credentials: "include" });
-      if (!res.ok) { stageRef.current?.(null); return; }
-      setData(await res.json());
+      if (!res.ok) { stageRef.current?.(null); return null; }
+      const body = await res.json();
+      setData(body);
+      return body;
     } catch {
       /* Home renders without the day card. */
       stageRef.current?.(null);
+      return null;
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  // The day is picked from the coach file. While that file is first built
+  // (a new student, or every student once after a schema bump) the server
+  // answers "building"; read again the way lib/coachFile.js does, so the
+  // rows appear on this visit instead of the next one.
+  useEffect(() => {
+    let alive = true;
+    let polls = 0;
+    let timer = null;
+    const run = async () => {
+      const body = await load();
+      if (alive && body?.enabled && body.state === "building" && polls < MAX_POLLS) {
+        polls += 1;
+        timer = setTimeout(run, POLL_MS);
+      }
+    };
+    run();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [load]);
   useEffect(() => {
     if (data && stageRef.current) stageRef.current(data.stage || null);
   }, [data]);
@@ -128,6 +154,18 @@ export default function DayCard({ flush = false, onStage }) {
     });
   }, [data]);
 
+  const panel = flush
+    ? "mb-7 border-b border-border/60 pb-7"
+    : "mb-10 rounded-panel border border-border/70 bg-card p-6 shadow-e2 md:p-8";
+
+  if (data?.enabled && data.state === "building") {
+    return (
+      <section data-testid="day-card-building" className={panel}>
+        <p className="cg-eyebrow">Today</p>
+        <p className="mt-3 text-body text-muted-foreground">Your coach is picking today's work. This takes a moment the first time.</p>
+      </section>
+    );
+  }
   if (!data?.enabled || data.state !== "ready" || !data.tasks?.length) return null;
 
   const onOpen = (task) => {
@@ -157,9 +195,7 @@ export default function DayCard({ flush = false, onStage }) {
          to-do lists that partly repeat each other, and the player has to
          work out whether doing one ticks the other. The hairline below is
          owned here so it never appears without Today above it. */
-      className={flush
-        ? "mb-7 border-b border-border/60 pb-7"
-        : "mb-10 rounded-panel border border-border/70 bg-card p-6 shadow-e2 md:p-8"}
+      className={panel}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>

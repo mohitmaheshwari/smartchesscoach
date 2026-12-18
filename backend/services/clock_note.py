@@ -62,7 +62,7 @@ _LINES = {
     "ending_twice": "By the ending they had far more time than you.",
 }
 _HABIT_LINES = {
-    "keep_a_third": "Next game: keep a third of your clock for the middle of the game. "
+    "keep_a_third": "Next game: keep a good part of your clock for the end of the game. "
                     "Your good games look like that.",
     "twice_your_time": "Next game: when they have far more time than you, stop hunting for the best move. "
                        "Play safe moves fast.",

@@ -325,7 +325,7 @@ METHOD_DEVELOP = {"did_not_see": "probe", "miscalculated": "calculation"}
 # The card's reason when the method changed: plain words, no numbers.
 METHOD_REASONS = {
     "did_not_see": "You said you did not see it. So the practice changes: first look at what your opponent can play.",
-    "miscalculated": "You said you saw it but chose another move. So the practice changes: work out the line before you move.",
+    "miscalculated": "You said you saw it, but it went wrong after that. So the practice changes: work out the line before you move.",
     "clock": "You said the clock was the problem. Practice for that is not ready yet, so the practice stays the same.",
 }
 # The reason once clock practice is ready for him (activity kind clock_practice).
@@ -700,14 +700,17 @@ def _method_activity(obj: Mapping[str, Any], current: Optional[Dict[str, Any]],
     why = (obj.get("method") or {}).get("why") if obj.get("status") == "seen" else None
     if not current or why not in METHODS:
         return current
+    # When he said it: a Develop row already done this week comes back once
+    # after a newer explanation (daily_plan.objective_task, 9G-R148 gate).
+    said_at = (obj.get("method") or {}).get("at")
     if why == "clock" and clock_ready and "develop" in dp.SLOT_ORDER:
-        return clock_activity(clock_ready, why)
+        return {**clock_activity(clock_ready, why), "said_at": said_at}
     develop = METHOD_DEVELOP.get(why)
     if develop and develop in dp.DEVELOP_KINDS and "develop" in dp.SLOT_ORDER:
         if current.get("kind") == "develop" and current.get("develop") == develop:
-            return {**current, "method": why}
-        return {"slot": "develop", "kind": "develop", "develop": develop, "method": why}
-    return {**current, "method": why}
+            return {**current, "method": why, "said_at": said_at}
+        return {"slot": "develop", "kind": "develop", "develop": develop, "method": why, "said_at": said_at}
+    return {**current, "method": why, "said_at": said_at}
 
 
 async def set_method(db, user_id: str, topic_key: str, why: str, *, now: Optional[datetime] = None) -> bool:
@@ -786,12 +789,12 @@ def _with_lead_method(lead: Dict[str, Any], topics: Sequence[Mapping[str, Any]])
     newest = max(said, key=lambda m: _aware(m["at"]).timestamp() if isinstance(m.get("at"), datetime) else 0.0)
     run = clock_practice_ready(topics)
     if newest["why"] == "clock" and run and "develop" in dp.SLOT_ORDER:
-        return {**lead, "activity": clock_activity(run, "clock")}
+        return {**lead, "activity": {**clock_activity(run, "clock"), "said_at": newest.get("at")}}
     develop = METHOD_DEVELOP.get(newest["why"])
     if not develop or develop not in dp.DEVELOP_KINDS or "develop" not in dp.SLOT_ORDER:
         return lead
     return {**lead, "activity": {"slot": "develop", "kind": "develop", "develop": develop,
-                                 "method": newest["why"]}}
+                                 "method": newest["why"], "said_at": newest.get("at")}}
 
 
 async def set_lead_method(db, user_id: str, topic_key: str, why: str, *,
@@ -1265,8 +1268,12 @@ async def detector_key_for(db, user_id: str, plan: Mapping[str, Any]) -> Optiona
         rows = await db.move_observations.find(
             {"user_id": user_id, "game_id": {"$in": sorted({g for g, _ in moves})},
              "move_number": {"$in": sorted({n for _, n in moves})}},
-            {"_id": 0, "game_id": 1, "move_number": 1, "missed_pattern": 1, "subtype": 1},
+            {"_id": 0, "game_id": 1, "move_number": 1, "missed_pattern": 1, "subtype": 1,
+             "deriver_identity.dependencies.cognitive_gap_subtypes": 1},
         ).to_list(None)
+        from services.cognitive_gap_subtypes import without_unbacked_king_labels
+
+        rows = without_unbacked_king_labels(rows)
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("objectives: detector key unread: %s", exc)
         return None

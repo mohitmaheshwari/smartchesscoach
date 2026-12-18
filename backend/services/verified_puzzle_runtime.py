@@ -22,7 +22,14 @@ from services.verified_puzzle_feedback import (
 )
 
 
-GRADER_VERSION = "verified_puzzle_runtime.v2"
+GRADER_VERSION = "verified_puzzle_runtime.v3"
+
+# A move the quick search calls as good as the answer is confirmed at this
+# depth before it is graded right. On G-S11-32 m25 the 150,000-node search put
+# Qd8 39 behind Qf2 (under the 50 bar, five runs of five), and the page said
+# "Excellent! Yes -- Qd8" to a student repeating the game's own 222-point
+# mistake. Depth 22 puts the gap at about 177.
+CONFIRM_DEPTH = 22
 
 
 def _as_good_as_the_answer(board: chess.Board, answer_uci: str, played_uci: str) -> Optional[bool]:
@@ -51,9 +58,32 @@ def _as_good_as_the_answer(board: chess.Board, answer_uci: str, played_uci: str)
             # hash, and 16 five times out of five after clearing it.
             engine.configure({"Clear Hash": None})
             gap = _gap_between(engine, board, answer_uci, played_uci, PASS_B_NODES)
+            if gap is None:
+                return None
+            if gap >= MIN_NAMING_GAP_CP:
+                return False
+            # The quick search says "as good". That grades a move RIGHT, so it
+            # must hold at depth before it is said (see CONFIRM_DEPTH).
+            engine.configure({"Clear Hash": None})
+            gap = _gap_between(engine, board, answer_uci, played_uci, PASS_B_NODES,
+                               depth=CONFIRM_DEPTH)
     except Exception:  # noqa: BLE001 - no engine means nobody checked
         return None
     return None if gap is None else gap < MIN_NAMING_GAP_CP
+
+
+def _game_move(puzzle: Mapping[str, Any], board: chess.Board) -> Optional[str]:
+    """The move actually played in the game this position comes from, as UCI."""
+    uci = puzzle.get("game_move_uci")
+    if uci:
+        return str(uci)
+    san = puzzle.get("user_move_san") or puzzle.get("played_move")
+    if not san:
+        return None
+    try:
+        return board.parse_san(str(san)).uci()
+    except ValueError:
+        return None
 
 
 _PRIVATE_PUZZLE_FIELDS = frozenset({
@@ -64,6 +94,7 @@ _PRIVATE_PUZZLE_FIELDS = frozenset({
     "best_move",
     "best_move_san",
     "best_move_uci",
+    "game_move_uci",
     "correct_move",
     "correct_move_san",
     "correct_move_uci",
@@ -159,6 +190,9 @@ async def _resolve_imported(
         "fen": move.get("fen_before"),
         "best_move_san": best_san,
         "best_move_uci": move.get("best_move_uci"),
+        # The move he played in that game: re-playing it is graded by the
+        # stored verdict, never by a new search (grade_resolved_puzzle).
+        "game_move_uci": move.get("move_uci"),
         "pattern_type": verdict.broad_category or "calculation_depth",
         "cp_loss": move.get("cp_loss"),
         "pv_after_best": move.get("pv_after_best") or [],
@@ -382,7 +416,16 @@ def grade_resolved_puzzle(puzzle: Mapping[str, Any], played_uci: str) -> Dict:
         primary = sorted(accepted)[0]
     correct = played.uci() in accepted
     engine_says = None
-    if not correct and primary:
+    game_move = _game_move(puzzle, board)
+    if not correct and primary and game_move and played.uci() == game_move:
+        # The game's own move. The stored analysis already measured it, with
+        # the whole game's search behind it: it is the mistake this puzzle was
+        # made from, so a quick re-search must not overturn it.
+        stored_loss = puzzle.get("cp_loss")
+        from services.fast_eval_service import MIN_NAMING_GAP_CP
+        engine_says = (False if isinstance(stored_loss, (int, float)) and stored_loss >= MIN_NAMING_GAP_CP
+                       else None)
+    elif not correct and primary:
         engine_says = _as_good_as_the_answer(board, primary, played.uci())
         correct = engine_says is True
     is_best = correct and played.uci() == primary

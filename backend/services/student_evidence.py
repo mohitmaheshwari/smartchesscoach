@@ -51,7 +51,9 @@ _GAME = {"_id": 0, "game_id": 1, "result": 1, "user_color": 1, "termination": 1,
          "platform": 1, "platform_game_id": 1, "url": 1, "pgn": 1, "opening": 1,
          "played_at_utc": 1}
 _MOVE = {"_id": 0, "game_id": 1, "ply": 1, "eval_before": 1, "cp_loss": 1, "color": 1,
-         "fen_before": 1, "move_uci": 1, "missed_pattern": 1, "subtype": 1}
+         "fen_before": 1, "move_uci": 1, "missed_pattern": 1, "subtype": 1,
+         # cognitive_gap_subtypes.king_label_is_backed reads it.
+         "deriver_identity.dependencies.cognitive_gap_subtypes": 1}
 
 
 def _piece(board: chess.Board, square: int) -> str:
@@ -346,7 +348,9 @@ async def read_evidence(db: Any, user_id: str) -> Dict[str, Any]:
         {"user_id": user_id, "$or": [
             {"game_id": {"$in": lost}},
             {"game_id": {"$in": ids}, "missed_pattern": {"$ne": None}}]}, _MOVE).to_list(None)
-    return evidence_from(games, found)
+    from services.cognitive_gap_subtypes import without_unbacked_king_labels
+
+    return evidence_from(games, without_unbacked_king_labels(found))
 
 
 def evidence_from(games: Sequence[Mapping[str, Any]],
