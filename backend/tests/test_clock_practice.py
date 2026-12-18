@@ -103,3 +103,73 @@ def test_a_drill_position_carries_a_short_clock_and_the_question():
     assert p["position_id"] == "game_G1_m40" and p["to_move"] == "white"
     assert p["time_control"] == f"{cp.MOVE_SECONDS / 60:g}+0" and p["topic_key"] == "time_management"
     assert p["question"] == cp.QUESTION
+
+
+# ---------------------------------------------------------------- kept positions
+import asyncio
+
+
+class _Topics:
+    def __init__(self):
+        self.docs = []
+
+    def _match(self, q):
+        return next((d for d in self.docs if all(d.get(k) == v for k, v in q.items())), None)
+
+    async def find_one(self, q, proj=None):
+        d = self._match(q)
+        return None if d is None else {k: v for k, v in d.items() if not proj or proj.get(k)}
+
+    async def update_one(self, q, upd, upsert=False):
+        d = self._match(q)
+        if d is None:
+            if not upsert:
+                return
+            d = dict(q)
+            d.update(upd.get("$setOnInsert", {}))
+            self.docs.append(d)
+        d.update(upd.get("$set", {}))
+        for k, v in upd.get("$addToSet", {}).items():
+            d.setdefault(k, [])
+            if v not in d[k]:
+                d[k].append(v)
+
+
+class _Db:
+    def __init__(self):
+        self.coaching_topics = _Topics()
+
+
+def _pos(gid):
+    return {"position_id": f"game_{gid}_m30", "game_id": gid, "fen": KQK}
+
+
+def test_kept_positions_follow_his_games_and_untried_come_first():
+    db = _Db()
+    asyncio.run(cp.keep(db, "u", [_pos("G2"), _pos("G1")], ["G1", "G2", "G3"], ["G1", "G2", "G3"]))
+    doc = db.coaching_topics.docs[0]
+    assert doc["topic_key"] == "time_management" and doc["events"] == []   # no event invented
+    assert [p["game_id"] for p in doc["clock_positions"]] == ["G1", "G2"]  # newest game first
+    assert doc["clock_games_read"] == ["G1", "G2", "G3"]
+    asyncio.run(cp.mark_tried(db, "u", "game_G1_m30"))
+    served = cp.to_serve(asyncio.run(cp.kept(db, "u")))
+    assert [p["game_id"] for p in served] == ["G2", "G1"]                  # tried one last
+    # A later game adds to the front; a game read twice is kept once
+    asyncio.run(cp.keep(db, "u", [_pos("G0")], ["G0"], ["G0", "G1", "G2", "G3"]))
+    doc = db.coaching_topics.docs[0]
+    assert [p["game_id"] for p in doc["clock_positions"]] == ["G0", "G1", "G2"]
+    assert doc["clock_games_read"] == ["G1", "G2", "G3", "G0"]
+
+
+def test_an_existing_topic_keeps_its_events():
+    db = _Db()
+    db.coaching_topics.docs.append({"user_id": "u", "topic_key": "time_management",
+                                    "events": [{"type": "advice_given"}]})
+    asyncio.run(cp.keep(db, "u", [_pos("G1")], ["G1"], ["G1"]))
+    assert db.coaching_topics.docs[0]["events"] == [{"type": "advice_given"}]
+
+
+def test_every_game_is_read_once_until_the_budget_runs_out():
+    games = [{"game_id": f"G{i}", "pgn": "", "user_color": "white"} for i in range(4)]
+    found, read = cp.read_games_sync("u", games, FakeEngine([]))
+    assert found == [] and read == ["G0", "G1", "G2", "G3"]               # no clocks: read, nothing kept

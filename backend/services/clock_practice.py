@@ -166,14 +166,36 @@ def _colour(game: Dict[str, Any]) -> chess.Color:
     return chess.WHITE if c == "white" else chess.BLACK
 
 
-async def own_games(db, user_id: str, limit: int = GAMES_READ) -> List[Dict[str, Any]]:
+GAME_FIELDS = {"_id": 0, "game_id": 1, "pgn": 1, "user_color": 1, "user_plays_as": 1, "date": 1,
+               "imported_at": 1}
+
+
+async def own_games(db, user_id: str, limit: int = GAMES_READ,
+                    fields: Optional[Dict[str, int]] = None) -> List[Dict[str, Any]]:
     """His newest games with a PGN, never a coach game."""
     cur = db.games.find(
         {"user_id": user_id, "pgn": {"$exists": True, "$ne": ""},
          "platform": {"$nin": ["coach", "chessguru"]}},
-        {"_id": 0, "game_id": 1, "pgn": 1, "user_color": 1, "user_plays_as": 1, "date": 1,
-         "imported_at": 1}).sort([("date", -1), ("imported_at", -1)]).limit(limit)
+        fields or GAME_FIELDS).sort([("date", -1), ("imported_at", -1)]).limit(limit)
     return await cur.to_list(limit)
+
+
+def position_for_game(user_id: str, game: Dict[str, Any], engine,
+                      screens: int = SCREENS, checks: int = ENGINE_CHECKS):
+    """The first position of this game worth drilling, or None, with the
+    shallow and deep searches it cost. Sync."""
+    screened = spent = 0
+    for moment in clock_moments(game.get("pgn") or "", _colour(game)):
+        if spent >= checks or screened >= screens:
+            break
+        screened += 1
+        if not worth_drilling(holding_moves(moment["fen"], engine, SCREEN_DEPTH)):
+            continue
+        spent += 1
+        held = holding_moves(moment["fen"], engine)
+        if worth_drilling(held):
+            return drill_position(user_id, game, moment, held), screened, spent
+    return None, screened, spent
 
 
 def pick_positions(user_id: str, games: Sequence[Dict[str, Any]], engine,
@@ -186,18 +208,115 @@ def pick_positions(user_id: str, games: Sequence[Dict[str, Any]], engine,
     for game in games:
         if len(out) >= size or spent >= checks or screened >= SCREENS:
             break
-        for moment in clock_moments(game.get("pgn") or "", _colour(game)):
-            if spent >= checks or screened >= SCREENS:
-                break
-            screened += 1
-            if not worth_drilling(holding_moves(moment["fen"], engine, SCREEN_DEPTH)):
-                continue
-            spent += 1
-            held = holding_moves(moment["fen"], engine)
-            if worth_drilling(held):
-                out.append(drill_position(user_id, game, moment, held))
-                break
+        pos, s, d = position_for_game(user_id, game, engine, SCREENS - screened, checks - spent)
+        screened, spent = screened + s, spent + d
+        if pos:
+            out.append(pos)
     return out
+
+
+# --------------------------------------------------------------------------
+# Kept positions: on the time_management topic in the coach memory, so a tap
+# serves at once. Picked after each analysed game (analysis_worker) and, for
+# games analysed before this existed, in the background on the first visit.
+# --------------------------------------------------------------------------
+KEPT = 20                    # positions kept, newest games first
+READ_KEPT = 200              # game ids already looked at
+
+
+async def kept(db, user_id: str) -> Dict[str, Any]:
+    doc = await db.coaching_topics.find_one(
+        {"user_id": user_id, "topic_key": TOPIC},
+        {"_id": 0, "clock_positions": 1, "clock_games_read": 1, "clock_tried": 1})
+    return doc or {}
+
+
+def to_serve(doc: Dict[str, Any], size: int = DRILL_SIZE) -> List[Dict[str, Any]]:
+    """Positions not tried yet first, newest games first; then the tried
+    ones, so a student who has done them all still gets a run."""
+    tried = set(doc.get("clock_tried") or [])
+    kept_ = list(doc.get("clock_positions") or [])
+    fresh = [p for p in kept_ if p.get("position_id") not in tried]
+    again = [p for p in kept_ if p.get("position_id") in tried]
+    return (fresh + again)[:size]
+
+
+async def keep(db, user_id: str, positions: Sequence[Dict[str, Any]], read: Sequence[str],
+               order: Sequence[str]) -> None:
+    """Merge new positions in and mark games as read. `order`: his game ids,
+    newest first, so kept positions follow his games. A student with no
+    time_management topic yet gets the topic with no events: nothing has
+    happened on it, so no surface reads it as advice or practice."""
+    doc = await kept(db, user_id)
+    by_game = {p["game_id"]: p for p in doc.get("clock_positions") or []}
+    by_game.update({p["game_id"]: p for p in positions})
+    rank = {g: i for i, g in enumerate(order)}
+    merged = sorted(by_game.values(), key=lambda p: rank.get(p["game_id"], len(rank)))[:KEPT]
+    seen = list(dict.fromkeys(list(doc.get("clock_games_read") or []) + list(read)))[-READ_KEPT:]
+    from datetime import datetime, timezone
+    await db.coaching_topics.update_one(
+        {"user_id": user_id, "topic_key": TOPIC},
+        {"$set": {"clock_positions": merged, "clock_games_read": seen},
+         "$setOnInsert": {"user_id": user_id, "topic_key": TOPIC, "events": [],
+                          "created_at": datetime.now(timezone.utc)}},
+        upsert=True)
+
+
+def read_games_sync(user_id: str, games: Sequence[Dict[str, Any]], engine,
+                    screens: int = SCREENS, checks: int = ENGINE_CHECKS):
+    """Each game once: its position (if any) and its id as read. Stops at the
+    budget, leaving the rest unread for the next call."""
+    found, read = [], []
+    screened = spent = 0
+    for game in games:
+        if screened >= screens or spent >= checks:
+            break
+        pos, s, d = position_for_game(user_id, game, engine, screens - screened, checks - spent)
+        screened, spent = screened + s, spent + d
+        read.append(game["game_id"])
+        if pos:
+            found.append(pos)
+    return found, read
+
+
+async def refresh(db, user_id: str, engine_factory, checks: int = ENGINE_CHECKS) -> int:
+    """Read his games not read yet (newest first) and keep what they give.
+    Returns the number of positions found."""
+    games = await own_games(db, user_id)
+    doc = await kept(db, user_id)
+    done = set(doc.get("clock_games_read") or [])
+    unread = [g for g in games if g.get("game_id") and g["game_id"] not in done]
+    if not unread:
+        return 0
+    import asyncio
+
+    def run():
+        eng = engine_factory()
+        try:
+            return read_games_sync(user_id, unread, eng, checks=checks)
+        finally:
+            eng.quit()
+
+    found, read = await asyncio.to_thread(run)
+    await keep(db, user_id, found, read, [g["game_id"] for g in games])
+    return len(found)
+
+
+async def has_unread(db, user_id: str, doc: Dict[str, Any]) -> bool:
+    done = set(doc.get("clock_games_read") or [])
+    games = await own_games(db, user_id, fields={"_id": 0, "game_id": 1})
+    return any(g.get("game_id") not in done for g in games)
+
+
+async def mark_tried(db, user_id: str, position_id: Optional[str]) -> None:
+    if not position_id:
+        return
+    try:
+        await db.coaching_topics.update_one(
+            {"user_id": user_id, "topic_key": TOPIC},
+            {"$addToSet": {"clock_tried": str(position_id)[:200]}})
+    except Exception as exc:                            # noqa: BLE001
+        logger.warning("clock practice: tried not kept (%s)", str(exc)[:160])
 
 
 # --------------------------------------------------------------------------

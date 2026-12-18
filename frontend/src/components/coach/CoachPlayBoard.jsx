@@ -41,6 +41,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
     session,
     // Clock practice: the time his clock started. While set, the clock runs.
     clockRunningSince = null,
+    clockPractice = false,
     currentFen,
     boardOrientation,
     lastMove,
@@ -146,7 +147,9 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
             <Brain className="w-4 h-4 text-primary" />
             <span className="font-medium">Coach</span>
           </div>
-          <Badge variant="outline" className="text-xs">
+          {/* The coach's clock is never lowered (9H audit), so in clock
+              practice, where only his clock matters, it is not shown. */}
+          <Badge variant="outline" className={`text-xs${clockPractice ? " hidden" : ""}`} data-testid="coach-clock">
             <Clock className="w-3 h-3 mr-1" />
             {Math.floor((session?.coach_time_remaining || 900) / 60)}:
             {String(

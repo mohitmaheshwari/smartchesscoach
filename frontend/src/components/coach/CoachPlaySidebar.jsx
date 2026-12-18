@@ -1058,6 +1058,7 @@ const CoachPlaySidebar = ({
   onAskCoach,
 }) => {
   const [showLessonPicker, setShowLessonPicker] = useState(false);
+  const clockPractice = Boolean(practiceObjective?.clock);
 
   // When the new coaching flow is wired up, suppress ALL old coaching sections.
   // The ActiveCoachingCard (board-adjacent) handles live coaching.
@@ -1249,7 +1250,10 @@ const CoachPlaySidebar = ({
                 what today was about. Outside the pilot `sessionObjective` is
                 absent and the older focus text below is exactly what it has
                 always been. */}
-            {openingVoice?.practising ? null : sessionObjective?.has_objective && !gameOver ? (
+            {/* Clock practice (9H) is about the clock only: no goal, greeting,
+                waiting line or mission beside it (a forks goal sat next to the
+                drill, shot clk2_bad, 18 Dec). */}
+            {openingVoice?.practising || clockPractice ? null : sessionObjective?.has_objective && !gameOver ? (
               <SessionObjectiveCard
                 objective={sessionObjective}
                 className={
@@ -1290,7 +1294,7 @@ const CoachPlaySidebar = ({
                 Deliberately not a restatement of the goal card above it: the
                 focus bundle already supplies that text, and saying it twice
                 is the duplication that removed the pre-game banner. */}
-            {!openingVoice?.speaking && shouldShowWaitingLine({
+            {!openingVoice?.speaking && !clockPractice && shouldShowWaitingLine({
               gameOver,
               guardianIntervention,
               geometryMoment,
@@ -1321,6 +1325,7 @@ const CoachPlaySidebar = ({
             {session?.session_greeting?.text &&
              !sessionObjective?.has_objective &&
              !openingVoice?.practising &&
+             !clockPractice &&
              (session?.move_history?.length ?? 0) < 3 &&
              !gameOver && (
               <div
@@ -1340,7 +1345,7 @@ const CoachPlaySidebar = ({
                 2026-07-03: Live counter that shows how many focus-relevant
                 moments came up this game and how many the user handled
                 cleanly. Only renders when scoreboard has fired at least once. */}
-            {session?.mission_scoreboard?.matched_moments > 0 && !gameOver && (
+            {session?.mission_scoreboard?.matched_moments > 0 && !gameOver && !clockPractice && (
               <div className="rounded-lg border border-border bg-muted/20 px-3.5 py-3">
                 <div className="flex items-center justify-between mb-1.5">
                   <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-semibold">

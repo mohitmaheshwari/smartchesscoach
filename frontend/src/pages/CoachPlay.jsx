@@ -1347,11 +1347,26 @@ const CoachPlay = ({ user }) => {
     // Clock practice (9H): a position from his own games with a short clock.
     // Same board and same start-from-a-position path as any practice.
     if (urlParams.get('mode') === 'practice' && urlParams.get('clock') === '1') {
-      fetch(`${API}/coach/play/clock-practice`, { credentials: "include" })
+      // Positions are kept after each analysed game, so this is usually
+      // instant. For games analysed before that, the server reads them in
+      // the background and says `preparing`: ask again until they are there.
+      let tries = 0;
+      let told = false;
+      const load = () => fetch(`${API}/coach/play/clock-practice`, { credentials: "include" })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           const p = data?.positions?.[0];
-          if (!p) return;
+          if (!p) {
+            if (data?.preparing && tries < 40) {
+              tries += 1;
+              if (!told) {
+                told = true;
+                toast.info("Finding positions from your own games…");
+              }
+              setTimeout(load, 3000);
+            }
+            return;
+          }
           setPracticeMode(true);
           setPracticePosition({
             fen: p.fen,
@@ -1371,6 +1386,7 @@ const CoachPlay = ({ user }) => {
         .catch(() => {
           /* no positions: the page stays an ordinary setup screen */
         });
+      load();
       return;
     }
     if (urlParams.get('mode') === 'practice') {
@@ -4646,6 +4662,7 @@ const CoachPlay = ({ user }) => {
               ? moveStartTime
               : null
           }
+          clockPractice={Boolean(practiceMode && practicePosition?.clock)}
           currentFen={momentLine ? momentLine.fen : currentFen}
           boardOrientation={
             isInTeachingMode && activeLesson?.user_color

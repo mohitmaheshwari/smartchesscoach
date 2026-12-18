@@ -1120,25 +1120,36 @@ def _clock_engine():
     return eng
 
 
-def _clock_positions_sync(user_id: str, games: list) -> list:
-    from services.clock_practice import pick_positions
-    eng = _clock_engine()
+_clock_refreshing: set = set()
+
+
+async def _clock_refresh(user_id: str) -> None:
+    from services.clock_practice import refresh
     try:
-        return pick_positions(user_id, games, eng)
+        await refresh(db, user_id, _clock_engine)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("clock practice: refresh failed (%s)", str(exc)[:160])
     finally:
-        eng.quit()
+        _clock_refreshing.discard(user_id)
 
 
 @router.get("/clock-practice")
 async def clock_practice_positions(user: User = Depends(get_current_user)):
-    """Up to five positions from his own games for the clock practice."""
+    """Up to five positions from his own games, read from the coach memory
+    (picked after each analysed game), so the tap is instant. Games not
+    looked at yet are read in the background; `preparing` says so."""
     global db
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
-    from services.clock_practice import own_games
-    games = await own_games(db, user.user_id)
-    positions = await _asyncio.to_thread(_clock_positions_sync, user.user_id, games)
-    return {"positions": positions}
+    from services.clock_practice import DRILL_SIZE, has_unread, kept, to_serve
+    doc = await kept(db, user.user_id)
+    positions = to_serve(doc)
+    preparing = user.user_id in _clock_refreshing
+    if len(positions) < DRILL_SIZE and not preparing and await has_unread(db, user.user_id, doc):
+        _clock_refreshing.add(user.user_id)
+        _asyncio.create_task(_clock_refresh(user.user_id))
+        preparing = True
+    return {"positions": positions, "preparing": preparing}
 
 
 class ClockAttemptRequest(BaseModel):
@@ -1167,7 +1178,7 @@ async def clock_practice_attempt(request: ClockAttemptRequest,
     global db
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
-    from services.clock_practice import LINES, MOVE_SECONDS, as_uci, record_try, verdict
+    from services.clock_practice import LINES, MOVE_SECONDS, as_uci, mark_tried, record_try, verdict
     try:
         uci = as_uci(request.fen, request.move)
     except ValueError:
@@ -1180,6 +1191,7 @@ async def clock_practice_attempt(request: ClockAttemptRequest,
         return {"verdict": None, "coaching": None}
     code = verdict(safe, request.seconds, MOVE_SECONDS)
     await record_try(db, user.user_id, request.session_id, code)
+    await mark_tried(db, user.user_id, request.position_id)
     return {"verdict": "met" if code == "safe_fast" else "not_met", "code": code,
             "coaching": LINES[code], "position_id": request.position_id}
 

@@ -2350,6 +2350,32 @@ def _process_job(db, job):
         except Exception as puzzle_err:
             logger.warning(f"[puzzle-extraction] failed for {game_id} (non-fatal): {puzzle_err}")
 
+        # Clock practice (9H): pick this game's clock position now, so the
+        # drill serves at once. Kept on the time_management topic.
+        try:
+            import asyncio as _asyncio_clock
+            import chess.engine as _clock_chess_engine
+            from motor.motor_asyncio import AsyncIOMotorClient as _AsyncMotor_clock
+
+            def _clock_engine():
+                from config import ANALYSIS_STOCKFISH_PATH
+                eng = _clock_chess_engine.SimpleEngine.popen_uci(ANALYSIS_STOCKFISH_PATH)
+                eng.configure({"Threads": 1, "Hash": 64})
+                return eng
+
+            async def _clock_positions():
+                _client = _AsyncMotor_clock(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))
+                _db = _client[os.environ.get("DB_NAME", "chess_coach")]
+                try:
+                    from services.clock_practice import refresh as _clock_refresh
+                    return await _clock_refresh(_db, user_id, _clock_engine)
+                finally:
+                    _client.close()
+
+            _asyncio_clock.run(_clock_positions())
+        except Exception as clock_err:
+            logger.warning(f"[clock-practice] failed for {game_id} (non-fatal): {clock_err}")
+
         # Per-user opening profile refresh (Phase-3 Component 1).
         # The newly-analyzed game is now in the corpus; recompute the
         # user's opening identity so Lab / Play-with-Coach / /openings
