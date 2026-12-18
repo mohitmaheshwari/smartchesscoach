@@ -356,6 +356,26 @@ async def get_game(game_id: str, user: User = Depends(get_current_user)):
     return game
 
 
+# The worker marks a game read (analysis_worker sets is_analyzed) before it
+# writes the game's move rows, which come 2.5 to 10 s later (ten local test
+# connects, 2026-12-18). The review reads those rows, so a page told "analyzed"
+# at once and tapped straight away found nothing to show. Until the rows exist
+# the game is still being read. A game read longer ago than this with no rows
+# (games older than move_observations, or a deriver that failed) is read.
+MOVE_ROWS_GRACE_SECONDS = 60
+
+
+async def _move_rows_pending(game_id: str, game: dict) -> bool:
+    read_at = game.get("analyzed_at")
+    if not isinstance(read_at, datetime):
+        return False
+    if read_at.tzinfo is None:
+        read_at = read_at.replace(tzinfo=timezone.utc)
+    if (datetime.now(timezone.utc) - read_at).total_seconds() > MOVE_ROWS_GRACE_SECONDS:
+        return False
+    return not await db.move_observations.find_one({"game_id": game_id}, {"_id": 1})
+
+
 @router.get("/{game_id}/analysis-status")
 async def get_game_analysis_status(game_id: str, user: User = Depends(get_current_user)):
     """Get the current analysis status for a specific game"""
@@ -363,7 +383,8 @@ async def get_game_analysis_status(game_id: str, user: User = Depends(get_curren
     
     game = await db.games.find_one(
         {"game_id": game_id, **user_scope_filter(user)},
-        {"_id": 0, "is_analyzed": 1, "analysis_status": 1, "first_moment": 1}
+        {"_id": 0, "is_analyzed": 1, "analysis_status": 1, "first_moment": 1,
+         "analyzed_at": 1}
     )
     
     if not game:
@@ -381,6 +402,9 @@ async def get_game_analysis_status(game_id: str, user: User = Depends(get_curren
     )
     
     if game.get("is_analyzed"):
+        if await _move_rows_pending(game_id, game):
+            # Marked read, move rows not written yet: still reading, truly.
+            return {**early, "status": "processing"}
         return {"status": "analyzed"}
     
     if queue_item:
