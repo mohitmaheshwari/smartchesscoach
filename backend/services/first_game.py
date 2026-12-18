@@ -22,9 +22,11 @@ FIRST_GAME_PRIORITY = 100
 # it, any worker may, so a first game still moves when the express worker is
 # busy or down. A 1-CPU worker took one of the two first games queued after the
 # express worker started (prod, 10-18 Dec 2026), and reads a game about 3x
-# slower (one game, 2026-12-10: 56.5 s on 1 CPU, 18.8 s on 4). 30 s is about one
-# express read of a first game (25-32 s, 15 Dec). It rests on those two first
-# games only: look again when more students arrive.
+# slower (one game, 2026-12-10: 56.5 s on 1 CPU, 18.8 s on 4). 30 s leaves the
+# express worker room to start a game it is about to take; on that one measured
+# game it would have finished inside the hold. Which worker ran the 15 Dec speed
+# tests is not known, so they are not used here. The hold rests on one timed
+# game and two first games: look again when more students arrive.
 # docs: chessguru_tasks/FAST_FIRST_WORDS_scope.md, change 1.
 EXPRESS_HOLD_SECONDS = 30
 EXPRESS_HOLD_FIELD = "express_only_until"
