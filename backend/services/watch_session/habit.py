@@ -24,6 +24,16 @@ _LOST = re.compile(r"lose ([a-z, ]+?) to ([^,]+), and get")
 
 
 LEVEL = 50          # writer.LEVEL
+SOON = 5            # plies: "it allows X" only when X is this close to the move
+VALUE = {"pawn": 1, "knight": 3, "bishop": 3, "rook": 5, "queen": 9, "king": 0}
+
+
+def _ply_of(line: Dict[str, Any], san: str) -> int:
+    bare = san.rstrip("+#")
+    for i, m in enumerate(line.get("line_san") or []):
+        if m.rstrip("+#") == bare:
+            return i
+    return 99
 
 
 def _listed(names: List[str]) -> str:
@@ -57,6 +67,66 @@ def _pick(reasons: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return min(reasons, key=rank) if reasons else None
 
 
+def _end(line: Optional[Dict[str, Any]]) -> Optional[float]:
+    v = (line or {}).get("cp_at_end_for_mover")
+    return v if isinstance(v, (int, float)) else None
+
+
+def _not_taken_back(stop, bad, better, mover_is_user) -> Optional[Dict[str, Any]]:
+    """C (18 Dec): the move before the stop captured, the better move takes back, the played one
+    does not. Counted from before that capture, the piece standing there is what the played move
+    gives up -- which material counted from the stop cannot see."""
+    import chess
+    sq = (better or {}).get("takes_back_on")
+    if not sq or bad.get("takes_back_on") == sq or bad.get("label") == "looks_free":
+        return None                       # a looks-free stop teaches why the capture fails, not this
+    try:
+        board = chess.Board(stop["fen"])
+        piece = board.piece_at(chess.parse_square(sq))
+        steps = []
+        b = board.copy()
+        for san in bad["line_san"][:3]:
+            mv = b.parse_san(san)
+            steps.append(mv)
+            b.push(mv)
+    except Exception:  # noqa: BLE001
+        return None
+    if piece is None or any(m.to_square == chess.parse_square(sq) for m in steps[0::2]):
+        return None                       # the played line takes back there too, a move later
+    b_end, g_end = _end(better), _end(bad)
+    if b_end is None or g_end is None or b_end <= g_end:
+        return None                       # taking back must really be better on the board
+    name = {1: "pawn", 2: "knight", 3: "bishop", 4: "rook", 5: "queen"}.get(piece.piece_type, "piece")
+    if mover_is_user:
+        text = (f"When they take one of your pieces, look at taking back first: here {better['san']} takes back "
+                f"the {name} on {sq}.")
+    else:
+        text = (f"After you take, check whether they take back: here after {bad['san']} your {name} on {sq} "
+                f"stays, and you keep what it took.")
+    return {"habit": text, "move": better["san"], "reason": f"{bad['san']} does not take back on {sq}"}
+
+
+def _loose_pawn(stop, bad, better) -> Optional[Dict[str, Any]]:
+    """D (18 Dec): their better move wins one of the viewer's pawns, the line keeps it, and it
+    ends better for them than what they played. A pawn is not a "free piece" for the puzzle
+    prover (MIN_TARGET_VALUE_CP is a knight, kept as it is); here the line itself is the proof."""
+    if not better or not better.get("captures"):
+        return None
+    first = better["captures"][0]
+    if first.get("i") != 0 or first.get("took") != "pawn" or first.get("by") != "mover":
+        return None
+    if any(c.get("i") == 1 for c in better["captures"]):
+        return None                       # taken straight back: an attack or a trade, not a loose pawn
+    b_end, g_end = _end(better), _end(bad)
+    if (better.get("material_for_mover") or 0) < 1 or b_end is None or g_end is None:
+        return None
+    if b_end <= max(g_end, LEVEL):
+        return None
+    return {"habit": f"Before you move, check which of your pawns is loose: here {better['san']} would win "
+                     f"your pawn and keep it.", "move": better["san"],
+            "reason": f"{better['san']} wins a pawn that nothing protects"}
+
+
 def habit_to_teach(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """{"habit": text for the viewer, "move": the move that shows it, "reason": the proved why}, or None.
     Never raises: a stop whose lines it cannot read simply has no habit."""
@@ -73,9 +143,20 @@ def _habit(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not bad:
         return None
     # Whose decision the stop is about: the side that plays the costly move's first move.
-    mover_is_user = stop["is_user"] if bad.get("label") != "looks_free" or not stop.get("their_move") else stop["is_user"]
+    mover_is_user = stop["is_user"]
     reasons = cost_reasons(bad, better, _who(mover_is_user), _who(not mover_is_user))
+    # "it allows X" only when X comes soon: a fork ten moves later is not what the move allows.
+    reasons = [x for x in reasons if not (x["why"].startswith("it lets ") and x["moves"]
+                                          and _ply_of(bad, x["moves"][0]) > SOON)]   # a mate always counts
     r = _pick(reasons)
+    if r is None or not r["why"].startswith(("it allows mate", "it lets ")):
+        kept = _not_taken_back(stop, bad, better, mover_is_user)
+        if kept:
+            return kept
+        if not mover_is_user:
+            loose = _loose_pawn(stop, bad, better)
+            if loose:
+                return loose
     if r is None:
         return None
     why, moves = r["why"], r["moves"]
@@ -92,17 +173,20 @@ def _habit(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     looks_free = bad.get("label") == "looks_free"
     first = bad["san"]
     if mover_is_user:
-        start = (f"Before you take something that looks free, check what they can do back"
-                 if looks_free else "Before you move")
+        start = "Before you take something that looks free" if looks_free else "Before you move"
         if why.startswith("it allows mate"):
             text = f"{start}: check whether it allows mate. Here {first} allows {moves[0]}, checkmate."
+        elif why.startswith("it lets ") and "make a queen" in why:
+            text = f"{start}: check whether a pawn of theirs can make a queen. Here {first} allows {moves[0]}."
         elif why.startswith("it lets "):
             motif = why.rsplit(" ", 1)[-1] if why.endswith(("fork", "skewer")) else "trap"
             text = f"{start}: check whether it lets them play a {motif}. Here {first} allows {moves[0]}."
         elif " lose more than " in why:
-            m = _LOST.search(why)
-            piece = (m.group(1).split(",")[0].strip() if m else "piece")
-            taker = moves[0] if moves else None
+            # The capture that takes his biggest piece, read from the line itself.
+            caps = [c for c in bad.get("captures") or [] if c["by"] == "other"]
+            big = max(caps, key=lambda c: (VALUE.get(c["took"], 0), -c["i"])) if caps else None
+            piece = big["took"] if big else "piece"
+            taker = big["san"] if big else None
             text = (f"{start}: check which of your pieces they can win. Here after {first}, {taker} wins your {piece}."
                     if taker else f"{start}: count what each side gives up. Here {first} loses more than it gets.")
         elif " instead leads to " in why or " instead is a" in why or " instead takes a free" in why:
@@ -116,6 +200,8 @@ def _habit(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         # Their move cost them: the viewer's habit is to look for what it allows.
         if why.startswith("it allows mate"):
             text = f"When they move, look for a checkmate first. Here after {first}, {moves[0]} is checkmate."
+        elif why.startswith("it lets ") and "make a queen" in why:
+            text = f"When they move, look for a pawn you can make a queen. Here after {first}, {moves[0]} makes a queen."
         elif why.startswith("it lets "):
             motif = why.rsplit(" ", 1)[-1] if why.endswith(("fork", "skewer")) else "trap"
             text = f"When they move, look for a {motif}. Here after {first}, {moves[0]} is a {motif}."

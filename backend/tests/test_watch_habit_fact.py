@@ -68,3 +68,62 @@ def test_a_new_remember_line_must_name_the_habits_move():
                             "_habit_move": "Rxa8"}, stop)
     assert "remember_not_the_habit" in {p["check"] for p in off}
     assert "remember_not_the_habit" not in {p["check"] for p in on}
+
+
+# ------------------------------------------------- 18 Dec: reasons the board proves, more often
+
+import chess  # noqa: E402
+
+from services.watch_session.lines import settles_at, walk  # noqa: E402
+
+
+def test_a_line_is_shown_until_the_material_settles():
+    # 1.Kd2 Kd7 2.Kc3 Kc6 3.Rxa6+: the capture lands on the 5th ply; the plain cut (4) would miss it.
+    board = chess.Board("4k3/8/p7/8/8/8/8/R3K3 w - - 0 1")
+    pv, b = [], board.copy()
+    for san in ["Kd2", "Kd7", "Kc3", "Kc6", "Rxa6+"]:
+        mv = b.parse_san(san)
+        pv.append(mv)
+        b.push(mv)
+    assert settles_at(board, pv, 4) == 5
+    assert settles_at(board, pv, 5) is None
+
+
+def test_a_promotion_counts_as_material_and_is_named():
+    board = chess.Board("8/P7/8/8/8/8/k7/4K3 w - - 0 1")
+    w = walk(board, [board.parse_san("a8=Q")], chess.WHITE)
+    assert w["material_for_mover"] == 8 and w["mover_promoted"] == ["queen"]
+    assert "promotion" in w["events"][0]["motifs"]
+
+
+def test_a_missing_take_back_is_the_reason_when_taking_back_is_better():
+    # The viewer just took on f2; Black (to move) should take back with Qxf2 but plays Kh8.
+    stop = _stop([_line("played", ["Kh8", "Bd4"], cp=-300),
+                  _line("stronger", ["Qxf2+", "Kd1"], cp=0, takes_back_on="f2")], is_user=False)
+    stop["fen"] = "6k1/8/8/8/8/8/5Bq1/4K3 b - - 0 1"
+    h = habit_to_teach(stop)
+    assert h["habit"] == ("After you take, check whether they take back: here after Kh8 your bishop on f2 stays, "
+                          "and you keep what it took.")
+
+
+def test_a_take_back_that_is_not_better_teaches_nothing():
+    stop = _stop([_line("played", ["Kh8", "Bd4"], cp=0),
+                  _line("stronger", ["Qxf2+", "Kd1"], cp=-20, takes_back_on="f2")], is_user=False)
+    stop["fen"] = "6k1/8/8/8/8/8/5Bq1/4K3 b - - 0 1"
+    assert habit_to_teach(stop) is None
+
+
+def test_their_better_move_winning_a_loose_pawn_teaches_checking_your_pawns():
+    stop = _stop([_line("played", ["Kd8", "Ra2"], cp=0),
+                  _line("stronger", ["Qxa2", "Kd1"], mat=1, cp=200,
+                        captures=[{"i": 0, "san": "Qxa2", "by": "mover", "took": "pawn"}])], is_user=False)
+    assert habit_to_teach(stop)["habit"] == ("Before you move, check which of your pawns is loose: here Qxa2 "
+                                             "would win your pawn and keep it.")
+
+
+def test_a_pawn_grab_that_is_taken_straight_back_is_not_a_loose_pawn():
+    stop = _stop([_line("played", ["Kd8", "Ra2"], cp=0),
+                  _line("stronger", ["Qxa2", "Rxa2"], mat=1, cp=200,
+                        captures=[{"i": 0, "san": "Qxa2", "by": "mover", "took": "pawn"},
+                                  {"i": 1, "san": "Rxa2", "by": "other", "took": "queen"}])], is_user=False)
+    assert habit_to_teach(stop) is None
