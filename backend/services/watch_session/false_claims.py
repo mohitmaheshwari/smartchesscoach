@@ -112,6 +112,46 @@ def _capture_is_a_trade(stop: Dict[str, Any], san: str) -> Optional[bool]:
     return all(seen)
 
 
+def _piece_captures_are_trades(stop: Dict[str, Any], lines: List[Dict[str, Any]], color: chess.Color,
+                               ptype: int) -> Optional[bool]:
+    """True if `color`'s `ptype` is taken somewhere in `lines` and every such capture is one half of
+    an even exchange (taken back, about as much won back); False if one is simply lost; None if
+    that piece is taken nowhere."""
+    seen = []
+    for line in lines:
+        steps = _replay(stop["fen"], list(line.get("line_san") or []))
+        for i, (board, mv) in enumerate(steps):
+            p = board.piece_at(mv.to_square)
+            if not board.is_capture(mv) or p is None or p.color != color or p.piece_type != ptype:
+                continue
+            took = _worth(board, mv)
+            nxt = steps[i + 1] if i + 1 < len(steps) else None
+            seen.append(bool(nxt and nxt[0].is_capture(nxt[1]) and nxt[1].to_square == mv.to_square
+                             and abs(_worth(*nxt) - took) <= 1))
+    if not seen:
+        return None
+    return all(seen)
+
+
+_LEFT_PIECE = re.compile(r"\b(your|their)\s+(pawn|knight|bishop|rook|queen)\b", re.I)
+_PTYPE = {"pawn": chess.PAWN, "knight": chess.KNIGHT, "bishop": chess.BISHOP, "rook": chess.ROOK,
+          "queen": chess.QUEEN}
+
+
+def _beat_lines(stop: Dict[str, Any], ans: Dict[str, Any], where: Any) -> List[Dict[str, Any]]:
+    """The line a beat is shown on; every line for the remember line or a beat on the position."""
+    every = _lines(stop)
+    if not isinstance(where, int):
+        return every
+    board = ((ans.get("beats") or [])[where] or {}).get("board")
+    for b in stop.get("branches") or []:
+        if b.get("line_san") and (b.get("label") == board or board in (b.get("also") or [])):
+            return [b]
+    if board == "trap" and (stop.get("trap") or {}).get("line_san"):
+        return [{"label": "trap", "line_san": stop["trap"]["line_san"]}]
+    return every
+
+
 def _names_a_legal_move(board: chess.Board, token: str) -> bool:
     """`token` is a legal move here, written as the board writes it. parse_san ignores a wrong
     "+": on 18 Dec "could have punished it with Qxe6+" passed because a quiet Qxe6 was legal
@@ -175,6 +215,20 @@ def false_claims(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, An
                 if _capture_is_a_trade(stop, movs[-1].group(0)) is True:
                     out.append({"beat": where, "check": "trade_told_as_lost",
                                 "detail": f"{movs[-1].group(0)} is a take-back or is taken back: a trade, not a piece lost"})
+            # 1b. "Your bishop was left where it could be taken" with no move named, about a piece
+            # whose every capture in the line is taken back (re-rate 18 Dec, S04 move 15: Bc5+ Nxc5
+            # bxc5 told as a piece left, and shown).
+            frame = _LOSS_FRAME.search(sent) or re.search(r"\bcould be taken\b", sent, re.I)
+            if viewer is not None and frame and not SAN_RE.search(sent) and not _TRADE_WORDS.search(sent):
+                own = [m for m in _LEFT_PIECE.finditer(sent) if m.start() < frame.start()]
+                if own:
+                    m = own[-1]
+                    color = viewer if m.group(1).lower() == "your" else (not viewer)
+                    if _piece_captures_are_trades(stop, _beat_lines(stop, ans, where), color,
+                                                  _PTYPE[m.group(2).lower()]) is True:
+                        out.append({"beat": where, "check": "trade_told_as_lost",
+                                    "detail": f"'{m.group(0)}' is said to be left to be taken, but every capture "
+                                              f"of it in the line is taken back: a trade, not a piece lost"})
             # 2. a missed chance the line does not prove
             if _CHANCE.search(sent) and missed is not None:
                 cp = missed.get("cp_at_end_for_mover")

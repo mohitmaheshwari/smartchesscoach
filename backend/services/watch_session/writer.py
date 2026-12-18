@@ -872,24 +872,50 @@ def who_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, An
     plays every line's first move). Caught by Sonnet 5 times (checker_who)."""
     out: List[Dict[str, Any]] = []
     lines = _all_lines(stop)
+
+    def sides_of(san: str) -> set:
+        sides = set()
+        for line, _ in lines:
+            for i, mv in enumerate(line):
+                if _bare(mv) == san:
+                    mover_side = (i % 2 == 0) == _viewer_moves_first(stop)
+                    sides.add("you" if mover_side else "opponent")
+        return sides
+
     for where, text in _texts(ans):
         for m in _SUBJECT_MOVE.finditer(text):
             subject = "you" if m.group(1).lower() == "you" else "opponent"
             san = _bare(m.group(2))
-            reply = _WITH_MOVE.match(text[m.end():])
+            end = m.end()
+            reply = _WITH_MOVE.match(text[end:])
             if reply:                       # "you answer h5 with gxh5": the subject plays gxh5
                 san = _bare(reply.group(1))
-            sides = set()
-            for line, _ in lines:
-                for i, mv in enumerate(line):
-                    if _bare(mv) == san:
-                        mover_side = (i % 2 == 0) == _viewer_moves_first(stop)
-                        sides.add("you" if mover_side else "opponent")
-            if sides and subject not in sides:
-                out.append({"beat": where, "check": "wrong_side_for_move",
-                            "detail": f"{m.group(0)!r}: {m.group(2)} is played by "
-                                      f"{'you' if 'you' in sides else 'your opponent'} in these lines"})
+                end += reply.end()
+            said = [(m.group(0), m.group(2), san)]
+            # "You would answer with Be4+, giving check, and then play Kg3": the same subject plays Kg3
+            # (re-rate 18 Dec, S02 move 53: Kg3 was the opponent's move, and the stop was shown).
+            for _ in range(3):
+                more = _CARRIED.match(text[end:])
+                if not more:
+                    break
+                said.append((more.group(0).strip(), more.group(1), _bare(more.group(1))))
+                end += more.end()
+            for phrase, token, key in said:
+                sides = sides_of(key)
+                if sides and subject not in sides:
+                    out.append({"beat": where, "check": "wrong_side_for_move",
+                                "detail": f"{phrase!r}: {token} is played by "
+                                          f"{'you' if 'you' in sides else 'your opponent'} in these lines"})
     return out
+
+
+# The same subject carried on: "..., and then play Kg3" / "and play Kg3" / "then answer with Kg3", with no
+# new subject between (", and they play Kg3" is not carried).
+_CARRIED = re.compile(
+    r"^(?:(?!\b(?:you|they|your opponent|he|she)\b)[^.!?;])*?(?:,\s*|\s+)(?:and\s+(?:then\s+)?|then\s+)(?:would\s+|could\s+|will\s+)?"
+    r"(?:play|plays|played|answer|answers|answered|reply|replies|replied|take|takes|took|push|pushes|pushed|"
+    r"move|moves|moved|give|gives|gave)(?:\s+(?:back|it|check|up))*(?:\s+with)?\s+(" + SAN_RE.pattern + r")",
+    re.I)
 
 
 def _positions(stop: Dict[str, Any], named: Optional[set] = None) -> List[chess.Board]:
