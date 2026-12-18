@@ -356,7 +356,7 @@ describe("the first lesson", () => {
     expect(mockTrack).toHaveBeenCalledWith("funnel_import_done", {
       source: "onboarding", status: "new_games", total_items: 12,
     });
-    expect(text()).toContain("I have 12 of your recent games.");
+    expect(text()).toContain("I have your recent games.");
     expect(text()).toContain("your most recent loss");
     // Still reading, so not finished.
     expect(finished()).toHaveLength(0);
@@ -371,7 +371,7 @@ describe("the first lesson", () => {
       { platform: "chess.com", username: "exampleplayer" },
       { platform: "lichess", username: "lichessplayer" },
     ]);
-    expect(text()).toContain("I have 8 of your recent games.");
+    expect(text()).toContain("I have your recent games.");
   });
 
   test("a name the server rejects says so and goes nowhere", async () => {
@@ -426,7 +426,7 @@ describe("the first lesson", () => {
     // Shown on the scene they land on, not on the form that just left.
     expect(el("connect-note").textContent).toBe(
       "I couldn\u2019t find your Lichess account, so I\u2019ve used your other games. You can fix that name in Settings.");
-    expect(text()).toContain("I have 4 of your recent games.");
+    expect(text()).toContain("I have your recent games.");
   });
 
   test("both sites failing is still a failure", async () => {
@@ -479,6 +479,7 @@ describe("the first lesson", () => {
     server["/import-games"] = { imported: 1, total_found: 1 };
     await click("connect-submit");
     expect(el("scene-reading")).not.toBeNull();
+    expect(text()).toContain("I have one of your recent games.");
   });
 
   test("games already here count as a successful import", async () => {
@@ -495,7 +496,8 @@ describe("the first lesson", () => {
     server["/import-games"] = { imported: 30, total_found: 60 };
     await toConnect();
     await connect();
-    expect(text()).toContain("I have 30 of your recent games.");
+    expect(text()).toContain("I have your recent games.");
+    expect(text()).not.toMatch(/\b(30|60)\b/);
   });
 
   test("an account with no games says so instead of pretending to read", async () => {
