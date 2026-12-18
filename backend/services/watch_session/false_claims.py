@@ -1,0 +1,190 @@
+"""Chess claims in a Watch script that the stop's own lines prove false.
+
+Rated 18 Dec (WATCH\\luna_rating.md): 9 of 120 stops shown to students said
+something false, every one passed the Sonnet checker, and the code checks of
+16 Dec held 1. Mohit: "Incorrect chess claims must never reach students."
+Four kinds, each read off the board and the stop's stored lines only:
+
+  trade_told_as_lost     "Qxf5 would take your bishop" where that capture is a
+                         take-back, or is itself taken back: a trade.
+  punish_not_proved      "missed the chance / could have punished" when the
+                         punishing line does not end better for the punisher,
+                         or the game had already followed it past the
+                         punisher's first move.
+  move_not_legal_there   "could have punished it with Qxe6+" when that move is
+                         not legal after the move being punished.
+  wrong_side             "When they leave a piece ..." about the viewer's own
+                         piece ("here Nxc1 would take your bishop").
+
+Used by writer.code_checks (new scripts) and by view.playable_stops (scripts
+already saved), so a stop written before these checks cannot show it either.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+import chess
+
+SAN = r"(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?)[+#]?"
+SAN_RE = re.compile(r"\b" + SAN)
+LEVEL = 50                       # writer.LEVEL: within this, a line ends "about level"
+
+_SENT = re.compile(r"[^.!?]+[.!?]?")
+_TAKES_YOUR = re.compile(r"\b(?:take|takes|taken|took|taking|captur\w*)\s+(?:your|their)\s+"
+                         r"(?:pawn|knight|bishop|rook|queen)\b", re.I)
+_TRADE_WORDS = re.compile(r"\b(?:trade[sd]?|take[sn]? (?:\w+ ){0,2}back|took (?:\w+ ){0,2}back|taking (?:\w+ ){0,2}back|"
+                          r"gets? (?:\w+ ){0,3}back|got (?:\w+ ){0,3}back|in return|come out even)\b", re.I)
+# A capture told as a LOSS lesson, not narrated as one half of an exchange: the habit line, or
+# a warning ("check whether ... can take it", "left where it can be taken", "for free").
+_LOSS_FRAME = re.compile(r"\b(?:check (?:whether|if)|can be taken|left where|for free|free piece|"
+                         r"would let|let \w+ take|piece-left|leaves? .{0,20}(?:to be taken|where))", re.I)
+_CHANCE = re.compile(r"\bpunish\w*|\bmiss(?:ed|es|ing)?\s+(?:the |this |a |that |his |her |their |your )?"
+                     r"(?:chance|punishment)", re.I)
+_WITH_MOVE = re.compile(r"(?:punish\w*[^.!?]*?\bwith|could have played|could have answered with)\s+(" + SAN + ")",
+                        re.I)
+_THEY_LEAVE = re.compile(r"^\s*when\s+(?:they|your opponent)\s+(?:leave|leaves|put|puts|hang|hangs|left)\b", re.I)
+
+
+def _bare(san: str) -> str:
+    return san.rstrip("+#")
+
+
+def _lines(stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    out = [b for b in stop.get("branches") or [] if b.get("line_san")]
+    if (stop.get("trap") or {}).get("line_san"):
+        out.append({"label": "trap", "line_san": stop["trap"]["line_san"]})
+    return out
+
+
+def _replay(fen: str, sans: List[str]) -> List[Tuple[chess.Board, chess.Move]]:
+    """(board before the move, the move) for each move that replays; stops at the first that does not."""
+    b, out = chess.Board(fen), []
+    for san in sans:
+        try:
+            mv = b.parse_san(san)
+        except ValueError:
+            break
+        out.append((b.copy(stack=False), mv))
+        b.push(mv)
+    return out
+
+
+def _texts(ans: Dict[str, Any]) -> List[Tuple[Any, str]]:
+    return [(i, b.get("say", "")) for i, b in enumerate(ans.get("beats") or [])] + [("remember", ans.get("remember", ""))]
+
+
+VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
+
+
+def _worth(board: chess.Board, mv: chess.Move) -> int:
+    if board.is_en_passant(mv):
+        return 1
+    p = board.piece_at(mv.to_square)
+    return VALUE[p.piece_type] if p else 0
+
+
+def _capture_is_a_trade(stop: Dict[str, Any], san: str) -> Optional[bool]:
+    """True if every place `san` is played in the stop's lines is a take-back or is taken back;
+    False if somewhere it simply wins the piece; None if it is in no line."""
+    seen = []
+    for line in _lines(stop):
+        steps = _replay(stop["fen"], list(line["line_san"]))
+        for i, (board, mv) in enumerate(steps):
+            if _bare(board.san(mv)) != _bare(san) or not board.is_capture(mv):
+                continue
+            sq = mv.to_square
+            took = _worth(board, mv)
+
+            def even(other: Tuple[chess.Board, chess.Move]) -> bool:
+                # One half of an exchange only when the other half wins about as much back:
+                # Nd5 exd6 cxd6 is a bishop for a pawn, a loss, not a trade.
+                ob, om = other
+                return ob.is_capture(om) and om.to_square == sq and abs(_worth(ob, om) - took) <= 1
+            before = i > 0 and even(steps[i - 1])
+            first_takes_back = i == 0 and line.get("takes_back_on") == chess.square_name(sq)
+            after = i + 1 < len(steps) and even(steps[i + 1])
+            seen.append(bool(before or first_takes_back or after))
+    if not seen:
+        return None
+    return all(seen)
+
+
+def _names_a_legal_move(board: chess.Board, token: str) -> bool:
+    """`token` is a legal move here, written as the board writes it. parse_san ignores a wrong
+    "+": on 18 Dec "could have punished it with Qxe6+" passed because a quiet Qxe6 was legal
+    there, while the line's Qxe6+ only comes two moves later."""
+    names = {board.san(mv) for mv in board.legal_moves}
+    return token in names or (token[-1:] not in "+#" and any(_bare(n) == token for n in names))
+
+
+def _shared(a: List[str], b: List[str]) -> int:
+    n = 0
+    for x, y in zip(a, b):
+        if _bare(x) != _bare(y):
+            break
+        n += 1
+    return n
+
+
+def _missed_line(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    return next((b for b in stop.get("branches") or [] if b.get("missed")), None)
+
+
+def false_claims(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    missed = _missed_line(stop)
+    viewer = None
+    try:
+        side = chess.Board(stop["fen"]).turn
+        viewer = side if stop.get("is_user") else (not side)
+    except Exception:  # noqa: BLE001
+        pass
+    for where, text in _texts(ans):
+        for sent in _SENT.findall(text or ""):
+            # 1. a trade told as a piece lost
+            for m in _TAKES_YOUR.finditer(sent):
+                movs = [x for x in SAN_RE.finditer(sent[:m.start()]) if m.start() - x.end() <= 40]
+                if not movs or _TRADE_WORDS.search(sent):
+                    continue
+                if where != "remember" and not _LOSS_FRAME.search(sent):
+                    continue          # narrating both halves of an exchange is true
+                if _capture_is_a_trade(stop, movs[-1].group(0)) is True:
+                    out.append({"beat": where, "check": "trade_told_as_lost",
+                                "detail": f"{movs[-1].group(0)} is a take-back or is taken back: a trade, not a piece lost"})
+            # 2. a missed chance the line does not prove
+            if _CHANCE.search(sent) and missed is not None:
+                cp = missed.get("cp_at_end_for_mover")
+                game = list(missed.get("game_line_san") or
+                            ([missed["san"], missed["game_reply_san"]] if missed.get("game_reply_san") else []))
+                n = _shared(game, list(missed["line_san"]))
+                if isinstance(cp, (int, float)) and cp > -LEVEL:
+                    out.append({"beat": where, "check": "punish_not_proved",
+                                "detail": "the punishing line does not end better for the side said to punish"})
+                elif n >= 2 and n % 2 == 0:
+                    out.append({"beat": where, "check": "punish_not_proved",
+                                "detail": "the game followed the punishing line past its first reply: nothing was missed there"})
+            # 3. a move that is not legal where the sentence puts it
+            for m in _WITH_MOVE.finditer(sent):
+                punish = m.group(0).lower().startswith("punish")
+                if punish and missed is None:
+                    continue
+                # "punished it with X": X is the punisher's reply, so only the position after the
+                # punished move counts. "could have played X": the stop position, or after its move.
+                boards = [] if punish else [chess.Board(stop["fen"])]
+                if missed is not None:
+                    steps = _replay(stop["fen"], [missed["san"]])
+                    if steps:
+                        b = steps[0][0].copy(stack=False)
+                        b.push(steps[0][1])
+                        boards.append(b)
+                legal = any(_names_a_legal_move(b, m.group(1)) for b in boards)
+                if not legal:
+                    out.append({"beat": where, "check": "move_not_legal_there",
+                                "detail": f"{m.group(1)} cannot be played in the position this sentence is about"})
+        # 4. "when they leave a piece" about his own piece
+        if where == "remember" and viewer is not None and _THEY_LEAVE.search(text or "") \
+                and re.search(r"\btake\w*\s+your\b", text or "", re.I):
+            out.append({"beat": "remember", "check": "wrong_side",
+                        "detail": "the piece left to be taken is the viewer's own, not theirs"})
+    return out
