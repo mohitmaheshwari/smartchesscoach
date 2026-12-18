@@ -517,8 +517,11 @@ def _gap_between(
     best_uci: str,
     played_uci: str,
     nodes: int,
+    depth: Optional[int] = None,
 ) -> Optional[int]:
     """How much better is `best_uci` than `played_uci`, in ONE search?
+
+    `depth`, when given, searches to that depth instead of `nodes`.
 
     Both moves are scored as roots of the SAME search, which is the only frame
     in which the two numbers can be subtracted. cp_loss compares a search of
@@ -539,7 +542,8 @@ def _gap_between(
         return None
     try:
         infos = engine.analyse(
-            board_before, chess.engine.Limit(nodes=nodes),
+            board_before,
+            chess.engine.Limit(depth=depth) if depth else chess.engine.Limit(nodes=nodes),
             multipv=2, root_moves=roots, **_fresh_search(),
         )
     except Exception:

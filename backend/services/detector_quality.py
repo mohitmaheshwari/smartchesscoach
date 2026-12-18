@@ -1844,6 +1844,13 @@ def sanitize_plan_observation(observation: Mapping[str, Any]) -> Dict[str, Any]:
     safe = dict(observation)
     shadow: Dict[str, Any] = dict(safe.get("detector_quality_shadow") or {})
 
+    from services.cognitive_gap_subtypes import king_label_is_backed
+
+    if not king_label_is_backed(safe):
+        # An old stored king label is not Plan evidence whatever its grade.
+        # Dropped as re-deriving would drop it: the subtype only.
+        shadow["unbacked_subtype"] = safe.get("subtype")
+        safe["subtype"] = None
     pattern = safe.get("missed_pattern")
     subtype = safe.get("subtype")
     if pattern:

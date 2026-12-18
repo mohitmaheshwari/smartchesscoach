@@ -32,6 +32,7 @@ OPENING_MIN_REACHED = 2
 # (destination_safety_exact). Its verdict comes from coach memory's judge(),
 # so Home 3's week line and this card read one counter (§33, 14 Dec).
 PIECE_SAFETY_STEP = "habit:gap:piece_safety:destination_safety_exact"
+KING_ATTACK_STEP = "habit:gap:king_safety:ignored_king_attack"
 CHANCE_ROW_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
                      "destination_safety_exact.eligible": 1, "destination_safety_exact.outcome": 1}
 # judge() verdict -> this card's status. "improving" (most chances kept, a
@@ -100,6 +101,16 @@ def gone_step(plan: Optional[Mapping[str, Any]], key: Optional[str]) -> bool:
     teaches a position that is not a habit. Plans built before `opening_keys`
     existed say nothing, so nothing is gone."""
     keys = (plan or {}).get("opening_keys")
+    if key == KING_ATTACK_STEP and plan is not None:
+        # The king-attack step is the exception to "a habit step comes back
+        # from its snapshot". Its evidence can be withdrawn, not just ranked
+        # lower: rows labelled before the label had to show the engine going
+        # at the king no longer count (cognitive_gap_subtypes.
+        # king_label_is_backed). A week locked on them showed "Not answering an
+        # attack on the king" all week on S11's R148 gate, on four moves where
+        # nothing went at his king. When the live plan does not have it, it is
+        # gone.
+        return not any(s.get("key") == key for s in plan.get("steps") or [])
     return bool(key) and str(key).startswith("opening:") and keys is not None and key not in keys
 
 

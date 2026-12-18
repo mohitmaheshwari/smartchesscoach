@@ -63,7 +63,7 @@ async def _plan_observations(uid: str, game_ids: List[str]) -> List[Dict[str, An
          "$or": [{"missed_pattern": {"$ne": None}}, {"development_decision": "missed"}]},
         {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "fen_before": 1, "move_uci": 1,
          "missed_pattern": 1, "subtype": 1, "eval_before": 1, "time_spent_seconds": 1,
-         "development_decision": 1},
+         "development_decision": 1, "deriver_identity.dependencies.cognitive_gap_subtypes": 1},
     ).to_list(5000)
     if await _development_eligible(uid):
         for r in rows:

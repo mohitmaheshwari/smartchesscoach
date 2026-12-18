@@ -161,7 +161,9 @@ async def compute_focus_recall_stats(
     if topic == "time_management" and dom in TIME_MANAGEMENT_SUBTYPES:
         base_query = {"user_id": user_id, "time_flag": dom}
     elif dom:
-        base_query = {"user_id": user_id, "missed_pattern": topic, "subtype": dom}
+        from services.cognitive_gap_subtypes import backed_king_label_query
+
+        base_query = backed_king_label_query({"user_id": user_id, "missed_pattern": topic, "subtype": dom})
     else:
         base_query = {"user_id": user_id, "missed_pattern": topic}
 

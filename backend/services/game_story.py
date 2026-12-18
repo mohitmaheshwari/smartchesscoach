@@ -688,6 +688,9 @@ async def story_for_game(db, game: Mapping[str, Any], *, persist: bool = True) -
         game = {**extra, **{k: v for k, v in game.items() if v is not None}}
     observations = await db.move_observations.find(
         {"game_id": game_id}, {"_id": 0}).to_list(length=None)
+    from services.cognitive_gap_subtypes import without_unbacked_king_labels
+
+    observations = without_unbacked_king_labels(observations)
     recurring = [
         str(row.get("topic_key"))
         async for row in db.user_active_focus.find(

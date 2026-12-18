@@ -1226,8 +1226,12 @@ async def detector_key_for(db, user_id: str, plan: Mapping[str, Any]) -> Optiona
         rows = await db.move_observations.find(
             {"user_id": user_id, "game_id": {"$in": sorted({g for g, _ in moves})},
              "move_number": {"$in": sorted({n for _, n in moves})}},
-            {"_id": 0, "game_id": 1, "move_number": 1, "missed_pattern": 1, "subtype": 1},
+            {"_id": 0, "game_id": 1, "move_number": 1, "missed_pattern": 1, "subtype": 1,
+             "deriver_identity.dependencies.cognitive_gap_subtypes": 1},
         ).to_list(None)
+        from services.cognitive_gap_subtypes import without_unbacked_king_labels
+
+        rows = without_unbacked_king_labels(rows)
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("objectives: detector key unread: %s", exc)
         return None

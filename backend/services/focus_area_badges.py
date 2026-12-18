@@ -192,8 +192,11 @@ async def get_badges_for_game(db, game_id: str, user_id: str) -> Dict[int, List[
         {"move_number": 1, "missed_pattern": 1, "subtype": 1,
          "time_flag": 1, "time_spent_seconds": 1, "time_left_seconds": 1,
          "cp_loss": 1,
-         "severity": 1},
+         "severity": 1, "deriver_identity.dependencies.cognitive_gap_subtypes": 1},
     ):
+        from services.cognitive_gap_subtypes import without_unbacked_king_labels
+
+        o = without_unbacked_king_labels([o])[0]
         mn = o.get("move_number")
         if mn is None:
             continue

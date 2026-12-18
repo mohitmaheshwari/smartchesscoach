@@ -72,7 +72,10 @@ COLLECTION = "player_coach_files"
 # 9 (2026-12-08): the opening window and the behaviour window are separate
 # constants. Openings read 240 games, not 60; 61 of 82 stored files had
 # `openings: []` under one shared number. The bump makes every file rebuild.
-SCHEMA_VERSION = 9
+# 10 (2026-12-18): king labels stored before they had to show the engine going
+# at the king no longer count (cognitive_gap_subtypes.king_label_is_backed).
+# The bump makes every stored file, and the week step it carries, rebuild.
+SCHEMA_VERSION = 10
 FLAG_ENV = "BETWEEN_GAMES_USERS"
 # Opens the Learn page alone. BETWEEN_GAMES_USERS also swaps Home for the plan
 # Home and changes Games and Progress, so it cannot be the switch that opens
@@ -1008,7 +1011,9 @@ _FOCUS_FIELDS = {"_id": 0, "topic_key": 1, "detector_quality_id": 1}
 _OBS_FILTER_OR = [{"missed_pattern": {"$ne": None}}, {"development_decision": "missed"}]
 _OBS_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "fen_before": 1, "move_uci": 1,
                "missed_pattern": 1, "subtype": 1, "eval_before": 1, "time_spent_seconds": 1,
-               "development_decision": 1}
+               "development_decision": 1,
+               # cognitive_gap_subtypes.king_label_is_backed reads it.
+               "deriver_identity.dependencies.cognitive_gap_subtypes": 1}
 
 
 # Detector verdicts that record an opportunity count. Each carries
@@ -1183,6 +1188,51 @@ def _fires(games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]
     return out
 
 
+# The stored engine line after each of his moves, for the old king rows only.
+_KING_LINE_FIELDS = {"_id": 0, "game_id": 1,
+                     "stockfish_analysis.move_evaluations.move_number": 1,
+                     "stockfish_analysis.move_evaluations.move_uci": 1,
+                     "stockfish_analysis.move_evaluations.pv_after_played": 1}
+
+
+def _old_king_game_ids(observations: Sequence[Mapping[str, Any]]) -> List[str]:
+    from services.cognitive_gap_subtypes import king_label_is_backed
+
+    return sorted({o["game_id"] for o in observations if not king_label_is_backed(dict(o))})
+
+
+def _king_lines(docs: Iterable[Mapping[str, Any]]) -> Dict[tuple, Any]:
+    out: Dict[tuple, Any] = {}
+    for doc in docs:
+        for m in (doc.get("stockfish_analysis") or {}).get("move_evaluations") or []:
+            out[(doc.get("game_id"), m.get("move_number"), m.get("move_uci"))] = m.get("pv_after_played")
+    return out
+
+
+def recheck_old_king_rows_sync(db, observations: List[Dict[str, Any]]) -> int:
+    """Old ignored_king_attack rows count only if today's rule, run on their own
+    stored engine line, still finds the king attacked
+    (cognitive_gap_subtypes.recheck_unbacked_king_rows). Background build only:
+    it reads move_evaluations of the few games that hold such a row."""
+    from services.cognitive_gap_subtypes import recheck_unbacked_king_rows
+
+    ids = _old_king_game_ids(observations)
+    if not ids:
+        return 0
+    return recheck_unbacked_king_rows(
+        observations, _king_lines(db.game_analyses.find({"game_id": {"$in": ids}}, _KING_LINE_FIELDS)))
+
+
+async def recheck_old_king_rows(db, observations: List[Dict[str, Any]]) -> int:
+    from services.cognitive_gap_subtypes import recheck_unbacked_king_rows
+
+    ids = _old_king_game_ids(observations)
+    if not ids:
+        return 0
+    docs = await db.game_analyses.find({"game_id": {"$in": ids}}, _KING_LINE_FIELDS).to_list(None)
+    return recheck_unbacked_king_rows(observations, _king_lines(docs))
+
+
 def _mark_development(observations: List[Dict[str, Any]], dev_rows: Sequence[Mapping[str, Any]]) -> None:
     """Lock A1 of the coach plan: development counts only for a player whose
     development rate over his last 80 analysed games passed the cut-off."""
@@ -1265,6 +1315,7 @@ def build_and_store_sync(db, user_id: str) -> Dict[str, Any]:
         {"user_id": user_id, "game_id": {"$in": dev_ids}, "development_decision": {"$in": ["applied", "missed"]}},
         {"_id": 0, "development_decision": 1, "missed_pattern": 1})) if dev_ids else []
     _mark_development(observations, dev_rows)
+    recheck_old_king_rows_sync(db, observations)
     previous = db[COLLECTION].find_one({"user_id": user_id}, {"_id": 0, "habit": 1})
     fires = _fires(games, list(db.game_analyses.find(
         {"game_id": {"$in": [g["game_id"] for g in games if g.get("is_analyzed")]}, "trap_fires.0": {"$exists": True}},
@@ -1332,6 +1383,7 @@ async def build_and_store(db, user_id: str) -> Dict[str, Any]:
             {"user_id": user_id, "game_id": {"$in": dev_ids}, "development_decision": {"$in": ["applied", "missed"]}},
             {"_id": 0, "development_decision": 1, "missed_pattern": 1}).to_list(None)
     _mark_development(observations, dev_rows)
+    await recheck_old_king_rows(db, observations)
     previous = await db[COLLECTION].find_one({"user_id": user_id}, {"_id": 0, "habit": 1})
     fires = _fires(games, await db.game_analyses.find(
         {"game_id": {"$in": [g["game_id"] for g in games if g.get("is_analyzed")]}, "trap_fires.0": {"$exists": True}},
@@ -1788,10 +1840,39 @@ async def recent_decision_profile(db, user_id: str) -> Dict[str, Any]:
     return out
 
 
+KING_ATTACK_QID = "gap:king_safety:ignored_king_attack"
+# The first schema whose king habit rests only on backed king labels.
+KING_LABEL_BACKED_SCHEMA = 10
+
+
+def without_unbacked_king_habit(doc: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """A stored file from before schema 10, with its king-attack habit removed.
+
+    Such a file may rest "Not answering an attack on the king" on labels made
+    before the label had to show the engine going at the king
+    (cognitive_gap_subtypes.king_label_is_backed). Home rebuilds it on the
+    next open (routes/home.coach_file_for); every reader that serves the
+    stored file without that check reads it through here until then. The rest
+    of the file is unchanged."""
+    if not doc or (doc.get("schema_version") or 0) >= KING_LABEL_BACKED_SCHEMA:
+        return dict(doc) if doc else doc
+    out = dict(doc)
+    if (out.get("habit") or {}).get("quality_id") == KING_ATTACK_QID:
+        out["habit"], out["habit_check"] = None, None
+    plan = out.get("plan")
+    if isinstance(plan, Mapping) and plan.get("steps"):
+        out["plan"] = {**plan, "steps": [s for s in plan["steps"]
+                                         if s.get("key") != f"habit:{KING_ATTACK_QID}"]}
+    if isinstance(out.get("progress"), list):
+        out["progress"] = [p for p in out["progress"]
+                           if not (isinstance(p, Mapping) and p.get("quality_id") == KING_ATTACK_QID)]
+    return out
+
+
 async def read_student(db, user_id: str) -> Dict[str, Any]:
     """`student_read` for one user, straight from the store."""
     doc = await db[COLLECTION].find_one({"user_id": user_id}, {"_id": 0})
-    return student_read(doc)
+    return student_read(without_unbacked_king_habit(doc))
 
 
 # --------------------------------------------------------------------------

@@ -304,8 +304,8 @@ async def _counts(db, user_id: str, topic: str,
 async def _coach_file(db, user_id: str) -> Optional[Dict[str, Any]]:
     from services import player_coach_file as pcf
 
-    return await db[pcf.COLLECTION].find_one(
-        {"user_id": user_id}, {"_id": 0, "behaviour_axes": 1, "progress": 1})
+    return pcf.without_unbacked_king_habit(await db[pcf.COLLECTION].find_one(
+        {"user_id": user_id}, {"_id": 0, "behaviour_axes": 1, "progress": 1, "schema_version": 1}))
 
 
 async def _practice(db, user_id: str, topic: str) -> Dict[str, int]:
