@@ -234,3 +234,41 @@ async def test_the_next_card_does_not_say_the_idea_got_away():
     card = dp.pick_fix(FILE, WEEK, dp.last_fix_answer(out))
     assert card["reason_code"] != dp.FIX_AFTER_WRONG
     assert "got away" not in card["text"]
+
+
+# ---------------------------------------------------------------- item 4 --
+def _king_row(gid, move, **extra):
+    return {"game_id": gid, "move_number": move, "color": "white", "ply": move * 2,
+            "missed_pattern": "king_safety", "cp_loss": 300, **extra}
+
+
+_GAMES = [{"game_id": g} for g in ("K1", "K2", "K3", "K4")]
+_NEW_RULE = {"deriver_identity": {"dependencies": {"cognitive_gap_subtypes": "x"}}}
+
+
+def test_a_stale_king_label_is_not_objective_evidence():
+    from services.objective_reading import _worst_misses
+
+    rows = [
+        _king_row("K1", 18, subtype="ignored_king_attack"),               # old rule: stale
+        _king_row("K2", 20, subtype="ignored_king_attack", **_NEW_RULE),  # today's rule
+        _king_row("K3", 22, subtype=None),                                 # nothing shown at the king
+        _king_row("K4", 24, subtype="king_walked_into_attack"),
+    ]
+    ids = [m["game_id"] for m in _worst_misses(_GAMES, rows).get("king_safety", [])]
+    assert ids == ["K2", "K4"]
+
+
+def test_the_same_reading_after_games_and_moves_emptied_the_stale_label():
+    from services.cognitive_gap_subtypes import without_unbacked_king_labels
+    from services.objective_reading import _worst_misses
+
+    rows = without_unbacked_king_labels([_king_row("K1", 18, subtype="ignored_king_attack")])
+    assert _worst_misses(_GAMES, rows) == {}
+
+
+def test_other_topics_are_untouched():
+    from services.objective_reading import _worst_misses
+
+    row = dict(_king_row("K1", 18), missed_pattern="piece_safety")
+    assert [m["game_id"] for m in _worst_misses(_GAMES, [row])["piece_safety"]] == ["K1"]

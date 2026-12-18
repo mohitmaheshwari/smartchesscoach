@@ -136,9 +136,14 @@ def _games(db, ids, colour="white"):
 
 
 def _miss(db, gid, move, pattern, cp=300, colour="white"):
-    db.move_observations.docs.append({"user_id": UID, "game_id": gid, "move_number": move, "color": colour,
-                                      "ply": move * 2 - (0 if colour == "white" else 1),
-                                      "missed_pattern": pattern, "cp_loss": cp})
+    row = {"user_id": UID, "game_id": gid, "move_number": move, "color": colour,
+           "ply": move * 2 - (0 if colour == "white" else 1),
+           "missed_pattern": pattern, "cp_loss": cp}
+    if pattern == "king_safety":
+        # A king miss is evidence only with a king subtype the board backs
+        # (objective_reading.shows_the_king, R148 gate run 2).
+        row["subtype"] = "king_in_center"
+    db.move_observations.docs.append(row)
 
 
 GAMES = ["N1", "N2", "O1", "O2", "O3", "O4"]          # newest first; N = new since his last visit

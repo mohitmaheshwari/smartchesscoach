@@ -653,6 +653,7 @@ async def _history(db, user_id: str) -> tuple:
     rows with the fields the compare and the chance rules read. Two bounded
     reads (the coach file reads the same games)."""
     from services import coaching_relationship as cr
+    from services.cognitive_gap_subtypes import KING_LABEL_IDENTITY_FIELD, KING_LABEL_RECHECKED
     from services.player_coach_file import BEHAVIOUR_GAMES, dedupe_games
     from services.progress_two import COACH_PLATFORMS
     from services.standard_chess import without_variants
@@ -668,7 +669,9 @@ async def _history(db, user_id: str) -> tuple:
         return [], []
     rows = await db.move_observations.find(
         {"user_id": user_id, "game_id": {"$in": [g["game_id"] for g in games]}},
-        {**cr._CHANCE_FIELDS, "missed_pattern": 1, "time_left_seconds": 1, "time_flag": 1}).to_list(None)
+        {**cr._CHANCE_FIELDS, "missed_pattern": 1, "time_left_seconds": 1, "time_flag": 1,
+         # shows_the_king: the subtype and whether it was made by today's rule
+         "subtype": 1, KING_LABEL_IDENTITY_FIELD: 1, KING_LABEL_RECHECKED: 1}).to_list(None)
     colour = {str(g["game_id"]): g.get("user_color") for g in games}
     return games, [r for r in rows if r.get("color") in (None, colour.get(str(r.get("game_id"))))]
 
@@ -902,6 +905,29 @@ async def new_game_moves(db, user_id: str, game_ids: Iterable[Any]) -> tuple:
     return _worst_misses(games, rows, wanted), len(games)
 
 
+KING_TOPIC = "king_safety"
+
+
+def shows_the_king(row: Mapping[str, Any]) -> bool:
+    """May this king_safety move be evidence for an objective?
+
+    Only with a king subtype the board backs. classify_king_safety names one
+    only when it can show the king (a mate allowed, a king walked in, an
+    attack the engine's reply really makes -- king_threat_is_real -- a king
+    left in the centre, a shelter pawn moved); otherwise the subtype is None.
+    A row derived before king_threat_is_real keeps its old ignored_king_attack
+    label and fails closed (cognitive_gap_subtypes.king_label_is_backed).
+
+    R148 gate run 2: S11's first reading made a suspected king_safety
+    objective with G-S11-09 m18 among its five moves, a stale row that was
+    the student's own missed mate. Re-deriving that row leaves it king_safety
+    with no subtype, so this reads it the same before and after the backfill.
+    """
+    from services.cognitive_gap_subtypes import king_label_is_backed
+
+    return bool(row.get("subtype")) and king_label_is_backed(dict(row))
+
+
 def _worst_misses(games: List[Mapping[str, Any]], rows: List[Mapping[str, Any]],
                   wanted: Optional[set] = None) -> Dict[str, List[Dict[str, Any]]]:
     """Pure: {topic: [move, ...]}, the worst miss per topic per game (of
@@ -913,6 +939,8 @@ def _worst_misses(games: List[Mapping[str, Any]], rows: List[Mapping[str, Any]],
         gid = str(row.get("game_id"))
         topic = cr.counted_topic(row.get("missed_pattern"))
         if (wanted is not None and gid not in wanted) or not topic or not cr.valid_topic(topic):
+            continue
+        if topic == KING_TOPIC and not shows_the_king(row):
             continue
         k = (topic, gid)
         if k not in worst or (row.get("cp_loss") or 0) > (worst[k].get("cp_loss") or 0):
