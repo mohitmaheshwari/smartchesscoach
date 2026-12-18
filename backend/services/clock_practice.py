@@ -11,7 +11,8 @@ time_control), the record is the coach memory (coaching_topics, topic
 time_management).
 
 Provisional numbers, to be locked on the cohort (/lock-via-data, scope 7):
-HOLD_MARGIN_CP, MIN_HOLDING_MOVES, FROM_MOVE, MAX_PIECES, MOVE_SECONDS.
+MIN_HOLDING_MOVES, FROM_MOVE, MAX_PIECES, MOVE_SECONDS. HOLD_MARGIN_CP and
+UNSAFE_MIN_DROP_CP were locked on the cohort (see below).
 """
 from __future__ import annotations
 
@@ -32,7 +33,15 @@ ENGINE_DEPTH = 18            # scope 3.1
 ENGINE_MULTIPV = 8
 # A result band, from the student's side: winning, holding, or losing. A move
 # "keeps the result" when it stays in the band the best move gives.
-HOLD_MARGIN_CP = 200
+# Locked 18 Dec on 222 clock positions of S11, S07, S05 (depth 18,
+# multipv 8; FOUNDATION/m9/9H_lock_hold_margin.md). Edges 100/150/200/300
+# were flat (no cliff); at 200, 5 of 155 graded moves were called "gave it
+# away" while losing under 100 cp. 150 with a 100 cp minimum loss for
+# "gave it away" had 0 of those, 2 of 175 "safe" moves losing 300+ (as
+# 200 had), and the most positions (23 vs 20). Small differences: re-check
+# when more students have clock positions.
+HOLD_MARGIN_CP = 150
+UNSAFE_MIN_DROP_CP = 100
 # Several moves must keep the result; an only-move position tests technique,
 # not the clock (scope 3.1).
 MIN_HOLDING_MOVES = 3
@@ -146,10 +155,15 @@ def holding_moves(fen: str, engine: chess.engine.SimpleEngine,
     scored = [(i["pv"][0].uci(), _side_score(i["score"], colour)) for i in infos if i.get("pv")]
     if not scored:
         return None
-    best_band = band(scored[0][1])
-    holds = [uci for uci, cp in scored if band(cp) == best_band]
+    best_cp = scored[0][1]
+    best_band = band(best_cp)
+
+    def keeps(cp):
+        return band(cp) == best_band or best_cp - cp < UNSAFE_MIN_DROP_CP
+
+    holds = [uci for uci, cp in scored if keeps(cp)]
     # `drops`: a searched move falls out of the band, so the choice matters.
-    return {"band": best_band, "holds": holds, "drops": band(scored[-1][1]) != best_band}
+    return {"band": best_band, "best": best_cp, "holds": holds, "drops": not keeps(scored[-1][1])}
 
 
 def worth_drilling(held: Optional[Dict[str, Any]]) -> bool:
@@ -388,12 +402,13 @@ def keeps_result(fen: str, move_uci: str, engine) -> Optional[bool]:
     if board.is_checkmate():
         return True
     if board.is_game_over():
-        return band(0) == held["band"]
+        return band(0) == held["band"] or held["best"] < UNSAFE_MIN_DROP_CP
     try:
         info = engine.analyse(board, chess.engine.Limit(depth=ENGINE_DEPTH))
     except Exception:                                   # noqa: BLE001
         return None
-    return band(_side_score(info["score"], colour)) == held["band"]
+    after = _side_score(info["score"], colour)
+    return band(after) == held["band"] or held["best"] - after < UNSAFE_MIN_DROP_CP
 
 
 def verdict(safe: bool, seconds: Optional[float], limit: float = MOVE_SECONDS) -> str:

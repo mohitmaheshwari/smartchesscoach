@@ -244,3 +244,13 @@ def test_ready_means_at_least_one_kept_position():
     asyncio.run(cp.keep(db, "u", [_pos("G2")], ["G2"], ["G2", "G1"]))
     assert asyncio.run(cp.ready(db, "u")) is True
     assert cp.ENTRY_URL == "/play-with-coach?mode=practice&clock=1"
+
+
+def test_gave_it_away_needs_a_real_loss_not_just_crossing_the_edge():
+    # best +180 is winning (edge 150); a move to +120 crosses into "holding"
+    # but loses only 60 cp: still safe. A move to +40 loses 140: gave it away.
+    eng = FakeEngine([("h1h8", 180), ("h1h5", 175), ("e1d2", 170)], after={"h1h2": 120, "h1h1": 0})
+    assert cp.keeps_result(KQK, "h1h2", eng) is True
+    eng.after = {"h1h2": 40}
+    assert cp.keeps_result(KQK, "h1h2", eng) is False
+    assert cp.band(cp.HOLD_MARGIN_CP) == 1 and cp.band(cp.HOLD_MARGIN_CP - 1) == 0
