@@ -1893,7 +1893,17 @@ const CoachPlay = ({ user }) => {
     // when the coached game is gated but an uncoached one is not, it switches
     // to "play" and starts in the same click. `setGameMode` is not visible in
     // this closure on that tick, so the caller passes the mode as well.
-    const effectiveGameMode = gameModeOverride || gameMode;
+    //
+    // A clock-practice position starts as a plain game (Mohit, 18 Dec). The
+    // free plan allows one coached game a day, and a clock run is several
+    // positions; the practice card grades the move, so it needs no coach.
+    // The page follows, so moves commit at once with no "are you sure?" pause
+    // -- that pause would tell him whether the move was safe.
+    const clockStart = Boolean(
+      practiceMode && practicePosition?.fen && practicePosition?.clock
+    );
+    const effectiveGameMode = clockStart ? "play" : gameModeOverride || gameMode;
+    if (clockStart && gameMode !== "play") setGameMode("play");
     sessionLifecycleRequestRef.current += 1;
     const lifecycleRequest = sessionLifecycleRequestRef.current;
     startRequestRef.current += 1;
