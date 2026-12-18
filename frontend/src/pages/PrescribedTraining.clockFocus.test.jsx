@@ -67,10 +67,10 @@ const profile = {
   words: {
     summary: "Some of your recent games ended with your clock running out. What follows comes from the games you lost on time, so it is your own clock, not an average player's.",
     pace: "By the middle of the game, most of the time you use is already gone.",
-    long_thinks: "In many of your games, one move takes you over a minute.",
-    long_thinks_note: "You are not slow. One or two decisions per game run long.",
-    longest: "Your longest think was over a minute.",
-    moments: [{ where: "In the opening", length: "over a minute", lost_on_time: true, href: "/game/g1?move=7" }],
+    long_thinks: "In many of your games, a move takes you a long time.",
+    long_thinks_note: "You are not slow. A few decisions per game run long.",
+    longest: "Your longest think took a long time.",
+    moments: [{ where: "In the opening", length: "a long time", lost_on_time: true, href: "/game/g1?move=7" }],
   },
 };
 
@@ -101,6 +101,9 @@ const render = async () => {
   });
 };
 
+// Digits and number words ("one or two", "three"): no numbers in student text.
+const NUMBER = /\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|twice|dozen)\b/i;
+
 test("a clock focus shows the time profile, not a puzzle board", async () => {
   await render();
   expect(container.querySelector('[data-testid="time-profile-panel"]')).not.toBeNull();
@@ -118,7 +121,7 @@ test("it shows the server's words and no number at all", async () => {
   expect(panel.textContent).toContain(profile.words.longest);
   expect(panel.textContent).toContain("In the opening");
   // The numbers are still in the reply; none of them reaches the student.
-  expect(panel.textContent).not.toMatch(/\d/);
+  expect(panel.textContent).not.toMatch(NUMBER);
 });
 
 test("a moment opens the game at that exact move", async () => {
@@ -140,7 +143,7 @@ test("it stays silent when there is not enough clock data", async () => {
   );
   await render();
   expect(container.textContent).toContain("a few more games with a clock");
-  expect(container.querySelector('[data-testid="time-profile-panel"]').textContent).not.toMatch(/\d/);
+  expect(container.querySelector('[data-testid="time-profile-panel"]').textContent).not.toMatch(NUMBER);
 });
 
 test("a board pattern still uses the puzzle surface", async () => {

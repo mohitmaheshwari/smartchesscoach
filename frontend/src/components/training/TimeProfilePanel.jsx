@@ -151,8 +151,8 @@ export default function TimeProfilePanel({ focusLabel = "your clock" }) {
               <div className="cg-panel p-5 sm:p-7">
                 <p className="cg-eyebrow mb-2">The moments that ate the clock</p>
                 <p className="mb-5 max-w-[640px] text-[13px] leading-relaxed text-muted-foreground">
-                  One decision per game is usually the whole story. These are the
-                  exact moves &mdash; open one and see what you were weighing up.
+                  Usually a few long thinks are the whole story. These are the
+                  exact moves &mdash; open any of them and see what you were weighing up.
                 </p>
                 <div className="space-y-2">
                   {words.moments.map((moment) => (
