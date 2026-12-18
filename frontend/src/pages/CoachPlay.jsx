@@ -1344,6 +1344,35 @@ const CoachPlay = ({ user }) => {
       setSelectedColor(openingPractice.userColor);
       return;
     }
+    // Clock practice (9H): a position from his own games with a short clock.
+    // Same board and same start-from-a-position path as any practice.
+    if (urlParams.get('mode') === 'practice' && urlParams.get('clock') === '1') {
+      fetch(`${API}/coach/play/clock-practice`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const p = data?.positions?.[0];
+          if (!p) return;
+          setPracticeMode(true);
+          setPracticePosition({
+            fen: p.fen,
+            userColor: p.to_move || "white",
+            source: "clock_practice",
+            gameId: p.game_id || null,
+            objectiveKey: p.topic_key || "time_management",
+            positionId: p.position_id,
+            question: p.question || null,
+            timeControl: p.time_control,
+            seconds: p.seconds,
+            clock: true,
+          });
+          setSelectedColor(p.to_move || "white");
+          setTimeControl(p.time_control);
+        })
+        .catch(() => {
+          /* no positions: the page stays an ordinary setup screen */
+        });
+      return;
+    }
     if (urlParams.get('mode') === 'practice') {
       const practiceData = sessionStorage.getItem('practice_position');
       if (practiceData) {
@@ -1933,6 +1962,10 @@ const CoachPlay = ({ user }) => {
         requestBody.starting_fen = practicePosition.fen;
         requestBody.practice_mode = true;
         requestBody.source_game_id = practicePosition.gameId;
+        if (practicePosition.clock) {
+          requestBody.time_control = practicePosition.timeControl;
+          requestBody.clock_practice = true;
+        }
         if (practicePosition.openingPractice) {
           requestBody.opening_practice = practicePosition.openingPractice;
         }
@@ -2954,11 +2987,20 @@ const CoachPlay = ({ user }) => {
           && practicePosition?.fen
           && !practiceGradedRef.current) {
         practiceGradedRef.current = true;
-        fetch(`${API}/coach/play/practice-attempt`, {
+        // Clock practice is graded on two things the objective grader does
+        // not know: the move keeps the result, and it was made in time.
+        const clockTry = Boolean(practicePosition.clock);
+        fetch(`${API}/coach/play/${clockTry ? "clock-practice/attempt" : "practice-attempt"}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({
+          body: JSON.stringify(clockTry ? {
+            position_id: practicePosition.positionId,
+            fen: practicePosition.fen,
+            move: moveSan,
+            seconds: timeSpent,
+            session_id: sessionId,
+          } : {
             position_id: practicePosition.positionId,
             fen: practicePosition.fen,
             objective_key: practicePosition.objectiveKey,
@@ -4599,6 +4641,11 @@ const CoachPlay = ({ user }) => {
           ref={boardRef}
           user={user}
           session={session}
+          clockRunningSince={
+            practiceMode && practicePosition?.clock && !(session?.move_history?.length)
+              ? moveStartTime
+              : null
+          }
           currentFen={momentLine ? momentLine.fen : currentFen}
           boardOrientation={
             isInTeachingMode && activeLesson?.user_color

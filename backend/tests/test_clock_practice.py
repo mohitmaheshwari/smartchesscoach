@@ -1,0 +1,105 @@
+"""Clock practice (FOUNDATION/m9/9H_teach_the_clock_scope.md): positions from
+his own games where the opponent had twice his time, graded safe and fast."""
+import os
+import re
+import sys
+
+import chess
+import chess.engine
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from services import clock_practice as cp
+
+
+def _pgn(moves, clocks, **headers):
+    """A PGN with a [%clk] after every move."""
+    head = "".join(f'[{k} "{v}"]\n' for k, v in headers.items())
+    board, body = chess.Board(), []
+    for i, (san, clk) in enumerate(zip(moves, clocks)):
+        if board.turn == chess.WHITE:
+            body.append(f"{board.fullmove_number}.")
+        body.append(f"{san} {{[%clk {clk}]}}")
+        board.push_san(san)
+    return head + "\n" + " ".join(body) + " *\n"
+
+
+# Rook endings reached fast: Black (the student) on far less time than White.
+MOVES = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Bxc6", "dxc6", "O-O", "f6"]
+CLOCKS_SHORT = ["0:05:00", "0:01:00"] * 5      # White 5 min, Black 1 min
+
+
+def test_moments_need_his_turn_the_move_and_twice_the_time():
+    pgn = _pgn(MOVES, CLOCKS_SHORT)
+    # from move 1, no ending filter: every Black turn after both clocks exist
+    found = cp.clock_moments(pgn, chess.BLACK, from_move=1, max_pieces=32)
+    assert found, "Black on a fifth of White's time is a clock moment"
+    assert all(chess.Board(m["fen"]).turn == chess.BLACK for m in found)
+    # White, the side with more time, never has one
+    assert cp.clock_moments(pgn, chess.WHITE, from_move=1, max_pieces=32) == []
+    # An opening is not an ending
+    assert cp.clock_moments(pgn, chess.BLACK, from_move=1) == []
+    # Even clocks give nothing
+    even = _pgn(MOVES, ["0:03:00"] * 10)
+    assert cp.clock_moments(even, chess.BLACK, from_move=1, max_pieces=32) == []
+    # No clocks, no moments
+    assert cp.clock_moments("1. e4 e5 2. Nf3 Nc6 *", chess.BLACK, from_move=1, max_pieces=32) == []
+
+
+def test_bands_and_verdicts():
+    assert cp.band(250) == 1 and cp.band(-250) == -1 and cp.band(40) == 0
+    assert cp.verdict(True, 5) == "safe_fast"
+    assert cp.verdict(True, cp.MOVE_SECONDS + 1) == "safe_slow"
+    assert cp.verdict(False, 3) == "fast_unsafe"
+    assert cp.verdict(False, None) == "slow_unsafe"
+
+
+def test_the_four_lines_say_no_number():
+    rx = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b", re.I)
+    for line in list(cp.LINES.values()) + [cp.QUESTION.replace("twice", "")]:
+        assert not rx.search(line), line
+
+
+class FakeEngine:
+    """Scores by move: the search from the start position lists `scores`; a
+    search after a move returns `after` (from the side that moved)."""
+
+    def __init__(self, scores, after=None):
+        self.scores, self.after = scores, after or {}
+
+    def analyse(self, board, limit, multipv=None):
+        if multipv:
+            return [{"pv": [chess.Move.from_uci(u)],
+                     "score": chess.engine.PovScore(chess.engine.Cp(cp_), board.turn)}
+                    for u, cp_ in self.scores]
+        last = board.peek().uci()
+        return {"score": chess.engine.PovScore(chess.engine.Cp(self.after.get(last, 0)), not board.turn)}
+
+
+KQK = "4k3/8/8/8/8/8/8/4K2Q w - - 0 40"   # White winning
+
+
+def test_a_move_keeps_the_result_when_it_stays_in_the_best_band():
+    eng = FakeEngine([("h1h8", 900), ("h1h5", 880), ("e1d2", 870)], after={"h1h2": -100})
+    assert cp.keeps_result(KQK, "h1h5", eng) is True          # in the top list, same band
+    assert cp.keeps_result(KQK, "h1h2", eng) is False         # outside it, and drops to holding
+    assert cp.keeps_result(KQK, "a1a2", eng) is None          # not a legal move
+
+
+def test_only_a_result_worth_keeping_with_a_real_choice_is_drilled():
+    only = FakeEngine([("h1h8", 900), ("h1h5", 50), ("e1d2", -50)])
+    assert not cp.worth_drilling(cp.holding_moves(KQK, only))          # an only move
+    several = FakeEngine([("h1h8", 900), ("h1h5", 880), ("e1d2", 870), ("e1e2", 100)])
+    assert cp.worth_drilling(cp.holding_moves(KQK, several))
+    no_wrong = FakeEngine([("h1h8", 900), ("h1h5", 880), ("e1d2", 870)])
+    assert not cp.worth_drilling(cp.holding_moves(KQK, no_wrong))      # nothing throws it away
+    lost = FakeEngine([("h1h8", -900), ("h1h5", -880), ("e1d2", -870), ("e1e2", -2000)])
+    assert not cp.worth_drilling(cp.holding_moves(KQK, lost))          # already lost
+
+
+def test_a_drill_position_carries_a_short_clock_and_the_question():
+    game = {"game_id": "G1"}
+    p = cp.drill_position("u", game, {"fen": KQK, "move_number": 40}, {})
+    assert p["position_id"] == "game_G1_m40" and p["to_move"] == "white"
+    assert p["time_control"] == f"{cp.MOVE_SECONDS / 60:g}+0" and p["topic_key"] == "time_management"
+    assert p["question"] == cp.QUESTION

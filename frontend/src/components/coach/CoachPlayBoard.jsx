@@ -39,6 +39,8 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
     user,
     /* game state */
     session,
+    // Clock practice: the time his clock started. While set, the clock runs.
+    clockRunningSince = null,
     currentFen,
     boardOrientation,
     lastMove,
@@ -95,6 +97,17 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
   // A game can end without a move (resigning, the clock). The board itself
   // sounds a mate; the two are heard once.
   const wasOver = useRef(Boolean(gameOver));
+  // A running clock for clock practice; otherwise the stored time, as before.
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!clockRunningSince) return undefined;
+    const id = setInterval(() => setClockNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [clockRunningSince]);
+  const storedClock = session?.user_time_remaining || 900;
+  const shownClock = clockRunningSince
+    ? Math.max(0, storedClock - (clockNow - clockRunningSince) / 1000)
+    : storedClock;
   useEffect(() => {
     if (gameOver && !wasOver.current) playSound("gameEnd");
     wasOver.current = Boolean(gameOver);
@@ -475,12 +488,10 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                 checklist under the coach sheet. Resign and Flip have to stay
                 reachable; the clock is the one thing here that is also shown
                 elsewhere on the screen. */}
-            <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex">
+            <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex" data-testid="player-clock">
               <Clock className="w-3 h-3 mr-1" />
-              {Math.floor((session?.user_time_remaining || 900) / 60)}:
-              {String(
-                Math.floor((session?.user_time_remaining || 900) % 60)
-              ).padStart(2, "0")}
+              {Math.floor(shownClock / 60)}:
+              {String(Math.floor(shownClock % 60)).padStart(2, "0")}
             </Badge>
             <Button
               variant="outline"
