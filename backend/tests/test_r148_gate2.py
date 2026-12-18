@@ -306,3 +306,72 @@ def test_last_weeks_row_is_still_carried():
     now = datetime(2026, 12, 14, 9, tzinfo=timezone.utc)
     row = ppw.build_row("u", "2026-12-14", _WEEK_PLAN, _week_prev("2026-12-07"), [], [], {}, [], None, now)
     assert row["step_key"] == _OLD_KEY and row["previous_step_key"] == _OLD_KEY
+
+
+# ---------------------------------------------------------------- item 6 --
+# Gate run 3: D3 answers the FIX position wrong, D4 retries it right. Both are
+# practised_with_help on the same solve_attempt, so record_once dropped the D4
+# answer and the day card still said the idea "got away". Through find_answered.
+async def _find(db, correct, at, pid="g0_m10"):
+    from services import answer_memory as am
+    from tests.test_answer_memory import FEN
+    from tests.test_coaching_relationship_read import UID
+
+    db.puzzle_attempts.docs.append({"user_id": UID, "puzzle_id": pid})
+    attempt = {"puzzle_id": pid, "correct": correct, "at": at, "measurement": {"assistance": "not_measured"}}
+    return await am.find_answered(db, UID, attempt, {"fen": FEN, "pattern_type": "calculation_depth"},
+                                  asked_first=True)
+
+
+def _find_events(db):
+    from services import answer_memory as am
+    from tests.test_answer_memory import _topic
+    from tests.test_fix_answer_memory import TOPIC
+
+    return [e for e in (_topic(db, TOPIC) or {}).get("events") or [] if e.get("surface") == am.FIND_SURFACE]
+
+
+D3 = datetime(2026, 12, 16, 10, tzinfo=timezone.utc)
+D4 = datetime(2026, 12, 17, 10, tzinfo=timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_a_right_retry_on_a_later_day_is_stored():
+    from tests.test_fix_answer_memory import _db
+
+    db = _db()
+    await _find(db, False, D3)
+    await _find(db, True, D4)
+    assert [e["answer"] for e in _find_events(db)] == ["wrong", "right_with_help"]
+
+
+@pytest.mark.asyncio
+async def test_the_stored_retry_is_what_the_day_card_reads():
+    from services import daily_plan as dp
+    from tests.test_coaching_relationship_read import UID
+    from tests.test_fix_answer_memory import STEP, _db
+
+    db = _db()
+    await _find(db, False, D3)
+    await _find(db, True, D4)
+
+    def row(done):
+        return {"id": "fix:find:g0:10", "slot": "fix", "kind": "fix", "action": "open", "plan_action": "find",
+                "ref": "g0:10", "url": "/game/g0?move=10", "step_key": STEP, "done_at": done}
+
+    out = await dp.fix_answers(db, UID, [{"day": "2026-12-16", "tasks": [row(D3)]},
+                                         {"day": "2026-12-17", "tasks": [row(D4)]}])
+    assert dp.last_fix_answer(out)["answer"] == "right_with_help"
+
+
+@pytest.mark.asyncio
+async def test_a_reload_or_a_same_day_retry_is_still_one_event():
+    from datetime import timedelta
+
+    from tests.test_fix_answer_memory import _db
+
+    db = _db()
+    await _find(db, False, D3)
+    await _find(db, False, D3 + timedelta(days=1))           # the same result on a later day: not new
+    await _find(db, True, D3 + timedelta(hours=3))           # another result the same day: not new
+    assert [e["answer"] for e in _find_events(db)] == ["wrong"]

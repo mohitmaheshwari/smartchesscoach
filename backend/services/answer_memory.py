@@ -78,6 +78,12 @@ def evidence_level(correct: Optional[bool], help_state: Any) -> str:
     return RIGHT_UNMEASURED
 
 
+def _student_zone():
+    """The day card's zone (daily_plan.DEFAULT_TZ): "a later day" is the day the card counts in."""
+    from services.daily_plan import DEFAULT_TZ, zone
+    return zone(DEFAULT_TZ)
+
+
 def _aware(value: Any) -> Optional[datetime]:
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
@@ -109,11 +115,14 @@ async def record_answer(db, user_id: str, topic_key: str, *, item_id: str, corre
                         help_state: Any, surface: str, ref_kind: str,
                         now: Optional[datetime] = None,
                         concepts: Optional[Sequence[str]] = None,
-                        keep_retry_with_more_help: bool = False) -> List[str]:
+                        keep_retry_with_more_help: bool = False,
+                        keep_new_result_on_a_later_day: bool = False) -> List[str]:
     """Write what one answer proves to the topic. Returns the event types written.
 
     `item_id` names the position or step answered (it is the event's ref id),
-    so a second answer to the same item is a retry, never a fresh proof."""
+    so a second answer to the same item is a retry, never a fresh proof.
+    keep_new_result_on_a_later_day: a retry whose result differs from the last
+    one kept, on a later day, is kept (record_once's new_result_day)."""
     try:
         from services import coaching_relationship as cr
         from services.curriculum_map import learning_steps
@@ -141,7 +150,8 @@ async def record_answer(db, user_id: str, topic_key: str, *, item_id: str, corre
             ev = await cr.record_once(db, user_id, topic_key, step, surface, ref=ref, now=now,
                                       answer=code, assisted=helped, concepts=list(concepts or []) or None,
                                       help=help_state if help_state in HELP_CODES else None,
-                                      help_is_new=keep_retry_with_more_help)
+                                      help_is_new=keep_retry_with_more_help,
+                                      new_result_day=_student_zone() if keep_new_result_on_a_later_day else None)
             if ev is not None:
                 written.append(step)
         # Step 9C: the same answer may be a checking item of a suspected
@@ -389,9 +399,12 @@ async def find_answered(db, user_id: str, attempt: Mapping[str, Any],
         topics = [step_topic] if step_topic else await find_topics(
             db, user_id, puzzle_id, puzzle.get("fen"), puzzle.get("pattern_type"))
         for topic in topics:
+            # A retry on a later day with another result is kept (R148 gate run 3:
+            # D3 wrong, D4 right, and the D4 answer was dropped as the same event).
             out[topic] = await record_answer(db, user_id, topic, item_id=puzzle_id, correct=correct,
                                              help_state=help_state, surface=FIND_SURFACE,
-                                             ref_kind="solve_attempt", now=attempt.get("at"))
+                                             ref_kind="solve_attempt", now=attempt.get("at"),
+                                             keep_new_result_on_a_later_day=True)
         # The same position may be a step of an AI lesson (lesson:ai:<need>,
         # services/ai_lessons.py, part L): the answer is kept there too, under
         # the step's item id, so the lesson sees the step done.

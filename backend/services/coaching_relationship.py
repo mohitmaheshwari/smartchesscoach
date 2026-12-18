@@ -953,25 +953,42 @@ def _is_duplicate_key(exc: Exception) -> bool:
 
 async def record_once(db, user_id: str, topic_key: str, event_type: str, surface: str, *,
                       ref: Optional[Mapping[str, Any]] = None, now: Optional[datetime] = None,
-                      help_is_new: bool = False, **fields: Any) -> Optional[Dict[str, Any]]:
+                      help_is_new: bool = False, new_result_day: Any = None,
+                      **fields: Any) -> Optional[Dict[str, Any]]:
     """`record`, unless this topic already holds this event for this same
     pointer: reloading a page must not present, discuss or advise twice.
     help_is_new: the same pointer answered with other `help` is a new event, so
     a second try after more help is kept and a reload still is not (Watch,
-    Step 6b). Off by default: other surfaces keep one event per pointer."""
+    Step 6b). Off by default: other surfaces keep one event per pointer.
+    new_result_day: a time zone. When given, an `answer` that differs from the
+    LATEST one kept for this pointer, on a later day in that zone, is a new
+    event (a retry on another day: R148 gate run 3, a right D4 retry of a
+    position answered wrong on D3 was dropped, so the plan still said it "got
+    away"). The same answer, or another answer the same day, is still dropped."""
     if not valid_topic(topic_key):
         return None
     if ref is not None:
         doc = await db[COLLECTION].find_one(
             {"user_id": user_id, "topic_key": topic_key},
             {"_id": 0, "events": {"$slice": -100}})
-        for ev in (doc or {}).get("events") or []:
-            r = ev.get("ref") or {}
-            if ev.get("type") == event_type and r.get("kind") == ref.get("kind") \
-                    and r.get("id") == str(ref.get("id")) \
-                    and (not help_is_new or ev.get("help") == fields.get("help")):
+        same = [ev for ev in (doc or {}).get("events") or []
+                if ev.get("type") == event_type and (ev.get("ref") or {}).get("kind") == ref.get("kind")
+                and (ev.get("ref") or {}).get("id") == str(ref.get("id"))]
+        if new_result_day is not None and same:
+            latest = max(same, key=lambda e: _utc(e.get("at")) or datetime.min.replace(tzinfo=timezone.utc))
+            at, when = _utc(latest.get("at")), _utc(now) or datetime.now(timezone.utc)
+            if latest.get("answer") == fields.get("answer") or at is None \
+                    or at.astimezone(new_result_day).date() >= when.astimezone(new_result_day).date():
                 return None
+        elif any(not help_is_new or ev.get("help") == fields.get("help") for ev in same):
+            return None
     return await record(db, user_id, topic_key, event_type, surface, now=now, ref=ref, **fields)
+
+
+def _utc(value: Any) -> Optional[datetime]:
+    if not isinstance(value, datetime):
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 # --------------------------------------------------------------------------
