@@ -1,0 +1,74 @@
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+
+import CoachPlayBoard from "./CoachPlayBoard";
+
+// A clock position tests whether he can find a safe move. The eval bar would
+// tell him, so it is not there in one (coordinator, 18 Dec). Every other game
+// keeps the plain bar Mohit chose on 2026-09-24.
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+jest.mock("@/components/LichessBoard", () => {
+  const ReactModule = require("react");
+  return ReactModule.forwardRef(() => <div data-testid="board" />);
+}, { virtual: true });
+jest.mock("framer-motion", () => {
+  const made = {};
+  return {
+    motion: new Proxy({}, {
+      get: (_t, tag) => {
+        if (!made[tag]) made[tag] = ({ children }) => <div>{children}</div>;
+        return made[tag];
+      },
+    }),
+    AnimatePresence: ({ children }) => <>{children}</>,
+  };
+});
+jest.mock("@/lib/motion", () => ({ MOTION_TIMING: {} }), { virtual: true });
+jest.mock("@/lib/chessSounds", () => ({ playSound: () => {} }), { virtual: true });
+jest.mock("@/components/BoardSoundToggle", () => ({
+  useBoardMuted: () => [false, () => {}],
+  useMuteButtonShown: () => false,
+}), { virtual: true });
+jest.mock("@/components/coach/ResignConfirm", () => () => null, { virtual: true });
+jest.mock("@/components/coach/PreMoveChecklist", () => () => null, { virtual: true });
+jest.mock("@/components/openings/OpeningCorrectionDialog", () => ({ OpeningCorrectionDialog: () => null }), { virtual: true });
+jest.mock("@/components/coach-play", () => ({
+  EvalBar: () => <div data-testid="eval-bar-inner" />,
+  PositionCoachingPanel: () => null,
+}), { virtual: true });
+
+function render(props) {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(
+    <CoachPlayBoard
+      user={{ user_id: "student-1" }}
+      session={{ session_id: "s-1", move_history: [] }}
+      currentFen="8/8/8/8/8/8/4K3/6k1 w - - 0 1"
+      boardOrientation="white"
+      isPlayerTurn
+      gameOver={false}
+      evaluation={{ score: -2.1, mate_in: null }}
+      selectedColor="white"
+      gameMode="play"
+      coachArrows={[]}
+      developedPieces={[]}
+      playerWeaknesses={[]}
+      {...props}
+    />,
+  ));
+  return { host, done: () => act(() => root.unmount()) };
+}
+
+test("a clock position shows no eval bar", () => {
+  const { host, done } = render({ clockPractice: true });
+  expect(host.querySelector('[data-testid="coach-play-eval-bar"]')).toBeNull();
+  expect(host.querySelector('[data-testid="board"]')).not.toBeNull();
+  done();
+});
+
+test("an ordinary game keeps the eval bar", () => {
+  const { host, done } = render({ clockPractice: false });
+  expect(host.querySelector('[data-testid="coach-play-eval-bar"]')).not.toBeNull();
+  done();
+});
