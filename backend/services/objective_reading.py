@@ -653,7 +653,6 @@ async def _history(db, user_id: str) -> tuple:
     rows with the fields the compare and the chance rules read. Two bounded
     reads (the coach file reads the same games)."""
     from services import coaching_relationship as cr
-    from services.cognitive_gap_subtypes import KING_LABEL_IDENTITY_FIELD, KING_LABEL_RECHECKED
     from services.player_coach_file import BEHAVIOUR_GAMES, dedupe_games
     from services.progress_two import COACH_PLATFORMS
     from services.standard_chess import without_variants
@@ -670,8 +669,9 @@ async def _history(db, user_id: str) -> tuple:
     rows = await db.move_observations.find(
         {"user_id": user_id, "game_id": {"$in": [g["game_id"] for g in games]}},
         {**cr._CHANCE_FIELDS, "missed_pattern": 1, "time_left_seconds": 1, "time_flag": 1,
-         # shows_the_king: the subtype and whether it was made by today's rule
-         "subtype": 1, KING_LABEL_IDENTITY_FIELD: 1, KING_LABEL_RECHECKED: 1}).to_list(None)
+         # shows_the_king: the subtype and whether today's rule made it
+         # (cognitive_gap_subtypes.king_label_is_backed reads it).
+         "subtype": 1, "deriver_identity.dependencies.cognitive_gap_subtypes": 1}).to_list(None)
     colour = {str(g["game_id"]): g.get("user_color") for g in games}
     return games, [r for r in rows if r.get("color") in (None, colour.get(str(r.get("game_id"))))]
 
