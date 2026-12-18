@@ -1099,7 +1099,11 @@ const CoachPlaySidebar = ({
       data-testid="coach-chat-panel"
     >
       {/* ═══ Clean UI Mode ═══ */}
-      {cleanUIMode && session && !gameOver ? (
+      {/* A clock-practice game stays here when it ends: the practice card
+          below keeps its line and the run's Next button. The postgame panel
+          would put "Play Again" there instead, and the run would stop at a
+          mating move (18 Dec run, try four). */}
+      {cleanUIMode && session && (!gameOver || clockPractice) ? (
         <>
           {/* Header — editorial eyebrow (redesign/04_CoachPlay.html spec) */}
           <div className="px-4 py-3 border-b border-border">
@@ -2036,8 +2040,9 @@ const CoachPlaySidebar = ({
         </div>
       )}
 
-      {/* Post-Game Reflection (both modes) */}
-      {session && gameOver && summary && summary.has_data && (
+      {/* Post-Game Reflection (both modes). Not in a clock run: there the
+          card above carries the run on, and "Play Again" would leave it. */}
+      {session && gameOver && !clockPractice && summary && summary.has_data && (
         <div className="p-4 border-b border-border">
           <PostGameReflection
             data={summary}
@@ -2048,7 +2053,7 @@ const CoachPlaySidebar = ({
       )}
 
       {/* Post-Game Lesson — only if no reflection data */}
-      {session && gameOver && (!summary || !summary.has_data) && (
+      {session && gameOver && !clockPractice && (!summary || !summary.has_data) && (
         <div className="p-4 border-b border-border">
           <PostGameLesson
             sessionId={session.session_id}
