@@ -716,8 +716,13 @@ def describe_student(student: StudentContext, state: GameConversationState) -> s
                      "a real game of his (board-checked, so you may say them as "
                      "facts). He does not have to beat anyone's average for these "
                      "to count -- a good decision is a good decision: "
-                     + " ".join(str(s.get("text") or "").strip()
-                                for s in student.strengths if s.get("text")))
+                     + " ".join(
+                         str(s.get("text") or "").strip() + (
+                             " (His record backs this as a habit: you may say he is good at it.)"
+                             if s.get("habit") else
+                             " (One good move: praise this move in this game. Never say he is good at "
+                             "this or does it well in general.)")
+                         for s in student.strengths if s.get("text")))
         lines.append("Say so when this position shows one of these again. Do not "
                      "manufacture praise when it does not.")
     if student.practice_outcomes:

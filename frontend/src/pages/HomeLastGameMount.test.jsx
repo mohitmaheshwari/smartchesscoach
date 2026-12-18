@@ -41,6 +41,9 @@ jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }), { 
 jest.mock("@/components/Home/LastGameCard", () => () => (
   <div data-testid="last-game-card-sentinel" />
 ), { virtual: true });
+// HomePageNew -> AskYourCoach -> HomeConversation -> LichessBoard imports chessground, an
+// ES-module-only package jest does not transform: without this the suite never started.
+jest.mock("@/components/LichessBoard", () => () => <div />, { virtual: true });
 
 import HomePageNew from "./HomePageNew";
 

@@ -560,5 +560,89 @@ def axis_rates(rows: Sequence[Mapping[str, Any]],
                 # Not "he is fine" -- we have not seen enough to say.
                 row["needs_drill"] = None
                 row["too_few_chances"] = MIN_CHANCES
+        if key == THREAT_AXIS:
+            lost = lost_to_a_standing_threat(scoped)
+            if lost:
+                row["lost_to_threat"] = lost
         out[key] = row
     return out
+
+
+THREAT_AXIS = "axis:threat_answered"
+# Net material the reply has to win for "he lost material to it": a minor
+# piece. A pawn left en prise is a slip, not a lost piece.
+LOST_TO_THREAT_MIN_CP = 300
+# The move has to have cost this much by the engine, so a piece given for
+# something better is not counted.
+LOST_TO_THREAT_MIN_LOSS = 200
+
+
+def lost_to_a_standing_threat(rows: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The first move in these rows where a piece of his was already attacked,
+    the move left it on its square, and the reply took it.
+
+    `ignored_opponent_threat` counts only a threat that is NEW on the last
+    move, so an attack that has stood for a few moves is counted nowhere. R148
+    gate run 2: the knight came to c4, two forcing moves later Bc5 left the
+    queen on b6 and Nxb6 took it, while the chat told the student "you answer
+    your opponent's threats well" from a rate with that game in it.
+
+    Board-checked from the stored rows only: fen_before and move_uci of his
+    move, and the reply from the next row's opponent_previous. No reply on
+    record means it is not counted.
+    """
+    import chess
+
+    from services.caption_facts import legal_exchange_gain
+
+    by_game: Dict[Any, List[Mapping[str, Any]]] = {}
+    for row in rows:
+        by_game.setdefault(row.get("game_id"), []).append(row)
+    for game_id, game_rows in by_game.items():
+        game_rows = sorted(game_rows, key=lambda r: r.get("ply") or 0)
+        for row, nxt in zip(game_rows, game_rows[1:]):
+            try:
+                if float(row.get("cp_loss") or 0) < LOST_TO_THREAT_MIN_LOSS:
+                    continue
+                before = chess.Board(str(row.get("fen_before")))
+                move = chess.Move.from_uci(str(row.get("move_uci") or ""))
+                if move not in before.legal_moves:
+                    continue
+                reply_san = ((nxt.get("opponent_previous") or {}).get("move_san")) or ""
+                after = before.copy(stack=False)
+                after.push(move)
+                reply = after.parse_san(reply_san)
+            except (TypeError, ValueError):
+                continue
+            us, square = before.turn, reply.to_square
+            piece = before.piece_at(square)
+            if (
+                not after.is_capture(reply)
+                or piece is None
+                or piece.color != us
+                or piece.piece_type in (chess.PAWN, chess.KING)
+                or after.piece_at(square) != piece
+                or move.from_square == square
+                or not before.is_attacked_by(not us, square)
+                or legal_exchange_gain(after, square, not us, first_move=reply)
+                < LOST_TO_THREAT_MIN_CP
+            ):
+                continue
+            return {"game_id": game_id, "move_number": row.get("move_number"),
+                    "move_san": before.san(move), "reply_san": after.san(reply),
+                    "piece": chess.piece_name(piece.piece_type),
+                    "square": chess.square_name(square)}
+    return None
+
+
+def praise_allowed(key: str, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """better_than_peers for a stored axis row, withheld when the same games
+    show him losing material to that kind of threat. A good rate does not
+    make "you answer threats well" true in a week he lost his queen to one."""
+    if not isinstance(row, Mapping) or row.get("lost_to_threat"):
+        return None
+    wrong, chances = row.get("wrong"), row.get("chances")
+    if not isinstance(wrong, int) or not isinstance(chances, int):
+        return None
+    peer_key = (AXES.get(key) or {}).get("peer_key") or key
+    return better_than_peers(peer_key, wrong, chances, row.get("band"))

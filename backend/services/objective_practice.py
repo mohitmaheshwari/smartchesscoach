@@ -1395,8 +1395,29 @@ STRENGTH_KINDS = (
 STRENGTH_PROJECTION = {
     "_id": 0, "fen_before": 1, "move_san": 1, "move_uci": 1, "game_id": 1,
     "move_number": 1, "phase": 1, "destination_safety_exact": 1,
-    "execution_quality": 1, "cp_loss": 1,
+    "execution_quality": 1, "cp_loss": 1, "evaluation": 1, "ignored_opponent_threat": 1,
 }
+
+# A strength kind and the behaviour axis whose rate can back it as a HABIT (18 Dec). One
+# good move is praise for that move; "you're good at X" needs his rate to beat players at
+# his level (player_behaviour_reading.better_than_peers). found_best_in_critical has no
+# calibrated axis (94% median), so it is never a habit.
+STRENGTH_AXIS = {"responded_to_threat": "axis:threat_answered",
+                 "punished_opponent_blunder": "axis:punished_their_mistake",
+                 "kept_piece_safe": "axis:piece_safety"}
+
+
+def strength_is_a_habit(kind: str, axes: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """His stored rate for this kind, when it beats his band; else None."""
+    from services import player_behaviour_reading as pbr
+
+    key = STRENGTH_AXIS.get(kind)
+    row = (axes or {}).get(key) if key else None
+    # praise_allowed: the rate beats his band AND the same games did not lose
+    # material to that kind of threat (R148 gate run 2).
+    if not isinstance(row, Mapping) or not key or not pbr.praise_allowed(key, row):
+        return None
+    return {"rate": row.get("rate"), "peer_rate": row.get("peer_rate"), "chances": row["chances"]}
 
 # How many recent instances of one kind are tried before giving up on it.
 STRENGTH_CANDIDATES = 5
@@ -1562,6 +1583,12 @@ async def recent_strengths(db, user_id: str, limit: int = 2) -> List[Dict[str, A
     there is nothing to point at -- silence beats vague praise.
     """
     out: List[Dict[str, Any]] = []
+    try:
+        file = await db.player_coach_files.find_one({"user_id": user_id}, {"_id": 0, "behaviour_axes": 1}) or {}
+    except Exception:                                          # noqa: BLE001
+        file = {}
+    axes = file.get("behaviour_axes") or {}
+    from services.coaching_relationship import _found_by_engine
     for kind, selector in STRENGTH_KINDS:
         if len(out) >= limit:
             break
@@ -1576,6 +1603,11 @@ async def recent_strengths(db, user_id: str, limit: int = 2) -> List[Dict[str, A
             return out
         row = note = None
         for candidate in rows:
+            if kind == "responded_to_threat" and (candidate.get("ignored_opponent_threat") is True
+                                                  or not _found_by_engine(candidate)):
+                # "Answered" can be a 468 cp blunder that only moved the attacked piece
+                # (memory project_handled_chance_is_not_progress): a real answer is also good.
+                continue
             note = await checked_strength_note(db, kind, candidate)
             if note.get("verified"):
                 row = candidate
@@ -1584,6 +1616,7 @@ async def recent_strengths(db, user_id: str, limit: int = 2) -> List[Dict[str, A
             continue
         out.append({
             "kind": kind,
+            "habit": strength_is_a_habit(kind, axes),
             "text": note["text"],
             "move_san": row.get("move_san"),
             "source": {"game_id": row.get("game_id"),

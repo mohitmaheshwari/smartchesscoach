@@ -1068,6 +1068,18 @@ def loss_violations(text: str, why: Mapping[str, Any]) -> List[Dict[str, str]]:
     return out
 
 
+_GOOD_AT = r"\b(?:good|great|strong|solid|really good)\s+at\s+"
+_TRAIT_RX = {
+    "Answering their threats": re.compile(
+        _GOOD_AT + r"(?:answering|handling|dealing with|meeting|spotting|seeing)\b[^.]{0,40}\bthreats?\b|"
+        r"\banswer\w*\s+(?:your\s+opponent'?s\s+|their\s+|the\s+)?threats\s+well\b", re.I),
+    "Punishing their mistakes": re.compile(
+        _GOOD_AT + r"(?:punishing|taking what they give)\b|\bpunish\w*\s+(?:their\s+)?mistakes\s+well\b", re.I),
+    "Keeping pieces safe": re.compile(
+        _GOOD_AT + r"keeping\s+(?:your\s+)?pieces\s+safe\b|\bkeep\w*\s+(?:your\s+)?pieces\s+safe\s+well\b", re.I),
+}
+
+
 # "I don't know which game it was yet", under a reply that links the game
 # (WELCOME's model-on smoke, 17 Dec, /game/G-S11-06?move=18).
 _DENIES_GAME_RX = re.compile(
@@ -1137,6 +1149,14 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
         out.append(_violation("mistake_called_a_lost_game",
                               "says the mistake lost him games. It cost him in them; "
                               "nobody has worked out which games it lost."))
+    # "You're good at answering threats" is a habit. It is said only when his rate beats
+    # players at his level (better_than_peers), never from one good move (18 Dec).
+    backed = {str(i.get("title") or "") for i in ((student.game_read or {}).get("better_than_peers") or [])}
+    for title, rx in _TRAIT_RX.items():
+        if title not in backed and rx.search(plain):
+            out.append(_violation("trait_not_backed",
+                                  f"calls him good at '{title.lower()}'. His record does not show that "
+                                  "against players at his level; praise the one move instead."))
     read = student.game_read or {}
     shown = (why.get("cause") or read.get("own_game") or {}).get("detail") or ""
     for piece, square in re.findall(rf"({_PIECE_WORDS}) on ([a-h][1-8])", shown):
