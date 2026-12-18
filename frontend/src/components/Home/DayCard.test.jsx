@@ -136,3 +136,52 @@ test("a FIX row after a wrong answer offers the lesson first, then the fresh pos
   await act(async () => { host.querySelectorAll('[data-testid="day-task-fix"] a')[1].click(); });
   expect(global.fetch.mock.calls.some(([url]) => String(url).includes("/daily-plan/tick"))).toBe(false);
 });
+
+// The day is picked from the coach file. The first visit after a schema bump
+// (and every new student's first visit) answers "building" while that file is
+// made; the card used to fetch once and render nothing for the whole visit.
+async function renderSequence(bodies) {
+  let i = 0;
+  global.fetch = jest.fn(() => {
+    const body = bodies[Math.min(i, bodies.length - 1)];
+    i += 1;
+    return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+  });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  await act(async () => { createRoot(host).render(<DayCard />); });
+  return host;
+}
+
+const BUILDING = { enabled: true, state: "building" };
+
+test("while the coach file builds it shows a waiting line, then the rows once ready", async () => {
+  jest.useFakeTimers();
+  try {
+    const host = await renderSequence([BUILDING, DAY]);
+    expect(host.querySelector('[data-testid="day-card-building"]')).not.toBeNull();
+    expect(host.textContent).toContain("Your coach is picking today's work.");
+    await act(async () => { jest.advanceTimersByTime(6000); });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('[data-testid="day-card-building"]')).toBeNull();
+    const slots = [...host.querySelectorAll("li")].map((li) => li.getAttribute("data-testid"));
+    expect(slots).toEqual(["day-task-fix", "day-task-new", "day-task-play"]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("still building after every try: the waiting line stays, never a blank card, and it stops asking", async () => {
+  jest.useFakeTimers();
+  try {
+    const host = await renderSequence([BUILDING]);
+    for (let k = 0; k < 15; k += 1) {
+      await act(async () => { jest.advanceTimersByTime(6000); });
+    }
+    expect(global.fetch).toHaveBeenCalledTimes(11); // the first read and 10 more, as lib/coachFile.js
+    expect(host.querySelector('[data-testid="day-card-building"]')).not.toBeNull();
+    expect(host.textContent.trim()).not.toBe("");
+  } finally {
+    jest.useRealTimers();
+  }
+});
