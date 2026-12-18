@@ -270,6 +270,25 @@ def _verdict_for(prev: Mapping[str, Any], games: Sequence[Mapping[str, Any]],
     return None
 
 
+#: A week row older than this is not "last week": Mohit's seven-day rule for
+#: ongoing coaching updates.
+CARRY_DAYS = 7
+
+
+def carried_from_last_week(prev: Mapping[str, Any], week_start: str) -> bool:
+    """May this week carry `prev`'s step? Only when `prev` is from the seven
+    days before `week_start`. ensure_week finds the newest older row with no
+    date bound, so a student away for a month had his step from a month ago
+    carried, with a verdict across the gap (R148: S10's newest row was 16 Nov).
+    An older row means a fresh decide from today's plan. A date that does not
+    parse is not carried either."""
+    try:
+        gap = datetime.fromisoformat(str(week_start)[:10]) - datetime.fromisoformat(str(prev.get("week_start"))[:10])
+    except (TypeError, ValueError):
+        return False
+    return timedelta(0) < gap <= timedelta(days=CARRY_DAYS)
+
+
 def build_row(user_id: str, week_start: str, plan: Optional[Mapping[str, Any]], prev: Optional[Mapping[str, Any]],
               history: Sequence[Mapping[str, Any]], games: Sequence[Mapping[str, Any]],
               first_rows: Mapping[str, Sequence[Mapping[str, Any]]], observations: Sequence[Mapping[str, Any]],
@@ -278,6 +297,8 @@ def build_row(user_id: str, week_start: str, plan: Optional[Mapping[str, Any]], 
     steps = list((plan or {}).get("steps") or [])
     if not steps:
         return None
+    if prev and not carried_from_last_week(prev, week_start):
+        prev = None
     verdict = _verdict_for(prev, games, first_rows, observations, chance_rows) if prev else None
     kept = kept_keys(history, prev, verdict)
     prev_gone = bool(prev) and gone_step(plan, prev.get("step_key"))

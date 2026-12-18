@@ -4,6 +4,7 @@ Positions are hand-built in the same shapes as the gate's findings; no
 student game lines or ids are used.
 """
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import chess
@@ -272,3 +273,36 @@ def test_other_topics_are_untouched():
 
     row = dict(_king_row("K1", 18), missed_pattern="piece_safety")
     assert [m["game_id"] for m in _worst_misses(_GAMES, [row])["piece_safety"]] == ["K1"]
+
+
+# ---------------------------------------------------------------- item 5 --
+# A week step is carried only from a week row of the previous seven days.
+# S10's stored week rows end on 16 Nov; at the R148 rebuild, ensure_week took
+# that row as "last week" a month later and carried its step forward.
+_OLD_KEY = "habit:old"
+
+
+def _week_prev(week_start):
+    started = datetime(2026, 11, 16, tzinfo=timezone.utc)
+    return {"week_start": week_start, "step_key": _OLD_KEY, "step": {"key": _OLD_KEY, "title": "Old step"},
+            "step_started": started, "baseline": None}
+
+
+_WEEK_PLAN = {"steps": [{"key": "habit:new", "title": "Today's first step"}, {"key": _OLD_KEY, "title": "Old step"}]}
+
+
+def test_a_week_row_from_a_month_ago_is_not_carried():
+    from services import player_plan_week as ppw
+
+    now = datetime(2026, 12, 14, 9, tzinfo=timezone.utc)
+    row = ppw.build_row("u", "2026-12-14", _WEEK_PLAN, _week_prev("2026-11-16"), [], [], {}, [], None, now)
+    assert row["step_key"] == "habit:new"          # a fresh decide from the plan
+    assert row["verdict"] is None and row["previous_step_key"] is None
+
+
+def test_last_weeks_row_is_still_carried():
+    from services import player_plan_week as ppw
+
+    now = datetime(2026, 12, 14, 9, tzinfo=timezone.utc)
+    row = ppw.build_row("u", "2026-12-14", _WEEK_PLAN, _week_prev("2026-12-07"), [], [], {}, [], None, now)
+    assert row["step_key"] == _OLD_KEY and row["previous_step_key"] == _OLD_KEY
