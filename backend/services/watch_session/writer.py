@@ -249,6 +249,29 @@ def _follow_ups(fen: Optional[str], line: Dict[str, Any], mover_is_user: bool) -
     return [p["follow_up"] for p in line_purposes_san(fen, line["line_san"], user) if p and p.get("follow_up")]
 
 
+def material_is_not_the_result(line: Dict[str, Any], mover_is_user: bool) -> Optional[str]:
+    """A fact for a line whose material count points the other way from the engine.
+
+    S01 move 11 (Mohit, 18 Dec): the line Nxe5 Nh5 g3 Re8 Nc4 Nxf4 gxf4 stops with White
+    a pawn up on the count, and the writer said White came out ahead -- while the engine
+    scores the end -1.25 for White (in the full line Black takes the pawn back, Qh4 and
+    Qxf4). The lists of pieces lost are true, but they are not the result, and nothing
+    in the facts said so. Returns None when count and engine agree."""
+    mat, cp = line.get("material_for_mover"), line.get("cp_at_end_for_mover")
+    if not isinstance(mat, (int, float)) or not isinstance(cp, (int, float)) or mat == 0 or abs(cp) <= LEVEL:
+        return None
+    if (mat > 0) == (cp > 0):
+        return None
+    ahead_is_user = (mat > 0) == mover_is_user
+    ahead, better = _who(ahead_is_user), _who(not ahead_is_user)
+    has, is_ = ("have", "are") if ahead_is_user else ("has", "is")
+    better_is = "is" if ahead_is_user else "are"
+    return (f"the pieces lost in this line are not the result: {ahead} {has} more material when the line "
+            f"stops, but {better} {better_is} the one who is better. Never say {ahead} {is_} ahead or "
+            f"{'win' if ahead_is_user else 'wins'} material here, and give no reason why {better} "
+            f"{better_is} better unless another fact proves it")
+
+
 def _describe(line: Dict[str, Any], mover_is_user: bool, fen: Optional[str] = None) -> Dict[str, Any]:
     mover, other = _who(mover_is_user), _who(not mover_is_user)
     named = []
@@ -276,6 +299,7 @@ def _describe(line: Dict[str, Any], mover_is_user: bool, fen: Optional[str] = No
             for c in line.get("captures", [])] or ["none"],
         "ends_in_checkmate": line["ends_in_mate"],
         "who is better at the end of this line": VERDICT_WORDS[v],
+        **({"material is not the result": gap} if (gap := material_is_not_the_result(line, mover_is_user)) else {}),
     }
 
 
