@@ -399,6 +399,7 @@ async def pick_test_positions(db, user_id: str, count: int = 3,
         return []
 
     raw: List[Dict[str, Any]] = []
+    seen: set = set()
     async for doc in db.game_analyses.find(
         {"game_id": {"$in": list(colour)}},
         {"_id": 0, "game_id": 1, "stockfish_analysis.move_evaluations": 1},
@@ -414,10 +415,14 @@ async def pick_test_positions(db, user_id: str, count: int = 3,
             pv = mv.get("pv_after_best") or []
             if not fen or not best or len(pv) < MIN_REQUIRED_PLY:
                 continue
-            if skip and f"{doc['game_id']}:{mv.get('move_number')}" in skip:
+            pid = f"{doc['game_id']}:{mv.get('move_number')}"
+            if (skip and pid in skip) or pid in seen:
                 # Already worked out: a Develop row that comes back after his
                 # explanation must bring positions he has not seen (9G-R148).
+                # And one position once: a game with two analysis rows gave
+                # the same position three times in one set.
                 continue
+            seen.add(pid)
             if not isinstance(cp_loss, (int, float)) or cp_loss < CANDIDATE_MIN_CP_LOSS:
                 continue
             if not isinstance(eval_before, (int, float)):

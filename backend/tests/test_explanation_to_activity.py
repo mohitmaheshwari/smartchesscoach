@@ -213,3 +213,14 @@ async def test_positions_he_worked_out_are_not_served_again():
     fresh = await pick_test_positions(DB(), "u", count=3, skip={"G1:10"})
     assert [p["move_number"] for p in every] == [10, 20]
     assert [p["move_number"] for p in fresh] == [20]
+
+
+@pytest.mark.asyncio
+async def test_two_analysis_rows_of_one_game_give_its_position_once():
+    from services.calculation_test import pick_test_positions
+
+    class DB:
+        games = _Coll([{"game_id": "G1", "user_color": "white"}])
+        game_analyses = _Coll([{"game_id": "G1", "stockfish_analysis": {"move_evaluations": [_move(10)]}}] * 2)
+
+    assert [p["move_number"] for p in await pick_test_positions(DB(), "u", count=3)] == [10]
