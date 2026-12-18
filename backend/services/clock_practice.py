@@ -60,14 +60,14 @@ LINES = {
     "safe_fast": "Safe and fast. That is the habit.",
     "safe_slow": "Safe, but slow. In a game, that is where the clock goes.",
     "fast_unsafe": "Fast, but it gave the game away. Safe first, then fast.",
-    "slow_unsafe": "Too slow, and not safe. Look for the quiet move that holds.",
+    "slow_unsafe": "Too slow, and not safe. First find a move that keeps you safe, then play it quickly.",
 }
 # The end of a run, by how many tries were safe and fast: more than half,
 # some, or none. Words only (scope section 2).
 END_LINES = {
-    "most": "You kept it safe and fast in most of them. Next game: the same.",
+    "most": "You kept it safe and fast in most of them. Next game: keep doing exactly that.",
     "some": "Some were safe and fast. Next game: safe first, then fast.",
-    "none": "Not yet. Next game: find the quiet move that holds, then play it.",
+    "none": "Not yet. Next game: first find a move that keeps you safe, then play it quickly.",
 }
 
 

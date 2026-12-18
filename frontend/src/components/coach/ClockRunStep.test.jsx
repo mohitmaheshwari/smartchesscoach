@@ -9,9 +9,9 @@ jest.mock("@/components/ui/button", () => ({
 }), { virtual: true });
 
 const END = {
-  most: "You kept it safe and fast in most of them. Next game: the same.",
+  most: "You kept it safe and fast in most of them. Next game: keep doing exactly that.",
   some: "Some were safe and fast. Next game: safe first, then fast.",
-  none: "Not yet. Next game: find the quiet move that holds, then play it.",
+  none: "Not yet. Next game: first find a move that keeps you safe, then play it quickly.",
 };
 const run = [{}, {}, {}];
 
