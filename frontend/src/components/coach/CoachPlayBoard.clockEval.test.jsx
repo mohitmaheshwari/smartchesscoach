@@ -60,9 +60,11 @@ function render(props) {
   return { host, done: () => act(() => root.unmount()) };
 }
 
-test("a clock position shows no eval bar", () => {
+// Mohit, 19 Dec: the eval bar is always on, clock positions included.
+test("a clock position keeps the eval bar", () => {
   const { host, done } = render({ clockPractice: true });
-  expect(host.querySelector('[data-testid="coach-play-eval-bar"]')).toBeNull();
+  expect(host.querySelector('[data-testid="coach-play-eval-bar"]')).not.toBeNull();
+  expect(host.querySelector('[data-testid="eval-bar-inner"]')).not.toBeNull();
   expect(host.querySelector('[data-testid="board"]')).not.toBeNull();
   done();
 });

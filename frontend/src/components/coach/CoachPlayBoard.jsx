@@ -214,10 +214,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
               hide_eval, and that is what the April removal note was guarding
               ("coach doesn't give away the position") -- he chose the plain
               bar over that. One prop to put the masking back.
-              Except a clock-practice position (coordinator, 18 Dec): the
-              position tests whether he can find a safe move, and the bar
-              would tell him. */}
-          {clockPractice ? null : (
+              Clock-practice positions keep it too (Mohit, 19 Dec: always on). */}
           <div className="w-6 shrink-0" data-testid="coach-play-eval-bar">
             <EvalBar
               evaluation={evaluation}
@@ -225,7 +222,6 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
               hidden={false}
             />
           </div>
-          )}
 
           <div
             className="experience-board-stage flex-1 relative rounded-lg overflow-hidden aspect-square"
