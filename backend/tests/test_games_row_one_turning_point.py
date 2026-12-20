@@ -116,3 +116,16 @@ def test_a_win_with_no_deciding_move_has_no_turning_point():
     row = _row_for(game, _clean_win())
     assert row["critical_move"] is None
     assert "move" not in row["coach_take"], row["coach_take"]
+
+
+def test_a_win_on_the_clock_from_a_lost_position_has_no_turning_point():
+    """Same moves as the lost game (he fell to lost at move 24), but he won
+    on time: the row must not say "There is a turning point in this game",
+    nor name a move in "Won despite a wobble" (R154; 8 local won games)."""
+    assert deciding_move(_galsanje_like(), "white")["move_number"] == 24
+    game = {"game_id": "g3", "user_color": "white", "result": "W", "was_winning": True,
+            "blunders": 2, "mistakes": 0}
+    row = _row_for(game, _galsanje_like())
+    assert row["critical_move"] is None
+    assert row["critical_fen"] is None
+    assert "move" not in row["coach_take"], row["coach_take"]
