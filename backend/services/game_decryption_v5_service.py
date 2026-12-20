@@ -5723,8 +5723,13 @@ async def generate_game_decryption_v5(
         # first (walks Stockfish's principal variation with python-chess;
         # grounded, no fabrication). If it finds a concrete tactical reason
         # (fork, deflection, material gain), use that as the narrative. If
-        # not, fall back to the LLM narrator for positional/vague mistakes
-        # where the PV doesn't yield a clean tactical signal.
+        # not, the plan's own sentences (generate_concise_narrative, no model
+        # since 2026-05-27).
+        #
+        # Neither stage asks a model, so the pass runs whatever
+        # allow_llm_polish says (R155). It used to sit under that flag, so the
+        # first analysis (flag on) and every rebuild (flag off) gave the same
+        # move a different narrative.
         try:
             from services.pv_tactical_analyzer import explain_best_move_tactically
             from services.v5_llm_narrator import generate_concise_narrative
@@ -5736,10 +5741,10 @@ async def generate_game_decryption_v5(
                 and m.get("priority") != "silent"
             ]
 
-            if allow_llm_polish and mistakes_to_enhance:
+            if mistakes_to_enhance:
                 logger.info(
                     f"[DECRYPTION V5] Enhancing {len(mistakes_to_enhance)} mistakes "
-                    f"(deterministic tactical first, LLM fallback)..."
+                    f"(deterministic tactical first, plan sentences next)..."
                 )
 
                 det_hits = 0
@@ -5764,7 +5769,7 @@ async def generate_game_decryption_v5(
                         det_hits += 1
                         continue
 
-                    # Stage 2: LLM narrator fallback.
+                    # Stage 2: the plan's own sentences (no model).
                     try:
                         llm_narrative = await generate_concise_narrative(
                             move_san=move_data.get("move_san", ""),

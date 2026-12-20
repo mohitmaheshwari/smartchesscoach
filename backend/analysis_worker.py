@@ -2255,6 +2255,12 @@ def _process_job(db, job):
                         opponent_move_evaluations=stockfish_result.get("opponent_moves", []),
                         game_teaching_plan_output=_game_teaching_plan,
                         candidate_evidence_builder=_candidate_builder,
+                        # No model writes a card here (R155). Its three model
+                        # paths were each off only because compose does not
+                        # pass their variable; one added line would have made
+                        # the worker write chess with a model. The model-free
+                        # narrative pass no longer depends on this flag.
+                        allow_llm_polish=False,
                     )
                 finally:
                     async_client.close()

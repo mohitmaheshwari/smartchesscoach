@@ -111,3 +111,29 @@ def test_no_card_writer_uses_the_generator_defaults():
             if not ok:
                 bad.append(f"{rel}:{node.lineno}")
     assert not bad, "saves cards built with the generator defaults: " + ", ".join(bad)
+
+
+def _calls(rel):
+    tree = ast.parse((BACKEND / rel).read_text(encoding="utf8", errors="replace"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if (f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)) == "generate_game_decryption_v5":
+                yield node
+
+
+def test_the_first_analysis_asks_no_model():
+    """R155: the worker built with allow_llm_polish on, and each of its three model paths was
+    off only because compose does not pass its variable."""
+    calls = list(_calls("analysis_worker.py"))
+    assert calls, "the first analysis no longer builds cards here: move this guard"
+    for node in calls:
+        kw = {k.arg: k.value for k in node.keywords}
+        polish = kw.get("allow_llm_polish")
+        assert isinstance(polish, ast.Constant) and polish.value is False, f"analysis_worker.py:{node.lineno}"
+
+
+def test_the_model_free_narrative_pass_does_not_wait_for_the_model_flag():
+    src = (BACKEND / "services/game_decryption_v5_service.py").read_text(encoding="utf8")
+    assert "if allow_llm_polish and mistakes_to_enhance" not in src
+    assert "if mistakes_to_enhance:" in src
