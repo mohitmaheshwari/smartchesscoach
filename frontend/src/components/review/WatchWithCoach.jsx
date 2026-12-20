@@ -421,7 +421,8 @@ export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to 
         if (watchable(body)) setSession((was) => nextSession(was, body.session));
         else if (body.state === "no_lesson") setSession(null);
         else if (body.state === "failed") setSession(cutShort);
-        if (body.state === "preparing") {
+        // A ready lesson can be partial too: old stops the server is still checking (R155).
+        if (body.state === "preparing" || (body.state === "ready" && body.session?.partial)) {
           timer = setTimeout(() => load("GET"), body.session?.partial ? WRITING_POLL_MS : POLL_MS);
         }
       } catch {

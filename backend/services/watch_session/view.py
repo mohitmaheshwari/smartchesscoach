@@ -75,32 +75,47 @@ def _log_dropped(game_id: Any, version: Any, ply: Any, reason: str, n: int, tota
     logger.warning("watch_stop_dropped game=%s ply=%s dropped=%s of=%s reason=%s", game_id, ply, n, total, reason)
 
 
-def playable_stops(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """The stops of a session whose words passed and whose moves the board can play.
+def _screen(doc: Dict[str, Any], start: bool = True) -> tuple:
+    """(the stops a student can see now, the plies of stops still being checked).
 
     A stop saved before a check existed is checked again here, so a false chess claim already
     in the database never reaches the page (false_claims.py, 18 Dec: 9 of 120 shown stops,
-    every one passed by the Sonnet checker). The whole stop is held: its beats lean on each other."""
+    every one passed by the Sonnet checker). The whole stop is held: its beats lean on each other.
+    An old stop whose line may stop inside a trade waits for the engine (trade_check.py, R155):
+    held until the check passes. start=False never starts a check."""
+    from services.watch_session import trade_check
     from services.watch_session.false_claims import false_claims
     from services.watch_session.same_piece import say_who_gets_nothing
 
-    passed = []
+    passed, pending = [], []
+    total = len(doc.get("stops") or [])
     for s in doc.get("stops") or []:
         if s.get("status") != "passed":
+            continue
+        state, s = trade_check.verdict(doc, s, start=start)
+        if state == trade_check.PENDING:
+            pending.append(s.get("ply"))
+            continue
+        if state != trade_check.PASS:
+            _log_dropped(doc.get("game_id"), doc.get("created_at"), s.get("ply"), "trade_check", 1, total)
             continue
         # "your opponent gets nothing back" about what they took: put right, not dropped (20 Dec).
         s = {**s, "script": say_who_gets_nothing(s.get("script") or {}, s)}
         wrong = false_claims(s["script"], s)
         if wrong:
-            _log_dropped(doc.get("game_id"), doc.get("created_at"), s.get("ply"), wrong[0]["check"], 1,
-                         len(doc.get("stops") or []))
+            _log_dropped(doc.get("game_id"), doc.get("created_at"), s.get("ply"), wrong[0]["check"], 1, total)
             continue
         passed.append(s)
     stops = [public_stop(s) for s in passed]
     bad = [s for s in stops if s.get("unplayable")]
     for s in bad:
         _log_dropped(doc.get("game_id"), doc.get("created_at"), s["ply"], s["unplayable"], len(bad), len(stops))
-    return [s for s in stops if not s.get("unplayable")]
+    return [s for s in stops if not s.get("unplayable")], pending
+
+
+def playable_stops(doc: Dict[str, Any], start: bool = True) -> List[Dict[str, Any]]:
+    """The stops of a session whose words passed and whose moves the board can play."""
+    return _screen(doc, start)[0]
 
 
 # What shown_count needs of a watch_sessions row (the facts packets stay in the database).
@@ -126,7 +141,12 @@ def shown_count(doc: Dict[str, Any]) -> int:
     saved (a remade one has a new created_at), so each is worked out once per process."""
     if len(_counts) > 20000:
         _counts.clear()
-    n = _counts[(doc.get("game_id"), doc.get("created_at"))] = len(playable_stops(doc))
+    # A stop still waiting for its trade check counts as shown (most pass), and the count is
+    # not kept until every check is done. Counting never starts a check.
+    stops, pending = _screen(doc, start=False)
+    n = len(stops) + len(pending)
+    if not pending:
+        _counts[(doc.get("game_id"), doc.get("created_at"))] = n
     return n
 
 
@@ -158,17 +178,26 @@ def more_moments(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
 def partial_session(part: Dict[str, Any]) -> Dict[str, Any]:
     """A game the student can start to watch while its later stops are still being written:
     the stops written so far, and the move the board must wait at (next_ply)."""
-    return {**public_session(part), "partial": True, "next_ply": part.get("next_ply")}
+    out = public_session(part)
+    plies = [p for p in (out.get("next_ply"), part.get("next_ply")) if p is not None]
+    return {**out, "partial": True, "next_ply": min(plies) if plies else None}
 
 
 def public_session(doc: Dict[str, Any]) -> Dict[str, Any]:
-    stops = playable_stops(doc)
+    stops, pending = _screen(doc)
     op = doc.get("opening") or {}
     ttk = doc.get("trap_to_know") or None
-    return {"game_id": doc["game_id"], "user_color": doc.get("user_color"),
+    out = {"game_id": doc["game_id"], "user_color": doc.get("user_color"),
             "moves": list(doc.get("moves_uci") or []), "stops": stops,
             "opening": op.get("name"),
             "opening_note": doc.get("opening_note") or None,
             "more_moments": more_moments(doc),
             "trap_to_know": ({"name": ttk["name"], "family": ttk.get("family"), "moves": list(ttk["moves"]),
                               "setup_plies": ttk["setup_plies"]} if ttk else None)}
+    if pending:
+        # Stops still being checked: the board waits at the first one, as it does for a stop
+        # the coach is still writing (partial_session), and the page asks again.
+        first = min(pending)
+        out["stops"] = [s for s in stops if s["ply"] < first]
+        out.update({"partial": True, "next_ply": first})
+    return out

@@ -218,6 +218,20 @@ describe("WatchWithCoach", () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
 
+    // R155: an old lesson is ready, but its stops wait for the server's trade check.
+    it("asks again while a ready lesson's stops are still being checked, and shows them when they pass", async () => {
+      const checking = { state: "ready", session: { ...FIXTURE.session, stops: [], partial: true, next_ply: all[0].ply } };
+      await openWith(checking);
+      expect(q("watch-running").textContent).toMatch(/getting the next stop ready/);
+      const asked = global.fetch.mock.calls.length;
+      await next({ state: "ready", session: FIXTURE.session });
+      expect(global.fetch.mock.calls.length).toBe(asked + 1);
+      await click("watch-skip");
+      expect(q("watch-stop").textContent).toContain(all[0].beats[0].say);
+      await next({ state: "ready", session: FIXTURE.session });
+      expect(global.fetch.mock.calls.length).toBe(asked + 1);     // a finished lesson is not asked for again
+    });
+
     it("plays to the first stop, waits there, and goes on as each is written", async () => {
       await openWith(part(0, all[0].ply));
       expect(q("watch-running").textContent).toMatch(/getting the next stop ready/);

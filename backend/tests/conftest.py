@@ -60,3 +60,43 @@ def _practice_grading_without_an_engine(monkeypatch):
     monkeypatch.setattr(verified_puzzle_runtime, "_as_good_as_the_answer",
                         lambda *args, **kwargs: False)
     yield
+
+
+class _InlineExecutor:
+    def submit(self, fn, *args, **kwargs):
+        fn(*args, **kwargs)
+
+
+class _TradeOverEngine:
+    """An engine whose next move takes nothing: every saved line counts as finished."""
+
+    def configure(self, options):
+        pass
+
+    def analyse(self, board, limit, **kwargs):
+        return {"pv": []}
+
+
+@pytest.fixture(autouse=True)
+def _watch_trade_check_without_an_engine(monkeypatch):
+    """Old Watch stops are checked by the engine in the background before they are shown
+    (watch_session/trade_check.py). Whether a test passes must not depend on Stockfish
+    being installed or on a background thread, so every test runs the check at once, on an
+    engine that says each saved line ended where it was cut. A test about the check itself
+    patches these back."""
+    try:
+        from contextlib import contextmanager
+        from services.watch_session import trade_check
+    except Exception:                                      # noqa: BLE001
+        yield
+        return
+
+    @contextmanager
+    def borrow():
+        yield _TradeOverEngine()
+
+    trade_check._forget()
+    monkeypatch.setattr(trade_check, "_executor", _InlineExecutor())
+    monkeypatch.setattr(trade_check, "_pool_borrow", borrow)
+    yield
+    trade_check._forget()
