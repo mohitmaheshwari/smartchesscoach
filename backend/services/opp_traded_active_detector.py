@@ -35,6 +35,7 @@ _HOME = {
 # Data-locked gates (see module docstring).
 ACTIVE_MOBILITY_MIN = 6      # median was 8; 6 separates active from the inactive minority
 CP_LOSS_MIN = 150            # real mistake, with margin
+_WORTH = {chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 
 
 def detect_opp_traded_active(
@@ -49,6 +50,9 @@ def detect_opp_traded_active(
         return None
     attacker = board_before.piece_at(opp_move.from_square)
     if not attacker or attacker.piece_type not in _MINOR_MAJOR:
+        return None
+    # A trade is like for like. A bishop for a pawn is a bishop given up.
+    if _WORTH.get(board_before.piece_type_at(opp_move.to_square)) != _WORTH[attacker.piece_type]:
         return None
     # developed (off its home rank) AND active (mobility above the inactive band)
     if opp_move.from_square in _HOME[attacker.color]:

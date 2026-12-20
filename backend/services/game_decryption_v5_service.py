@@ -5294,6 +5294,16 @@ async def generate_game_decryption_v5(
                         caption_llm_polished = None
                         caption_payload["rule_name"] = (
                             (caption_payload.get("rule_name") or "") + "→FREE_PIECE_HELD")
+                        if _held == f"Your opponent played {move_san}.":
+                            # Its one claim did not hold. Name our answer.
+                            from services.caption_pipeline import opponent_answer_named
+                            _ans, _ans_arrows = opponent_answer_named(
+                                fen_before=fen_before, played_san=move_san,
+                                caption_facts=caption_facts or {}, pv_after_played=_hc_pv,
+                                caption_text=_held)
+                            if _ans and _ans_arrows:
+                                caption_payload["caption"] = f"{_held} {_ans}"
+                                caption_payload["arrows"] = _ans_arrows
                 except Exception as _hc_err:            # noqa: BLE001
                     logger.warning(
                         f"[piece_claims] m{full_move_number} {move_san} skipped: {_hc_err}")
