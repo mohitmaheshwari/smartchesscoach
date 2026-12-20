@@ -219,19 +219,6 @@
 .fl .fl-board .board-stage-board,
 .fl .fl-board .board-stage-board > div { background: none; border-radius: 0; }
 
-/* Coordinates inside the edge squares, coloured against the square they sit
-   on. Chessground's own offsets expect an outer frame we do not draw. */
-.fl .cg-wrap coords { opacity: 1; font: 600 10px/1 'Manrope VF', sans-serif; }
-.fl .cg-wrap coords.files { left: 0; bottom: 2px; height: 10px; text-transform: none; text-align: right; }
-.fl .cg-wrap coords.files coord { flex: 1 1 0; padding-right: 3px; }
-.fl .cg-wrap coords.ranks { left: 3px; top: 0; }
-.fl .cg-wrap coords.ranks coord { flex: 1 1 0; padding-top: 3px; transform: none; }
-/* a1 is dark and h8 is dark, but the labels are always written a to h. */
-.fl .cg-wrap.orientation-white coords :nth-child(odd),
-.fl .cg-wrap.orientation-black coords :nth-child(even) { color: var(--cg-sq-light); }
-.fl .cg-wrap.orientation-white coords :nth-child(even),
-.fl .cg-wrap.orientation-black coords :nth-child(odd) { color: rgb(110 86 63); }
-
 .fl-said {
   margin-top: 18px;
   padding: 2px 0 2px 18px;
