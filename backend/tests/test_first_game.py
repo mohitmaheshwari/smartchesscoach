@@ -229,6 +229,59 @@ def test_a_reserved_worker_takes_only_urgent_games(monkeypatch, floor, query):
     assert seen["status"] == "pending" and seen.get("priority") == query
 
 
+def _claim_query(monkeypatch, floor):
+    seen = {}
+    queue = type("Q", (), {"find_one_and_update": staticmethod(lambda q, *a, **k: seen.update(q))})
+    monkeypatch.setattr(analysis_worker, "MIN_PRIORITY", floor)
+    analysis_worker.claim_next_job(type("D", (), {"analysis_queue": queue}))
+    return seen
+
+
+def test_an_ordinary_worker_leaves_a_held_first_game_alone(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    before = datetime.now(timezone.utc)
+    q = _claim_query(monkeypatch, 0)
+    (held,) = q["$nor"]
+    cut = held[fg.EXPRESS_HOLD_FIELD]["$gt"]
+    assert before <= cut <= datetime.now(timezone.utc) + timedelta(seconds=1)
+
+
+def test_the_express_worker_takes_a_held_first_game_at_once(monkeypatch):
+    assert "$nor" not in _claim_query(monkeypatch, fg.FIRST_GAME_PRIORITY)
+
+
+def test_a_first_game_row_is_held_for_the_express_worker():
+    from datetime import datetime, timedelta, timezone
+    row = fg.queue_row(game("a", "2026.12.09"), "u1", fg.FIRST_GAME_PRIORITY)
+    left = row[fg.EXPRESS_HOLD_FIELD] - datetime.now(timezone.utc)
+    assert timedelta(seconds=fg.EXPRESS_HOLD_SECONDS - 2) < left <= timedelta(seconds=fg.EXPRESS_HOLD_SECONDS)
+
+
+def test_an_ordinary_row_is_not_held():
+    assert fg.EXPRESS_HOLD_FIELD not in fg.queue_row(game("a", "2026.12.09"), "u1", 10)
+
+
+def test_a_raised_row_is_held_too():
+    db = DB(analysis_queue=[{"game_id": "a", "status": "pending", "priority": 10}])
+    asyncio.run(fg.put_at_front(db, game("a", "2026.12.09"), "u1"))
+    (row,) = db.analysis_queue.docs
+    assert row["priority"] == 100 and fg.EXPRESS_HOLD_FIELD in row
+
+
+def test_a_whole_new_first_game_row_is_held():
+    db = DB()
+    asyncio.run(fg.put_at_front(db, game("a", "2026.12.09"), "u1"))
+    (row,) = db.analysis_queue.docs
+    assert fg.EXPRESS_HOLD_FIELD in row
+
+
+def test_the_import_holds_only_the_first_game(monkeypatch):
+    db = DB(users=[{"user_id": "u1"}])
+    run_import(monkeypatch, db, {12: 4})
+    held = [r["priority"] for r in db.analysis_queue.docs if fg.EXPRESS_HOLD_FIELD in r]
+    assert held == [fg.FIRST_GAME_PRIORITY]
+
+
 def test_newest_games_stop_at_the_first_month_that_has_enough(monkeypatch):
     asked = []
 

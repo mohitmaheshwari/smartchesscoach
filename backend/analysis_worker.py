@@ -661,10 +661,15 @@ def claim_next_job(db):
     Returns:
         The job document if found, None otherwise
     """
+    from services.first_game import EXPRESS_HOLD_FIELD
     job = db.analysis_queue.find_one_and_update(
         {
             "status": "pending",
-            **({"priority": {"$gte": MIN_PRIORITY}} if MIN_PRIORITY else {}),
+            # The express worker takes only first games. Every other worker
+            # leaves a first game alone while it is held for the express
+            # worker (services/first_game.express_hold), then may take it.
+            **({"priority": {"$gte": MIN_PRIORITY}} if MIN_PRIORITY else
+               {"$nor": [{EXPRESS_HOLD_FIELD: {"$gt": datetime.now(timezone.utc)}}]}),
             # Optional: Add retry logic for failed jobs
             "$or": [
                 {"retry_count": {"$exists": False}},
@@ -1301,6 +1306,27 @@ def _process_job(db, job):
             {"$set": {"analysis_status": "processing", "analysis_error": None}}
         )
         
+        # A new student is watching the waiting page, and the full read below
+        # is the wait. Before it, a quick look finds their worst-looking moves
+        # and a full-depth search proves them (services/first_moment.py); the
+        # page shows that one moment while the rest is read, and the review
+        # later opens on the same move. Scope FAST_FIRST_WORDS, change 2.
+        from services.first_game import FIRST_GAME_PRIORITY
+        early_moment = None
+        moment_at = None
+        if (job.get("priority") or 0) >= FIRST_GAME_PRIORITY:
+            try:
+                from services.first_moment import publish_quick
+                early_moment = publish_quick(db, game)
+                moment_at = time.time() - job_started
+                logger.info("[first-moment] %s: %s at %.1fs",
+                            game_id,
+                            "shown" if early_moment else "nothing provable among the checked moves",
+                            moment_at)
+            except Exception as _fm_err:
+                # The student waits for the finished page, as before.
+                logger.warning(f"[first-moment] {game_id}: {_fm_err}")
+
         # Run Stockfish analysis (this is the slow part!)
         logger.info(f"[STOCKFISH] Starting analysis for {game_id} (depth={STOCKFISH_DEPTH})...")
         start_time = time.time()
@@ -1361,6 +1387,7 @@ def _process_job(db, job):
         
         logger.info(f"[VALIDATION] Passed for {game_id}: {total_moves} moves, {accuracy}% accuracy, {blunders} blunders")
 
+        
         # =========================================================================
         # PHASE 2: BEHAVIORAL INTERPRETATION (NEW)
         # Run AFTER Stockfish to identify coaching-relevant patterns
@@ -2273,18 +2300,21 @@ def _process_job(db, job):
             }},
         )
 
-        # The student's wait, split. Written after is_analyzed because the
-        # moment the page may open is the end of it. Never fails the analysis.
+        # The student's wait, split. Written after is_analyzed; the end of the
+        # wait is rows_seconds, below. Never fails the analysis.
         try:
             _to_ready = time.time() - job_started
             db.game_analyses.update_one(
                 {"game_id": game_id, "user_id": user_id},
                 {"$set": {"analysis_timings": {
-                    # to_ready_seconds is the one that matters to a student:
-                    # the page may say "I've read your first game" from here.
-                    # It replaces words_at_seconds, which timed a card on the
-                    # waiting page that was dropped; rows written before this
-                    # keep that field and it is not written again.
+                    # to_ready_seconds: the game is marked read. The page
+                    # says "I've read your first game" only once the move
+                    # rows exist too: rows_seconds, written after them.
+                    # moment_seconds: when the waiting page could show the
+                    # moment checked before the full read (None when there was
+                    # no such step, or it found nothing provable).
+                    "moment_seconds": round(moment_at, 2) if early_moment and moment_at is not None else None,
+                    "moment_shown": bool(early_moment),
                     "engine_seconds": round(elapsed, 2),
                     "after_engine_seconds": round(_to_ready - elapsed, 2),
                     "to_ready_seconds": round(_to_ready, 2),
@@ -2627,6 +2657,16 @@ def _process_job(db, job):
                 "[ANALYSIS-EVIDENCE] completion failed (non-fatal, retryable): %s",
                 evidence_err,
             )
+
+        # The moment the page may say "I've read your first game": the status
+        # it polls waits for these move rows (routes/games.py). Never fails it.
+        try:
+            db.game_analyses.update_one(
+                {"game_id": game_id, "user_id": user_id},
+                {"$set": {"analysis_timings.rows_seconds": round(time.time() - job_started, 2)}},
+            )
+        except Exception as _r_err:
+            logger.warning(f"[timings] {game_id}: {_r_err}")
 
         # Similar moments (docs/similar_moments_scope.md): tag the tempting
         # dangerous moments this player handled soundly, so a weaker player's

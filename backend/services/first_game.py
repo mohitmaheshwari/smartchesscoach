@@ -9,7 +9,7 @@ waiting for sat behind a whole other analysis (2026-12-09: 201s of a 541s wait).
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, List, Mapping, Optional
 
 from services.game_outcome import user_lost
@@ -17,6 +17,25 @@ from services.game_outcome import user_lost
 # Above everything else in analysis_queue (a first sync's games sit at 20..30,
 # live games at 10). The worker also writes this game's captions faster.
 FIRST_GAME_PRIORITY = 100
+
+# For this long, only the express worker (4 CPUs) may take a first game; after
+# it, any worker may, so a first game still moves when the express worker is
+# busy or down. A 1-CPU worker took one of the two first games queued after the
+# express worker started (prod, 10-18 Dec 2026), and reads a game about 3x
+# slower (one game, 2026-12-10: 56.5 s on 1 CPU, 18.8 s on 4). 30 s leaves the
+# express worker room to start a game it is about to take; on that one measured
+# game it would have finished inside the hold. Which worker ran the 15 Dec speed
+# tests is not known, so they are not used here. The hold rests on one timed
+# game and two first games: look again when more students arrive.
+# docs: chessguru_tasks/FAST_FIRST_WORDS_scope.md, change 1.
+EXPRESS_HOLD_SECONDS = 30
+EXPRESS_HOLD_FIELD = "express_only_until"
+
+
+def express_hold(now: Optional[datetime] = None) -> dict:
+    """The field that keeps a first game for the express worker for a while."""
+    now = now or datetime.now(timezone.utc)
+    return {EXPRESS_HOLD_FIELD: now + timedelta(seconds=EXPRESS_HOLD_SECONDS)}
 
 _REACHED_MOVE_TEN = re.compile(r"(?:^|\s)10\.")
 
@@ -48,7 +67,7 @@ def pick_first_game(games: List[Mapping[str, Any]]) -> Optional[Mapping[str, Any
 
 
 def queue_row(game: Mapping[str, Any], user_id: str, priority: int) -> dict:
-    return {
+    row = {
         "game_id": game["game_id"],
         "user_id": user_id,
         "pgn": game.get("pgn", ""),
@@ -58,6 +77,9 @@ def queue_row(game: Mapping[str, Any], user_id: str, priority: int) -> dict:
         "attempts": 0,
         "priority": priority,
     }
+    if priority >= FIRST_GAME_PRIORITY:
+        row.update(express_hold())
+    return row
 
 
 async def choose_stored_first_game(db, user_id: str) -> Optional[dict]:
@@ -81,7 +103,8 @@ async def put_at_front(db, game: Mapping[str, Any], user_id: str) -> None:
     bumped = await db.analysis_queue.update_one(
         {"game_id": game_id, "status": "pending"},
         {"$set": {"priority": FIRST_GAME_PRIORITY,
-                  "updated_at": datetime.now(timezone.utc)}})
+                  "updated_at": datetime.now(timezone.utc),
+                  **express_hold()}})
     if bumped.matched_count:
         return
     # A worker may already have it. Adding a row then would analyse the game

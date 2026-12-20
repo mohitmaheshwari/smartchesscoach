@@ -340,7 +340,10 @@ async def _first_discovery_game(game_id: str, user: User):
 
     game = await db.games.find_one(
         {"game_id": game_id, "user_id": user.user_id},
-        {"_id": 0, "game_id": 1, "user_id": 1, "user_color": 1, "pgn": 1})
+        {"_id": 0, "game_id": 1, "user_id": 1, "user_color": 1, "pgn": 1,
+         # The moment they were already shown, if one was proved before the
+         # full read (services/first_moment.py).
+         "first_moment_ply": 1})
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
     return game, await load_moment(db, game)

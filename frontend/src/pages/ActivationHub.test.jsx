@@ -868,8 +868,6 @@ describe("the first lesson", () => {
     expect(text()).toContain("I’m reading it move by move now.");
   });
 
-  // ── nothing is shown about one move before the whole game is read ───
-
   // ── both ends of the wait on the button ──────────────────────
 
   const said = (name) => mockTrack.mock.calls.filter(([e]) => e === name);
@@ -915,24 +913,69 @@ describe("the first lesson", () => {
     expect(said("onboarding_first_game_opened")).toHaveLength(0);
   });
 
-  test("a moment the server still sends is not put on the waiting page", async () => {
-    // The card lived here until it was dropped: its window had narrowed to
-    // about four seconds and no student was seen reaching it. The review
-    // opens on the moment instead. An old server that still sends one must
-    // not put a board back on this page.
+  // ── the moment checked by the quick look, shown before the rest is read ───
+  // Brought back 18 Dec (scope FAST_FIRST_WORDS, change 2, Mohit: "Show only").
+  // It was dropped on 15 Dec because the full review followed it by about four
+  // seconds; the quick look now proves it well before the full read ends.
+
+  const EARLY = {
+    item_id: "fd_early", moment: "reply", you_are: "black", move_number: 10,
+    san: "Nb4", played: { fen: "after-nb4", uci: "c6b4" },
+    ideas: [], prompt: "Now sit on the other side of the board. What can they play?",
+    fen: "after-nb4", side_to_move: "white", context_move: "c6b4",
+  };
+
+  test("a moment proved before the review is ready is shown, with no move name or number", async () => {
     await toConnect();
     await connect();
-    server["/games/game_123/analysis-status"] = { status: "processing", first_moment: {
-      item_id: "fd_early", moment: "reply", you_are: "black", move_number: 10,
-      san: "Nb4", played: { fen: "after-nb4", uci: "c6b4" }, ideas: [],
-      prompt: "Now sit on the other side of the board. What can they play?",
-      fen: "after-nb4", side_to_move: "white", context_move: "c6b4" } };
+    server["/games/game_123/analysis-status"] = { status: "processing", first_moment: EARLY };
+    await wake();
+    expect(el("reading-first-moment")).not.toBeNull();
+    expect(text()).toContain("I’ve already found the moment I want to show you.");
+    // No numbers in a student's text: no move name, no move number.
+    expect(text()).not.toContain("Nb4");
+    expect(text()).not.toContain("move 10");
+    // The moment is proved before the full read starts, so the rest really
+    // is still being read; the old card said "writing up" because it came
+    // after the full read.
+    expect(text()).toContain("I’m still reading the rest of this game.");
+    expect(text()).not.toContain("writing up the rest");
+    const board = el("reading-first-moment").querySelector('[data-testid="board"]');
+    expect(board.getAttribute("data-fen")).toBe("after-nb4");
+    expect(board.getAttribute("data-side")).toBe("black");
+  });
+
+  test("it asks nothing: no question and nothing to answer until the game is read", async () => {
+    await toConnect();
+    await connect();
+    server["/games/game_123/analysis-status"] = { status: "processing", first_moment: EARLY };
+    await wake();
+    // The prompt the server sent with the moment belongs to the next scene.
+    expect(text()).not.toContain("What can they play?");
+    expect(el("reading-first-moment").querySelectorAll("button").length).toBe(1);
+    expect(el("scene-discovery")).toBeNull();
+  });
+
+  test("with nothing proved yet the page says only what the queue says", async () => {
+    await toConnect();
+    await connect();
+    server["/games/game_123/analysis-status"] = { status: "processing" };
     await wake();
     expect(el("reading-first-moment")).toBeNull();
-    expect(el("board")).toBeNull();
-    expect(text()).not.toContain("Nb4");
-    expect(text()).not.toContain("writing up the rest");
     expect(text()).toContain("I’m reading it move by move now.");
+  });
+
+  test("once the whole game is read the waiting moment gives way to the question", async () => {
+    await toConnect();
+    await connect();
+    server["/games/game_123/analysis-status"] = { status: "processing", first_moment: EARLY };
+    await wake();
+    expect(el("reading-first-moment")).not.toBeNull();
+    server["/games/game_123/analysis-status"] = { status: "analyzed" };
+    await wake();
+    expect(el("reading-first-moment")).toBeNull();
+    await click("open-first-game");
+    expect(el("scene-discovery")).not.toBeNull();
   });
 
   test("a game that is gone offers another way to start", async () => {
