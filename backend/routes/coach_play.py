@@ -2652,13 +2652,23 @@ async def _reviewed_position(db, user: User, request: Dict):
     # The grade, the best move and both lines, as the card itself was written
     # from. Named fields only: a whole game_analyses document is ~300 KB and
     # no request reads one. Never a find() over the collection.
+    #
+    # The ONE card he is looking at rides along in the same read: $elemMatch
+    # returns a single record, not the whole decryption_v5_data array. The
+    # card is the written, checked explanation, and where the board proves no
+    # reason it is a better answer than "I can't show you" (20 Dec).
     rows: Dict[str, Dict[str, Any]] = {}
     costs: Dict[str, int] = {}
-    doc = await db.game_analyses.find_one(
-        {"game_id": str(request.get("game_id"))},
-        {"_id": 0, **{f"stockfish_analysis.move_evaluations.{f}": 1 for f in (
+    fields: Dict[str, Any] = {
+        "_id": 0, **{f"stockfish_analysis.move_evaluations.{f}": 1 for f in (
             "fen_before", "move", "move_number", "cp_loss", "is_opponent_move",
-            "best_move", "candidates", "pv_after_played", "pv_after_best")}})
+            "best_move", "candidates", "pv_after_played", "pv_after_best")}}
+    if isinstance(full, (int, float)) and full >= 1:
+        fields["decryption_v5_data"] = {"$elemMatch": {
+            "move_number": int(full),
+            "is_user_move": bool(request.get("is_user_move", True))}}
+    doc = await db.game_analyses.find_one(
+        {"game_id": str(request.get("game_id"))}, fields)
     for m in ((doc or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []:
         # Opponent moves carry no engine truth of his to read.
         if m.get("is_opponent_move") or not m.get("fen_before"):
@@ -2667,10 +2677,14 @@ async def _reviewed_position(db, user: User, request: Dict):
         if isinstance(m.get("cp_loss"), (int, float)):
             costs[str(m["fen_before"])] = int(m["cp_loss"])
 
+    one = ((doc or {}).get("decryption_v5_data") or [None])[0]
+    card = (one or {}).get("caption")
+    card_rule = (one or {}).get("rule_name")
+
     pos = coach_chat.position_from_game(game, ply=ply, costs=costs, tried=tried)
     if pos is None:
         raise HTTPException(status_code=404, detail="No moves to talk about")
-    return pos, rows
+    return pos, rows, card, card_rule
 
 
 @router.post("/chat")
@@ -2704,9 +2718,10 @@ async def coach_chat_message(
     if not isinstance(history, list):
         history = []
 
-    reviewed = reviewed_rows = None
+    reviewed = reviewed_rows = card = card_rule = None
     if game_id and not session_id:
-        reviewed, reviewed_rows = await _reviewed_position(db, user, request)
+        reviewed, reviewed_rows, card, card_rule = await _reviewed_position(
+            db, user, request)
 
     session_doc = None
     if session_id:
@@ -2732,7 +2747,7 @@ async def coach_chat_message(
         answer = await coach_chat.answer_student(
             db, user_id=user.user_id, question=message,
             session=session_doc, position=reviewed, reviewed=reviewed_rows,
-            history=history)
+            card=card, card_rule=card_rule, history=history)
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")

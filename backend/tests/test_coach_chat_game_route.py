@@ -27,8 +27,12 @@ class _Games:
 class _Analyses:
     def __init__(self, doc=None):
         self.doc = doc
+        self.reads = 0
+        self.projections = []
 
     async def find_one(self, query, projection=None):
+        self.reads += 1
+        self.projections.append(projection or {})
         return self.doc
 
 
@@ -174,3 +178,31 @@ def test_the_hourly_limit_knows_he_has_a_board(monkeypatch):
     assert out["source"] == "limit"
     # "Play a few moves" is the wrong advice to a student already in a game.
     assert out["response"] == cc.limit_words(in_a_game=True)
+
+
+def test_the_card_he_is_looking_at_comes_with_the_position(monkeypatch):
+    """The review card beside him is the written, checked explanation, so the
+    chat is handed it -- in the SAME read as the engine rows, by $elemMatch on
+    the one move, never the whole decryption_v5_data array (20 Dec)."""
+    analysis = {"decryption_v5_data": [
+        {"move_number": 5, "is_user_move": True, "move_san": "Nxd5",
+         "caption": "Nxd5 allows a free piece: your knight on d5 has nothing "
+                    "guarding it.", "rule_name": "R12_blunder"}]}
+    res, seen, db = _post(monkeypatch,
+                          {"message": "Why was this bad?", "game_id": "g1",
+                           "move_number": 5, "is_user_move": True},
+                          analysis=analysis)
+    assert res["success"] is True
+    assert seen["card"] == analysis["decryption_v5_data"][0]["caption"]
+    assert seen["card_rule"] == "R12_blunder"
+    assert db.game_analyses.reads == 1, "the document was read more than once"
+    asked = db.game_analyses.projections[0].get("decryption_v5_data")
+    assert asked == {"$elemMatch": {"move_number": 5, "is_user_move": True}}, asked
+
+
+def test_no_move_number_asks_for_no_card(monkeypatch):
+    _res, seen, db = _post(monkeypatch,
+                           {"message": "Where did I lose this game?",
+                            "game_id": "g1"})
+    assert seen["card"] is None
+    assert "decryption_v5_data" not in db.game_analyses.projections[0]

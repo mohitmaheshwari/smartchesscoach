@@ -540,7 +540,8 @@ def _stored_cost(pos: Optional[ChatPosition],
 
 def describe_move(facts: MomentFacts, subject: Subject,
                   student: StudentContext = StudentContext(),
-                  graded: Optional[str] = None) -> str:
+                  graded: Optional[str] = None,
+                  card: Optional[str] = None) -> str:
     played = facts.played
     verdict = graded or move_verdict(facts)
     considering = subject.kind == "considering"
@@ -574,10 +575,18 @@ def describe_move(facts: MomentFacts, subject: Subject,
                      "is or hint at the square: it is his game. Tell him what is "
                      "wrong with this one, if the line above shows it.")
     lines += filter(None, [TOUCH_WORDS[touches_objective(facts, student)]])
+    if card:
+        # The card on the page beside him, in its own words. It is written and
+        # checked, so a tactic or an attacked piece named HERE may be repeated
+        # -- the sentence below forbids inventing one, not quoting this.
+        lines.append(f"The card he is looking at says: \"{card}\" You may say "
+                     "that back to him in your own words, but change no square, "
+                     "no piece and no move in it.")
     lines.append("Name at most two moves, only from above, each given to the side "
                  "that plays it, and put the stronger move in a sentence of its "
                  "own. Do not name a tactic, and do not say a piece is attacked, "
-                 "defended, weak or safe: none of that was looked at.")
+                 "defended, weak or safe unless the card above says it: nothing "
+                 "else of that kind was looked at.")
     return "\n".join(lines)
 
 
@@ -1401,14 +1410,172 @@ def what_goes_wrong(facts: MomentFacts) -> Optional[str]:
     teaching: after Bxd4, "Then exd4 takes your bishop" calls an even trade
     a loss, and "Then they play Kg1." says nothing at all.
 
-    The prover is the one Watch already uses, services/watch_session/
+    The provers are the ones Watch already uses, services/watch_session/
     lines.cost_reasons, fed by walk() -- both of which read the board and
-    need no engine. It nets the captures on a square, so a trade proves
-    nothing and is never offered as a reason.
+    need no engine.
+
+    The MATERIAL claim is this file's own, and deliberately. cost_reasons
+    counts over the few plies walk() shows, so a loss the same line wins
+    back a few moves later still read as "you lose a pawn and get nothing".
+    Measured on 27 reasons from real games: 5 said that about a pawn the
+    line gave straight back. A student reads "and get nothing" as final. So
+    the claim here is made from the end of the whole stored line, it is not
+    made at all while a recapture is waiting, and its words come from the
+    numbers with equal pieces cancelled -- not from a list of everything
+    that was taken on the way.
     """
     for reason in _cost_reasons(facts):
         return reason
     return None
+
+
+_COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five"}
+# A square on its own ("on d4") or inside a move ("Bf4" -- the f4 there has no
+# word boundary in front of it, so a bare square pattern misses every SAN).
+_NAMES_A_SQUARE = re.compile(
+    r"\b[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?\b|\bO-O(?:-O)?\b")
+
+
+# Only moves that cannot be read as a bare square: a piece move, a capture or
+# castling. "the pawn on e5" and "comes to d8" name squares, not moves, and a
+# pattern that took them for pawn pushes threw away good sentences.
+_SAN_IN_TEXT = re.compile(
+    r"\b(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8])"
+    r"(?:=[QRBN])?[+#]?\b|\bO-O(?:-O)?\b")
+# "You play 1.e4 and, after 1...e5, ..." is the opening book, not this move.
+_NUMBERED_MOVE = re.compile(r"\b\d+\s*\.")
+
+
+def card_reason(caption: Optional[str],
+                allowed: Optional[Sequence[str]] = None,
+                rule_name: Optional[str] = None) -> Optional[str]:
+    """The part of the review card that is a REASON about this move.
+
+    The card beside the chat is the written, checked explanation, and the
+    student is reading it: where the board proves no material reason, the
+    card is a better answer than "I can't show you". Asked for by the
+    coordinator on 20 Dec after reading all 27 proved reasons.
+
+    card_parts.gives_a_reason already knows which sentences only grade the
+    move or name the better one. It is not enough on its own: on 3 of the
+    20 real mistakes in the sample the only surviving sentence was general
+    advice -- "Before any tactical move, count attackers and defenders on
+    every key square", "7 of your pieces are still on your side of the
+    board" -- which is not why THIS move was bad. A sentence that names no
+    square and no move is that kind, so it is dropped too. Read by hand
+    against all 20: this keeps 15 and drops 5, with no disagreement.
+
+    Reading the other 36 answers the card gave found one more kind, in 4 of
+    them: the opening curriculum's lecture. "You play 1.e4 and, after 1...e5,
+    you bring the queen's knight out first with 2.Nc3" is not why this move
+    was bad, and twice it recommended a move the engine did not pick -- the
+    card said "Bc4 is the calm, strong choice" while the answer went on to
+    say Nf3 was better. So a sentence quoting numbered theory goes, a card
+    the pipeline itself labelled an opening lecture goes whole, and
+    `allowed` -- the moves the engine actually looked at, with their lines --
+    drops any sentence that puts forward a move from nowhere else.
+    """
+    from services.card_parts import _BARE, _sentences
+
+    if "R_PROMOTED_opening:" in str(rule_name or ""):
+        return None
+    bare_allowed = {m.rstrip("+#") for m in (allowed or ())}
+    kept = []
+    for said in _sentences(caption):
+        if _BARE.match(said.rstrip(".!?")) or not _NAMES_A_SQUARE.search(said):
+            continue
+        if _NUMBERED_MOVE.search(said):
+            continue
+        if bare_allowed and any(m.rstrip("+#") not in bare_allowed
+                                for m in _SAN_IN_TEXT.findall(said)):
+            continue
+        kept.append(said)
+    return " ".join(kept) if kept else None
+
+
+def _left_over(mine: Sequence[str], theirs: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """What is left once equal pieces cancel on both sides.
+
+    "You lose pawn, queen, pawn and get pawn, queen" is a queen trade and a
+    pawn. True, and no coach would say it.
+    """
+    mine, theirs = list(mine), list(theirs)
+    for name in list(mine):
+        if name in theirs:
+            mine.remove(name)
+            theirs.remove(name)
+    return mine, theirs
+
+
+def _in_words(names: Sequence[str]) -> str:
+    """['rook', 'knight'] -> "a rook and a knight"; ['pawn', 'pawn'] -> "two pawns"."""
+    if not names:
+        return ""
+    counted: "OrderedDict[str, int]" = OrderedDict()
+    for name in names:
+        counted[name] = counted.get(name, 0) + 1
+    bits = [(f"{_COUNT_WORDS.get(n, n)} {name}s" if n > 1
+             else f"{'an' if name[0] in 'aeiou' else 'a'} {name}")
+            for name, n in counted.items()]
+    return bits[0] if len(bits) == 1 else ", ".join(bits[:-1]) + " and " + bits[-1]
+
+
+def _settled_walk(board: chess.Board, moves: Sequence[chess.Move],
+                  mover: chess.Color) -> Optional[Dict[str, Any]]:
+    """walk() the line as far as the material SETTLES, the way Watch does.
+
+    A bare walk() stops after a few quiet plies, so a pawn the same line wins
+    back five plies later still counted as lost: measured on 27 reasons from
+    real games, 5 said "you lose a pawn and get nothing" about a pawn that
+    came straight back (G-S10-28 move 22 Re7, the pawn returns with Rxc5).
+
+    The rule for this is already written -- lines.settles_at, which Watch's
+    own branch() calls for exactly this reason (18 Dec, "the loss comes after
+    the shown line ends", 7 of 32). Game Review owns it and asked us to call
+    it rather than keep a second copy, so this is their two lines, not ours.
+    """
+    from services.watch_session.lines import settles_at, walk
+
+    if len(moves) < 2:
+        return None
+    walked = walk(board, moves, mover)
+    settle = settles_at(board, moves, walked["shown_plies"])
+    if settle is not None:
+        walked = walk(board, moves[:settle], mover, max_plain=settle)
+    return walked
+
+
+def _ends_down(board: chess.Board, moves: Sequence[chess.Move],
+               mover: chess.Color) -> Optional[Dict[str, Any]]:
+    """What the line really costs him once it settles, or None if nothing.
+
+    None while a recapture is waiting on the last square taken. Game Review
+    reported on 20 Dec that the stored line is cut at 14 half-moves before
+    settles_at sees it, so it can still end mid-trade (...Nxc3 with bxc3 to
+    come); they are fixing that in lines.py. Until then this refuses to make
+    a claim there rather than make a wrong one.
+    """
+    walked = _settled_walk(board, moves, mover)
+    if walked is None:
+        return None
+    end = chess.Board(walked["end_fen"])
+    shown = int(walked.get("shown_plies") or 0)
+    if shown:
+        # Whoever took last: if the other side can take back on that square,
+        # the trade is unfinished and nothing about it is settled. Both ways
+        # round -- checking only his own recapture let "a5 would have won a
+        # pawn" stand on a capture the line never answered (G-S10-28 m22).
+        last = moves[shown - 1]
+        replay = board.copy(stack=False)
+        for mv in moves[:shown - 1]:
+            replay.push(mv)
+        if replay.is_capture(last) and any(
+                m.to_square == last.to_square for m in end.legal_moves
+                if end.is_capture(m)):
+            return None
+    mine, theirs = _left_over(walked["mover_lost"], walked["other_lost"])
+    return {"down": mine, "up": theirs, "net": walked["material_for_mover"],
+            "mated": bool(walked["ends_in_mate"]) and end.turn == mover}
 
 
 def _cost_reasons(facts: MomentFacts) -> List[str]:
@@ -1432,26 +1599,52 @@ def _cost_reasons(facts: MomentFacts) -> List[str]:
             walked.push(move)
         if len(moves) < 2:          # his move alone proves nothing
             return None
-        return {**walk(board, moves, mover), "san": option.san,
-                "line_san": [str(s) for s in option.line_san[:len(moves)]]}
+        # Settled, not bare: cost_reasons counts material off this walk, so a
+        # bare one hands it a mid-trade number (see _settled_walk).
+        walked = _settled_walk(board, moves, mover) or walk(board, moves, mover)
+        shown = int(walked.get("shown_plies") or len(moves))
+        return {**walked, "san": option.san, "moves": moves,
+                "line_san": [str(s) for s in option.line_san[:shown]]}
 
     bad = branch(facts.played)
     if bad is None:
         return []
     better = branch(next((o for o in facts.options
                           if o.is_engine_best and not o.is_played), None))
+    played_san = facts.played.san
+    out: List[str] = []
+
+    # What the whole line costs him, before anything else is said. A reason
+    # that he came off worse cannot stand in a line he ends up ahead in.
+    cost = _ends_down(board, bad["moves"], mover)
+    # Only ever said when he comes off WORSE. "You give up a bishop for a
+    # rook" is him winning material, and reads as a loss.
+    if cost and cost["mated"]:
+        out.append(f"After {played_san}, you get mated.")
+    elif cost and cost["net"] < 0 and cost["down"] and not cost["up"]:
+        out.append(f"After {played_san}, you end up "
+                   f"{_in_words(cost['down'])} down.")
+    elif cost and cost["net"] < 0 and cost["down"] and cost["up"]:
+        out.append(f"After {played_san}, you give up {_in_words(cost['down'])} "
+                   f"for only {_in_words(cost['up'])}.")
+    ahead = bool(cost) and not cost["mated"] and cost["net"] > 0
+
     try:
         proved = cost_reasons(bad, better, mover="you", other="your opponent")
     except Exception as exc:                               # noqa: BLE001
         logger.warning("coach chat: cost_reasons unavailable: %s", type(exc).__name__)
-        return []
-    out = []
+        proved = []
     for reason in proved:
         why = str(reason.get("why") or "").strip()
-        if not why:
+        # Its own material sentence is counted over the few plies walk()
+        # shows, so it called a pawn lost that the same line won back. The
+        # one above is made from the end of the line instead.
+        if not why or "lose more than you get" in why:
             continue
-        # The reason is Watch's, word for word. "After <move>," already says
-        # which line it is, so only that lead-in is dropped.
+        if "instead leaves you with more" in why:
+            continue                      # said from the numbers below
+        if ahead:
+            continue                      # he ends the line ahead; nothing here stands
         for lead in ("in its line ", "it "):
             if why.startswith(lead):
                 why = why[len(lead):]
@@ -1459,7 +1652,16 @@ def _cost_reasons(facts: MomentFacts) -> List[str]:
         # Never recase it: these sentences can open on a move's name, and
         # lowercasing turned "Rxd8+ instead leaves you with more" into
         # "rxd8+", a move that does not exist.
-        out.append(f"After {facts.played.san}, {why}.")
+        out.append(f"After {played_san}, {why}.")
+
+    # What the better move would have won, when the board proves it and it
+    # is better than what he got. Said from its own numbers, not from a
+    # sentence that mixed the two lines.
+    if better is not None:
+        gain = _ends_down(board, better["moves"], mover)
+        if gain and not gain["down"] and gain["up"] and (
+                not cost or gain["net"] > max(0, cost["net"])):
+            out.append(f"{better['san']} would have won {_in_words(gain['up'])}.")
     return out
 
 
@@ -1511,7 +1713,8 @@ def _objective_tail(student: StudentContext, facts: MomentFacts,
 
 def plain_answer(*, student: StudentContext, subject: Subject,
                  facts: Optional[MomentFacts], read: Optional[BoardRead],
-                 question: str = "", graded: Optional[str] = None) -> str:
+                 question: str = "", graded: Optional[str] = None,
+                 card: Optional[str] = None) -> str:
     """What can be said with no model at all. True, and still worth reading."""
     parts: List[str] = []
     if facts is not None:
@@ -1530,7 +1733,11 @@ def plain_answer(*, student: StudentContext, subject: Subject,
             # The reason comes BEFORE the better move. "Nxd5 was a mistake.
             # b5 was the move. Then Nxf7 takes your pawn." reads as if Nxf7
             # answers b5 -- a line he never played and nobody checked.
-            why = None if considering else what_goes_wrong(facts)
+            # The board first; the card's own words where the board proves
+            # nothing. Measured on 78 answers that said nothing: the card
+            # carries a reason for 51 of them, and for 15 of the 20 real
+            # mistakes (20 Dec, read by hand).
+            why = None if considering else (what_goes_wrong(facts) or card)
             lead = (f"{san} was playable, but there was better."
                     if little else f"{san} was a mistake.")
             instead = (f"{best} was {'a little better' if little else 'the move'}."
@@ -1761,6 +1968,8 @@ async def answer_student(
     session: Optional[Mapping[str, Any]] = None,
     position: Optional[ChatPosition] = None,
     reviewed: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    card: Optional[str] = None,
+    card_rule: Optional[str] = None,
     history: Sequence[Mapping[str, Any]] = (),
     llm: Optional[Callable[..., Awaitable[str]]] = None,
     model: str = CHAT_MODEL,
@@ -1819,8 +2028,17 @@ async def answer_student(
 
     # A move out of his own reviewed game keeps the grade the review gave it.
     graded = stored_verdict(_stored_cost(pos, subject))
+    # The card beside him on the page, where it carries a reason about this
+    # move. It is the written, checked explanation and he is looking at it.
+    # The moves the engine actually looked at, so the card cannot put forward
+    # one from nowhere ("Bc4 is the calm, strong choice" where Nf3 was best).
+    looked_at = [o.san for o in (facts.options if facts else ())]
+    looked_at += [s for o in (facts.options if facts else ())
+                  for s in (o.line_san or ())]
+    said_on_the_card = (card_reason(card, looked_at, card_rule)
+                        if subject.kind == "played" else None)
     if facts is not None:
-        chess_part = describe_move(facts, subject, who, graded)
+        chess_part = describe_move(facts, subject, who, graded, said_on_the_card)
     elif read is not None:
         chess_part = describe_board(read)
     else:
@@ -1890,7 +2108,8 @@ async def answer_student(
     source = "coach" if text else "checked_facts"
     if not text:
         text = plain_answer(student=who, subject=subject, facts=facts, read=read,
-                            question=question, graded=graded)
+                            question=question, graded=graded,
+                            card=said_on_the_card)
     done = time.perf_counter()
     timing = {"context_ms": int((prepared - started) * 1000),
               "model_ms": int((done - prepared) * 1000),

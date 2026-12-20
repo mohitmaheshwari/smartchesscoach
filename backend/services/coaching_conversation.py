@@ -939,7 +939,16 @@ _MATERIAL_GAIN_RX = re.compile(
     r"|\bpicks?\s+up\s+(?:a|the|an)\s+"
     r"(?:piece|pawn|knight|bishop|rook|queen)\b"
     r"|\bfor\s+(?:free|nothing)\b"
-    r"|\bup\s+(?:a|an)\s+(?:piece|pawn|knight|bishop|rook|queen)\b",
+    # "up a pawn" is a claim of being AHEAD. "give up a queen", "gave up a
+    # rook" and "end up a pawn down" are the opposite, and this arm read all
+    # three as claims of winning material (20 Dec: it flagged "you give up a
+    # queen for only a pawn", a true sentence about the move he played, and
+    # it matches shipped text -- decryption_voice/opening_book.py:61 "White
+    # gives up a pawn to break up Black's center").
+    r"|(?<!\bgive )(?<!\bgives )(?<!\bgiving )(?<!\bgave )(?<!\bgiven )"
+    r"(?<!\bend )(?<!\bends )(?<!\bending )(?<!\bended )"
+    r"\bup\s+(?:a|an)\s+(?:piece|pawn|knight|bishop|rook|queen)\b"
+    r"(?!\s+down\b)",
     re.I,
 )
 
