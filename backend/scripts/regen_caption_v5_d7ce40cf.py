@@ -137,13 +137,11 @@ async def main() -> int:
     # legacy narrative/plan.
     from services.game_decryption_v5_service import generate_game_decryption_v5
 
-    decryption = await generate_game_decryption_v5(
-        pgn=pgn,
-        user_color=user_color,
-        move_evaluations=move_evaluations,
-        user_id=user_id,
-        db=db,
-    )
+    # As the game page builds them (review_build.build_for_saving): the game
+    # id, no learning writes, no model. Saved below with its version and plan.
+    from services.review_build import build_for_saving
+    decryption, update = await build_for_saving(db, args.game_id)
+    decryption = decryption or []
 
     # Project the columns we care about for the review.
     rows: List[Dict[str, Any]] = []
@@ -191,15 +189,8 @@ async def main() -> int:
         )
         print(f"\n[wrote] {out_path}")
 
-    if not args.no_db_write:
-        from datetime import datetime, timezone
-        await db.game_analyses.update_one(
-            {"game_id": args.game_id},
-            {"$set": {
-                "decryption_v5_data": decryption,
-                "decryption_v5_regen_at": datetime.now(timezone.utc),
-            }},
-        )
+    if not args.no_db_write and update:
+        await db.game_analyses.update_one({"game_id": args.game_id}, update)
         print(f"\n[db] wrote {len(decryption)} records to decryption_v5_data")
 
     client.close()

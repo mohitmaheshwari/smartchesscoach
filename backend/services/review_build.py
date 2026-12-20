@@ -113,3 +113,58 @@ async def failed(db, game_id: str, token: Optional[str], version: int) -> None:
                            "at": datetime.now(timezone.utc).isoformat()}},
          "$unset": {BUILD: ""}},
     )
+
+
+async def build_for_saving(db, game_id: str) -> Tuple[Optional[list], Optional[Dict[str, Any]]]:
+    """(cards, update) for a script that rebuilds a game's saved cards.
+
+    Built the way the game page builds them (routes/coach.py): as the game's
+    owner, with its game id (or the hand-written captions are skipped and then
+    written over), with the opponent's moves, with no learning writes (a
+    rebuild would count every lesson as shown again) and no model. `update`
+    is the game_analyses update: the cards, their version and time, and the
+    plan that quotes them, or the old plan taken away.
+
+    (None, None) when the game, its analysis, its PGN or its moves are missing.
+    """
+    from services.game_decryption_v5_service import (
+        V5_COACHING_VERSION,
+        generate_game_decryption_v5,
+    )
+
+    game = await db.games.find_one(
+        {"game_id": game_id},
+        {"_id": 0, "pgn": 1, "user_color": 1, "user_plays_as": 1, "user_id": 1})
+    analysis = await db.game_analyses.find_one(
+        {"game_id": game_id}, {"_id": 0, "stockfish_analysis": 1, "user_id": 1})
+    if not game or not analysis:
+        return None, None
+    sf = analysis.get("stockfish_analysis") or {}
+    moves = sf.get("move_evaluations") or []
+    if not game.get("pgn") or not moves:
+        return None, None
+    plan: Dict[str, Any] = {}
+    cards = await generate_game_decryption_v5(
+        game["pgn"],
+        game.get("user_color") or game.get("user_plays_as") or "white",
+        moves,
+        analysis.get("user_id") or game.get("user_id") or "",
+        db,
+        game_id=game_id,
+        opponent_move_evaluations=sf.get("opponent_move_evaluations") or [],
+        game_teaching_plan_output=plan,
+        persist_learning_side_effects=False,
+        allow_llm_polish=False,
+    )
+    if not cards:
+        return cards, None
+    update: Dict[str, Any] = {"$set": {
+        "decryption_v5_data": cards,
+        "decryption_v5_version": V5_COACHING_VERSION,
+        "decryption_v5_generated_at": datetime.now(timezone.utc).isoformat(),
+    }}
+    if plan:
+        update["$set"]["game_teaching_plan"] = plan
+    else:
+        update["$unset"] = {"game_teaching_plan": ""}
+    return cards, update
