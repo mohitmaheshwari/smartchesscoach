@@ -111,6 +111,10 @@ class ChatMove:
     san: str
     fen_before: str
     cost_cp: int = 0
+    # What the review measured for this move, when it measured one. Separate
+    # from cost_cp because cost_cp falls back to 0, and 0 is "good": a move
+    # nobody graded would otherwise be handed to the student as a fine move.
+    stored_cp: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -210,8 +214,10 @@ def position_from_game(
         except Exception:                                  # noqa: BLE001
             break
         before = board.fen()
+        stored = costs.get(before)
+        stored = int(stored) if isinstance(stored, (int, float)) else None
         moves.append(ChatMove((board.turn == chess.WHITE) == white, san, before,
-                              max(0, int(costs.get(before) or 0))))
+                              max(0, stored or 0), stored))
         board.push(node.move)
     if not moves:
         return None
@@ -485,11 +491,57 @@ _VERDICT_WORDS = {
     "unknown": "The engine could not settle this move. Do not judge it.",
 }
 
+# The card's five tiers, in the three words this answer speaks in.
+_TIER_VERDICT = {"good": "near_best", "inaccuracy": "a_bit_worse",
+                 "mistake": "much_worse", "serious": "much_worse",
+                 "blunder": "much_worse"}
+
+
+def stored_verdict(cost_cp: Optional[int]) -> Optional[str]:
+    """How the review already graded this move, in the chat's own words.
+
+    The card is written from the analysis, which scores the played move and
+    the best move in one search at its own depth. The chat runs a fresh,
+    shallower search. Two searches of one position disagree, and when they
+    do the student reads a card calling his move a blunder next to a coach
+    calling it playable. Severity already exists to stop exactly that
+    (services/severity.py, after 574 of 10,557 cards contradicted their own
+    caption), so a move out of his own game is graded there, not here.
+
+    None when there is no stored number: a live game, or a move he tried on
+    the board. Those are the engine's to judge, as before.
+    """
+    if not isinstance(cost_cp, (int, float)):
+        return None
+    from services.severity import classify_severity
+
+    tier = classify_severity(int(cost_cp), mover_is_user=True).tier
+    return _TIER_VERDICT.get(tier)
+
+
+def _stored_cost(pos: Optional[ChatPosition],
+                 subject: Subject) -> Optional[int]:
+    """The cp_loss the review already measured for the move he asked about.
+
+    Matched on the position it was played in AND the move, never on the move
+    alone: Nf3 twice in a game is two moves.
+    """
+    if pos is None or subject.kind != "played" or not subject.san:
+        return None
+    want = subject.san.rstrip("+#")
+    for move in pos.moves:
+        if (move.by_student and move.fen_before == subject.fen
+                and move.san.rstrip("+#") == want):
+            # 0 is a real grade ("good"); None means nobody graded it.
+            return move.stored_cp
+    return None
+
 
 def describe_move(facts: MomentFacts, subject: Subject,
-                  student: StudentContext = StudentContext()) -> str:
+                  student: StudentContext = StudentContext(),
+                  graded: Optional[str] = None) -> str:
     played = facts.played
-    verdict = move_verdict(facts)
+    verdict = graded or move_verdict(facts)
     considering = subject.kind == "considering"
     lines = [f"He is asking about his move {played.san}"
              + (" in a game still going on. He has NOT played it yet."
@@ -1261,6 +1313,36 @@ def _to_him(text: str) -> str:
     return text
 
 
+def what_goes_wrong(facts: MomentFacts) -> Optional[str]:
+    """The reply the engine's own line gives, said to him. None when it has none.
+
+    "Why is this bad?" asked for a reason. Saying "X was a mistake, Y was the
+    move" and stopping gives him the answer sheet and no lesson. The only
+    reason this answer may give is the one the stored line holds, so if the
+    line stops at his move there is nothing to say and the caller says that
+    plainly instead of reaching for something that sounds like a reason.
+    """
+    steps = list(facts.played.line_san or ())
+    if len(steps) < 2:
+        return None
+    board = chess.Board(facts.fen_before)
+    try:
+        board.push_san(steps[0])
+        reply = board.parse_san(steps[1])
+    except Exception:                                      # noqa: BLE001
+        return None
+    if not board.is_capture(reply):
+        return f"Then they play {steps[1]}."
+    square = reply.to_square
+    if board.is_en_passant(reply):
+        square += -8 if board.turn == chess.WHITE else 8
+    victim = board.piece_at(square)
+    if victim is None:
+        return f"Then they play {steps[1]}."
+    return (f"Then {steps[1]} takes your {_PIECE_NAME[victim.piece_type]} "
+            f"on {chess.square_name(square)}.")
+
+
 def _why_he_loses(why: Mapping[str, Any], how: str) -> str:
     cause = why["cause"]
     how = how or _SPOKEN.get(cause["topic"], ("", ""))[1]
@@ -1287,14 +1369,34 @@ def game_link(student: StudentContext) -> Optional[str]:
     return f"/game/{game_id}" + (f"?move={move}" if move else "")
 
 
+def _objective_tail(student: StudentContext, facts: MomentFacts,
+                    question: str = "") -> Optional[str]:
+    """What he is working on, when this move IS that work -- or he asked.
+
+    The scope asks for it ("If the mistake matches what they are working
+    on, it says so"). It asks for it there and where he asks for it, and
+    nowhere else: a tail on every answer is what turned "Why is this move
+    bad?" into a sentence about having read a little of his chess, which
+    answers nothing and leads nowhere.
+    """
+    if not touches_objective(facts, student) and not HIS_WORK_RX.search(question):
+        return None
+    objective = student.current_objective or {}
+    about, _how = _SPOKEN.get(_topic(objective.get("topic_key")), ("", ""))
+    if not about and objective.get("title"):
+        title = str(objective["title"])
+        about = title[:1].lower() + title[1:]
+    return f"This is the {about.rstrip('.')} we are working on." if about else None
+
+
 def plain_answer(*, student: StudentContext, subject: Subject,
                  facts: Optional[MomentFacts], read: Optional[BoardRead],
-                 question: str = "") -> str:
+                 question: str = "", graded: Optional[str] = None) -> str:
     """What can be said with no model at all. True, and still worth reading."""
     parts: List[str] = []
     if facts is not None:
         san = facts.played.san
-        verdict = move_verdict(facts)
+        verdict = graded or move_verdict(facts)
         considering = subject.kind == "considering"
         best = next((o.san for o in facts.options
                      if o.is_engine_best and not o.is_played), "")
@@ -1310,6 +1412,17 @@ def plain_answer(*, student: StudentContext, subject: Subject,
         elif verdict == "much_worse":
             parts.append(f"{san} was a mistake."
                          + (f" {best} was the move." if best else ""))
+        if parts and not considering and verdict in ("a_bit_worse", "much_worse"):
+            # He asked why. Give the reason the line proves, or say there is
+            # none -- never a sentence that sounds like a reason and is not.
+            parts.append(what_goes_wrong(facts)
+                         or "I can't show you from here what goes wrong after it.")
+        if parts:
+            # A question about a move is answered about that move. What he is
+            # working on comes in only where this move is that work
+            # (touches_objective), never as a tail on every answer.
+            tail = _objective_tail(student, facts, question)
+            return " ".join(parts + ([tail] if tail else []))
     elif read is not None and read.in_check:
         parts.append("You're in check, so start with that.")
     elif read is not None and read.mine_loose:
@@ -1559,8 +1672,10 @@ async def answer_student(
         in_a_game=pos is not None and not pos.over)
     briefing = student_briefing(who)
 
+    # A move out of his own reviewed game keeps the grade the review gave it.
+    graded = stored_verdict(_stored_cost(pos, subject))
     if facts is not None:
-        chess_part = describe_move(facts, subject, who)
+        chess_part = describe_move(facts, subject, who, graded)
     elif read is not None:
         chess_part = describe_board(read)
     else:
@@ -1630,7 +1745,7 @@ async def answer_student(
     source = "coach" if text else "checked_facts"
     if not text:
         text = plain_answer(student=who, subject=subject, facts=facts, read=read,
-                            question=question)
+                            question=question, graded=graded)
     done = time.perf_counter()
     timing = {"context_ms": int((prepared - started) * 1000),
               "model_ms": int((done - prepared) * 1000),

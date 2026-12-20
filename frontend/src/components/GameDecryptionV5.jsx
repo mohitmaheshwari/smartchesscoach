@@ -1517,6 +1517,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       } : null}
       userWhite={String(userColor || "white").toLowerCase() !== "black"}
       faulted={Boolean(currentMove && isFaultedCard(currentMove))}
+      /* The same condition that puts the card's own why button on the page
+         (see WhyThisWasBad below). One why question, in one place. */
+      cardAsksWhy={Boolean(currentMove && isFaultedCard(currentMove)
+                           && !isCoachStudyCard(currentMove))}
     />
   );
 

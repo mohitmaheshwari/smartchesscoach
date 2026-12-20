@@ -100,6 +100,17 @@ test("why it is bad is offered only where the move is faulted", () => {
   expect(readyQuestions(HIS_MISTAKE, false)).toContain(PLAN);
 });
 
+test("the card's own why button wins, so he is not asked to pick between two", () => {
+  expect(readyQuestions(HIS_MISTAKE, true, true)).not.toContain(WHY_BAD);
+  // He is not left with less to ask: the slot goes to a real question.
+  expect(readyQuestions(HIS_MISTAKE, true, true)).toHaveLength(3);
+  expect(readyQuestions(HIS_MISTAKE, true, true)).toContain(WHAT_INSTEAD);
+});
+
+test("with no card button the chat keeps the why", () => {
+  expect(readyQuestions(HIS_MISTAKE, true, false)).toContain(WHY_BAD);
+});
+
 test("what they are threatening is asked only on their move", () => {
   expect(readyQuestions(THEIRS, false)).toContain(THEIR_THREAT);
   expect(readyQuestions(HIS_MISTAKE, true)).not.toContain(THEIR_THREAT);

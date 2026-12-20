@@ -33,13 +33,20 @@ export function aboutLine(move, userWhite) {
 }
 
 /** The ready questions that fit this place. Order matters: his own mistake
- *  first, because that is what he opened the game to understand. */
-export function readyQuestions(move, faulted) {
+ *  first, because that is what he opened the game to understand.
+ *
+ *  `cardAsksWhy` is the card's own "Why was this bad?" button, a few lines
+ *  above this box. Two buttons asking one question, side by side, is a
+ *  choice he should not have to make, so the card keeps the why -- it is
+ *  the written, reviewed answer, and its wording already follows the grade
+ *  (moveSeverity.whyButtonLabel). He can still type the question here. */
+export function readyQuestions(move, faulted, cardAsksWhy = false) {
   if (!move?.move_san) return [WHOLE_GAME];
-  if (move.is_user_move) {
-    return faulted ? [WHY_BAD, WHAT_INSTEAD, WHOLE_GAME] : [PLAN, WHAT_INSTEAD, WHOLE_GAME];
-  }
-  return [THEIR_THREAT, PLAN, WHOLE_GAME];
+  if (!move.is_user_move) return [THEIR_THREAT, PLAN, WHOLE_GAME];
+  if (!faulted) return [PLAN, WHAT_INSTEAD, WHOLE_GAME];
+  return cardAsksWhy
+    ? [WHAT_INSTEAD, PLAN, WHOLE_GAME]
+    : [WHY_BAD, WHAT_INSTEAD, WHOLE_GAME];
 }
 
 export default function AskYourCoachHere({
@@ -47,6 +54,7 @@ export default function AskYourCoachHere({
   move = null,
   userWhite = true,
   faulted = false,
+  cardAsksWhy = false,
   className = "",
 }) {
   const [turns, setTurns] = useState([]);
@@ -144,7 +152,7 @@ export default function AskYourCoachHere({
       )}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        {readyQuestions(move, faulted).map((q) => (
+        {readyQuestions(move, faulted, cardAsksWhy).map((q) => (
           <button
             key={q}
             type="button"
