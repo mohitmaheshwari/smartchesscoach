@@ -339,6 +339,9 @@ def test_the_row_check_sees_the_rows():
 # --------------------------------------------------------------------------
 # "What will they play?" needs five answers. Served by rating, a 600 had two
 # positions left: the row could never be ticked.
+ALL_VISITS = 20          # whole visits of five a 600 has (8 until release 150 added sixty positions)
+
+
 def _student(level, games=0, visits=0):
     """A student in a small database, his visits answered in the real order."""
     from services import player_coach_file as pcf
@@ -363,22 +366,34 @@ def _answer_next(db, bank, level, n):
                  "created_at": f"2026-12-{1 + n // 24:02d}T{n % 24:02d}"})
 
 
+def _left(db, bank):
+    from services import probe_serving
+    rows, count = list(db.diagnostic_probe_attempts.rows), 0
+    while True:
+        nxt = probe_serving.servable(bank, rows, dp.DEVELOP_PROBE_ROW, 600)
+        if not nxt:
+            return rows[len(db.diagnostic_probe_attempts.rows):]
+        count += 1
+        rows.append({"user_id": "u", "item_id": nxt[0].item_id, "row_ids": list(nxt[0].row_ids),
+                     "created_at": f"2027-01-{1 + count // 24:02d}T{count % 24:02d}"})
+
+
 def _row(db, level, shown=(), lead=None):
     closed = asyncio.run(dp.develop_closed(db, "u", shown))
     return dp.pick_develop([], WED, level, lead=lead, closed=closed)
 
 
-def test_a_600_with_no_games_gets_the_probe_and_after_eight_visits_no_row():
+def test_a_600_with_no_games_gets_the_probe_and_after_his_last_visit_no_row():
     db, _ = _student(600)
     assert _row(db, 600)["develop"] == "probe"
-    db, _ = _student(600, visits=7)
-    assert _row(db, 600)["develop"] == "probe"       # the eighth visit is whole
-    db, _ = _student(600, visits=8)
+    db, _ = _student(600, visits=ALL_VISITS - 1)
+    assert _row(db, 600)["develop"] == "probe"       # the last visit is whole
+    db, _ = _student(600, visits=ALL_VISITS)
     assert _row(db, 600) is None                     # no games, nothing left: no row, never an empty page
 
 
-def test_a_600_after_eight_visits_works_out_lines_from_his_games():
-    db, _ = _student(600, games=3, visits=8)
+def test_a_600_after_his_last_visit_works_out_lines_from_his_games():
+    db, _ = _student(600, games=3, visits=ALL_VISITS)
     assert _row(db, 600)["develop"] == "calculation"
     assert _row(db, 600, lead=("probe", "pressure"))["develop"] == "calculation"
 
@@ -396,15 +411,19 @@ def test_a_1400_with_no_games_is_not_sent_to_lines_from_his_own_games():
 
 
 def test_a_row_already_on_todays_card_does_not_change_after_three_answers():
-    db, bank = _student(600, games=3, visits=7)
+    db, bank = _student(600, games=3, visits=ALL_VISITS - 1)
+    first = ALL_VISITS * 5 - 5
+    while len(_left(db, bank)) > 5:                   # exactly his last five are left
+        _answer_next(db, bank, 600, first)
+        first += 1
     row = _row(db, 600)
     assert row["develop"] == "probe"
-    for n in range(35, 38):
+    for n in range(first, first + 3):
         _answer_next(db, bank, 600, n)               # three of today's five
     assert "probe" in asyncio.run(dp.develop_closed(db, "u"))           # fewer than five are left ...
     again = _row(db, 600, shown=[{**row, "slot": "develop"}])
     assert again == row                                                  # ... and his row stays
-    for n in range(38, 40):
+    for n in range(first + 3, first + 5):
         _answer_next(db, bank, 600, n)               # and it can be finished
 
 
@@ -452,10 +471,10 @@ def test_the_card_itself_follows_what_is_left(monkeypatch):
              "activity": {"kind": "develop", "develop": "probe", "slot": "develop"}}
     fresh, _ = _student(600)
     assert _card(monkeypatch, fresh, 600)["develop"] == "probe"
-    spent, _ = _student(600, visits=8)
+    spent, _ = _student(600, visits=ALL_VISITS)
     assert _card(monkeypatch, spent, 600) is None
     assert _card(monkeypatch, spent, 600, lead=coach) is None
-    games, _ = _student(600, games=3, visits=8)
+    games, _ = _student(600, games=3, visits=ALL_VISITS)
     assert _card(monkeypatch, games, 600, lead=coach)["develop"] == "calculation"
     # The same spent bank, but the row is on his card already: it stays.
     mine = {"id": "develop:probe:2026-12-14", "slot": "develop", "develop": "probe"}
@@ -465,7 +484,7 @@ def test_the_card_itself_follows_what_is_left(monkeypatch):
 def test_a_finished_row_holds_nothing_open(monkeypatch):
     """Done today, then a newer explanation asks for the probe again: with
     nothing left there, no second row onto an empty page."""
-    spent, _ = _student(600, visits=8)
+    spent, _ = _student(600, visits=ALL_VISITS)
     mine = {"id": "develop:probe:2026-12-14", "slot": "develop", "develop": "probe"}
     assert "probe" not in asyncio.run(dp.develop_closed(spent, "u", [mine]))
     assert "probe" in asyncio.run(dp.develop_closed(spent, "u", [{**mine, "done_at": NOW}]))

@@ -1,0 +1,7 @@
+# Only for running the tests. Never installed on the server: the Dockerfiles copy
+# requirements.txt and requirements-human-policy.txt by name.
+#   pip install -r backend/requirements-test.txt
+# An in-memory Mongo for the login and account tests.
+mongomock-motor==0.0.36
+mongomock==4.3.0
+sentinels==1.1.1

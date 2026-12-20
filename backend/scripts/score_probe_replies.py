@@ -102,13 +102,15 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--items", default=os.path.join(HERE, "data", "probe_items.json"),
+                    help="the items to score; new ones are scored here before they join the bank")
     ap.add_argument("--maia-weights", help="folder holding rapid_model.pt; omit to skip Maia")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--deep-seconds", type=float, default=240)
     ap.add_argument("--redo-below", type=int, metavar="DEPTH",
                     help="score again only the items of --out whose deep search stopped short of DEPTH")
     args = ap.parse_args()
-    with open(os.path.join(HERE, "data", "probe_items.json"), encoding="utf-8") as fh:
+    with open(args.items, encoding="utf-8") as fh:
         items = [i for i in json.load(fh)["items"]
                  if i["task"] == "opponent_reply" and not i["answer_is_none"]]
     old: Dict[str, Any] = {}

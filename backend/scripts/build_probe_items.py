@@ -442,16 +442,87 @@ def read_lichess_csv(path: str, max_rating: int = 1700):
                    "rating": rating, "themes": r["Themes"].split()}
 
 
+# "What will they play?" for students below 900 (release 150): puzzles rated 600-850, each read
+# on the board by hand before it was let in. In a reply the student's natural move was the mistake
+# and exactly one answer is right; in a checkmate his own move ended the game.
+REPLY_IDS = """
+    1IQ7h 1cMkM 0yrTP 0jeJV 0GcmE 1ST7N 0GyOM 1p8id 1rOFB 1GDM1 24LC7 2MMZS 2MAYt 0C50G 1RXy4
+    0NJhw 2ABX5 0kSI5 2Bwtw 1bfPO 250Vr 1WURY 0obvo 1q6vx 1Sm1g 27kXW 1uXWo 27dXm 1zfxM 21YNJ
+    1ne0D 0iO8I 2DbYP 1IEuj 109kF 1Tkhb 0lDcL 2DNpX 26Aol 0VKtX
+""".split()
+REPLY_MATE_IDS = """
+    0xvWr 080wN 00LWa 0colD 1UCzJ 1bSK2 0vKLk 0ILcO 1qNXU 1oJUz 1CFXH 019i4 22AgA 25aBz 20zyL
+    20vwL 27HR4 1HUGw 0lrfj 20oI4
+""".split()
+
+
+REPLY_SOURCE = ("the 600-850 rated opponent_reply items: the public Lichess puzzle file (database.lichess.org, "
+                "CC0); each position read by hand, see build_reply_items")
+
+
+def build_reply_items(rows) -> List[Dict[str, Any]]:
+    """The items of REPLY_IDS and REPLY_MATE_IDS from the public Lichess file's rows."""
+    want = set(REPLY_IDS) | set(REPLY_MATE_IDS)
+    by_id = {r["puzzle_id"]: r for r in rows if r["puzzle_id"] in want}
+    missing = want - set(by_id)
+    if missing:
+        raise ValueError("not in the file: %s" % ", ".join(sorted(missing)))
+
+    def item(pid: str, plies: int) -> Dict[str, Any]:
+        """The position after `plies` of the puzzle's moves; his move is the last of them."""
+        p = by_id[pid]
+        board = chess.Board(p["fen"])
+        for u in p["moves"][:plies - 1]:
+            board.push_uci(u)
+        mine = chess.Move.from_uci(p["moves"][plies - 1])
+        said = board.san(mine).rstrip("#")          # "#" would give a checkmate away
+        board.push(mine)
+        common = {"required_classes": [], "class_of_move": {}, "imposed_time_s": None,
+                  "row_ids": ["CG-15-06", "CG-24-02"], "task": "opponent_reply", "fen": board.fen(),
+                  "prompt": "You played %s. What is the opponent's strongest reply?" % said,
+                  "rating": p["rating"], "context_move": mine.uci()}
+        if plies == 2:
+            if not board.is_checkmate():
+                raise ValueError("%s is not checkmate" % pid)
+            return {"control_kind": "no_opportunity", "accept": [], "answer_is_none": True, "max_taps": 1,
+                    "note": "control. There is no reply; the right answer is 'none'.",
+                    "item_id": "p1506c-" + pid,
+                    "truth_source": "lichess_puzzles/%s: after moves[1] the position is checkmate, verified "
+                                    "with is_checkmate(), so no reply exists" % pid, **common}
+        reply = chess.Move.from_uci(p["moves"][1])
+        return {"control_kind": "real", "accept": [reply.uci(), board.san(reply)], "answer_is_none": False,
+                "max_taps": 2, "note": "the student's natural move is the mistake; the side to move is the opponent",
+                "item_id": "p1506-" + pid,
+                "truth_source": "lichess_puzzles/%s moves[1], the reply that punishes moves[0]" % pid, **common}
+
+    return [item(i, 1) for i in REPLY_IDS] + [item(i, 2) for i in REPLY_MATE_IDS]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-kind", type=int, default=40)
     ap.add_argument("--out", default=OUT)
+    ap.add_argument("--add-replies", metavar="LICHESS_CSV",
+                    help="append the 600-850 rated 'What will they play?' items of REPLY_IDS")
     ap.add_argument("--add-notice-kinds", metavar="LICHESS_CSV",
                     help="append the mate-in-one and free-piece notice items, "
                          "built from the public Lichess puzzle file, to the "
                          "existing bank; nothing else in it changes")
     ap.add_argument("--notice-per-kind", type=int, default=30)
     args = ap.parse_args()
+
+    if args.add_replies:
+        with open(args.out, encoding="utf-8") as fh:
+            payload = json.load(fh)
+        added = build_reply_items(read_lichess_csv(args.add_replies))
+        new = {i["item_id"] for i in added}
+        payload["items"] = [i for i in payload["items"] if i["item_id"] not in new] + added
+        payload["reply_source"] = REPLY_SOURCE
+        with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(payload, fh, indent=1, ensure_ascii=False)
+            fh.write("\n")
+        print("added", len(added))
+        return 0
 
     if args.add_notice_kinds:
         with open(args.out, encoding="utf-8") as fh:
