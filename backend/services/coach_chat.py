@@ -500,7 +500,10 @@ _TIER_VERDICT = {"best": "near_best", "excellent": "near_best",
 
 
 def stored_verdict(cost_cp: Optional[int],
-                   graded: Optional[str] = None) -> Optional[str]:
+                   graded: Optional[str] = None,
+                   *,
+                   card_best: Optional[str] = None,
+                   played_san: Optional[str] = None) -> Optional[str]:
     """How the review already graded this move, in the chat's own words.
 
     The card is written from the analysis, which scores the played move and
@@ -519,23 +522,43 @@ def stored_verdict(cost_cp: Optional[int],
     G-S10-12 m33 is 397cp / "inaccuracy" on the row where the card says
     blunder and its text says "allows a forced mate".
 
+    `card_best` and `played_san` settle what the word cannot. The card's
+    severity says "good" over text that names a better move -- G-S01-26 m5
+    d3, 85cp, severity "good", "You played d3; Nd3 was stronger" -- and the
+    chat then said "d3 was a good move" and stopped, the opposite of the card
+    he is reading (coordinator, 20 Dec). So: a card that names a better move
+    is at least a bit worse, and the word may only raise it from there. The
+    other way round too -- G-S11-27 m4 fxe5 is the engine's OWN best move at
+    31cp and its card says "a small mistake" -- a move that IS the best move
+    is never called worse, whatever the card says. That card is wrong and is
+    with Game Review.
+
     None when there is no grade to read: a live game, or a move he tried on
     the board. Those are the engine's to judge, as before.
     """
+    bare_best = str(card_best or "").rstrip("+#")
+    bare_played = str(played_san or "").rstrip("+#")
+    # The card put forward the move he played: nothing was better.
+    if bare_best and bare_played and bare_best == bare_played:
+        return "near_best"
     word = str(graded or "").strip().lower()
     # The worker writes this as an Enum, so a stored row can read back
     # "Evaluation.BLUNDER" instead of "blunder".
     if "." in word:
         word = word.rsplit(".", 1)[-1]
-    if word in _TIER_VERDICT:
-        return _TIER_VERDICT[word]
-    # No card for this move: the cost answers, as it did before any card.
-    if not isinstance(cost_cp, (int, float)):
-        return None
-    from services.severity import classify_severity
-
-    tier = classify_severity(int(cost_cp), mover_is_user=True).tier
-    return _TIER_VERDICT.get(tier)
+    # A card that names a better move cannot leave the move called good.
+    floor = ("a_bit_worse" if bare_best and bare_played
+             and bare_best != bare_played else "near_best")
+    order = ["near_best", "a_bit_worse", "much_worse"]
+    said = _TIER_VERDICT.get(word)
+    if said is None and isinstance(cost_cp, (int, float)):
+        # No card for this move: the cost answers, as it did before any card.
+        from services.severity import classify_severity
+        said = _TIER_VERDICT.get(
+            classify_severity(int(cost_cp), mover_is_user=True).tier)
+    if said is None:
+        return floor if floor != "near_best" else None
+    return max(said, floor, key=order.index)
 
 
 def _stored_cost(pos: Optional[ChatPosition],
@@ -1525,10 +1548,40 @@ def _card_claim_holds(said: str, material: Optional[Mapping[str, Any]]) -> bool:
     return True
 
 
+# What a sentence has to say if it is ONLY about the move he played: that
+# something went wrong. A sentence that names a better move may explain that
+# move instead, which is why the test is not applied to those -- an allow-list
+# over everything dropped 58 good explanations like "Bd3 was better -- it
+# attacks the knight on e4", measured on the 123 faults.
+_CARD_WENT_WRONG = re.compile(
+    # Plain "lets": a card says "Nxe4 lets Bc2 attack the knight on e4" as
+    # often as "lets them". None of the three sentences this filter is for
+    # uses the word at all.
+    r"\ballows?\b|\blets?\b|\blos(?:e|es|ing)\b"
+    r"|\bdrops?\b|\bhang(?:s|ing)?\b|\bfree\s+(?:pawn|knight|bishop|rook|queen)\b"
+    r"|\bno(?:thing)? (?:guard|defend)(?:ing|er)?\b|\bunprotected\b|\bundefended\b"
+    r"|\balone\b|\b(?:can |could )?takes? your\b|\battacks? your\b"
+    r"|\bcan (?:hit|take|capture|win)\b"
+    r"|\btraps? your\b|\bpins? your\b|\bforks?\b|\bmate\b|\bcheckmate\b"
+    r"|\bwalks? into\b|\bruns? into\b|\bmiss(?:es|ed)\b|\bweak(?:ens|ened)?\b"
+    r"|\bleaves? your\b|\bnot safe\b|\bin danger\b|\bout of (?:play|the game)\b"
+    r"|\bcannot be stopped\b|\bgives? (?:them|your opponent)\b", re.I)
+
+
+# "Nf3 was better - it attacks the pawn on e5": a sentence that puts a move
+# forward may explain THAT move. Recognised from its own shape as well as
+# from best_move, because the shape is what the card actually writes.
+_CARD_PUTS_FORWARD = re.compile(
+    r"\b(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|O-O(?:-O)?)\s+"
+    r"(?:was|is)\s+(?:better|stronger|the stronger|the better)\b"
+    r"|\binstead\b", re.I)
+
+
 def card_reason(caption: Optional[str],
                 allowed: Optional[Sequence[str]] = None,
                 rule_name: Optional[str] = None,
-                material: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+                material: Optional[Mapping[str, Any]] = None,
+                best_move: Optional[str] = None) -> Optional[str]:
     """The part of the review card that is a REASON about this move.
 
     The card beside the chat is the written, checked explanation, and the
@@ -1567,6 +1620,7 @@ def card_reason(caption: Optional[str],
     if "R_PROMOTED_opening:" in str(rule_name or ""):
         return None
     bare_allowed = {m.rstrip("+#") for m in (allowed or ())}
+    better = str(best_move or "").rstrip("+#") or None
     kept = []
     for said in _sentences(caption):
         if _BARE.match(said.rstrip(".!?")) or not _NAMES_A_SQUARE.search(said):
@@ -1577,6 +1631,16 @@ def card_reason(caption: Optional[str],
                                 for m in _SAN_IN_TEXT.findall(said)):
             continue
         if _CARD_PRAISE.search(said):
+            continue
+        # A sentence only about the move he played has to say what went
+        # wrong. "Rxd4 trades rooks" says what the move does; "Ng3 uncovers
+        # the bishop hitting the knight on g6" is a good point about it; "f4
+        # here is the Vienna Gambit, which needs homework" is the
+        # curriculum. None of the three is why the move was worse
+        # (coordinator, 20 Dec). One that names a better move is left alone.
+        names_better = bool(_CARD_PUTS_FORWARD.search(said)) or bool(
+            better and re.search(rf"(?<![\w]){re.escape(better)}(?![\w])", said))
+        if not names_better and not _CARD_WENT_WRONG.search(said):
             continue
         if not _card_claim_holds(said, material):
             continue
@@ -1748,9 +1812,23 @@ def _missed_mate(facts: MomentFacts) -> Optional[str]:
     without naming moves we cannot prove: G-S01-26 m18 Rxd8+ scores 99998
     (mate in two) and the answer talked about material instead.
     """
+    # Did the move he played KEEP the mate? mate_info is White-relative and
+    # signed, so a mate for him is positive as White and negative as Black.
+    # Across the local games 211 of 309 moves that gave up the stored best
+    # move still mated by force, and calling those a mistake is wrong
+    # (coordinator, 20 Dec).
+    mate = facts.stored.get("mate_info") or {}
+    after = mate.get("after")
+    sign = 1 if facts.mover_is_white else -1
+    still = isinstance(after, (int, float)) and after * sign > 0
+
     one = _mate_in_one(facts)
     if one:
-        return f"You had checkmate: {one}."
+        return (f"This still wins. {one} was checkmate at once."
+                if still else f"You had checkmate: {one}.")
+    if still:
+        # Longer mates: he kept one, so there is nothing to say about mate.
+        return None
     for option in facts.options:
         if option.is_played or option.eval_cp is None:
             continue
@@ -1758,6 +1836,14 @@ def _missed_mate(facts: MomentFacts) -> Optional[str]:
             return (f"You had a forced mate here, starting with "
                     f"{option.san}.")
     return None
+
+
+def _kept_the_mate(facts: MomentFacts) -> bool:
+    """He gave up the stored best move but still mates by force."""
+    mate = facts.stored.get("mate_info") or {}
+    after = mate.get("after")
+    sign = 1 if facts.mover_is_white else -1
+    return isinstance(after, (int, float)) and after * sign > 0
 
 
 def _card_material(facts: MomentFacts) -> Optional[Dict[str, Any]]:
@@ -1802,7 +1888,8 @@ def _card_material(facts: MomentFacts) -> Optional[Dict[str, Any]]:
 
 def _cost_reasons(facts: MomentFacts) -> List[str]:
     """Every reason the board proves, worst first, said to him."""
-    from services.watch_session.lines import cost_reasons, walk
+    from services.watch_session.lines import (
+        EARLY_PLIES, cost_reasons, loss_shows_early, walk)
 
     board = chess.Board(facts.fen_before)
     mover = board.turn
@@ -1843,19 +1930,50 @@ def _cost_reasons(facts: MomentFacts) -> List[str]:
     if mate:
         out.append(mate)
 
-    # What the whole line costs him, before anything else is said. A reason
-    # that he came off worse cannot stand in a line he ends up ahead in.
+    # What the whole line costs him. A reason that he came off worse cannot
+    # stand in a line he ends up ahead in. Said only when the line SHOWS it
+    # early -- lines.loss_shows_early, Game Review's own rule: mated, or two
+    # pawns down inside the opponent's first three replies and still down
+    # after the next move. G-S10-26 m14 "a rook for only a pawn" needs ten
+    # more half-moves to see, and the fork beside it is the lesson
+    # (coordinator, 20 Dec). Kept in a list so the tactic can go first.
     cost = _ends_down(board, bad["moves"], mover)
+    # The loss is SAID from the early window, not from the end of the line.
+    # On G-S10-26 m14 the settled total is a rook for a pawn, which takes ten
+    # more half-moves to see; the first six show a knight for a pawn, which
+    # is what he can check himself (coordinator, 20 Dec).
+    early_cost = _ends_down(board, bad["moves"][:EARLY_PLIES], mover)
+    losses: List[str] = []
     # Only ever said when he comes off WORSE. "You give up a bishop for a
     # rook" is him winning material, and reads as a loss.
+    try:
+        early = loss_shows_early(bad, mover)
+    except Exception:                                      # noqa: BLE001
+        early = False
+    # A loss is said only when the early window and the settled end of the
+    # line AGREE. The two reviews pull opposite ways on a line that is still
+    # resolving: Game Review want the pawn that comes back nine plies in
+    # counted (G-S10-26 m39, "a bishop for a pawn", not "a bishop down"), and
+    # the coordinator wants nothing said that he cannot see in the first few
+    # moves. Both are right, and where they differ the line has not settled
+    # where he can see it, so we say nothing and the tactic carries the
+    # answer. Measured: this is what drops the "rook for a pawn" on m14 and
+    # the "bishop down" on m39, and it keeps every loss that is both early
+    # and final.
+    shown = None
+    if early and early_cost and cost and (
+            sorted(early_cost["down"]) == sorted(cost["down"])
+            and sorted(early_cost["up"]) == sorted(cost["up"])):
+        shown = early_cost
     if cost and cost["mated"]:
-        out.append(f"After {played_san}, you get mated.")
-    elif cost and cost["net"] < 0 and cost["down"] and not cost["up"]:
-        out.append(f"After {played_san}, you end up "
-                   f"{_in_words(cost['down'])} down.")
-    elif cost and cost["net"] < 0 and cost["down"] and cost["up"]:
-        out.append(f"After {played_san}, you give up {_in_words(cost['down'])} "
-                   f"for only {_in_words(cost['up'])}.")
+        losses.append(f"After {played_san}, you get mated.")
+    elif shown and shown["net"] < 0 and shown["down"] and not shown["up"]:
+        losses.append(f"After {played_san}, you end up "
+                      f"{_in_words(shown['down'])} down.")
+    elif shown and shown["net"] < 0 and shown["down"] and shown["up"]:
+        losses.append(f"After {played_san}, you give up "
+                      f"{_in_words(shown['down'])} for only "
+                      f"{_in_words(shown['up'])}.")
     ahead = bool(cost) and not cost["mated"] and cost["net"] > 0
 
     try:
@@ -1863,6 +1981,7 @@ def _cost_reasons(facts: MomentFacts) -> List[str]:
     except Exception as exc:                               # noqa: BLE001
         logger.warning("coach chat: cost_reasons unavailable: %s", type(exc).__name__)
         proved = []
+    tactics: List[str] = []
     for reason in proved:
         why = str(reason.get("why") or "").strip()
         # Its own material sentence is counted over the few plies walk()
@@ -1897,7 +2016,11 @@ def _cost_reasons(facts: MomentFacts) -> List[str]:
         # Never recase it: these sentences can open on a move's name, and
         # lowercasing turned "Rxd8+ instead leaves you with more" into
         # "rxd8+", a move that does not exist.
-        out.append(f"After {played_san}, {why}.")
+        tactics.append(f"After {played_san}, {why}.")
+
+    # Tactic first -- it is the lesson -- then at most one loss. More than one
+    # of each reads as a list, and the second is never the reason he lost.
+    out += tactics[:1] + losses[:1]
 
     # "After Rf4, you get mated" next to "your opponent has mate with Qxg7#"
     # is the same fact twice. The one that names the move stays.
@@ -2231,6 +2354,7 @@ async def answer_student(
     card: Optional[str] = None,
     card_rule: Optional[str] = None,
     card_grade: Optional[str] = None,
+    card_best: Optional[str] = None,
     history: Sequence[Mapping[str, Any]] = (),
     llm: Optional[Callable[..., Awaitable[str]]] = None,
     model: str = CHAT_MODEL,
@@ -2288,7 +2412,9 @@ async def answer_student(
     briefing = student_briefing(who)
 
     # A move out of his own reviewed game keeps the grade the review gave it.
-    graded = stored_verdict(_stored_cost(pos, subject), card_grade)
+    graded = stored_verdict(_stored_cost(pos, subject), card_grade,
+                            card_best=card_best,
+                            played_san=subject.san if subject.kind == "played" else None)
     # A mate he had in one is never "playable", whatever the cost says: a
     # mate scores at the cap, so the cost comes back small. The card's own
     # severity has mate sentinels for this (caption_pipeline.py:1074); here
@@ -2305,7 +2431,7 @@ async def answer_student(
                   for s in (o.line_san or ())]
     said_on_the_card = (
         card_reason(card, looked_at, card_rule,
-                    _card_material(facts) if facts else None)
+                    _card_material(facts) if facts else None, card_best)
         if subject.kind == "played" else None)
     if facts is not None:
         chess_part = describe_move(facts, subject, who, graded, said_on_the_card)

@@ -2687,11 +2687,15 @@ async def _reviewed_position(db, user: User, request: Dict):
     # "inaccuracy" where the card says blunder and mate).
     card_grade = (one.get("caption_severity_word") or one.get("severity")
                   or one.get("severity_canonical"))
+    # The better move the card itself puts forward. A card that names one
+    # cannot leave the chat calling the move good, and a card whose "better"
+    # move is the move he played cannot make it worse.
+    card_best = one.get("best_move_san")
 
     pos = coach_chat.position_from_game(game, ply=ply, costs=costs, tried=tried)
     if pos is None:
         raise HTTPException(status_code=404, detail="No moves to talk about")
-    return pos, rows, card, card_rule, card_grade
+    return pos, rows, card, card_rule, card_grade, card_best
 
 
 @router.post("/chat")
@@ -2725,10 +2729,11 @@ async def coach_chat_message(
     if not isinstance(history, list):
         history = []
 
-    reviewed = reviewed_rows = card = card_rule = card_grade = None
+    reviewed = reviewed_rows = card = card_rule = None
+    card_grade = card_best = None
     if game_id and not session_id:
-        reviewed, reviewed_rows, card, card_rule, card_grade = await _reviewed_position(
-            db, user, request)
+        (reviewed, reviewed_rows, card, card_rule, card_grade,
+         card_best) = await _reviewed_position(db, user, request)
 
     session_doc = None
     if session_id:
@@ -2755,7 +2760,7 @@ async def coach_chat_message(
             db, user_id=user.user_id, question=message,
             session=session_doc, position=reviewed, reviewed=reviewed_rows,
             card=card, card_rule=card_rule, card_grade=card_grade,
-            history=history)
+            card_best=card_best, history=history)
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")

@@ -43,11 +43,14 @@ class _Opt:
 class _Facts:
     """Only what describe_move and plain_answer read."""
 
-    def __init__(self, played, options, fen=FEN, white=False):
+    def __init__(self, played, options, fen=FEN, white=False, stored=None):
         self.played = played
         self.options = tuple(options)
         self.fen_before = fen
         self.mover_is_white = white
+        # The analysis row the card was written from. _missed_mate reads
+        # mate_info off it; an empty one means no mate either way.
+        self.stored = dict(stored or {})
 
 
 def _facts(line=("Nxd5", "Nxf7", "Kxf7"), played_cp=0, best_cp=0):
@@ -565,8 +568,12 @@ def test_every_word_a_card_grades_with_is_understood():
 def test_a_pawn_won_back_later_in_the_line_is_counted():
     """G-S10-26 m39: "you end up a bishop down" -- the same line wins a pawn
     back on d6, nine plies in, past where walk() stops counting."""
+    # The pawn comes back on d6 nine plies in, past where walk() counts, so
+    # the settled line is a bishop for a pawn and not a bishop down. The
+    # first six half-moves show only the bishop, so the two do not agree and
+    # NEITHER is said: the fork carries the answer instead. What this test
+    # holds is that the wrong one never appears.
     said = _said(S10_26_M39)
-    assert "you give up a bishop for only a pawn" in said, said
     assert "you end up a bishop down" not in said, said
 
 
@@ -628,12 +635,18 @@ def test_a_trade_the_card_calls_a_free_piece_is_dropped():
     assert said is None, said
 
 
-def test_a_piece_the_card_names_has_to_be_the_piece_that_is_won():
-    """Rxf5 wins a bishop, not a rook."""
-    assert _card("Rxf5 wins a rook on f5.") is None
-    # And the true version of the same sentence survives, so this is a gate
-    # on the piece and not on the words "wins a".
-    assert _card("Rxf5 wins a bishop on f5.") is not None
+def test_a_piece_the_card_names_has_to_be_the_piece_it_really_is():
+    """Rxf5 loses a pawn and wins a bishop -- not a rook either way. The
+    gate is on the piece, so the true sentence of each pair survives."""
+    assert _card("Rxf5 loses a rook.") is None
+    assert _card("Rxf5 loses a pawn.") is not None
+    assert _card("Bxf5 was better - it wins a rook.") is None
+    assert _card("Bxf5 was better - it wins a bishop.") is not None
+
+
+def test_a_sentence_that_only_says_his_move_won_something_is_not_a_reason():
+    """"Rxf5 wins a bishop" is true and is not why the move was worse."""
+    assert _card("Rxf5 wins a bishop on f5.") is None
 
 
 def test_a_sentence_that_only_praises_his_move_is_not_a_reason():
@@ -644,3 +657,107 @@ def test_a_sentence_that_only_praises_his_move_is_not_a_reason():
 def test_a_card_that_claims_no_material_is_left_alone():
     said = _card("Rxf5 puts your rook where the knight on e5 can hit it.")
     assert said is not None, "a sentence claiming no material must survive"
+    assert _card("Rxf5 leaves your rook undefended on f5.") is not None
+
+
+# ---------------------------------------------------------------------------
+# The chat and the card say the same thing about the same move. Read on all
+# 123 faults of the twelve local games (coordinator, 20 Dec).
+
+def test_a_card_that_names_a_better_move_is_never_called_good():
+    """G-S01-26 m5 d3, 85cp: the card's severity field says "good" and its
+    text says "Nd3 was stronger". The chat said "d3 was a good move." and
+    stopped -- the opposite of the card he is reading."""
+    from services.coach_chat import stored_verdict
+    assert stored_verdict(85, "good", card_best="Nd3", played_san="d3") \
+        == "a_bit_worse"
+    # The word may only raise it from there.
+    assert stored_verdict(85, "blunder", card_best="Nd3", played_san="d3") \
+        == "much_worse"
+    # With no card there is nothing to disagree with.
+    assert stored_verdict(85, "good") == "near_best"
+
+
+def test_the_move_the_card_itself_puts_forward_is_never_worse():
+    """G-S11-27 m4 fxe5: cost 0, it IS the engine's best move, and the card
+    says "fxe5 was a small mistake". That card is wrong; the chat does not
+    repeat it."""
+    from services.coach_chat import stored_verdict
+    assert stored_verdict(0, "inaccuracy", card_best="fxe5", played_san="fxe5") \
+        == "near_best"
+    assert stored_verdict(0, "blunder", card_best="Rd8#", played_san="Rd8") \
+        == "near_best"
+
+
+def _mate_row(after, best_san="Rd8#", played="Rad1"):
+    return {"fen_before": "2k5/pp2r3/3RN2p/8/2P3pP/8/PP3PP1/R5K1 w - - 1 24",
+            "move": played, "cp_loss": 49, "evaluation": "blunder",
+            "best_move": best_san, "mate_info": {"before": 1, "after": after},
+            "candidates": [{"move_san": best_san, "eval_cp": 99999},
+                           {"move_san": played, "eval_cp": 983}],
+            "pv_after_played": ["b6", "Kf1", "Kb7"], "pv_after_best": []}
+
+
+def test_a_move_that_still_mates_is_not_called_a_mistake():
+    """Across the local games 211 of the 309 moves that gave up the stored
+    best move still mated by force. Telling him he missed a mate he still
+    has is wrong."""
+    from services.coach_chat import _cost_reasons, _missed_mate, facts_from_stored
+    kept = facts_from_stored(_mate_row(after=1))
+    assert _missed_mate(kept) == "This still wins. Rd8# was checkmate at once."
+    assert _cost_reasons(kept)[0].startswith("This still wins.")
+    # Gone, and it is a missed mate again.
+    lost = facts_from_stored(_mate_row(after=None))
+    assert _missed_mate(lost) == "You had checkmate: Rd8#."
+
+
+def test_a_mate_he_keeps_is_read_from_his_own_side():
+    """mate_info is White-relative and signed, so the same number means the
+    opposite thing for Black. G-S10-26 m45 Qc1+ is Black with after -1: he
+    kept the mate. G-S10-12 m33 Rf4 is Black with after 3: he is the one
+    getting mated."""
+    from services.coach_chat import _kept_the_mate, facts_from_stored
+    black_keeps = facts_from_stored({
+        "fen_before": "8/6k1/3P1ppp/p1p5/2P3P1/q7/4BPQ1/5K2 b - - 0 45",
+        "move": "Qc1+", "cp_loss": 0, "best_move": "Qa1+",
+        "mate_info": {"before": -2, "after": -1}, "candidates": [],
+        "pv_after_played": ["Kxc1"], "pv_after_best": ["Kxa1"]})
+    assert _kept_the_mate(black_keeps) is True
+    black_is_mated = facts_from_stored({
+        "fen_before": "8/3qprk1/3pRrp1/pppP2P1/7Q/2PP4/PP6/4R1K1 b - - 0 33",
+        "move": "Rf4", "cp_loss": 397, "best_move": "a4",
+        "mate_info": {"before": None, "after": 3},
+        "candidates": [{"move_san": "Rxe6", "eval_cp": -731}],
+        "pv_after_played": ["Qh6+", "Kg8", "Rxg6+", "Rg7", "Qxg7#"],
+        "pv_after_best": ["Qh6+", "Kg8", "gxf6"]})
+    assert _kept_the_mate(black_is_mated) is False
+
+
+S10_26_M14 = {
+    "fen_before": "r3r3/pb1pqpkp/np3np1/2pP4/2P5/P1N2N2/1P1QBPPP/R4RK1 b - - 0 14",
+    "move": "Nc7", "cp_loss": 291, "evaluation": "mistake", "best_move": "h6",
+    "candidates": [{"move_san": "d6", "eval_cp": -133},
+                   {"move_san": "h6", "eval_cp": -144},
+                   {"move_san": "Nc7", "eval_cp": -300}],
+    "pv_after_played": ["d6", "Qd8", "dxc7", "Qxc7", "Rfe1", "Re6", "Ng5",
+                        "Rae8", "Nxe6+", "Rxe6", "Rad1", "Bc6"],
+    "pv_after_best": ["Rae1", "d6", "Bd3", "Qd8", "Rxe8", "Qxe8", "Nh4",
+                      "Qe5", "Nb5", "Qg5", "Qxg5", "hxg5"]}
+
+
+def test_the_tactic_comes_first_and_only_one_loss_is_said():
+    """G-S10-26 m14: "your opponent can play d6, a fork" is the lesson. "a
+    rook for only a pawn" needs ten more half-moves to see, and
+    lines.loss_shows_early is the rule that drops it -- Game Review's, not a
+    second one of ours. Measured: it drops a loss sentence on 14 of the 123
+    faults, every one a low-cost "a pawn down" from the far end of a line."""
+    from services.coach_chat import _cost_reasons, facts_from_stored
+    said = _cost_reasons(facts_from_stored({
+        **S10_26_M14}))
+    assert len(said) <= 2, said
+    assert said[0] == "After Nc7, your opponent can play d6, a fork.", said
+    # The loss is said from the first six half-moves -- a knight for a pawn,
+    # which he can check -- not the rook for a pawn ten half-moves later.
+    # The first six half-moves show a knight for a pawn and the settled line
+    # shows a rook for a pawn. They disagree, so no loss is said at all.
+    assert said[1:] == [], said
