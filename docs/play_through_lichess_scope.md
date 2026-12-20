@@ -358,6 +358,31 @@ The point is never the playing. So the criteria measure what happens *after* the
 
 ---
 
+## 8. Play with Coach 2 (added 20 Dec 2026)
+
+Mohit, 20 Dec 2026: they do not want the old Play with Coach screens, they love Play with
+Coach 2, and a student must be able to play Lichess games from it.
+
+**What the student sees.** The start screen has one more choice, "Play on Lichess". It opens
+the same room with the same board: pick a time, pick Rated or Casual, press "Find an
+opponent". During the game there are the board, two clocks, the moves, Draw and Resign, and
+one line that says why the coach is quiet. When it ends: the result, and one button, "Look at
+it with your coach".
+
+**Rules it keeps.**
+- The Lichess room is a page of its own (`pwc2/LichessRoom.jsx`, chosen in `pwc2/index.jsx`).
+  Opening it takes the coach's page away, so nothing from a coach game can be left on screen.
+- The app's menu is not drawn during the game. It can hold a word about recent games.
+- The guard's allowed list did not change. After a reload the page asks only
+  `/coach/play/live/state`, and opens on the game.
+- A student with no Lichess account is sent to connect, and comes back to the same place
+  (`?next=play_2`, a fixed name; anything else goes to Settings, as before).
+
+**Not in this step.** Version 2 for every student. It is still open to the page-two accounts
+only. Everyone else keeps the old page, which now also opens on a running game after a reload.
+
+**Known limit, old and unchanged.** A pawn that reaches the last rank always becomes a queen.
+
 ## Appendix: what I got wrong, recorded on purpose
 
 Earlier on 2026-11-25 I told Mohit that playing through Lichess was effectively closed to

@@ -24,6 +24,7 @@ import { PostGameStreakResult } from "@/components/streak";
 import EnforcementCheckboxModal from "@/components/coach-play/EnforcementCheckboxModal";
 import CoachPlaySetup from "@/components/coach/CoachPlaySetup";
 import PlayVsHuman from "@/components/coach/PlayVsHuman";
+import useRunningLichessGame from "@/components/coach/useRunningLichessGame";
 import CoachPlayBoard from "@/components/coach/CoachPlayBoard";
 import CoachPlaySidebar from "@/components/coach/CoachPlaySidebar";
 import UnifiedCoachPanel from "@/components/coach/UnifiedCoachPanel";
@@ -151,6 +152,10 @@ const CoachPlay = ({ user }) => {
   // Play vs Human (Lichess) is a sibling of the coach game, not a variant of
   // it: while it is open the coach game is not running, and vice versa.
   const [playVsHuman, setPlayVsHuman] = useState(false);
+  // A Lichess game goes on while this page reloads, and so does its clock.
+  // Open on the game then, not on the setup screen.
+  const runningLichessGame = useRunningLichessGame();
+  useEffect(() => { if (runningLichessGame) setPlayVsHuman(true); }, [runningLichessGame]);
   const [experienceConfig, setExperienceConfig] = useState(null);
   const [experienceLoading, setExperienceLoading] = useState(true);
   const [unifiedHelp, setUnifiedHelp] = useState(null);

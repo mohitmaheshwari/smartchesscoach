@@ -207,6 +207,9 @@ class LiveGame:
             "stream_alive": self.stream_alive,
             "lichess_url": f"{LICHESS}/{self.game_id}",
             "started_at": self.started_at,
+            # When Lichess last told us anything. After the end it says how old
+            # the result is, so a student back hours later is not shown it again.
+            "last_event_at": self.last_event_at,
         }
 
 

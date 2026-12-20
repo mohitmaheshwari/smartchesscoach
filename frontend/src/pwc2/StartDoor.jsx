@@ -26,7 +26,7 @@ async function fetchWelcome(signal) {
 const StartDoor = ({
   user, loading, experienceLoading, experienceConfig, upgradeInfo,
   practiceMode, practicePosition, selectedColor, setSelectedColor,
-  startGame, onLearnOpening, onModeSelected,
+  startGame, onLearnOpening, onPlayLichess, onModeSelected,
 }) => {
   const navigate = useNavigate();
   useLayoutEffect(() => { window.scrollTo(0, 0); }, []);
@@ -133,12 +133,17 @@ const StartDoor = ({
                   ) : coachAllowed && !practiceMode && (
                     <>
                       <button type="button" onClick={onLearnOpening} disabled={busy} data-testid="unified-learn-opening">
-                        Learn an opening with me
+                        Learn an opening<span className="pwc-door-more"> with me</span>
                       </button>
                       <button type="button" onClick={() => play("play")} disabled={busy} data-testid="door-just-a-game">
                         Just a game
                       </button>
                     </>
+                  )}
+                  {onPlayLichess && !practiceMode && (
+                    <button type="button" onClick={onPlayLichess} data-testid="door-lichess">
+                      Play on Lichess
+                    </button>
                   )}
                 </div>
               </section>
