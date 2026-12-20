@@ -329,16 +329,39 @@ const RESULT_STYLES = `
 }
 `;
 
+// The same words in two rooms. "room" is Play with Coach 2, on warm paper,
+// where the light green of the older page cannot be read.
+const TONES = {
+  default: {
+    up: "text-emerald-400",
+    down: "text-rose-400",
+    upRule: "bg-emerald-500",
+    downRule: "bg-rose-500",
+    action: "bg-emerald-600 text-white hover:bg-emerald-500 focus-visible:ring-emerald-400",
+    spin: "border-t-emerald-500",
+    review: "Review this game",
+  },
+  room: {
+    up: "text-[hsl(var(--room-jade))]",
+    down: "text-[hsl(var(--room-copper))]",
+    upRule: "bg-[hsl(var(--room-jade))]",
+    downRule: "bg-[hsl(var(--room-copper))]",
+    action: "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring",
+    spin: "border-t-primary",
+    review: "Look at it with your coach",
+  },
+};
+
 /** ↑ 6 / ↓ 7 / ±0, or nothing. One renderer, so the card and the pop-up agree. */
-export function RatingDelta({ diff, testId }) {
+export function RatingDelta({ diff, testId, tone = "default" }) {
   if (typeof diff !== "number") return null;
   return (
     <span
       className={`text-sm font-medium tabular-nums ${
         diff > 0
-          ? "text-emerald-400"
+          ? TONES[tone].up
           : diff < 0
-          ? "text-rose-400"
+          ? TONES[tone].down
           : "text-muted-foreground"
       }`}
       data-testid={testId}
@@ -386,16 +409,16 @@ export function RatingLine({ game, pending }) {
 }
 
 /** The review door, in whichever of its two states is true right now. */
-function ReviewAction({ review, testIdReady, testIdPending, size = "md" }) {
+function ReviewAction({ review, testIdReady, testIdPending, size = "md", tone = "default" }) {
   const tall = size === "lg" ? "min-h-[52px] text-base" : "min-h-[44px] text-sm";
   if (review && review.ready) {
     return (
       <a
         href={review.review_url}
         data-testid={testIdReady}
-        className={`flex ${tall} items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 font-semibold text-white transition-colors hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400`}
+        className={`flex ${tall} items-center justify-center gap-2 rounded-xl px-4 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 ${TONES[tone].action}`}
       >
-        Review this game <span aria-hidden="true">→</span>
+        {TONES[tone].review} <span aria-hidden="true">→</span>
       </a>
     );
   }
@@ -406,7 +429,7 @@ function ReviewAction({ review, testIdReady, testIdPending, size = "md" }) {
     >
       <span
         aria-hidden="true"
-        className="cg-spin h-3.5 w-3.5 shrink-0 rounded-full border-2 border-border border-t-emerald-500"
+        className={`cg-spin h-3.5 w-3.5 shrink-0 rounded-full border-2 border-border ${TONES[tone].spin}`}
       />
       {review && review.imported
         ? "Analysing your game…"
@@ -474,7 +497,7 @@ export function ResultCard({
 }
 
 /** One line of the little crosstable: who, and what they are rated now. */
-function ScoreRow({ name, rating, diff, mine, testId }) {
+function ScoreRow({ name, rating, diff, mine, testId, tone }) {
   return (
     <div
       className={`flex items-center justify-between gap-3 px-4 py-3 ${
@@ -497,7 +520,7 @@ function ScoreRow({ name, rating, diff, mine, testId }) {
         >
           {rating == null ? "—" : rating}
         </span>
-        <RatingDelta diff={diff} testId={mine ? "live-rating-diff" : undefined} />
+        <RatingDelta diff={diff} testId={mine ? "live-rating-diff" : undefined} tone={tone} />
       </div>
     </div>
   );
@@ -555,6 +578,7 @@ export function ResultModal({
   onDismiss,
   onNewGame,
   busy,
+  tone = "default",
 }) {
   const { headline, reason } = resultWords(game, ourColor);
   const won = game.winner === ourColor;
@@ -611,8 +635,8 @@ export function ResultModal({
   const accent = drawn
     ? "bg-border"
     : won
-    ? "bg-emerald-500"
-    : "bg-rose-500";
+    ? TONES[tone].upRule
+    : TONES[tone].downRule;
   const showPending = game.our_rating == null && game.rated && ratingPending;
   // A casual game leaves an em dash in our rating cell with nothing to explain
   // it, which reads like a value that failed to load. It did not fail: there
@@ -647,7 +671,7 @@ export function ResultModal({
           <div
             id="live-result-title"
             className={`text-3xl font-bold leading-tight ${
-              drawn ? "" : won ? "text-emerald-400" : "text-rose-400"
+              drawn ? "" : won ? TONES[tone].up : TONES[tone].down
             }`}
             data-testid="live-modal-headline"
           >
@@ -663,6 +687,7 @@ export function ResultModal({
               rating={game.our_rating}
               diff={game.our_rating_diff}
               mine
+              tone={tone}
             />
             <ScoreRow
               name={opponent.username || "Opponent"}
@@ -695,6 +720,7 @@ export function ResultModal({
               testIdReady="live-modal-review"
               testIdPending="live-modal-review-pending"
               size="lg"
+              tone={tone}
             />
           </div>
 

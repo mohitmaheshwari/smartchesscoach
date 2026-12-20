@@ -20,7 +20,7 @@
  * own sentence and a link, and nothing else.
  */
 
-const DEFAULT_OPEN = "/play-with-coach";
+const DEFAULT_OPEN = "/play-with-coach-2";
 
 /**
  * Is this response the guard refusing us? Returns the notice, or null.

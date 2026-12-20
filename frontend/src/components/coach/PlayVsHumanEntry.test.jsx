@@ -75,3 +75,20 @@ describe("the way into Play vs Human", () => {
     expect(setup).toMatch(promise);
   });
 });
+
+describe("the way into a Lichess game from Play with Coach 2", () => {
+  it("is on the start screen and opens the Lichess room", () => {
+    const door = read("pwc2/StartDoor.jsx");
+    const page = read("pwc2/CoachPlay2.jsx");
+    expect(door).toMatch(/onClick=\{onPlayLichess\}/);
+    expect(door).toMatch(/Play on Lichess/);
+    const start = page.slice(page.indexOf("<StartDoor"), page.indexOf("/>", page.indexOf("<StartDoor")));
+    expect(page).toMatch(/const CoachPlay = \(\{ user, onPlayLichess \}\)/);
+    expect(start).toMatch(/onPlayLichess=\{onPlayLichess\}/);
+  });
+
+  it("the old page opens on a Lichess game that is still running", () => {
+    const old = read("pages/CoachPlay.jsx");
+    expect(old).toMatch(/if \(runningLichessGame\) setPlayVsHuman\(true\)/);
+  });
+});

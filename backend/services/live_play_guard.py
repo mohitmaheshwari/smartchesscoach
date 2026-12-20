@@ -249,7 +249,7 @@ _REFUSAL = (
     b'{"detail":"Your game is live, so the coach is quiet. Lichess forbids '
     b"outside help during a game, and ignoring that would get your own account "
     b'marked as an engine user. Finish the game and your review opens by '
-    b'itself.","live_lichess_game":true,"open":"/play-with-coach",'
+    b'itself.","live_lichess_game":true,"open":"/play-with-coach-2",'
     b'"open_label":"Back to your game"}'
 )
 

@@ -128,6 +128,8 @@ def test_the_board_payload_carries_both():
     assert payload["black_time_ms"] == 598_200
     assert payload["ticking"] == "black"
     assert isinstance(payload["clock_age_ms"], int)
+    # Play with Coach 2 reads it to tell a fresh result from yesterday's.
+    assert payload["last_event_at"] is game.last_event_at
     # And still nothing an engine produced.
     for forbidden in ("eval", "cp_loss", "best_move", "evaluation", "caption"):
         assert forbidden not in payload
