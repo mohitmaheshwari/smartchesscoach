@@ -43,6 +43,14 @@ def public_stop(stop: Dict[str, Any]) -> Dict[str, Any]:
     out = {"ply": stop["ply"], "move_number": stop["move_number"], "fen": stop["fen"],
            "mover": stop["mover"], "is_user": stop["is_user"], "kinds": stop.get("kinds") or [],
            "lines": lines, "beats": [], "remember": script.get("remember", "")}
+    # A saved Remember line that teaches a move its own lines do not back is left out; the stop
+    # itself stays (lesson_checks.py). Written before the check existed, it cannot be rewritten here.
+    from services.watch_session.lesson_checks import remember_problems
+    if out["remember"] and remember_problems(script, stop):
+        out["remember"] = ""
+    # No habit proved here: no Remember line (writer.finish_script; re-rate 18 Dec).
+    from services.watch_session.writer import finish_script
+    out["remember"] = finish_script({"remember": out["remember"]}, stop)["remember"]
     try:
         out["beats"] = board_steps(stop["fen"], lines, script.get("beats") or [])
     except Unplayable as exc:

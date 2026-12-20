@@ -56,11 +56,14 @@ _MATE_DELIVERED_RX = re.compile(r"\bcheckmate\b|#", re.I)
 # the board, or the caption is rejected anyway. The fix only routes the
 # claim to the check that can prove it. Requiring the opponent to be
 # named keeps "lets you force mate" out of this branch.
+# "allowed" too: the Watch writer tells a game already played in the past tense
+# ("Nc4 allowed mate"), which fell through to _MATE_DELIVERED_RX and was held
+# as "says delivered" (held-out check, 18 Dec, two true mates).
 _MATE_ALLOWED_RX = re.compile(
-    r"\ballows? (?:mate|a forced win)\b|"
-    r"\ballows?\s+\S+#|"
+    r"\ballow(?:s|ed)? (?:mate|a forced win)\b|"
+    r"\ballow(?:s|ed)?\s+\S+#|"
     r"\blets\b.*\bforced win\b|"
-    r"\b(?:allows?|lets?|gives?)\b[^.]*\b(?:opponent|them|their|they)\b[^.]*"
+    r"\b(?:allow(?:s|ed)?|lets?|gives?)\b[^.]*\b(?:opponent|them|their|they)\b[^.]*"
     r"\b(?:mate|mating)\b|"
     r"\bleaves? (?:mate|a forced win|you a forced win)\b",
     re.I,

@@ -23,7 +23,7 @@ from services.tactic_opportunity import (fork_moves, free_material_moves, mate_i
 
 MATE = 10000
 CAP = 1000             # scores are clipped here so a mate never swamps a sum
-LINE_PLIES = 10        # longest line the walker looks at
+LINE_PLIES = 14        # longest line the walker looks at (10 until 18 Dec: losses landed past it)
 PLAYED_PLAIN = 4       # the game's own line is shown this far when nothing is named
 HYPO_PLAIN = 6         # a line that did not happen, likewise
 END_DEPTH = 16         # depth for "who is better at the end of this line"
@@ -112,6 +112,7 @@ def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
     events: List[Dict[str, Any]] = []
     captures: List[Dict[str, Any]] = []
     lost: Dict[str, List[str]] = {"mover": [], "other": []}
+    promoted: Dict[str, List[str]] = {"mover": [], "other": []}
     prev = (took_on, True) if took_on is not None else None
     cut = None
     shown = 0
@@ -145,6 +146,10 @@ def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
         if cap:
             lost["other" if who == "mover" else "mover"].append(NAME[cap.piece_type])
             captures.append({"i": i, "san": san, "by": who, "took": NAME[cap.piece_type]})
+        if mv.promotion:
+            # A pawn that queens is material too (18 Dec, B: "after Rd4+ the e-pawn queens").
+            promoted[who].append(NAME[mv.promotion])
+            tags.append("promotion")
         side = b.turn
         b.push(mv)
         shown = i + 1
@@ -168,8 +173,11 @@ def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
                 ev["trapped"] = trapped
             events.append(ev)
     worth = lambda names: sum(VALUE[n] for n in names)  # noqa: E731
+    gain = lambda names: sum(VALUE[n] - 1 for n in names)  # noqa: E731
     return {"events": events, "captures": captures, "mover_lost": lost["mover"], "other_lost": lost["other"],
-            "material_for_mover": worth(lost["other"]) - worth(lost["mover"]),
+            "mover_promoted": promoted["mover"], "other_promoted": promoted["other"],
+            "material_for_mover": worth(lost["other"]) - worth(lost["mover"])
+                                  + gain(promoted["mover"]) - gain(promoted["other"]),
             "ends_in_mate": b.is_checkmate(), "end_fen": b.fen(), "shown_plies": shown}
 
 
@@ -248,6 +256,9 @@ def cost_reasons(bad: Dict[str, Any], better: Optional[Dict[str, Any]], mover: s
         add(f"in its line {mover} lose more than {mover} get: {mover} lose {listed(bad['mover_lost'])}"
             f"{' to ' + ', '.join(caps) if caps else ''}, and get {listed(bad['other_lost'])}", caps, bad["mover_lost"])
     for e in named(bad, by="other"):
+        if "promotion" in e["motifs"]:
+            add(f"it lets {other} make a queen with {e['san']}", [e["san"]], ["queen", "promote", "promotes"])
+    for e in named(bad, by="other"):
         # A trapped piece the line has not taken yet is counted as lost.
         traps = [t["piece"] for t in e.get("trapped") or []
                  if net - (VALUE[t["piece"]] if t["piece"] not in bad["mover_lost"] else 0) <= 0]
@@ -288,6 +299,36 @@ def end_cp(eng: chess.engine.SimpleEngine, w: Dict[str, Any], mover: chess.Color
     return clip(cp if b.turn == mover else -cp)
 
 
+def _balance(board: chess.Board, moves: Sequence[chess.Move]) -> List[int]:
+    """The first mover's material after each ply (captures and promotions), from the start."""
+    b, mover, out, bal = board.copy(), board.turn, [], 0
+    for mv in moves:
+        if mv not in b.legal_moves:
+            break
+        sign = 1 if b.turn == mover else -1
+        cap = chess.PAWN if b.is_en_passant(mv) else b.piece_type_at(mv.to_square) if b.is_capture(mv) else None
+        if cap:
+            bal += sign * VALUE[NAME[cap]]
+        if mv.promotion:
+            bal += sign * (VALUE[NAME[mv.promotion]] - 1)
+        b.push(mv)
+        out.append(bal)
+    return out
+
+
+def settles_at(board: chess.Board, moves: Sequence[chess.Move], shown: int) -> Optional[int]:
+    """How far to show a line so the material count is the one at its end, or None if the shown
+    part already ends there. The last ply where the count changes, plus nothing more."""
+    bal = _balance(board, moves)
+    if not bal or shown >= len(bal):
+        return None
+    at = bal[shown - 1] if shown else 0
+    if bal[-1] == at:
+        return None
+    last = max(i for i in range(len(bal)) if bal[i] != (bal[i - 1] if i else 0))
+    return last + 1 if last + 1 > shown else None
+
+
 def branch(eng: chess.engine.SimpleEngine, board: chess.Board, move: chess.Move, label: str,
            depth: int, game_line: Optional[Sequence[chess.Move]] = None,
            took_on: Optional[int] = None) -> Dict[str, Any]:
@@ -305,6 +346,11 @@ def branch(eng: chess.engine.SimpleEngine, board: chess.Board, move: chess.Move,
         if sac and sac[0]["i"] >= 2 and end_cp(eng, w, board.turn) > 150:
             pv = pv[:sac[0]["i"] - 1]
             w = walk(board, pv, board.turn, took_on=took_on)
+    settle = settles_at(board, pv, w["shown_plies"])
+    if settle is not None:
+        # The reason must be on the board the student sees: the line is shown as far as the
+        # material settles (18 Dec, A: "the loss comes after the shown line ends", 7 of 32).
+        w = walk(board, pv[:settle], board.turn, max_plain=settle, took_on=took_on)
     w["takes_back_on"] = (chess.square_name(took_on) if took_on is not None and pv
                           and pv[0].to_square == took_on and board.is_capture(pv[0]) else None)
     w["cp_at_end_for_mover"] = end_cp(eng, w, board.turn)

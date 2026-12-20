@@ -120,6 +120,7 @@ STYLE RULES. These are as strict as the hard rules above. Read every beat agains
    Example shapes: "Before you put a piece in front of their pawns, check if a pawn can just take it: here exd5 could have taken your bishop." / "When their rook leaves the back row, look for your checks: here Rd8+ would have won."
    <check this> must name ONE concrete thing the viewer can look at on the board, and it must come from the facts: a piece that can take (as in "if a pawn can just take it"), a piece left without a guard, a check, or the pieces each side gives up. Never write a check that points at nothing, such as "check who is better after the reply", "think about the position", "be careful", "look at the whole board" or "calculate first". If the lesson is about trades, the check is counting them: "Before you start a trade, count the pieces each side gives up: here you gave a rook for a bishop and a pawn."
    Never write "Before you ..." about a move the opponent would play. It must NOT replay the line move by move. It must not start with "Remember". It names at most two moves.
+   When the facts give "the habit to teach here", the remember line teaches exactly that habit with the move it names, in simple words; never a different habit. When they say no habit is proved, follow what that fact says.
 
 7. Call a move a mistake ONLY when the fact "why ... cost something" gives a reason, and give that reason in the same beat or the next one: "That was a mistake, because their bishop takes your rook." When that fact says no reason is proved, never call it a mistake or bad: say only that the other move was stronger, using the facts' words for who is better at the end.
 
@@ -248,6 +249,29 @@ def _follow_ups(fen: Optional[str], line: Dict[str, Any], mover_is_user: bool) -
     return [p["follow_up"] for p in line_purposes_san(fen, line["line_san"], user) if p and p.get("follow_up")]
 
 
+def material_is_not_the_result(line: Dict[str, Any], mover_is_user: bool) -> Optional[str]:
+    """A fact for a line whose material count points the other way from the engine.
+
+    S01 move 11 (Mohit, 18 Dec): the line Nxe5 Nh5 g3 Re8 Nc4 Nxf4 gxf4 stops with White
+    a pawn up on the count, and the writer said White came out ahead -- while the engine
+    scores the end -1.25 for White (in the full line Black takes the pawn back, Qh4 and
+    Qxf4). The lists of pieces lost are true, but they are not the result, and nothing
+    in the facts said so. Returns None when count and engine agree."""
+    mat, cp = line.get("material_for_mover"), line.get("cp_at_end_for_mover")
+    if not isinstance(mat, (int, float)) or not isinstance(cp, (int, float)) or mat == 0 or abs(cp) <= LEVEL:
+        return None
+    if (mat > 0) == (cp > 0):
+        return None
+    ahead_is_user = (mat > 0) == mover_is_user
+    ahead, better = _who(ahead_is_user), _who(not ahead_is_user)
+    has, is_ = ("have", "are") if ahead_is_user else ("has", "is")
+    better_is = "is" if ahead_is_user else "are"
+    return (f"the pieces lost in this line are not the result: {ahead} {has} more material when the line "
+            f"stops, but {better} {better_is} the one who is better. Never say {ahead} {is_} ahead or "
+            f"{'win' if ahead_is_user else 'wins'} material here, and give no reason why {better} "
+            f"{better_is} better unless another fact proves it")
+
+
 def _describe(line: Dict[str, Any], mover_is_user: bool, fen: Optional[str] = None) -> Dict[str, Any]:
     mover, other = _who(mover_is_user), _who(not mover_is_user)
     named = []
@@ -275,6 +299,7 @@ def _describe(line: Dict[str, Any], mover_is_user: bool, fen: Optional[str] = No
             for c in line.get("captures", [])] or ["none"],
         "ends_in_checkmate": line["ends_in_mate"],
         "who is better at the end of this line": VERDICT_WORDS[v],
+        **({"material is not the result": gap} if (gap := material_is_not_the_result(line, mover_is_user)) else {}),
     }
 
 
@@ -482,6 +507,13 @@ def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) ->
                      f"{_who(not mover_is_user)} at the viewer's level, and it walks into this line. "
                      f"This did not happen in the game.")
         p["trap line (board: trap)"] = d
+    # The habit the Remember line teaches, from the proved reason (habit.py, 18 Dec): the model
+    # writes English around it and never picks a habit of its own.
+    from services.watch_session.habit import habit_to_teach
+    h = habit_to_teach(stop)
+    p["the habit to teach here"] = (h["habit"] if h else
+                                    "no habit is proved here: the remember line names only the stronger move "
+                                    "and what its line shows, as the facts word it")
     sf = student_facts(student)
     if sf:
         p["student"] = sf
@@ -612,7 +644,13 @@ _PIECE_AFTER = re.compile(r"^\s+(?:pawn|knight|bishop|rook|queen|king)s?\b", re.
 
 def _names_a_square(text: str, m: "re.Match", landed: set) -> bool:
     """The token is a square a move in the facts lands on, used as a square: "the pawn on h2", "your h2 pawn"."""
-    return m.group(0) in landed and bool(_SQUARE_WORD.search(text[:m.start()]) or _PIECE_AFTER.search(text[m.end():]))
+    # The board's own rule for a square word (board_steps._PLACE_BEFORE: "reaches g2", "ready for c2",
+    # "on g5 and e5"), so the words check and the board never disagree (re-rate 18 Dec: 6 true lessons
+    # held for a square the board read as a square).
+    from services.watch_session.board_steps import _PLACE_BEFORE
+    before = text[:m.start()]
+    return m.group(0) in landed and bool(_SQUARE_WORD.search(before) or _PLACE_BEFORE.search(before)
+                                         or _PIECE_AFTER.search(text[m.end():]))
 
 
 _NAME_RE = re.compile(r"\b((?:[A-Z][\w'\-]*\s+){0,4}(?:Defen[cs]e|Opening|Gambit|Game|Attack|Trap|System|Variation"
@@ -704,6 +742,13 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     try:
         # On a looks-free stop the remember line is about the capture, so it is checked on that line.
         rem_board = "looks_free" if "looks_free" in stop.get("kinds", []) else "stronger"
+        # "check whether it allows mate: here Nc4 allowed mate" is about the line that ends in that
+        # mate, not the stronger line (held-out 18 Dec: two true mates held as "no evidence").
+        from services.watch_session.habit import habit_to_teach as _h
+        mate_habit = _h(stop)
+        if stop.get("is_user") and mate_habit and mate_habit.get("board") \
+                and mate_habit["reason"].startswith("it allows mate"):
+            rem_board = mate_habit["board"]
         v = verify_caption(rem, _facts_for(stop, rem_board, user_color), strict_v2=True)
     except Exception as e:  # noqa: BLE001
         v = [{"check": "verifier_error", "detail": repr(e)[:200]}]
@@ -721,7 +766,28 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     # stops). The same check runs again when a saved lesson is served (view.playable_stops).
     from services.watch_session.false_claims import false_claims
     problems += false_claims(ans, stop)
+    # A Remember line its own lines do not back (lesson_checks.py; the commonest fault, 18 Dec).
+    from services.watch_session.lesson_checks import remember_problems
+    from services.watch_session.habit import habit_to_teach
+    h = habit_to_teach(stop)
+    problems += remember_problems({**ans, "_habit_move": (h or {}).get("move")}, stop)
+    problems += habit_claim_problems(ans, h)
     return problems
+
+
+# "This is the piece-safety check you are working on": a claim that this move shows his habit.
+_HABIT_CLAIM = re.compile(r"\b(?:you are|you're|we are|we're)\s+(?:working on|practi[sc]ing)\b", re.I)
+
+
+def habit_claim_problems(ans: Dict[str, Any], habit: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Any beat that ties this move to what the student is working on needs a proved habit, as the
+    Remember line does (finish_script drops it when none is proved). Held-out 18 Dec, h28: with no
+    habit proved, the habit claim moved from the Remember line into a played beat and was shown."""
+    if habit is not None:
+        return []
+    return [{"beat": where, "check": "habit_claim_not_proved",
+             "detail": "no habit is proved at this stop: do not say this move is what the student is working on"}
+            for where, text in _texts(ans) if _HABIT_CLAIM.search(text or "")]
 
 
 # --- Checks built from what the Sonnet checker caught (WATCH\\sonnet_catches.md, 16 Dec) ------------
@@ -835,24 +901,50 @@ def who_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, An
     plays every line's first move). Caught by Sonnet 5 times (checker_who)."""
     out: List[Dict[str, Any]] = []
     lines = _all_lines(stop)
+
+    def sides_of(san: str) -> set:
+        sides = set()
+        for line, _ in lines:
+            for i, mv in enumerate(line):
+                if _bare(mv) == san:
+                    mover_side = (i % 2 == 0) == _viewer_moves_first(stop)
+                    sides.add("you" if mover_side else "opponent")
+        return sides
+
     for where, text in _texts(ans):
         for m in _SUBJECT_MOVE.finditer(text):
             subject = "you" if m.group(1).lower() == "you" else "opponent"
             san = _bare(m.group(2))
-            reply = _WITH_MOVE.match(text[m.end():])
+            end = m.end()
+            reply = _WITH_MOVE.match(text[end:])
             if reply:                       # "you answer h5 with gxh5": the subject plays gxh5
                 san = _bare(reply.group(1))
-            sides = set()
-            for line, _ in lines:
-                for i, mv in enumerate(line):
-                    if _bare(mv) == san:
-                        mover_side = (i % 2 == 0) == _viewer_moves_first(stop)
-                        sides.add("you" if mover_side else "opponent")
-            if sides and subject not in sides:
-                out.append({"beat": where, "check": "wrong_side_for_move",
-                            "detail": f"{m.group(0)!r}: {m.group(2)} is played by "
-                                      f"{'you' if 'you' in sides else 'your opponent'} in these lines"})
+                end += reply.end()
+            said = [(m.group(0), m.group(2), san)]
+            # "You would answer with Be4+, giving check, and then play Kg3": the same subject plays Kg3
+            # (re-rate 18 Dec, S02 move 53: Kg3 was the opponent's move, and the stop was shown).
+            for _ in range(3):
+                more = _CARRIED.match(text[end:])
+                if not more:
+                    break
+                said.append((more.group(0).strip(), more.group(1), _bare(more.group(1))))
+                end += more.end()
+            for phrase, token, key in said:
+                sides = sides_of(key)
+                if sides and subject not in sides:
+                    out.append({"beat": where, "check": "wrong_side_for_move",
+                                "detail": f"{phrase!r}: {token} is played by "
+                                          f"{'you' if 'you' in sides else 'your opponent'} in these lines"})
     return out
+
+
+# The same subject carried on: "..., and then play Kg3" / "and play Kg3" / "then answer with Kg3", with no
+# new subject between (", and they play Kg3" is not carried).
+_CARRIED = re.compile(
+    r"^(?:(?!\b(?:you|they|your opponent|he|she)\b)[^.!?;])*?(?:,\s*|\s+)(?:and\s+(?:then\s+)?|then\s+)(?:would\s+|could\s+|will\s+)?"
+    r"(?:play|plays|played|answer|answers|answered|reply|replies|replied|take|takes|took|push|pushes|pushed|"
+    r"move|moves|moved|give|gives|gave)(?:\s+(?:back|it|check|up))*(?:\s+with)?\s+(" + SAN_RE.pattern + r")",
+    re.I)
 
 
 def _positions(stop: Dict[str, Any], named: Optional[set] = None) -> List[chess.Board]:
@@ -1126,10 +1218,58 @@ def _purpose_differs(stop: Dict[str, Any], does: Dict[str, List[str]], sent: str
     movers = [_bare(m.group(0)) for m in SAN_RE.finditer(sent) if _bare(m.group(0)) in firsts and _bare(m.group(0)) != played]
     if not movers:
         return False
+    # "because it attacks their queen on f5": the piece named must be the one the purpose names, for
+    # both moves. Re-rate 18 Dec: Qe2 attacked a rook, Nd6 the queen, and the true reason was held.
+    tm = _TARGET.search(clause)
+    target = tm.group(0).lower() if tm else None
     for rx, need in _CLAUSE_KIND:
         if re.search(rx, clause, re.I):
-            has = lambda san: any(n in t for t in does.get(san, []) for n in need)  # noqa: E731
+            def has(san: str) -> bool:
+                return any(n in t and (target is None or target in t.lower())
+                           for t in does.get(san, []) for n in need)
             return has(movers[0]) and not (played and has(played))
+    return False
+
+
+_TARGET = re.compile(r"\b(?:your|their)\s+(?:pawn|knight|bishop|rook|queen|king)(?:\s+on\s+[a-h][1-8])?\b", re.I)
+
+
+def _says_the_proved_reason(reasons: List[Dict[str, Any]], clause: str) -> bool:
+    """The clause words a proved reason's own headline: "because you lose more than you get"
+    (re-rate 18 Dec: the proved reason itself was held for naming no piece)."""
+    c = re.sub(r"\s+", " ", clause.lower())
+    for r in reasons:
+        head = r["why"].split(":", 1)[0].lower()
+        head = re.sub(r"^in its line\s+", "", head)
+        head = re.sub(r"^\S+ instead\s+", "", head)
+        if len(head.split()) >= 3 and head in c:
+            return True
+        if _rewords_the_count(r["why"], c):
+            return True
+    return False
+
+
+_COUNT_REASON = re.compile(r"\b(you|your opponent) lose (.+?)(?: to [^,]+(?:, [^,]+)*?)?, and get (.+)$", re.I)
+_CLAUSE_GOT = re.compile(r"\b(you|they|your opponent)\b" + r"(?:(?!\b(?:you|they|your opponent)\b)[^.])*?"
+                         r"\b(?:lose|loses|lost|give|gives|gave)\b[^.]*?\b(?:get|gets|got)\s+(?:back\s+)?"
+                         + _LIST, re.I)
+
+
+def _rewords_the_count(why: str, clause: str) -> bool:
+    """"because you lost both pieces and got nothing back" for the proved "you lose more than you
+    get: you lose knight, bishop ..., and get nothing": the same side, a loss, and the same pieces
+    got back. Held-out 18 Dec, h23: the true reason in other words was held. Whether the pieces
+    named are the line's is check 3's job (pieces_not_the_lines)."""
+    if " lose more than " not in why:
+        return False
+    m = _COUNT_REASON.search(why.split(":", 1)[-1].strip())
+    if not m or m.group(2).strip().lower() == "nothing":
+        return False
+    side_you = m.group(1).lower() == "you"
+    got = _pieces(m.group(3))
+    for c in _CLAUSE_GOT.finditer(clause):
+        if (c.group(1).lower() == "you") == side_you and _pieces(c.group(2)) == got:
+            return True
     return False
 
 
@@ -1154,7 +1294,8 @@ def reason_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str,
             if why and (_COMPARES.search(sent) or _MISTAKE.search(sent)):
                 clause = why.group(1)
                 said = {_bare(m.group(0)) for m in SAN_RE.finditer(clause)} & r_moves
-                if not said and not (r_words and r_words.search(clause)) and not _purpose_differs(stop, does, sent, clause):
+                if not said and not (r_words and r_words.search(clause)) and not _purpose_differs(stop, does, sent, clause) \
+                        and not _says_the_proved_reason(reasons, clause):
                     out.append({"beat": where, "check": "reason_not_proved",
                                 "detail": f"'because{clause}' is not a proved reason: "
                                           + ("; ".join(r["why"] for r in reasons) or "no reason is proved here, "
@@ -1186,13 +1327,21 @@ def reason_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str,
                 cands = [b for b in _line_for(stop, beat, sent) if "mover_lost" in b and "cp_at_end_for_mover" in b]
                 # "They lose a pawn and get nothing back": true in material.
                 true = [b for b in cands if _lost(b, viewer, stop["is_user"]) and not _lost(b, not viewer, stop["is_user"])]
-                # "You lose a pawn, and your opponent gets nothing back": Luna's usual wording for the same
-                # fact (Sonnet passed it in 17 of 227 scripts); the meaning is clear, so it is allowed.
-                usual = [b for b in cands if _lost(b, not viewer, stop["is_user"]) and not _lost(b, viewer, stop["is_user"])]
-                if not true and not usual:
+                # "You lose a pawn, and your opponent gets nothing back": Luna's usual wording for "you
+                # get nothing back" (Sonnet passed it in 17 of 227 scripts). Allowed about the student's
+                # own losing move, but NOT when the side said to get nothing is the side whose move the
+                # line is about: then it says their stronger move won them nothing, the opposite of the
+                # lesson (held-out 18 Dec, h10: their Qh3 wins a knight, told as "your opponent would
+                # get nothing back"; s8, s15 and h37 have the same shape).
+                took = [b for b in cands if _lost(b, not viewer, stop["is_user"]) and not _lost(b, viewer, stop["is_user"])]
+                if not true and took and viewer == bool(stop["is_user"]):
+                    out.append({"beat": where, "check": "nothing_back_but_took",
+                                "detail": f"'{m.group(0)}', but that side takes a piece in this line: say that the "
+                                          f"side who gave the piece gets nothing back"})
+                elif not true and not took:
                     out.append({"beat": where, "check": "nothing_back_not_proved",
                                 "detail": f"'{m.group(0)}' does not match the pieces lost in the line"})
-                elif true and not usual and not re.search(r"\bbetter\b", text, re.I) and all(
+                elif not took and not re.search(r"\bbetter\b", text, re.I) and all(
                         _verdict(b, stop["is_user"]).startswith("you" if viewer else "opponent") for b in true):
                     out.append({"beat": where, "check": "nothing_back_but_better",
                                 "detail": f"'{m.group(0)}', but that side is better at the end of the line: say so, "
@@ -1243,6 +1392,16 @@ def gift_question(stop: Dict[str, Any]) -> Optional[str]:
     return f"Your opponent {did}. Is there something here for you?"
 
 
+def finish_script(ans: Dict[str, Any], stop: Dict[str, Any]) -> Dict[str, Any]:
+    """No Remember line when no habit is proved here (habit.habit_to_teach is None). Re-rate 18 Dec:
+    the commonest fault left was a Remember line that only said which move was stronger. The same
+    rule hides it on saved stops (view.public_stop)."""
+    from services.watch_session.habit import habit_to_teach
+    if ans.get("remember") and habit_to_teach(stop) is None:
+        return {**ans, "remember": ""}
+    return ans
+
+
 def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = WRITER_MODEL,
                checker_model: Optional[str] = CHECKER_MODEL,
                student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -1261,6 +1420,7 @@ def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = 
         q = gift_question(stop)
         if q and ans.get("beats"):
             ans["beats"][0] = {**ans["beats"][0], "say": q, "board": "position", "upto": 0}
+        ans = finish_script(ans, stop)
         cost += c or 0
         probs = code_checks(ans, stop, user_color)
         if not probs and checker_model:
