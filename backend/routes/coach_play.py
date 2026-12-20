@@ -2538,23 +2538,28 @@ async def _reviewed_position(db, user: User, request: Dict):
         ply = (int(full) - 1) * 2 + (1 if white_moved else 2)
     tried = [str(t) for t in (request.get("tried") or [])][:8]
 
+    # The grade, the best move and both lines, as the card itself was written
+    # from. Named fields only: a whole game_analyses document is ~300 KB and
+    # no request reads one. Never a find() over the collection.
+    rows: Dict[str, Dict[str, Any]] = {}
     costs: Dict[str, int] = {}
-    row = await db.game_analyses.find_one(
+    doc = await db.game_analyses.find_one(
         {"game_id": str(request.get("game_id"))},
-        {"_id": 0, "stockfish_analysis.move_evaluations.fen_before": 1,
-         "stockfish_analysis.move_evaluations.cp_loss": 1,
-         "stockfish_analysis.move_evaluations.is_opponent_move": 1})
-    for m in ((row or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []:
-        # Opponent moves carry no engine truth worth a cost here.
+        {"_id": 0, **{f"stockfish_analysis.move_evaluations.{f}": 1 for f in (
+            "fen_before", "move", "move_number", "cp_loss", "is_opponent_move",
+            "best_move", "candidates", "pv_after_played", "pv_after_best")}})
+    for m in ((doc or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []:
+        # Opponent moves carry no engine truth of his to read.
         if m.get("is_opponent_move") or not m.get("fen_before"):
             continue
+        rows[str(m["fen_before"])] = m
         if isinstance(m.get("cp_loss"), (int, float)):
             costs[str(m["fen_before"])] = int(m["cp_loss"])
 
     pos = coach_chat.position_from_game(game, ply=ply, costs=costs, tried=tried)
     if pos is None:
         raise HTTPException(status_code=404, detail="No moves to talk about")
-    return pos
+    return pos, rows
 
 
 @router.post("/chat")
@@ -2588,9 +2593,9 @@ async def coach_chat_message(
     if not isinstance(history, list):
         history = []
 
-    reviewed = None
+    reviewed = reviewed_rows = None
     if game_id and not session_id:
-        reviewed = await _reviewed_position(db, user, request)
+        reviewed, reviewed_rows = await _reviewed_position(db, user, request)
 
     session_doc = None
     if session_id:
@@ -2615,7 +2620,8 @@ async def coach_chat_message(
     try:
         answer = await coach_chat.answer_student(
             db, user_id=user.user_id, question=message,
-            session=session_doc, position=reviewed, history=history)
+            session=session_doc, position=reviewed, reviewed=reviewed_rows,
+            history=history)
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")

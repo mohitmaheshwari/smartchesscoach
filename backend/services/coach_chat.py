@@ -51,6 +51,7 @@ from services.coaching_conversation import (
 )
 from services.coaching_moment_facts import (
     MomentFacts,
+    MoveOption,
     build_moment_facts,
     material_balance_cp,
 )
@@ -615,6 +616,85 @@ def _move_facts_blocking(fen: str, san: str) -> Optional[MomentFacts]:
     while len(_facts_cache) > 128:
         _facts_cache.popitem(last=False)
     return facts
+
+
+def facts_from_stored(row: Mapping[str, Any]) -> Optional[MomentFacts]:
+    """The move as the REVIEW saw it: its grade, its best move and both lines.
+
+    The grade alone was not enough. The card and the chat agreed on how bad
+    the move was while still naming two different best moves, because only
+    the number came from the analysis and the move came from a fresh,
+    shallower search. Everything the answer says about his own game now
+    comes from the one search the card was written from.
+
+    None when the row is not usable; the caller then runs the engine, as it
+    does for a live game and for a move he tries on the board.
+    """
+    fen, san = str(row.get("fen_before") or ""), str(row.get("move") or "")
+    best = str(row.get("best_move") or "")
+    if not fen or not san:
+        return None
+    try:
+        board = chess.Board(fen)
+        played = board.san(board.parse_san(san))
+    except Exception:                                      # noqa: BLE001
+        return None
+    evals = {str(c.get("move_san")): c.get("eval_cp")
+             for c in (row.get("candidates") or [])
+             if isinstance(c.get("eval_cp"), (int, float))}
+    replies = _replies_after(board, played)
+
+    def option(move: str, line_key: str, is_played: bool) -> Optional[MoveOption]:
+        try:
+            move = board.san(board.parse_san(move))
+        except Exception:                                  # noqa: BLE001
+            return None
+        line = [move] + [str(s) for s in (row.get(line_key) or [])]
+        return MoveOption(san=move, eval_cp=_as_cp(evals.get(move)),
+                          line_san=tuple(_legal_prefix(fen, line)),
+                          legal_replies=replies if is_played
+                          else _replies_after(board, move),
+                          is_played=is_played, is_engine_best=not is_played)
+
+    options = [option(played, "pv_after_played", True)]
+    if best and best.rstrip("+#") != played.rstrip("+#"):
+        options.append(option(best, "pv_after_best", False))
+    options = [o for o in options if o is not None]
+    if not options or not options[0].is_played:
+        return None
+    return MomentFacts(
+        fen_before=board.fen(), played_san=played,
+        mover_is_white=board.turn == chess.WHITE,
+        move_number=int(row.get("move_number") or board.fullmove_number),
+        options=tuple(options), engine={"source": "stored_analysis"},
+        stored=dict(row))
+
+
+def _as_cp(value: Any) -> Optional[int]:
+    return int(value) if isinstance(value, (int, float)) else None
+
+
+def _replies_after(board: chess.Board, san: str) -> Tuple[str, ...]:
+    """Every legal answer to a move. The rules, not the engine."""
+    try:
+        after = board.copy(stack=False)
+        after.push_san(san)
+    except Exception:                                      # noqa: BLE001
+        return ()
+    return tuple(after.san(m) for m in after.legal_moves)
+
+
+def _legal_prefix(fen: str, line: Sequence[str]) -> List[str]:
+    """The part of a stored line the board still accepts, and no more."""
+    board, out = chess.Board(fen), []
+    for san in line:
+        try:
+            move = board.parse_san(str(san))
+        except Exception:                                  # noqa: BLE001
+            break
+        out.append(board.san(move))
+        board.push(move)
+    return out
 
 
 async def _move_facts(subject: Subject) -> Optional[MomentFacts]:
@@ -1314,33 +1394,73 @@ def _to_him(text: str) -> str:
 
 
 def what_goes_wrong(facts: MomentFacts) -> Optional[str]:
-    """The reply the engine's own line gives, said to him. None when it has none.
+    """Why the move costs him, proved on the board. None when nothing is.
 
-    "Why is this bad?" asked for a reason. Saying "X was a mistake, Y was the
-    move" and stopping gives him the answer sheet and no lesson. The only
-    reason this answer may give is the one the stored line holds, so if the
-    line stops at his move there is nothing to say and the caller says that
-    plainly instead of reaching for something that sounds like a reason.
+    "Why is this bad?" asked for a reason. The first version answered with
+    the first reply in the line, which is not a reason and can be false
+    teaching: after Bxd4, "Then exd4 takes your bishop" calls an even trade
+    a loss, and "Then they play Kg1." says nothing at all.
+
+    The prover is the one Watch already uses, services/watch_session/
+    lines.cost_reasons, fed by walk() -- both of which read the board and
+    need no engine. It nets the captures on a square, so a trade proves
+    nothing and is never offered as a reason.
     """
-    steps = list(facts.played.line_san or ())
-    if len(steps) < 2:
-        return None
+    for reason in _cost_reasons(facts):
+        return reason
+    return None
+
+
+def _cost_reasons(facts: MomentFacts) -> List[str]:
+    """Every reason the board proves, worst first, said to him."""
+    from services.watch_session.lines import cost_reasons, walk
+
     board = chess.Board(facts.fen_before)
+    mover = board.turn
+
+    def branch(option: Optional[MoveOption]) -> Optional[Dict[str, Any]]:
+        if option is None or not option.line_san:
+            return None
+        moves: List[chess.Move] = []
+        walked = board.copy(stack=False)
+        for san in option.line_san:
+            try:
+                move = walked.parse_san(str(san))
+            except Exception:                              # noqa: BLE001
+                break
+            moves.append(move)
+            walked.push(move)
+        if len(moves) < 2:          # his move alone proves nothing
+            return None
+        return {**walk(board, moves, mover), "san": option.san,
+                "line_san": [str(s) for s in option.line_san[:len(moves)]]}
+
+    bad = branch(facts.played)
+    if bad is None:
+        return []
+    better = branch(next((o for o in facts.options
+                          if o.is_engine_best and not o.is_played), None))
     try:
-        board.push_san(steps[0])
-        reply = board.parse_san(steps[1])
-    except Exception:                                      # noqa: BLE001
-        return None
-    if not board.is_capture(reply):
-        return f"Then they play {steps[1]}."
-    square = reply.to_square
-    if board.is_en_passant(reply):
-        square += -8 if board.turn == chess.WHITE else 8
-    victim = board.piece_at(square)
-    if victim is None:
-        return f"Then they play {steps[1]}."
-    return (f"Then {steps[1]} takes your {_PIECE_NAME[victim.piece_type]} "
-            f"on {chess.square_name(square)}.")
+        proved = cost_reasons(bad, better, mover="you", other="your opponent")
+    except Exception as exc:                               # noqa: BLE001
+        logger.warning("coach chat: cost_reasons unavailable: %s", type(exc).__name__)
+        return []
+    out = []
+    for reason in proved:
+        why = str(reason.get("why") or "").strip()
+        if not why:
+            continue
+        # The reason is Watch's, word for word. "After <move>," already says
+        # which line it is, so only that lead-in is dropped.
+        for lead in ("in its line ", "it "):
+            if why.startswith(lead):
+                why = why[len(lead):]
+                break
+        # Never recase it: these sentences can open on a move's name, and
+        # lowercasing turned "Rxd8+ instead leaves you with more" into
+        # "rxd8+", a move that does not exist.
+        out.append(f"After {facts.played.san}, {why}.")
+    return out
 
 
 def _why_he_loses(why: Mapping[str, Any], how: str) -> str:
@@ -1405,18 +1525,34 @@ def plain_answer(*, student: StudentContext, subject: Subject,
         elif verdict != "unknown" and considering:
             parts.append(f"I'd look again before playing {san}. There is something "
                          "stronger here.")
-        elif verdict == "a_bit_worse":
-            parts.append(f"{san} was playable, but "
-                         + (f"{best} was a little better." if best
-                            else "there was something a little better."))
-        elif verdict == "much_worse":
-            parts.append(f"{san} was a mistake."
-                         + (f" {best} was the move." if best else ""))
-        if parts and not considering and verdict in ("a_bit_worse", "much_worse"):
-            # He asked why. Give the reason the line proves, or say there is
-            # none -- never a sentence that sounds like a reason and is not.
-            parts.append(what_goes_wrong(facts)
-                         or "I can't show you from here what goes wrong after it.")
+        elif verdict in ("a_bit_worse", "much_worse"):
+            little = verdict == "a_bit_worse"
+            # The reason comes BEFORE the better move. "Nxd5 was a mistake.
+            # b5 was the move. Then Nxf7 takes your pawn." reads as if Nxf7
+            # answers b5 -- a line he never played and nobody checked.
+            why = None if considering else what_goes_wrong(facts)
+            lead = (f"{san} was playable, but there was better."
+                    if little else f"{san} was a mistake.")
+            instead = (f"{best} was {'a little better' if little else 'the move'}."
+                       if best else "")
+            # A reason that already works through the better move has named
+            # it: "Rxd8+ instead leaves you with more. ... Rxd8+ was the
+            # move." said it twice in 6 of the 27 reasons we could prove.
+            # No \b after the move: a SAN can end in "+" or "#", which is not
+            # a word character, so "Rxd8+\b" never matches.
+            if why and best and re.search(rf"(?<![\w]){re.escape(best)}(?![\w])", why):
+                instead = ""
+            if why:
+                parts += [lead, why] + ([instead] if instead else [])
+            else:
+                parts.append(
+                    (f"{san} was playable, but "
+                     + (f"{best} was a little better." if best
+                        else "there was something a little better."))
+                    if little else
+                    f"{san} was a mistake." + (f" {best} was the move." if best else ""))
+                if not considering:
+                    parts.append("I can't show you from here what goes wrong after it.")
         if parts:
             # A question about a move is answered about that move. What he is
             # working on comes in only where this move is that work
@@ -1624,6 +1760,7 @@ async def answer_student(
     question: str,
     session: Optional[Mapping[str, Any]] = None,
     position: Optional[ChatPosition] = None,
+    reviewed: Optional[Mapping[str, Mapping[str, Any]]] = None,
     history: Sequence[Mapping[str, Any]] = (),
     llm: Optional[Callable[..., Awaitable[str]]] = None,
     model: str = CHAT_MODEL,
@@ -1649,6 +1786,14 @@ async def answer_student(
     async def _facts() -> Optional[MomentFacts]:
         if subject.kind not in ("played", "considering"):
             return None
+        # A move out of his own reviewed game: the card's own search, not a
+        # fresh shallower one. Both must name one best move.
+        row = (reviewed or {}).get(subject.fen)
+        if row is not None and subject.kind == "played":
+            stored = facts_from_stored(row)
+            if stored is not None and stored.played.san.rstrip("+#") == \
+                    subject.san.rstrip("+#"):
+                return stored
         return await _move_facts(subject)
 
     async def _student() -> StudentContext:
