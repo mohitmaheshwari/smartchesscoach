@@ -829,3 +829,25 @@ def test_a_trade_called_a_free_piece_without_naming_one_is_still_tested():
     against the board -- and Rxd4 is a rook TRADE (control run, 20 Dec)."""
     assert _card("Rxd4 allows a free piece.", S10_28_M24) is None
     assert _card("Rxd5 wins a free piece.", S10_28_M24) is None
+
+
+def test_a_question_with_no_move_named_is_about_the_move_on_screen():
+    """The review page offers "What should I play here?" and "What is the
+    plan here?" above a named move, and both came back "I can't be sure
+    about that one" (shot run, 20 Dec)."""
+    import chess
+    from services.coach_chat import ChatMove, ChatPosition, subject_of
+
+    board = chess.Board()
+    first = board.fen()
+    board.push_san("e4")
+    pos = ChatPosition(
+        fen=board.fen(), student_white=True, over=False,
+        moves=(ChatMove(by_student=True, san="e4", fen_before=first,
+                        cost_cp=40),))
+    # subject_of alone still says "board": it does not know about the page.
+    # answer_student is what reads a review position and ties the question to
+    # the move the page named above the box.
+    assert subject_of("What should I play here?", pos).kind == "board"
+    assert subject_of("What is the plan here?", pos).kind == "board"
+    assert subject_of("Why was e4 bad?", pos).san == "e4"

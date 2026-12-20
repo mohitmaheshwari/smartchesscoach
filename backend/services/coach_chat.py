@@ -1579,6 +1579,17 @@ def _card_shows_loss(said: str, material: Optional[Mapping[str, Any]]) -> bool:
                for c in (material.get("captures") or ()))
 
 
+def card_is_about(card_move: Optional[str], san: Optional[str]) -> bool:
+    """Is the card we were handed about the move we are answering about?
+
+    Only the move's own card is its evidence. With no card move named we
+    cannot tell, and the old behaviour stands.
+    """
+    if not card_move or not san:
+        return True
+    return str(card_move).rstrip("+#") == str(san).rstrip("+#")
+
+
 def _card_claim_holds(said: str, material: Optional[Mapping[str, Any]]) -> bool:
     """Does our own count back what this card sentence claims?
 
@@ -2472,6 +2483,7 @@ async def answer_student(
     card: Optional[str] = None,
     card_rule: Optional[str] = None,
     card_grade: Optional[str] = None,
+    card_move: Optional[str] = None,
     card_best: Optional[str] = None,
     history: Sequence[Mapping[str, Any]] = (),
     llm: Optional[Callable[..., Awaitable[str]]] = None,
@@ -2485,6 +2497,17 @@ async def answer_student(
     # a live game is read off its session document. One coach either way.
     pos = position if position is not None else position_from_session(session)
     subject = subject_of(question, pos)
+    # On the review page the question is about the move he is looking at,
+    # even when he does not name it. The page says so above the box ("About
+    # 24.Rad1"), and two of the three questions it offers -- "What should I
+    # play here?" and "What is the plan here?" -- came back "I can't be sure
+    # about that one" because nothing tied them to that move (shot run, 20
+    # Dec). A live game keeps the board as its subject: there "here" really
+    # is the position in front of him.
+    if subject.kind == "board" and position is not None:
+        mine = [m for m in pos.moves if m.by_student] if pos else []
+        if mine:
+            subject = Subject("played", mine[-1].fen_before, mine[-1].san)
     if pos is None:
         own = await _own_move_answer(db, user_id, question)
         if own is not None:
@@ -2529,6 +2552,13 @@ async def answer_student(
         in_a_game=pos is not None and not pos.over)
     briefing = student_briefing(who)
 
+    # The card travels with the move it is about. The chat can land on
+    # ANOTHER move of the same game -- "Where did I lose this game?" named
+    # Bf4 while holding move 24's card, and offered Rd8#, a mate that does
+    # not exist there (shot run, 20 Dec). A card about a different move is
+    # not this move's evidence, in its grade or in its words.
+    if not card_is_about(card_move, subject.san):
+        card = card_grade = card_best = None
     # A move out of his own reviewed game keeps the grade the review gave it.
     graded = stored_verdict(_stored_cost(pos, subject), card_grade,
                             card_best=card_best,

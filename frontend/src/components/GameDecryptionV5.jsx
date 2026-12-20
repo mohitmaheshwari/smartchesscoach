@@ -2004,7 +2004,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
          className={wide
            ? "mx-auto grid max-w-[1240px] gap-6 p-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]"
            : "scroll-mt-14 space-y-3 p-4 pt-3"}>
-      <div ref={boardBlockRef} className={`min-w-0 space-y-3 ${wide ? "lg:sticky lg:top-5 lg:self-start" : ""}`}>
+      <div ref={boardBlockRef} data-testid="review-board-block"
+           className={`min-w-0 space-y-3 ${wide ? "lg:sticky lg:top-5 lg:self-start" : ""}`}>
         {board}
         {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
         {wide && evalGraph}
@@ -2095,7 +2096,12 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
 
     <div ref={containerRef} className="flex flex-col lg:flex-row gap-4 p-4" data-testid="game-decryption-v5">
       {/* LEFT: Board + Controls */}
-      <div className="lg:w-1/2 space-y-4">
+      {/* The phone sheet scrolls this block back into view, so the answer is
+          read with the board still on screen. The ref was on the new
+          review's board block only, and this is the layout the game page
+          actually renders (shot run, 20 Dec). */}
+      <div ref={boardBlockRef} data-testid="review-board-block"
+           className="lg:w-1/2 space-y-4">
         {/* Watch with coach (docs/coach_session_engine_scope.md): open to every
             student since 2026-12-09; renders nothing if availability says no. */}
         {!phoneTwo && <WatchWithCoach gameId={gameId} userColor={userColor} />}

@@ -2691,11 +2691,16 @@ async def _reviewed_position(db, user: User, request: Dict):
     # cannot leave the chat calling the move good, and a card whose "better"
     # move is the move he played cannot make it worse.
     card_best = one.get("best_move_san")
+    # Which move the card is ABOUT. The chat can land on another move of the
+    # same game -- "Where did I lose this game?" answered about Bf4 while
+    # holding move 24's card, and offered a mate that is not there (shot run,
+    # 20 Dec) -- so the card travels with its own move's name.
+    card_san = one.get("move_san")
 
     pos = coach_chat.position_from_game(game, ply=ply, costs=costs, tried=tried)
     if pos is None:
         raise HTTPException(status_code=404, detail="No moves to talk about")
-    return pos, rows, card, card_rule, card_grade, card_best
+    return pos, rows, card, card_rule, card_grade, card_best, card_san
 
 
 @router.post("/chat")
@@ -2730,10 +2735,10 @@ async def coach_chat_message(
         history = []
 
     reviewed = reviewed_rows = card = card_rule = None
-    card_grade = card_best = None
+    card_grade = card_best = card_san = None
     if game_id and not session_id:
         (reviewed, reviewed_rows, card, card_rule, card_grade,
-         card_best) = await _reviewed_position(db, user, request)
+         card_best, card_san) = await _reviewed_position(db, user, request)
 
     session_doc = None
     if session_id:
@@ -2760,7 +2765,7 @@ async def coach_chat_message(
             db, user_id=user.user_id, question=message,
             session=session_doc, position=reviewed, reviewed=reviewed_rows,
             card=card, card_rule=card_rule, card_grade=card_grade,
-            card_best=card_best, history=history)
+            card_best=card_best, card_move=card_san, history=history)
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")

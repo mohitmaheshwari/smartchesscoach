@@ -253,3 +253,24 @@ def test_a_move_with_no_card_is_graded_by_its_cost(monkeypatch):
                             {"message": "Why was this bad?", "game_id": "g1",
                              "move_number": 5, "is_user_move": True})
     assert seen["card_grade"] is None
+
+
+def test_a_card_about_another_move_is_not_this_moves_evidence(monkeypatch):
+    """"Where did I lose this game?" on move 24 answered about Bf4 while
+    holding move 24's card, and offered Rd8# -- a mate that does not exist at
+    Bf4 (shot run, 20 Dec). The card travels with its own move's name, so the
+    chat can tell when the card is about a different move."""
+    _result, seen, _db = _post(
+        monkeypatch,
+        {"game_id": "g1", "move_number": 5, "is_user_move": True,
+         "message": "Where did I lose this game?"})
+    assert "card_move" in seen, "the card's own move must reach the chat"
+
+
+def test_the_chat_drops_a_card_whose_move_is_not_the_subject():
+    from services.coach_chat import card_is_about
+
+    assert card_is_about("Rad1", "Rad1") is True
+    assert card_is_about("Rd8+", "Rd8") is True          # a card may write "+"
+    assert card_is_about("Rad1", "Bf4") is False         # the shot-run bug
+    assert card_is_about(None, "Bf4") is True            # nothing to go on
