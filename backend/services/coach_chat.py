@@ -28,6 +28,7 @@ he is considering it says whether that move holds up, and never names another.
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import os
 import re
@@ -38,6 +39,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import chess
+import chess.pgn
 
 from services.coaching_conversation import (
     _ENGINE_NUMBER_RX,
@@ -165,6 +167,66 @@ def position_from_session(doc: Optional[Mapping[str, Any]]) -> Optional[ChatPosi
     over = (str(doc.get("status") or "active") != "active"
             or board.is_game_over())
     return ChatPosition(board.fen(), white, tuple(moves), over)
+
+
+def position_from_game(
+    game: Optional[Mapping[str, Any]],
+    *,
+    ply: Optional[int] = None,
+    costs: Optional[Mapping[str, int]] = None,
+    tried: Sequence[str] = (),
+) -> Optional[ChatPosition]:
+    """A game he has finished, read off its own PGN.
+
+    The page sends a move number, never a position: the board is walked here
+    from the stored game, so a page that asks about a position this student
+    never reached gets nothing to talk about. `ply` is the half-move he is
+    looking at, counted from 1, and the board is the one AFTER it -- what he
+    sees. `costs` is cp_loss by fen_before, from the stored analysis, so a
+    position out of his own game needs no fresh engine run. `tried` are moves
+    he has pushed on the board himself, each checked as legal here.
+
+    `over` is always True: the game is finished, so the coach may name the
+    best move, which in a live game it must not.
+    """
+    pgn = str((game or {}).get("pgn") or "").strip()
+    if not pgn:
+        return None
+    try:
+        parsed = chess.pgn.read_game(io.StringIO(pgn))
+    except Exception:                                      # noqa: BLE001
+        return None
+    if parsed is None:
+        return None
+    white = str((game or {}).get("user_color") or "white").lower() != "black"
+    costs = costs or {}
+    board = parsed.board()
+    moves: List[ChatMove] = []
+    for node in parsed.mainline():
+        if ply is not None and len(moves) >= max(0, int(ply)):
+            break
+        try:
+            san = board.san(node.move)
+        except Exception:                                  # noqa: BLE001
+            break
+        before = board.fen()
+        moves.append(ChatMove((board.turn == chess.WHITE) == white, san, before,
+                              max(0, int(costs.get(before) or 0))))
+        board.push(node.move)
+    if not moves:
+        return None
+    # Moves he pushed on the board himself. They are his, whatever the turn:
+    # he is the one asking. An illegal one ends the walk rather than being
+    # skipped, so what follows it is never read onto the wrong position.
+    for token in tried:
+        try:
+            move = board.parse_san(str(token))
+            san = board.san(move)
+        except Exception:                                  # noqa: BLE001
+            break
+        moves.append(ChatMove(True, san, board.fen(), 0))
+        board.push(move)
+    return ChatPosition(board.fen(), white, tuple(moves), True)
 
 
 # -------------------------------------------------------- what he is asking about
@@ -1448,6 +1510,7 @@ async def answer_student(
     user_id: str,
     question: str,
     session: Optional[Mapping[str, Any]] = None,
+    position: Optional[ChatPosition] = None,
     history: Sequence[Mapping[str, Any]] = (),
     llm: Optional[Callable[..., Awaitable[str]]] = None,
     model: str = CHAT_MODEL,
@@ -1456,7 +1519,9 @@ async def answer_student(
     """Answer one question. A model or engine failure is an answer, not an error."""
     started = time.perf_counter()
     question = " ".join(str(question or "").split())[:MAX_QUESTION]
-    pos = position_from_session(session)
+    # A reviewed game comes already built (position_from_game walked its PGN);
+    # a live game is read off its session document. One coach either way.
+    pos = position if position is not None else position_from_session(session)
     subject = subject_of(question, pos)
     if pos is None:
         own = await _own_move_answer(db, user_id, question)
@@ -1573,6 +1638,9 @@ async def answer_student(
     logger.info("coach chat: %s subject=%s attempts=%d held=%s %s", source,
                 subject.kind, attempts, [v["check"] for v in held], timing)
     return {"text": text, "source": source, "subject": subject.kind,
+            # The move the answer is about, so the page can say "About 14...Nxe4"
+            # instead of leaving him to guess which position he just asked about.
+            "subject_san": subject.san, "subject_fen": subject.fen,
             "attempts": attempts, "held": [v["check"] for v in held],
             "timing": timing, "link": game_link(who), "topic": named_weakness(text, who)}
 

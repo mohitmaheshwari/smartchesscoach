@@ -2508,6 +2508,55 @@ async def get_coach_reflection_feedback(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+async def _reviewed_position(db, user: User, request: Dict):
+    """The board on the game-review page, built from the student's own game.
+
+    The page sends `game_id`, `move_number` (the full move, as the move list
+    on the page numbers it), `is_user_move`, and any `tried` moves. It does
+    NOT send a position: a page that could name its own FEN could ask the
+    coach about a game this student never played. The half-move is worked out
+    here, from the game's own `user_color`, because the page's move list does
+    not always carry the opponent's plies and so cannot be counted.
+
+    The cp_loss already stored for the game comes along by fen_before, so a
+    position out of his own game costs no engine run.
+    """
+    from services import coach_chat
+    from services.access_scope import user_scope_filter
+
+    game = await db.games.find_one(
+        {"game_id": str(request.get("game_id")), **user_scope_filter(user)},
+        {"_id": 0, "pgn": 1, "user_color": 1})
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+
+    full = request.get("move_number")
+    ply = None
+    if isinstance(full, (int, float)) and full >= 1:
+        white_moved = (str(game.get("user_color") or "white").lower() != "black"
+                       ) == bool(request.get("is_user_move", True))
+        ply = (int(full) - 1) * 2 + (1 if white_moved else 2)
+    tried = [str(t) for t in (request.get("tried") or [])][:8]
+
+    costs: Dict[str, int] = {}
+    row = await db.game_analyses.find_one(
+        {"game_id": str(request.get("game_id"))},
+        {"_id": 0, "stockfish_analysis.move_evaluations.fen_before": 1,
+         "stockfish_analysis.move_evaluations.cp_loss": 1,
+         "stockfish_analysis.move_evaluations.is_opponent_move": 1})
+    for m in ((row or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []:
+        # Opponent moves carry no engine truth worth a cost here.
+        if m.get("is_opponent_move") or not m.get("fen_before"):
+            continue
+        if isinstance(m.get("cp_loss"), (int, float)):
+            costs[str(m["fen_before"])] = int(m["cp_loss"])
+
+    pos = coach_chat.position_from_game(game, ply=ply, costs=costs, tried=tried)
+    if pos is None:
+        raise HTTPException(status_code=404, detail="No moves to talk about")
+    return pos
+
+
 @router.post("/chat")
 @_trace_pwc_endpoint("POST /coach/play/chat", _pwc_get_db)
 async def coach_chat_message(
@@ -2516,9 +2565,13 @@ async def coach_chat_message(
 ):
     """The student asks the coach something. services/coach_chat.py answers.
 
-    `session_id` is optional: with one, the answer knows the board he is
-    looking at; without one it is the same coach and no board. `history` is
-    this conversation so far, [{"role": "user"|"coach", "content": "..."}].
+    Three boards, one coach. `session_id` is a game he is playing. `game_id`
+    with `move_number` is a game he has finished and is reviewing: the board
+    is walked here from the stored PGN, never taken from the page, and the
+    game must be his. `tried` are moves he has pushed on the review board
+    himself, each checked as legal. With none of them it is the same coach and
+    no board. `history` is this conversation so far,
+    [{"role": "user"|"coach", "content": "..."}].
     """
     global db
     if db is None:
@@ -2527,12 +2580,17 @@ async def coach_chat_message(
     from services import coach_chat
 
     session_id = request.get("session_id")
+    game_id = request.get("game_id")
     message = str(request.get("message") or "").strip()
     if not message:
         raise HTTPException(status_code=400, detail="message is required")
     history = request.get("history")
     if not isinstance(history, list):
         history = []
+
+    reviewed = None
+    if game_id and not session_id:
+        reviewed = await _reviewed_position(db, user, request)
 
     session_doc = None
     if session_id:
@@ -2552,16 +2610,18 @@ async def coach_chat_message(
     if coach_chat.too_many(user.user_id):
         # With no game on the board, "play a few moves" is the wrong advice.
         return {"success": True, "source": "limit",
-                "response": coach_chat.limit_words(in_a_game=session_doc is not None)}
+                "response": coach_chat.limit_words(
+                    in_a_game=session_doc is not None or reviewed is not None)}
     try:
         answer = await coach_chat.answer_student(
             db, user_id=user.user_id, question=message,
-            session=session_doc, history=history)
+            session=session_doc, position=reviewed, history=history)
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")
     out = {"success": True, "response": answer["text"],
            "source": answer["source"], "subject": answer["subject"],
+           "subject_san": answer.get("subject_san") or "",
            "link": answer.get("link")}
     if answer.get("link_label"):
         # The link is not a game ("Which game was it?" links his games list).

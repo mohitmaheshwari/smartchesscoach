@@ -23,6 +23,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Chess } from "chess.js";
 import LichessBoard from "@/components/LichessBoard";
 import WatchWithCoach from "@/components/review/WatchWithCoach";
+import AskYourCoachHere from "@/components/review/AskYourCoachHere";
 import EvalBar from "@/components/EvalBar";
 import EvalGraph from "@/components/EvalGraph";
 import ClickableLine, { extractMovesFromText } from "@/components/ClickableLine";
@@ -1502,6 +1503,23 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           />
         );
 
+  /* "Ask your coach" (ASK_YOUR_COACH_GAME_REVIEW.md, 20 Dec). It follows the
+     board: it is handed the move he is looking at, and the server builds the
+     position from the game's own PGN. Mounted on BOTH paths -- a student with
+     a personalized review is still a student who may want to ask. */
+  const askCoach = (
+    <AskYourCoachHere
+      gameId={gameId}
+      move={currentMove ? {
+        move_number: Number(currentMove.move_number),
+        move_san: currentMove.move_san,
+        is_user_move: Boolean(currentMove.is_user_move),
+      } : null}
+      userWhite={String(userColor || "white").toLowerCase() !== "black"}
+      faulted={Boolean(currentMove && isFaultedCard(currentMove))}
+    />
+  );
+
   const coachCard = hasPersonalizedReview ? (
           <PersonalizedReviewCoach
             gameId={gameId}
@@ -2005,6 +2023,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           )}
           {conversation}
           {coachCard}
+          {askCoach}
           {feedbackPanel}
           {!wide && evalGraph}
           {moveList}
@@ -2094,6 +2113,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         {conversation}
 
         {coachCard}
+
+        {askCoach}
 
         {reviewExtras}
 
