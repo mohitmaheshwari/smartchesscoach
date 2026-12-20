@@ -14,6 +14,25 @@ import { API } from "@/App";
 const POLL_MS = 6000;
 const MAX_POLLS = 10;
 const cache = new Map();
+// One request per path while it is in the air. Home already mounts three
+// readers of the same file -- CoachPlanCard, BetweenGamesPanel and the day
+// card -- and each used to send its own GET, because the cache above only
+// seeds the first render and load() ran on every mount. The file is built
+// server-side, so three readers meant three builds of the same document.
+// Readers that ask in the same breath now share one answer; the entry is
+// dropped as soon as it settles, so a later mount still gets a fresh read.
+const inFlight = new Map();
+
+function readOnce(path) {
+  const waiting = inFlight.get(path);
+  if (waiting) return waiting;
+  const started = fetch(`${API}${path}`, { credentials: "include" })
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null)
+    .finally(() => inFlight.delete(path));
+  inFlight.set(path, started);
+  return started;
+}
 
 export function useCoachFile(path = "/coach-file", enabled = true) {
   const [data, setData] = useState(() => cache.get(path) || null);
@@ -25,10 +44,8 @@ export function useCoachFile(path = "/coach-file", enabled = true) {
     let timer = null;
     const load = async () => {
       try {
-        const res = await fetch(`${API}${path}`, { credentials: "include" });
-        if (!alive || !res.ok) return;
-        const body = await res.json();
-        if (!alive) return;
+        const body = await readOnce(path);
+        if (!alive || !body) return;
         if (body?.state === "ready") cache.set(path, body);
         setData(body);
         if (body?.enabled && body.state === "building" && polls < MAX_POLLS) {
