@@ -460,3 +460,12 @@ def test_the_card_itself_follows_what_is_left(monkeypatch):
     # The same spent bank, but the row is on his card already: it stays.
     mine = {"id": "develop:probe:2026-12-14", "slot": "develop", "develop": "probe"}
     assert _card(monkeypatch, spent, 600, shown=[mine])["id"] == mine["id"]
+
+
+def test_a_finished_row_holds_nothing_open(monkeypatch):
+    """Done today, then a newer explanation asks for the probe again: with
+    nothing left there, no second row onto an empty page."""
+    spent, _ = _student(600, visits=8)
+    mine = {"id": "develop:probe:2026-12-14", "slot": "develop", "develop": "probe"}
+    assert "probe" not in asyncio.run(dp.develop_closed(spent, "u", [mine]))
+    assert "probe" in asyncio.run(dp.develop_closed(spent, "u", [{**mine, "done_at": NOW}]))
