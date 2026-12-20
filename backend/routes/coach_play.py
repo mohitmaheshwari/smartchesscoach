@@ -23,6 +23,7 @@ import logging
 import json
 import os
 import chess
+import chess.engine
 
 # Active Recall Integration (pedagogical Q&A enrichment)
 from services.active_recall_integration import enrich_coaching_with_active_recall
@@ -1104,6 +1105,116 @@ async def record_practice_attempt(
         "position_id": request.position_id,
         "assistance": assistance,
     }
+
+
+# ============================================================================
+# CLOCK PRACTICE (FOUNDATION/m9/9H_teach_the_clock_scope.md)
+# Positions from his own games, played here from starting_fen with a short
+# clock. Right = a move that keeps the result, made in time.
+# ============================================================================
+
+def _clock_engine():
+    from config import STOCKFISH_PATH
+    eng = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH)
+    eng.configure({"Threads": 1, "Hash": 64})
+    return eng
+
+
+_clock_refreshing: set = set()
+
+
+async def _clock_refresh(user_id: str) -> None:
+    from services.clock_practice import refresh
+    try:
+        await refresh(db, user_id, _clock_engine)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("clock practice: refresh failed (%s)", str(exc)[:160])
+    finally:
+        _clock_refreshing.discard(user_id)
+
+
+@router.get("/clock-practice/review-line/{game_id}")
+async def clock_practice_review_line(game_id: str, user: User = Depends(get_current_user)):
+    """Game Review's clock line for one of his games (9H scope item 5): the
+    watch's verdict on this game, at the habit's move, or {"line": None}."""
+    global db
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+    from services.clock_practice import review_line_for
+    try:
+        line = await review_line_for(db, user.user_id, game_id)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("clock review line failed for %s: %s", game_id, str(exc)[:160])
+        line = None
+    return {"game_id": game_id, "line": line}
+
+
+@router.get("/clock-practice")
+async def clock_practice_positions(user: User = Depends(get_current_user)):
+    """Up to five positions from his own games, read from the coach memory
+    (picked after each analysed game), so the tap is instant. Games not
+    looked at yet are read in the background; `preparing` says so."""
+    global db
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+    from services.clock_practice import DRILL_SIZE, END_LINES, has_unread, kept, to_serve
+    doc = await kept(db, user.user_id)
+    positions = to_serve(doc)
+    preparing = user.user_id in _clock_refreshing
+    if len(positions) < DRILL_SIZE and not preparing:
+        # Claimed before the next await, so two requests arriving together
+        # (the page mounts twice) start one engine job, not two.
+        _clock_refreshing.add(user.user_id)
+        if await has_unread(db, user.user_id, doc):
+            _asyncio.create_task(_clock_refresh(user.user_id))
+            preparing = True
+        else:
+            _clock_refreshing.discard(user.user_id)
+    return {"positions": positions, "preparing": preparing, "end_lines": END_LINES}
+
+
+class ClockAttemptRequest(BaseModel):
+    position_id: str
+    fen: str
+    move: str
+    seconds: Optional[float] = None
+    session_id: Optional[str] = None
+
+
+def _clock_grade_sync(fen: str, uci: str):
+    from services.clock_practice import keeps_result
+    eng = _clock_engine()
+    try:
+        return keeps_result(fen, uci, eng)
+    finally:
+        eng.quit()
+
+
+@router.post("/clock-practice/attempt")
+async def clock_practice_attempt(request: ClockAttemptRequest,
+                                 user: User = Depends(get_current_user)):
+    """Grade one clock-practice move: safe (the engine says it keeps the
+    result) and fast (made within the position's time). One plain line back,
+    and the try goes into the coach memory on time_management."""
+    global db
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+    from services.clock_practice import LINES, MOVE_SECONDS, as_uci, mark_tried, record_try, verdict
+    try:
+        uci = as_uci(request.fen, request.move)
+    except ValueError:
+        uci = None
+    if not uci:
+        raise HTTPException(status_code=400, detail="Not a legal move in that position.")
+    safe = await _asyncio.to_thread(_clock_grade_sync, request.fen, uci)
+    if safe is None:
+        # No engine answer: say nothing rather than guess at "safe".
+        return {"verdict": None, "coaching": None}
+    code = verdict(safe, request.seconds, MOVE_SECONDS)
+    await record_try(db, user.user_id, request.session_id, code)
+    await mark_tried(db, user.user_id, request.position_id)
+    return {"verdict": "met" if code == "safe_fast" else "not_met", "code": code,
+            "coaching": LINES[code], "position_id": request.position_id}
 
 
 @router.get("/cpr/history")
@@ -9079,6 +9190,9 @@ async def start_play_with_coach(
         logger.info(f"[start_play_with_coach] session.game_mode attribute: {session.game_mode}")
         from services.coaching_relationship import pwc_started  # coach memory: practice started
         await pwc_started(db, user.user_id, request.get("home_lesson"), session.session_id)
+        if request.get("clock_practice") and starting_fen:
+            from services.clock_practice import record_start  # 9H: a clock try started
+            await record_start(db, user.user_id, session.session_id)
         return {
             "success": True,
             "session_id": session.session_id,

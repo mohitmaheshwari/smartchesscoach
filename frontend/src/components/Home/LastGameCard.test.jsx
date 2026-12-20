@@ -107,8 +107,8 @@ describe("LastGameCard", () => {
     mock(200, {
       ...CARD,
       clock_note: {
-        line: "By the ending they had more than twice your time.",
-        habit_line: "Next game: when they have twice your time, stop hunting for the best move. Play safe moves fast.",
+        line: "By the ending they had far more time than you.",
+        habit_line: "Next game: when they have far more time than you, stop hunting for the best move. Play safe moves fast.",
         habit: "twice_your_time",
         panel_url: "/training/pattern/time_management",
         measured: { move: 35, games_read: 36 },
@@ -117,7 +117,7 @@ describe("LastGameCard", () => {
     await render();
     const note = container.querySelector("[data-testid='last-game-clock-note']");
     expect(note).toBeTruthy();
-    expect(note.textContent).toContain("more than twice your time");
+    expect(note.textContent).toContain("far more time than you");
     expect(note.textContent).toContain("Play safe moves fast.");
     expect(note.textContent).not.toMatch(/\d/);
     const button = Array.from(note.querySelectorAll("button")).find((b) => b.textContent.includes("See your clock"));

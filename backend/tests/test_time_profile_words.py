@@ -18,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from services import time_management_service as tm  # noqa: E402
 from tests.test_time_management_service import _game, _pgn, _slow_game  # noqa: E402
 
-DIGIT = re.compile(r"\d")
+# Digits and number words: "one or two" is a number too (coordinator, 18 Dec).
+NUMBER = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twice|dozen)\b", re.I)
 
 
 def _shown(words):
@@ -32,9 +33,9 @@ def test_no_sentence_in_any_table_has_a_digit():
               tm.THINK_LENGTH_WORDS, tm.WHERE_WORDS]
     for table in tables:
         for text in table.values():
-            assert not DIGIT.search(text), text
+            assert not NUMBER.search(text), text
     for text in (tm.NOT_ENOUGH_WORDS, tm.LONG_THINK_NOTE, tm.LONGEST_WORDS):
-        assert not DIGIT.search(text), text
+        assert not NUMBER.search(text), text
 
 
 def test_every_combination_the_server_can_send_has_no_digit():
@@ -46,7 +47,7 @@ def test_every_combination_the_server_can_send_has_no_digit():
                          tm.LONG_THINK_WORDS[long_key], tm.LONG_THINK_NOTE,
                          tm.LONGEST_WORDS.format(length=tm.THINK_LENGTH_WORDS[length]),
                          tm.WHERE_WORDS[where]])
-        assert not DIGIT.search(text)
+        assert not NUMBER.search(text)
         seen.add(text)
     assert len(seen) == 3 * 2 * 3 * 4 * 4 * 3
 
@@ -70,7 +71,7 @@ def test_random_profiles_never_show_a_digit_and_every_key_is_reached():
         if profile["pct_clock_by_move_20"] < profile["pct_clock_by_move_10"]:
             profile["pct_clock_by_move_20"] = profile["pct_clock_by_move_10"]
         words = tm.time_profile_words(profile)
-        assert not DIGIT.search(_shown(words)), words
+        assert not NUMBER.search(_shown(words)), words
         reached["flag"].add(tm.flag_key(timeouts, games))
         reached["pace"].add(tm.pace_key(profile["pct_clock_by_move_10"], profile["pct_clock_by_move_20"]))
         reached["long"].add(tm.long_think_key(with_long, sample, profile["median_long_thinks"]))
@@ -100,13 +101,13 @@ def test_a_real_profile_carries_words_and_keeps_its_numbers():
     assert profile["worst_think_seconds"] == 120          # numbers stay in the reply
     words = profile["words"]
     assert words["summary"].startswith(tm.FLAG_WORDS["many"])
-    assert words["longest"] == "Your longest think was over a minute."
+    assert words["longest"] == "Your longest think took a long time."
     assert words["long_thinks"] == tm.LONG_THINK_WORDS["one"] and words["long_thinks_note"]
     # The 120s drop is between the readings after own moves 2 and 3, so it is
     # move 3: the link opens that move on the game page.
-    assert words["moments"][0] == {"where": "In the opening", "length": "over a minute",
+    assert words["moments"][0] == {"where": "In the opening", "length": "a long time",
                                    "lost_on_time": True, "href": "/game/g0?move=3"}
-    assert not DIGIT.search(_shown(words))
+    assert not NUMBER.search(_shown(words))
 
 
 def test_not_enough_games_says_so_with_no_number():

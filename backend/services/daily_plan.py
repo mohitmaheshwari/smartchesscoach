@@ -721,9 +721,10 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
     if act.get("method"):
         # The same objective, taught another way because of what he said
         # (coaching_objective.METHOD_REASONS): the card says why.
-        from services.coaching_objective import METHOD_REASONS
+        from services.coaching_objective import METHOD_REASONS, METHOD_REASONS_READY
 
-        reason = f"{reason} {METHOD_REASONS.get(act['method'], '')}".strip()
+        words = METHOD_REASONS_READY if act.get("kind") == "clock_practice" else METHOD_REASONS
+        reason = f"{reason} {words.get(act['method'], '')}".strip()
     task = None
     done = set(done)
     if act.get("kind") == "checking_items" and act.get("items"):
@@ -763,6 +764,14 @@ def objective_task(lead: Optional[Mapping[str, Any]], rating: Optional[int],
                 "action": "open", "ticks": DEVELOP_TICKS, "title": spec["title"],
                 "text": f"{reason} {spec['text']}".strip(), "url": spec["url"], "count": spec["count"],
                 "reason_code": "objective"}
+    elif act.get("kind") == "clock_practice" and act.get("url"):
+        # 9H: the clock lead's practice. A run a day; the id carries the day.
+        day = (today or date.today()).isoformat()
+        task = {"id": f"clock_practice:{day}", "kind": "clock_practice", "develop": CLOCK_DEVELOP,
+                "action": "open", "ticks": DEVELOP_TICKS, "count": int(act.get("count") or 1),
+                "title": "Practise your clock.",
+                "text": f"{reason} Safe moves, played fast, in endings from your own games.".strip(),
+                "url": act["url"], "reason_code": "objective"}
     elif act.get("kind") == "lesson" and act.get("idea"):
         idea = str(act["idea"])
         pick = {"id": idea, "reason_code": "focus", "reason_text": reason}
@@ -1474,6 +1483,9 @@ DEVELOP_KINDS = {
 # What each Develop kind's questions must be: the row's title promises it.
 DEVELOP_TASKS = {"probe": "opponent_reply"}
 DEVELOP_TICKS = "answers"
+# The develop kind of the clock lead's row (9H clock practice): ticked by
+# his clock tries today (develop_answers), never by opening it.
+CLOCK_DEVELOP = "clock_practice"
 # Which kind leads is decided by evidence, in this order (coordinator, 16 Dec:
 # adapt by evidence; rating only when there is none):
 #   lesson    the AI lesson for him names a Develop need (lesson_for_today)
@@ -1500,7 +1512,8 @@ DEVELOP_MIN_MOVES = 40
 
 def develop_done_this_week(history: Sequence[Mapping[str, Any]], today: date) -> bool:
     week = {d.isoformat() for d in week_days(today)}
-    return any(t.get("slot") == "develop" and t.get("done_at")
+    # A clock practice run (the clock lead's row) is not the week's Develop.
+    return any(t.get("slot") == "develop" and t.get("done_at") and t.get("develop") != CLOCK_DEVELOP
                for doc in history if doc.get("day") in week for t in doc.get("tasks") or [])
 
 
@@ -1526,7 +1539,8 @@ def develop_done_at_this_week(history: Sequence[Mapping[str, Any]], today: date)
         if doc.get("day") not in week:
             continue
         for t in doc.get("tasks") or []:
-            if t.get("slot") != "develop" or not t.get("done_at"):
+            # A clock practice run (the clock lead's row) is not the week's Develop.
+            if t.get("slot") != "develop" or not t.get("done_at") or t.get("develop") == CLOCK_DEVELOP:
                 continue
             at = _as_aware(t.get("done_at")) or datetime.combine(week_days(today)[0], datetime.min.time(),
                                                                 tzinfo=timezone.utc)
@@ -1982,6 +1996,17 @@ async def develop_answers(db, user_id: str, tasks: Sequence[Mapping[str, Any]], 
         out["probe"] = await db.diagnostic_probe_attempts.count_documents(
             {"user_id": user_id, "skipped": {"$ne": True},
              "created_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}})
+    if CLOCK_DEVELOP in kinds:
+        # His clock tries today: practice_completed events on the clock
+        # topic from clock practice. One indexed read of his topic document.
+        from services import clock_practice as clk
+        from services.coaching_relationship import COLLECTION as TOPICS
+
+        doc = await db[TOPICS].find_one({"user_id": user_id, "topic_key": clk.TOPIC}, {"_id": 0, "events": 1})
+        out[CLOCK_DEVELOP] = sum(
+            1 for e in (doc or {}).get("events") or []
+            if e.get("type") == "practice_completed" and e.get("surface") == clk.SOURCE
+            and start <= (_aware_time(e.get("at")) or start - timedelta(days=1)) < end)
     return out
 
 

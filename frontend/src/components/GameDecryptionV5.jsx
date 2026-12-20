@@ -514,6 +514,11 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       const perMoveRequest = fetch(
         `${API}/coach/decryption/per-move/${gameId}`, { credentials: "include" });
       perMoveRequest.catch(() => {}); // read, and reported, below
+      // 9H: the clock line, from the watch's verdict on this game (one
+      // line at the habit's move, or none). Silent if it fails.
+      const clockLineRequest = Promise.resolve()
+        .then(() => fetch(`${API}/coach/play/clock-practice/review-line/${gameId}`, { credentials: "include" }))
+        .then((r) => (r && r.ok ? r.json() : null)).then((j) => (j && j.line) || null).catch(() => null);
       let focusBadges = {};
       try {
         const bRes = await fetch(`${API}/games/${gameId}/focus-badges`, { credentials: "include" });
@@ -620,6 +625,13 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           const b = badgesForCard(m, focusBadges[String(m.move_number)]);
           return b.length ? { ...m, _focus_badges: b } : m;
         });
+        const clockLine = await clockLineRequest;
+        if (!ownsRequest()) return;
+        if (clockLine) {
+          perMoveData = perMoveData.map((m) => (
+            m.is_user_move && Number(m.move_number) === Number(clockLine.move_number)
+              ? { ...m, _clock_line: clockLine } : m));
+        }
       }
 
       setDecryptionData(perMoveData);
@@ -2688,6 +2700,15 @@ const MoveCoachingCardV5 = ({
             </span>
           )}
         </div>
+
+        {/* 9H: the clock line at the habit's move, from the watch's own
+            verdict on this game, so the coach and the review agree. */}
+        {move._clock_line && (
+          <p className="text-note text-gray-700 dark:text-zinc-300" data-testid="clock-review-line"
+             data-outcome={move._clock_line.outcome}>
+            {move._clock_line.text}
+          </p>
+        )}
 
         {/* ─── NARRATIVE ────────────────────────────────────── */}
         {move.narrative && (
