@@ -181,11 +181,39 @@ def test_the_diagnostic_leads_until_ten_games_then_the_games_do():
 # ---------------------------------------------------------------------------
 # A class he started stays until he passes it; the beginner path is his own
 # ---------------------------------------------------------------------------
-def test_a_class_he_started_stays_until_he_passes_it_even_with_no_evidence():
+def test_a_class_he_started_stays_until_he_passes_it_under_the_ceiling():
+    started = _Coll([{"user_id": "u1", "self_serve": True, "kind": "class", "class_id": "threats", "passed": False,
+                      "started_at": at(1) - timedelta(minutes=5), "finished_at": at(1), "item_state": {}}])
+    plan, _ = day_plan(_DB(academy_class_sessions=started), 1100)
+    assert plan["basics"]["id"] == "steps:threats" and plan["basics"]["reason_code"] == "continue"
+
+
+def test_opening_the_class_does_not_switch_off_a_measured_need_at_1500():
+    """Found in review, 20 Dec. A 1500 whose games show loose pieces is
+    offered that habit; he opens the class and does not pass. From the next
+    day his status is "started", which above the ceiling is not offered --
+    so clicking would have turned his real need off. It must not."""
+    started = _Coll([{"user_id": "u1", "self_serve": True, "kind": "class", "class_id": "loose_pieces",
+                      "passed": False, "started_at": at(1) - timedelta(minutes=5), "finished_at": at(1),
+                      "item_state": {}}])
+    db = _DB(academy_class_sessions=started, **_evidence(loose=(6, 14)))
+    plan, _ = day_plan(db, 1500)
+    assert plan["basics"]["id"] == "steps:loose_pieces"
+
+
+def test_a_class_he_started_stops_coming_back_above_the_ceiling():
+    """Changed 20 Dec. This used to assert the opposite at 1400.
+
+    Mohit saw a 1400 given the beginner class "Spot every capture" day after
+    day. The only reason it kept coming was that he had once opened it:
+    HABIT_STARTED counted as a need at any rating. Clicking a class is not
+    evidence of needing it. His stored sessions are untouched -- he can still
+    finish it himself; it just stops being tomorrow's NEW.
+    """
     started = _Coll([{"user_id": "u1", "self_serve": True, "kind": "class", "class_id": "threats", "passed": False,
                       "started_at": at(1) - timedelta(minutes=5), "finished_at": at(1), "item_state": {}}])
     plan, _ = day_plan(_DB(academy_class_sessions=started), 1400)
-    assert plan["basics"]["id"] == "steps:threats" and plan["basics"]["reason_code"] == "continue"
+    assert plan["basics"] is None
 
 
 def test_a_student_who_said_he_is_new_keeps_the_beginner_path():
