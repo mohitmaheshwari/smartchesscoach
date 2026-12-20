@@ -69,6 +69,7 @@ def test_the_text_has_no_numbers_no_computer_notation_and_no_verdict_on_the_whol
     """The side answering is losing in all 40, so "that loses" says nothing."""
     for i, uci, m in EVERY:
         words = re.sub(r"\b(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?", "", m["why"])
+        assert not re.search(r"\b(?:two|three|four|five|more than one)\b", words), (i.item_id, m["why"])
         assert not re.search(r"\d|%|centipawn|\bloses\b|\blosing\b", words), (i.item_id, m["why"])
         assert not re.search(r"\b[a-h][1-8][a-h][1-8]\b", m["why"]), (i.item_id, m["why"])
 
@@ -170,10 +171,10 @@ def _pieces_worse(item, move):
 
 
 def test_worse_off_by_is_the_size_the_boards_show():
-    sizes = {"a pawn": {1}, "two pawns": {2}, "a piece": {3, 4}, "a rook": {5, 6, 7, 8}}
+    sizes = {"a pawn": {1}, "some pawns": {2}, "a piece": {3, 4}, "a rook": {5, 6, 7, 8}}
     n = 0
     for i, uci, m in EVERY:
-        hit = re.search(r"They end up (.+) worse off than after", m["why"])
+        hit = re.search(r"They end up (.+) worse off than after", m["why"], re.I)
         if not hit:
             continue
         n += 1
@@ -274,7 +275,8 @@ def test_a_real_checkmate_says_so(db):
 def test_retired_items_are_never_served_and_still_resolve(db):
     gone = {i.item_id for i in REAL if i.retired}
     assert gone == {"p1506-08mKy", "p1506-077DX", "p1506-07ZAn", "p1506-0039T", "p1506-06BMo", "p1506-02DwR",
-                    "p1506-06lS0", "p1506-03TpT"}
+                    "p1506-06lS0", "p1506-03TpT", "p1506-00IF1", "p1506-06dhQ",
+                    "p1506-01ew5", "p1506-00G81", "p1506-03KJd"}
     served = set()
     while True:
         out = _run(routes.next_probe_item(row_id="CG-15-06", user=_user("all")))
@@ -286,6 +288,45 @@ def test_retired_items_are_never_served_and_still_resolve(db):
     assert served and not served & gone
     for iid in gone:                   # an old right answer stays right
         assert _answer(iid, answer=TABLE[iid]["stored"])["verdict"] == "correct", iid
+
+
+def test_the_piece_named_is_no_bigger_than_what_they_end_up_short_of():
+    """03Lsq ...g5: "lets you take their queen on h5. They end up a pawn worse
+    off" read as a contradiction: most of the queen comes back."""
+    worth = {"pawn": 1, "knight": 3, "bishop": 3, "rook": 5, "queen": 9}
+    n = 0
+    for i, uci, m in EVERY:
+        hit = re.search(r"(?:take their|leaves your|traps their) (\w+)\b.*They end up", m["why"])
+        if hit:
+            n += 1
+            assert _pieces_worse(i, m) >= worth[hit.group(1)], (i.item_id, m["why"])
+    assert n > 20
+    assert "queen" not in TABLE["p1506-03Lsq"]["moves"]["g6g5"]["why"]
+
+
+def test_every_item_we_serve_explains_its_best_move():
+    for i in REAL:
+        if not i.retired:
+            assert judge_reply(i.item_id, i.fen, None)["why_best"], i.item_id
+
+
+@pytest.mark.parametrize("lesson", [[], ["p1506-01pet", "p1506-052ra", "p1506-08tsJ"]])
+def test_any_five_in_a_row_hold_at_most_two_checkmates(db, lesson):
+    """With the first lesson's real ones already answered it served MMM first."""
+    u, got = _user("order"), []
+    for iid in lesson:
+        _run(routes.answer_probe_item(routes.ProbeAnswerRequest(
+            item_id=iid, answer=BANK[iid].accept[0], context="first_lesson"), user=u))
+    while True:
+        out = _run(routes.next_probe_item(row_id="CG-15-06", user=u))
+        if out["item"] is None:
+            break
+        got.append(BANK[out["item"]["item_id"]].answer_is_none)
+        _run(routes.answer_probe_item(
+            routes.ProbeAnswerRequest(item_id=out["item"]["item_id"], unsure=True), user=u))
+    assert got.count(False) == 27 - len(lesson)      # every real one is reached
+    assert any(got[:5])                              # and a visit still has a checkmate in it
+    assert max(sum(got[k:k + 5]) for k in range(len(got))) <= 2
 
 
 def test_the_question_leaks_none_of_it():

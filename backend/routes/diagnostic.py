@@ -1105,6 +1105,20 @@ async def _answered_item_ids(user_id: str) -> set:
     return set(ids or [])
 
 
+def _enough_checkmates(attempts: List[Dict[str, Any]], bank: Dict[str, Any]) -> bool:
+    """True when two of his last four "What will they play?" questions were
+    checkmates, so the next must not be: any five in a row hold at most two.
+
+    Taking turns alone did not keep that. It balances the whole history, so
+    three real ones in the first lesson were paid back as MMM, and from 27
+    real against 20 checkmates "it's checkmate" would become a good guess
+    (coordinator, 20 Dec). Better nothing left to ask than mates only.
+    """
+    replies = [bank[a["item_id"]] for a in sorted(attempts, key=lambda a: str(a.get("created_at") or ""))
+               if a.get("item_id") in bank and bank[a["item_id"]].task == "opponent_reply"]
+    return sum(i.answer_is_none for i in replies[-4:]) >= 2
+
+
 async def _probe_attempts_for(user_id: str) -> List[Dict[str, Any]]:
     cur = db[PROBE_ATTEMPTS].find({"user_id": user_id}, {"_id": 0})
     return await cur.to_list(length=2000)
@@ -1203,6 +1217,10 @@ async def next_probe_item(
                  and not i.retired
                  and i.position_key() not in seen_positions
                  and (row_id is None or row_id in i.row_ids)]
+    attempts = await _probe_attempts_for(user.user_id)
+    if _enough_checkmates(attempts, bank):
+        remaining = [i for i in remaining
+                     if not (i.task == "opponent_reply" and i.answer_is_none)]
     if not remaining:
         return {"item": None,
                 "remaining": 0,
@@ -1213,7 +1231,7 @@ async def next_probe_item(
         moments = load_moments()
         item_id = choose_moment(
             [i.item_id for i in remaining],
-            await _probe_attempts_for(user.user_id),
+            attempts,
             await _first_lesson_rating(user.user_id), moments,
             lead=await _first_lesson_lead(user.user_id))
         if item_id is None:
@@ -1235,7 +1253,7 @@ async def next_probe_item(
     # is the only way a one-answer session is worth anything.
     counts: Dict[str, int] = {}
     kind_counts: Dict[tuple, int] = {}
-    for doc in await _probe_attempts_for(user.user_id):
+    for doc in attempts:
         item = bank.get(doc.get("item_id"))
         kind = "control" if (item is not None and item.is_control()) else "real"
         for r in (doc.get("row_ids") or []):

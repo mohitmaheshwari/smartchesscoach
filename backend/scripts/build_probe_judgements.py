@@ -35,12 +35,13 @@ import chess
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
-from services.line_board import QUIET_PLIES, _size_word, board_balance  # noqa: E402
+from services.line_board import QUIET_PLIES, board_balance  # noqa: E402
 from services.probe_judgement import TABLE_PATH, TIERS, chance, points_behind, tier  # noqa: E402
 from services.watch_session.lines import NAME, VALUE, walk  # noqa: E402
 from services.watch_session.purpose import in_danger, move_purpose  # noqa: E402
 
-# Served no more, still readable: one legal move, every move equal, or a
+# Served no more, still readable: one legal move, every move equal, every move
+# right (whatever he answers, it shows nothing about him), or a
 # position where the best reply changes with each depth (18, 24, 28), so any
 # verdict could be false.
 RETIRED = {
@@ -48,6 +49,7 @@ RETIRED = {
     "p1506-07ZAn": "every reply is equally good", "p1506-0039T": "every reply is equally good",
     "p1506-06BMo": "every reply is equally good", "p1506-02DwR": "every reply allows mate in one",
     "p1506-06lS0": "the engine cannot settle it", "p1506-03TpT": "the engine cannot settle it",
+    **{f"p1506-{k}": "every reply is right" for k in ("00IF1", "06dhQ", "01ew5", "00G81", "03KJd")},
 }
 # Mates longer than this are a search result, not something a student could
 # have seen: at depth 24 the lengths run 1-7, thin out at 8, then trail to 33
@@ -244,7 +246,7 @@ def what_it_allows(board: chess.Board, m: Dict[str, Any], best: Dict[str, Any], 
     if worse < 1:
         return "", min(len(mv), 4)
     end = m["quiet"][0]
-    tail = f" They end up {_size_word(worse)} worse off than after {best_san}."
+    tail = f" They end up {_size(worse)} worse off than after {best_san}."
     lost, new_queen = _student_gains(board, m["line"], end)
     also_lost, also_new = _student_gains(board, best["line"], max(end, MIN_PLIES))
     took = _taken(after, mv[1])
@@ -255,22 +257,34 @@ def what_it_allows(board: chess.Board, m: Dict[str, Any], best: Dict[str, Any], 
         back = len(mv) > 2 and mv[2].to_square == mv[1].to_square
         won = VALUE[took[0]] - (VALUE[NAME[after.piece_type_at(mv[1].from_square)]] if back else 0)
         traded = won < 1
-        if not traded and (stood not in also_lost or won >= PIECE) and (took[0] != "pawn" or worse == 1):
+        # The piece named must be about what they really end up short of: a queen
+        # they mostly win back is not the point ("take their queen ... a pawn worse off").
+        fits = worse >= VALUE[took[0]] if took[0] != "pawn" else worse == 1
+        if not traded and fits and (stood not in also_lost or won >= PIECE):
             return f"{san} lets you take their {took[0]} on {took[1]}.{tail}", end
+    big = bool(took) and not traded and VALUE[took[0]] >= PIECE     # then no later fork is the point
     if new_queen and not also_new:
         return f"{san} lets your pawn through to make a new queen.", end
     for e in walk(board, mv[:8], board.turn)["events"]:
-        if e["by"] != "other" or e["i"] > 3 or (traded and e["i"] == 1):
+        if e["by"] != "other" or e["i"] > 3 or big or (traded and e["i"] == 1):
             continue
         for t in e.get("trapped") or []:
+            if worse < VALUE[t["piece"]]:
+                continue
             return f"{san} lets you play {e['san']}, which traps their {t['piece']}.{tail}", end
         for motif in ("fork", "skewer"):
             if motif in e["motifs"]:
                 return f"{san} lets you play {e['san']}, a {motif}.{tail}", max(end, e["i"] + 1)
     gain = _taken(board, moves_of(best["line"])[0])
-    if gain and not board.is_capture(mv[0]):
+    if gain and not board.is_capture(mv[0]) and worse >= VALUE[gain[0]]:
         return f"{san} leaves your {gain[0]} on {gain[1]} alone.{tail}", end
-    return f"After {san} your best answer is {reply}.{tail}", end
+    return f"After {san} they end up {_size(worse)} worse off than after {best_san}.", end
+
+
+def _size(points: int) -> str:
+    """How much worse off, in words and never a number (the page shows none)."""
+    return ("a queen" if points >= 9 else "a rook" if points >= 5 else "a piece" if points >= 3
+            else "some pawns" if points == 2 else "a pawn")
 
 
 # The wrong reply most players would really choose is what the best one is
@@ -314,7 +328,7 @@ def build(raws: List[Dict[str, Any]]) -> Dict[str, Any]:
                         **({"pulled_down_by": m["pulled"]} if m["pulled"] else {})}
         against = contrast(moves, raw["maia"])
         if not why_best and not against and sum(m["tier"] <= 1 for m in j["moves"].values()) > 1:
-            moves[best["uci"]]["why"] = "More than one move is good for them here."
+            moves[best["uci"]]["why"] = "Several moves are good for them here."
         items[iid] = {"fen": raw["fen"], "best": best["uci"], "stored": raw["stored"],
                       **({"against": against} if against else {}),
                       **({"retired": RETIRED[iid]} if iid in RETIRED else {}), "moves": moves}
