@@ -587,7 +587,8 @@ def test_what_the_opponent_gets_is_given_its_own_subject():
 
 def test_the_material_count_reaches_the_end_of_the_settled_line():
     import chess
-    from services.coach_chat import _ends_down, _taken_over
+    from services.coach_chat import _ends_down
+    from services.watch_session.lines import walk
     board = chess.Board(S10_26_M39["fen_before"])
     moves, replay = [], board.copy(stack=False)
     # pv_after_played opens on the OPPONENT's reply, so the line is the move
@@ -596,9 +597,11 @@ def test_the_material_count_reaches_the_end_of_the_settled_line():
         move = replay.parse_san(san)
         moves.append(move)
         replay.push(move)
-    lost, won = _taken_over(board, moves[:9], board.turn)
-    assert sorted(lost) == ["bishop", "knight"], lost
-    assert sorted(won) == ["knight", "pawn"], won
+    # whole=True lifts walk()'s own cut, which stopped at ply 5 and so
+    # counted the bishop he loses and not the pawn he wins back at ply 9.
+    counted = walk(board, moves[:9], board.turn, whole=True)
+    assert sorted(counted["mover_lost"]) == ["bishop", "knight"], counted
+    assert sorted(counted["other_lost"]) == ["knight", "pawn"], counted
     cost = _ends_down(board, moves, board.turn)
     assert cost == {"down": ["bishop"], "up": ["pawn"], "net": -2,
                     "mated": False}, cost
@@ -819,3 +822,10 @@ def test_whose_material_the_sentence_is_about_decides_which_captures_count():
     assert _card("Rxf5 loses a rook.") is None
     assert _card("Bxf5 was better - it wins a rook.") is None
     assert _card("Bxf5 was better - it wins a bishop.") is not None
+
+
+def test_a_trade_called_a_free_piece_without_naming_one_is_still_tested():
+    """"Rxd4 allows a free piece" names no piece, so nothing used to test it
+    against the board -- and Rxd4 is a rook TRADE (control run, 20 Dec)."""
+    assert _card("Rxd4 allows a free piece.", S10_28_M24) is None
+    assert _card("Rxd5 wins a free piece.", S10_28_M24) is None

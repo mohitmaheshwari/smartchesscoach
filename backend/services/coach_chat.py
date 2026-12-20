@@ -1492,8 +1492,12 @@ _NUMBERED_MOVE = re.compile(r"\b\d+\s*\.")
 # in a card. Stored cards on prod are old until they are re-rendered, and the
 # old text called a rook TRADE "a free piece" (G-S10-28 m24, 20 Dec).
 _PIECE_WORD = r"(?:pawn|knight|bishop|rook|queen)"
-_CARD_FREE = re.compile(rf"\bfree\s+{_PIECE_WORD}\b|\bnothing guarding it\b"
-                        rf"|\bhanging\b", re.I)
+# "a free piece" names no piece, and the control run on 20 Dec showed it
+# went through unchecked: a card calling a rook TRADE "a free piece" was
+# never tested against the board. With no piece named, the capture the
+# sentence points at carries the claim.
+_CARD_FREE = re.compile(rf"\bfree\s+(?:{_PIECE_WORD}|piece)\b"
+                        rf"|\bnothing guarding it\b|\bhanging\b", re.I)
 _CARD_WINS = re.compile(rf"\bwins?\s+(?:a|an|the|two|three)?\s*{_PIECE_WORD}s?\b"
                         rf"|\bwinning\s+(?:a|an)\s+{_PIECE_WORD}\b", re.I)
 _CARD_LOSES = re.compile(
@@ -1799,7 +1803,7 @@ def _settled_walk(board: chess.Board, moves: Sequence[chess.Move],
     Returns the walk and the ply the line settles at -- which can be LATER
     than the walk shows, because walk() also stops at its own cut (a prover
     names a tactic at ply i, and it breaks at i+3). The material is counted
-    to the settle ply by _taken_over; the tactics come from the walk.
+    to the settle ply by lines.py's own walk, with whole=True.
     """
     from services.watch_session.lines import settles_at, walk
 
@@ -1814,46 +1818,14 @@ def _settled_walk(board: chess.Board, moves: Sequence[chess.Move],
     return walked, shown
 
 
-def _taken_over(board: chess.Board, moves: Sequence[chess.Move],
-                mover: chess.Color) -> Tuple[List[str], List[str]]:
-    """Which pieces each side loses over these plies: (his, theirs).
-
-    walk() stops counting at its own cut -- when a prover names a tactic at
-    ply i it breaks at i+3 -- so on G-S10-26 m39 it counted the bishop he
-    loses at ply 4 and not the pawn he wins back at ply 9, and the answer
-    said "a bishop down" in a line that is a bishop for a pawn (Game Review,
-    20 Dec). This counts captures over the whole of the settled line, and
-    nothing else: the tactics, motifs and mate are still walk()'s to find.
-    Delete it once their `whole=True` is on working-code.
-    """
-    from services.watch_session.lines import NAME
-
-    his: List[str] = []
-    theirs: List[str] = []
-    replay = board.copy(stack=False)
-    for move in moves:
-        if replay.is_capture(move):
-            square = move.to_square
-            if replay.is_en_passant(move):
-                square += -8 if replay.turn == chess.WHITE else 8
-            victim = replay.piece_at(square)
-            if victim is not None:
-                name = NAME.get(victim.piece_type)
-                if name:
-                    (theirs if replay.turn == mover else his).append(name)
-        replay.push(move)
-    return his, theirs
-
-
 def _ends_down(board: chess.Board, moves: Sequence[chess.Move],
                mover: chess.Color) -> Optional[Dict[str, Any]]:
     """What the line really costs him once it settles, or None if nothing.
 
-    None while a recapture is waiting on the last square taken. Game Review
-    reported on 20 Dec that the stored line is cut at 14 half-moves before
-    settles_at sees it, so it can still end mid-trade (...Nxc3 with bxc3 to
-    come); they are fixing that in lines.py. Until then this refuses to make
-    a claim there rather than make a wrong one.
+    None while a recapture is waiting on the last square taken: the stored
+    line is cut at 14 half-moves before settles_at sees it, so it can still
+    end mid-trade (...Nxc3 with bxc3 to come), and there this refuses to
+    make a claim rather than make a wrong one.
     """
     settled = _settled_walk(board, moves, mover)
     if settled is None:
@@ -1876,9 +1848,12 @@ def _ends_down(board: chess.Board, moves: Sequence[chess.Move],
                 m.to_square == last.to_square for m in end.legal_moves
                 if end.is_capture(m)):
             return None
-    # Counted to the settle ply, not to walk()'s cut.
-    lost, won = _taken_over(board, moves[:shown], mover)
-    mine, theirs = _left_over(lost, won)
+    # Counted to the settle ply, by lines.py's own walk. whole=True lifts
+    # both of its cuts (R152, lines.py:128), so our own capture count is
+    # gone: one copy of the rule, theirs.
+    from services.watch_session.lines import walk
+    counted = walk(board, moves[:shown], mover, whole=True)
+    mine, theirs = _left_over(counted["mover_lost"], counted["other_lost"])
     from services.watch_session.lines import VALUE
     net = sum(VALUE.get(n, 0) for n in theirs) - sum(VALUE.get(n, 0) for n in mine)
     return {"down": mine, "up": theirs, "net": net,
@@ -1978,8 +1953,11 @@ def _card_material(facts: MomentFacts) -> Optional[Dict[str, Any]]:
 
     best = next((o for o in facts.options
                  if o.is_engine_best and not o.is_played), None)
-    raw_lost, raw_took = _taken_over(board, plies(facts.played), mover)
-    best_lost, best_took = _taken_over(board, plies(best), mover)
+    from services.watch_session.lines import walk as _walk
+    played_w = _walk(board, plies(facts.played), mover, whole=True)
+    best_w = _walk(board, plies(best), mover, whole=True)
+    raw_lost, raw_took = played_w["mover_lost"], played_w["other_lost"]
+    best_lost, best_took = best_w["mover_lost"], best_w["other_lost"]
     down, up = _left_over(raw_lost, raw_took)
     bdown, bup = _left_over(best_lost, best_took)
 
