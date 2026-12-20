@@ -494,9 +494,12 @@ async def lifespan(app: FastAPI):
     # A deploy mid-game must not drop the guard: rebuild the in-process set of
     # players still in a live Lichess game from the durable rows, or the very
     # next request could serve one of them an evaluation.
+    # If the load fails, the guard must fail CLOSED: it goes to the unknown
+    # state (no fast path; each engine request checks the durable row, and any
+    # doubt refuses), and a retry loop runs until the rows are read.
+    from services import live_play_guard as _live_play_guard
     try:
-        from services.live_play_guard import load_live_players_from_db
-        _still_playing = await load_live_players_from_db(db)
+        _still_playing = await _live_play_guard.load_live_players_from_db(db)
         if _still_playing:
             logger.warning(
                 "Live play guard: %d player(s) mid-Lichess-game across this restart",
@@ -504,6 +507,11 @@ async def lifespan(app: FastAPI):
             )
     except Exception as e:
         logger.error(f"Live play guard: startup load failed: {e}")
+        _live_play_guard._mark_state_unknown(f"startup raised: {e}")
+    if _live_play_guard.state_unknown():
+        asyncio.create_task(
+            _live_play_guard.keep_loading_until_known(lambda: db)
+        )
 
     asyncio.create_task(daily_digest_loop())
     logger.info("Daily digest scheduler started (mode=%s)" % os.environ.get("DIGEST_EMAILS_MODE", "dry"))
