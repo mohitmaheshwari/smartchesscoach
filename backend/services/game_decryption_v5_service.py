@@ -4706,7 +4706,10 @@ async def generate_game_decryption_v5(
                                 }, default=str) + "\n")
                         except Exception:
                             pass
-                        _nar = narrate_why(
+                        # `allow_llm_polish=False` means no model at all. The
+                        # narrator used to ask one anyway, held back only by
+                        # an env value.
+                        _nar = None if not allow_llm_polish else narrate_why(
                             fen=(caption_facts or {}).get("fen_before") or "",
                             move=move_san,
                             evaluation=((caption_facts or {}).get("severity_canonical")

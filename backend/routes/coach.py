@@ -1271,6 +1271,11 @@ async def get_game_decryption_v5(
                 try:
                     from services.game_decryption_v5_service import generate_game_decryption_v5
                     
+                    # The student whose game it is, not whoever opened it. A
+                    # reviewer may open any game, and the cards are saved: built
+                    # as the reviewer's, they carried the reviewer's rating and
+                    # habits, and the game was counted in the reviewer's profile.
+                    owner_id = full_analysis.get("user_id") or user.user_id
                     user_color = game.get("user_color") or game.get("user_plays_as", "white")
                     pgn = game.get("pgn", "")
                     move_evaluations = full_analysis.get("stockfish_analysis", {}).get("move_evaluations", [])
@@ -1283,7 +1288,7 @@ async def get_game_decryption_v5(
                     # stored caption). See feedback_query_engine_before_authoring.
                     _game_teaching_plan = {}
                     decryption_data = await generate_game_decryption_v5(
-                        pgn, user_color, move_evaluations, user.user_id, db,
+                        pgn, user_color, move_evaluations, owner_id, db,
                         game_id=game_id,
                         game_teaching_plan_output=_game_teaching_plan,
                         persist_learning_side_effects=False,
@@ -1318,7 +1323,7 @@ async def get_game_decryption_v5(
                         try:
                             from services.motif_profile_service import build_motif_blindspot_callout
                             _mp_doc = await db.player_profiles.find_one(
-                                {"user_id": user.user_id},
+                                {"user_id": owner_id},
                                 {"_id": 0, "motif_profile": 1, "games_analyzed_count": 1},
                             )
                             if _mp_doc:
@@ -1333,7 +1338,7 @@ async def get_game_decryption_v5(
                         # Generate habits analysis for the game
                         habits_report = None
                         try:
-                            from services.player_habits_service import analyze_game_habits, update_player_profile
+                            from services.player_habits_service import analyze_game_habits, count_game_once
                             
                             # Build move_history from decryption data for habits analysis
                             move_history_for_habits = []
@@ -1354,9 +1359,9 @@ async def get_game_decryption_v5(
                                 user_color=user_color
                             )
                             
-                            # Update aggregate player profile
+                            # Once per game, however often it is rebuilt
                             if habits_report:
-                                await update_player_profile(db, user.user_id, habits_report)
+                                await count_game_once(db, owner_id, game_id, habits_report)
                         except Exception as e:
                             logger.warning(f"Habits analysis failed (non-critical): {e}")
                         
@@ -1391,7 +1396,9 @@ async def get_game_decryption_v5(
                                 "decryption_v5_generated_at": datetime.now(timezone.utc).isoformat(),
                                 "decryption_v5_generating": False,
                                 "decryption_v5_version": V5_COACHING_VERSION,
-                                "habits_report": habits_report,
+                                # Never blank a saved report: it is also the
+                                # mark that this game has been counted.
+                                **({"habits_report": habits_report} if habits_report else {}),
                                 "cct_narrative": cct_narrative,
                                 "motif_blindspot": motif_blindspot,
                                 "truth_line": truth_line,
@@ -1409,7 +1416,7 @@ async def get_game_decryption_v5(
                         # Compute and store game summary for Lab list
                         try:
                             from services.game_summary_service import compute_and_store_summary
-                            await compute_and_store_summary(db, game_id, user.user_id)
+                            await compute_and_store_summary(db, game_id, owner_id)
                         except Exception as summary_err:
                             logger.warning(f"[GAME SUMMARY] Failed to compute summary: {summary_err}")
                     else:

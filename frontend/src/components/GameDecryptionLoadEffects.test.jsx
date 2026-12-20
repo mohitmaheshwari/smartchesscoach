@@ -189,6 +189,30 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     expect(container.textContent).toContain("Why was this bad?");
   });
 
+  test.each([[0, 0], [1, 1]])("cards that had to be built tell the page once (%i waits)", async (waits, told) => {
+    jest.useFakeTimers();
+    let left = waits;
+    global.fetch = jest.fn((url) => {
+      if (url.includes("/coach/decryption/v5/")) {
+        left -= 1;
+        return Promise.resolve(response(left >= 0 ? { status: "generating" } : payload("BUILT")));
+      }
+      if (url.includes("/coach/decryption/gold/")) return Promise.resolve(response({ gold: {}, prefs: {} }));
+      if (url.includes("/focus-badges")) return Promise.resolve(response({ badges: {} }));
+      if (url.includes("/coach/decryption/per-move/")) return Promise.resolve(response({ captions: [] }));
+      if (url.includes("/thoughts")) return Promise.resolve(response({ thoughts: [] }));
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    const onCardsBuilt = jest.fn();
+    await renderReview("g-old", { onCardsBuilt });
+    await flush();
+    if (waits) expect(onCardsBuilt).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    await flush();
+    expect(container.textContent).toContain("BUILT Opening");
+    expect(onCardsBuilt).toHaveBeenCalledTimes(told);
+  });
+
   test("a generating review stays loading and its retry is cancelled on game change", async () => {
     jest.useFakeTimers();
     global.fetch = jest.fn((url) => {

@@ -423,9 +423,11 @@ const AllGames = ({ user }) => {
                                 {chapter.label}
                                 {chapter.move_number ? ` · Move ${chapter.move_number}` : ""}
                               </p>
-                              <p className="mt-1 text-sm leading-relaxed text-muted-foreground line-clamp-2">
-                                {chapter.headline || chapter.explanation}
-                              </p>
+                              {chapter.headline || chapter.explanation ? (
+                                <p className="mt-1 text-sm leading-relaxed text-muted-foreground line-clamp-2">
+                                  {chapter.headline || chapter.explanation}
+                                </p>
+                              ) : null}
                             </div>
                           </div>
                         ))}

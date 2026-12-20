@@ -86,7 +86,7 @@ import { reviewCoachLine } from "@/lib/reviewCoachLine";
 const NO_MARKS = [];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, wide = false, reviewEnd = null, playHref = "/play-with-coach" }) => {
+const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, wide = false, reviewEnd = null, playHref = "/play-with-coach", onCardsBuilt = null }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedReviewVariant = searchParams.get("review_variant");
@@ -214,6 +214,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   const decryptionLoadRef = useRef({ generation: 0, retryTimer: null, gameId: null });
   const gameActionOwnerRef = useRef({ generation: 0, gameId: null });
   const fetchDecryptionDataRef = useRef(null);
+  const onCardsBuiltRef = useRef(onCardsBuilt);
+  onCardsBuiltRef.current = onCardsBuilt;
   const fetchUserThoughtsRef = useRef(null);
   const reviewNavigationRef = useRef({});
   const posCommentaryRef = useRef(posCommentary);
@@ -635,6 +637,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       }
 
       setDecryptionData(perMoveData);
+      // We had to wait for these cards, so anything the page asked for before
+      // now was answered without them.
+      if (isRetry) onCardsBuiltRef.current?.();
       setMoveScoreboard(data.move_scoreboard || null);
       setGameTeachingPlan(data.game_teaching_plan || null);
       setTeachableEvents(data.teachable_events || []);

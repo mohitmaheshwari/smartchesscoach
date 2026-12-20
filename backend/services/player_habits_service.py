@@ -537,61 +537,71 @@ def _generate_recommendations(report: Dict) -> List[Dict]:
 
 # ─── PLAYER PROFILE (Aggregate across games) ───────────────────────
 
+async def count_game_once(db, user_id: str, game_id: str, game_habits: Dict) -> bool:
+    """Add this game to the student's habit numbers, the first time only.
+
+    The game page builds a review again each time the card version goes up, and
+    it used to add the game again each time. A saved `habits_report` on the
+    game means it was counted. Saving the report IS the claim, in one database
+    step, so of two requests that arrive together only one can count. A new
+    engine analysis of the game leaves the report in place.
+    """
+    claim = await db.game_analyses.update_one(
+        {"game_id": game_id, "habits_report": None},   # None: missing or empty
+        {"$set": {"habits_report": game_habits}},
+    )
+    if not claim.modified_count:
+        return False
+    await update_player_profile(db, user_id, game_habits)
+    return True
+
+
 async def update_player_profile(db, user_id: str, game_habits: Dict):
-    """Update the aggregate player profile with data from a completed game."""
-    profile = await db.player_profiles.find_one({"user_id": user_id}, {"_id": 0})
-    
-    if not profile:
-        profile = {
-            "user_id": user_id,
-            "games_analyzed": 0,
-            "avg_time_management_score": 50,
-            "avg_habits_score": 50,
-            "phase_accuracy": {"opening": [], "middlegame": [], "endgame": []},
-            "recurring_mistakes": [],
-            "tilt_count": 0,
-            "total_impulse_moves": 0,
-            "created_at": datetime.now(timezone.utc).isoformat()
-        }
-    
-    # Update with new game data
-    profile["games_analyzed"] = profile.get("games_analyzed", 0) + 1
-    
+    """Add one game to the habit numbers. Call it through count_game_once.
+
+    Writes only its own fields. It used to write back the whole profile it had
+    read, which undid anything another writer saved in between, and it added 1
+    to `games_analyzed`, which data_freshness owns (the last 20 games).
+    """
+    profile = await db.player_profiles.find_one({"user_id": user_id}, {"_id": 0}) or {}
+
     # Rolling average of scores
-    n = profile["games_analyzed"]
-    old_tm = profile.get("avg_time_management_score", 50)
+    n = (profile.get("habits_games") or profile.get("games_analyzed") or 0) + 1
     new_tm = game_habits.get("time_management", {}).get("score", 50)
-    profile["avg_time_management_score"] = round(((old_tm * (n - 1)) + new_tm) / n, 1)
-    
-    old_hs = profile.get("avg_habits_score", 50)
     new_hs = game_habits.get("overall_habits_score", 50)
-    profile["avg_habits_score"] = round(((old_hs * (n - 1)) + new_hs) / n, 1)
-    
+    old_tm = profile.get("avg_time_management_score", 50)
+    old_hs = profile.get("avg_habits_score", 50)
+    mine = {
+        "habits_games": n,
+        "avg_time_management_score": round(((old_tm * (n - 1)) + new_tm) / n, 1),
+        "avg_habits_score": round(((old_hs * (n - 1)) + new_hs) / n, 1),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
     # Track phase accuracy (keep last 20 games)
+    phases = dict(profile.get("phase_accuracy") or {})
     for phase in ["opening", "middlegame", "endgame"]:
         acc = game_habits.get("phase_performance", {}).get(phase, {}).get("accuracy", 0)
         if acc > 0:
-            phase_list = profile.get("phase_accuracy", {}).get(phase, [])
-            phase_list.append(acc)
-            if len(phase_list) > 20:
-                phase_list = phase_list[-20:]
-            profile.setdefault("phase_accuracy", {})[phase] = phase_list
-    
+            phases[phase] = [*(phases.get(phase) or []), acc][-20:]
+    mine["phase_accuracy"] = phases
+
     # Track behaviors
     behaviors = game_habits.get("behavior_patterns", {}).get("counts", {})
-    if behaviors.get("rapid_streak", 0) > 0:
-        profile["tilt_count"] = profile.get("tilt_count", 0) + 1
-    profile["total_impulse_moves"] = profile.get("total_impulse_moves", 0) + behaviors.get("impulse_move", 0)
-    
-    profile["updated_at"] = datetime.now(timezone.utc).isoformat()
-    
+    mine["tilt_count"] = profile.get("tilt_count", 0) + (
+        1 if behaviors.get("rapid_streak", 0) > 0 else 0)
+    mine["total_impulse_moves"] = (
+        profile.get("total_impulse_moves", 0) + behaviors.get("impulse_move", 0))
+
     await db.player_profiles.update_one(
         {"user_id": user_id},
-        {"$set": profile},
+        {"$set": mine,
+         "$setOnInsert": {"recurring_mistakes": [],
+                          "created_at": datetime.now(timezone.utc).isoformat()}},
         upsert=True
     )
-    
-    return profile
+
+    return {**profile, "user_id": user_id, **mine}
 
 
 async def get_player_profile(db, user_id: str) -> Optional[Dict]:
