@@ -39,6 +39,7 @@ import { EXPERIENCE_V1_ENABLED } from "@/lib/experience";
 import spokenChess from "./spokenChess";
 import EvalBar from "@/components/EvalBar";
 import useBrowserEngine from "@/hooks/useBrowserEngine";
+import useIsPhone from "@/hooks/useIsPhone";
 import PreparingCard from "./watchPreparing";
 import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./watchEffects";
 import { beatPieces, lineAt, planStop, replaySan, stepArrows, stepsOfLine } from "./watchSteps";
@@ -614,6 +615,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   // The move the board must not pass yet: the first stop the coach is still writing.
   const holdPly = session.partial && session.next_ply != null ? session.next_ply : null;
 
+  const isPhone = useIsPhone();
   const [ply, setPly] = useState(0);
   const [phase, setPhase] = useState("running"); // running | stop | end
   const [stopIdx, setStopIdx] = useState(0);
@@ -1040,6 +1042,9 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                 interactive={answering}
                 viewOnly={!answering}
                 movableColor={answering ? stop?.mover : null}
+                /* A small board has no room for a name on every square: letters on the edge. */
+                showCoordinates={!isPhone}
+                edgeCoordinates={isPhone}
                 onMove={answering ? onAnswer : undefined}
               />
             </div>

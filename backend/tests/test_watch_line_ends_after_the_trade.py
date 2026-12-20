@@ -7,6 +7,7 @@ import chess
 import chess.engine
 
 from services.watch_session.lines import HYPO_PLAIN, branch, cost_reasons, trade_left, walk
+from services.watch_session.same_piece import nothing_back_problems
 
 
 def moves(fen, *sans):
@@ -85,3 +86,39 @@ def test_the_games_own_line_is_finished_by_the_game_and_never_by_the_engine():
     played = branch(Engine(line, line[2:]), board, line[0], "played", 18, game_line=line[:2])
     assert played["line_san"] == ["Kd2", "Nxc3"]            # the game stopped there
     assert played["mover_lost"] == ["knight"]
+
+
+# --- lessons saved before the rule: "gets nothing back", said one move too early ------------------
+
+def saved(*line, fen=STOP, **more):
+    return {"fen": fen, "mover": "white", "is_user": True, "move_number": 1,
+            "branches": [{"label": "stronger", "san": line[0], "line_san": list(line), **more}]}
+
+
+def held(stop, say="You would give a knight and get nothing back."):
+    script = {"beats": [{"say": say, "board": "stronger", "upto": 2}], "remember": ""}
+    return [p["check"] for p in nothing_back_problems(script, stop)]
+
+
+def test_a_saved_lesson_is_held_when_the_piece_is_taken_straight_back():
+    assert held(saved("Kd2", "Nxc3")) == ["nothing_back_but_takes_back"]
+
+
+def test_the_king_may_be_the_one_who_takes_back():
+    assert held(saved("Kd2", "Nxc3", fen="4k3/8/8/1n6/8/2N5/8/4K2R w - - 0 1")) == ["nothing_back_but_takes_back"]
+
+
+def test_it_stays_when_nobody_can_take_back():
+    assert held(saved("h3", "Nxc3", fen="4k3/8/8/1n6/8/2N5/7P/6K1 w - - 0 1")) == []
+
+
+def test_it_stays_when_taking_back_would_lose_more():
+    # Only the queen can take on c3, and a pawn guards that square.
+    fen = "4k3/8/8/1n6/1p6/2N5/3Q4/6K1 w - - 0 1"
+    assert held(saved("Kh1", "Nxc3", fen=fen)) == []
+
+
+def test_a_line_played_to_its_end_is_not_asked_again():
+    assert held(saved("Kd2", "Nxc3", trade_done=True)) == []
+    assert branch(Engine(*(lambda m: (m[:1], []))(moves(STOP, "Kd2")[1])), chess.Board(STOP),
+                  chess.Move.from_uci("e1d2"), "stronger", 18)["trade_done"] is True

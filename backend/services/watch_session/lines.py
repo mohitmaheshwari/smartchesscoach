@@ -392,4 +392,5 @@ def branch(eng: chess.engine.SimpleEngine, board: chess.Board, move: chess.Move,
                           and pv[0].to_square == took_on and board.is_capture(pv[0]) else None)
     w["cp_at_end_for_mover"] = end_cp(eng, w, board.turn)
     return {"label": label, "uci": move.uci(), "san": board.san(move), "cp_for_mover": clip(cp),
-            "happened": game_line is not None, "line_san": san_line(board, pv)[:w["shown_plies"]], **w}
+            "happened": game_line is not None, "line_san": san_line(board, pv)[:w["shown_plies"]],
+            "trade_done": True, **w}       # read by same_piece.nothing_back_problems

@@ -112,7 +112,7 @@ COUNT_FIELDS = {"_id": 0, "game_id": 1, "created_at": 1, "stops.ply": 1, "stops.
                 # read by false_claims at serve time
                 "stops.branches.cp_at_end_for_mover": 1, "stops.branches.takes_back_on": 1,
                 "stops.branches.material_for_mover": 1, "stops.branches.ends_in_mate": 1,
-                "stops.branches.game_reply_missed": 1}
+                "stops.branches.game_reply_missed": 1, "stops.branches.trade_done": 1}
 _counts: Dict[Any, int] = {}
 
 

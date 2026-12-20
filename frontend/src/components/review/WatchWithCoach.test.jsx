@@ -68,6 +68,20 @@ describe("WatchWithCoach", () => {
     expect(container.innerHTML).toBe("");
   });
 
+  it.each([[true, "letters on the edge"], [false, "a name on every square"]])("phone %s: %s", async (phone) => {
+    const was = window.matchMedia;
+    window.matchMedia = (query) => ({ matches: phone && query.includes("max-width"), addEventListener() {}, removeEventListener() {} });
+    try {
+      mockApi({ available: true, watch: FIXTURE });
+      await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+      await flush();
+      await click("watch-open");
+      await flush();
+      expect(global.mockBoardProps.edgeCoordinates).toBe(phone);
+      expect(global.mockBoardProps.showCoordinates).toBe(!phone);
+    } finally { window.matchMedia = was; }
+  });
+
   it("says the coach is preparing when the session is not built yet", async () => {
     mockApi({ available: true, watch: { state: "preparing" } });
     await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
@@ -687,6 +701,9 @@ describe("CaptureTray", () => {
     expect(rows[0].querySelectorAll("piece.knight.black")).toHaveLength(1);
     expect(rows[1].textContent).toContain("They took");
     expect([...rows[1].querySelectorAll("piece")].map((p) => p.className)).toEqual(["rook white", "pawn white"]);
+    // Side by side in one row that can wrap, each on a light square so a black piece is seen.
+    expect(el.querySelector('[data-testid="watch-captures"]').className).toContain("flex-wrap");
+    expect(rows[0].querySelector("piece").closest("[class*='--cg-sq-light']")).toBeTruthy();
     act(() => root.unmount());
     el.remove();
   });
