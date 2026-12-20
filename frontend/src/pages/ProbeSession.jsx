@@ -121,6 +121,15 @@ export default function ProbeSession() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(null); // the answer, awaiting confidence
   const [result, setResult] = useState(null);
+  // WHICH BUTTON HE PRESSED, which the verdict cannot tell us.
+  //
+  // The server answers "skipped" for a skip AND for "I'm not sure" alike --
+  // they differ only in why_not_counted, a sentence meant for us, not a
+  // field to branch on. But they are opposite moments to a student: a skip
+  // may be asked again, so telling him the answer would spoil it, while
+  // "I'm not sure" is exactly when he has earned being told. The page is
+  // the only thing that knows, because the page sent it.
+  const [answerKind, setAnswerKind] = useState("move");
   // How far along the answer's line the board has been walked. 0 is the
   // question's own position, which is where it always starts and where
   // "Back to the question" returns it.
@@ -134,6 +143,7 @@ export default function ProbeSession() {
     setPending(null);
     setResult(null);
     setLinePly(0);
+    setAnswerKind("move");
     try {
       // The day card's Develop row opens /probe?row=<row> so every question
       // is the kind its title promises; the server filters by row_id.
@@ -169,6 +179,7 @@ export default function ProbeSession() {
     async (payload, confidence) => {
       if (!item) return;
       setLoading(true);
+      setAnswerKind(payload.skipped ? "skip" : payload.unsure ? "unsure" : "move");
       try {
         const data = await api("/diagnostic/probe/answer", {
           method: "POST",
@@ -261,6 +272,7 @@ export default function ProbeSession() {
     <Board
       item={item}
       rowTitle={rowTitle}
+      answerKind={answerKind}
       isMove={isMove}
       contextArrows={contextArrows}
       pending={pending}
@@ -278,7 +290,7 @@ export default function ProbeSession() {
 }
 
 function Board({
-  item, rowTitle, isMove, contextArrows, pending, result, loading,
+  item, rowTitle, isMove, contextArrows, pending, result, loading, answerKind,
   linePly, setLinePly, setPending, onMove, onChoice, submit, loadNext,
 }) {
   // The two moves the result talks about, drawn in the palette LichessBoard
@@ -479,6 +491,7 @@ function Board({
         <Verdict
           result={result}
           isMove={isMove}
+          answerKind={answerKind}
           line={line}
           linePly={linePly}
           setLinePly={setLinePly}
@@ -508,9 +521,14 @@ function Board({
  * so each part is drawn only when its text is really there. Nothing here
  * invents a reason.
  */
-function Verdict({ result, isMove, line, linePly, setLinePly, loading, loadNext }) {
+function Verdict({ result, isMove, answerKind, line, linePly, setLinePly, loading, loadNext }) {
   const judged = JUDGEMENT_WORDS[result.judgement];
-  const skipped = result.verdict === "skipped";
+  // Only a real skip is told nothing. "I'm not sure" comes back from the
+  // server as verdict "skipped" too -- the two differ there only in
+  // why_not_counted -- and it must NOT be silenced: not knowing, and saying
+  // so, is the moment to be told.
+  const skipped = answerKind === "skip";
+  const unsure = answerKind === "unsure";
   // Best and also_good are both right, so both get the green tick: the
   // server counts them the same way and the page must not disagree with it.
   const ok = judged ? judged.ok : result.verdict === "correct";
@@ -525,6 +543,10 @@ function Verdict({ result, isMove, line, linePly, setLinePly, loading, loadNext 
       <p className="flex items-center gap-2 font-medium">
         {skipped ? (
           <>Fine — that one is not counted either way.</>
+        ) : unsure ? (
+          /* Saying so is not a wrong answer, and the server does not count
+             it as one, so it gets no red cross. */
+          <>Fair enough. Here is what they would have played.</>
         ) : (
           <>
             {ok ? (

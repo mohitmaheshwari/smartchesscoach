@@ -557,8 +557,14 @@ test("the line can be walked, and the board comes back to the question", async (
 });
 
 test("I'm not sure is still told the best move and why", async () => {
+  // The REAL server shape, read from a live answer on 20 Dec: "I'm not
+  // sure" comes back as verdict "skipped", the same as a real skip, and
+  // the only difference is a sentence in why_not_counted. An earlier
+  // version of this test invented verdict "unsure", and so passed while
+  // the page silenced "I'm not sure" in the browser.
   graded = {
-    ...GRADED, verdict: "unsure", counted: false, why_not_counted: "",
+    ...GRADED, verdict: "skipped", counted: false,
+    why_not_counted: "he said unsure, which is not a wrong answer",
     judgement: null, played_san: "", played_uci: "",
     best_san: "Rc8", best_uci: "c3c8", why_played: "",
     why_best: "It guards the back rank.", line_uci: ["c3c8"],
@@ -567,8 +573,11 @@ test("I'm not sure is still told the best move and why", async () => {
   await mount();
   await clickText("I'm not sure");
   const text = container.textContent;
+  expect(text).toContain("Fair enough. Here is what they would have played.");
   expect(text).toContain("Their best move is Rc8.");
   expect(text).toContain("It guards the back rank.");
+  // Saying you don't know is not a wrong answer, so it is not marked as one.
+  expect(text).not.toContain("Not this time");
   // Only the best move is drawn: he named none of his own.
   expect(global.__boardProps.arrows).toEqual([["c3", "c8", "green"]]);
 });
