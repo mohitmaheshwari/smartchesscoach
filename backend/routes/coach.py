@@ -1239,10 +1239,14 @@ async def get_game_decryption_v5(
             )
             return response
         
-        # Start background generation
+        # Start background generation. `result` and `termination` feed the
+        # end-of-game words: without them every game read as "*" / "unknown",
+        # so a won game got the "why you lost" texts and a time loss was never
+        # seen (182 of 242 won games, 41 of 42 time losses, local cohort).
         game = await db.games.find_one(
             {"game_id": game_id},
-            {"_id": 0, "pgn": 1, "user_color": 1, "user_plays_as": 1}
+            {"_id": 0, "pgn": 1, "user_color": 1, "user_plays_as": 1,
+             "result": 1, "termination": 1}
         )
         
         if game:

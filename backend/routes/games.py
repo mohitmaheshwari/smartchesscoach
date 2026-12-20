@@ -918,6 +918,7 @@ async def get_game_coach_review(game_id: str, user: User = Depends(get_current_u
             user_color=user_color,
             opening_name=opening_name,
             decryption_data=analysis.get("decryption_v5_data") or [],
+            termination=game.get("termination") or "",
         )
         if story:
             result["story"] = story
