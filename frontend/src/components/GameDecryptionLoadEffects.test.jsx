@@ -213,6 +213,75 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     expect(onCardsBuilt).toHaveBeenCalledTimes(told);
   });
 
+  test("a review that could not be built says so, and only the button tries again", async () => {
+    jest.useFakeTimers();
+    const asked = [];
+    const answers = [
+      { status: "generating" },
+      { status: "failed", error: "I could not finish this review.", decryption_data: null },
+      payload("BUILT"),
+    ];
+    global.fetch = jest.fn((url) => {
+      if (url.includes("/coach/decryption/v5/")) {
+        asked.push(url.split("?")[1] || "");
+        return Promise.resolve(response(answers[asked.length - 1]));
+      }
+      if (url.includes("/coach/decryption/gold/")) return Promise.resolve(response({ gold: {}, prefs: {} }));
+      if (url.includes("/focus-badges")) return Promise.resolve(response({ badges: {} }));
+      if (url.includes("/coach/decryption/per-move/")) return Promise.resolve(response({ captions: [] }));
+      if (url.includes("/thoughts")) return Promise.resolve(response({ thoughts: [] }));
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    await renderReview("g-broken");
+    await flush();
+    await act(async () => { jest.advanceTimersByTime(60000); });
+    await flush();
+    expect(container.textContent).toContain("I could not finish this review.");
+    expect(container.querySelector("[data-testid='decryption-loading']")).toBeNull();
+    await act(async () => { jest.advanceTimersByTime(600000); });
+    expect(asked).toEqual(["", ""]);
+    clickButton("Try Again");
+    await flush();
+    expect(asked).toEqual(["", "", "try_again=true"]);
+    expect(container.textContent).toContain("BUILT Opening");
+  });
+
+  test.each([
+    ["survives a server restart", 3, "BUILT Opening"],
+    ["gives up in plain words when the server stays away", 99, "I could not open this review."],
+  ])("a waiting page %s", async (_name, missed, shows) => {
+    jest.useFakeTimers();
+    let ask = 0;
+    global.fetch = jest.fn((url) => {
+      if (url.includes("/coach/decryption/v5/")) {
+        ask += 1;
+        if (ask === 1) return Promise.resolve(response({ status: "generating" }));
+        if (ask <= 1 + missed) {
+          return ask % 2 ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve({ ok: false, status: 502 });
+        }
+        return Promise.resolve(response(payload("BUILT")));
+      }
+      if (url.includes("/coach/decryption/gold/")) return Promise.resolve(response({ gold: {}, prefs: {} }));
+      if (url.includes("/focus-badges")) return Promise.resolve(response({ badges: {} }));
+      if (url.includes("/coach/decryption/per-move/")) return Promise.resolve(response({ captions: [] }));
+      if (url.includes("/thoughts")) return Promise.resolve(response({ thoughts: [] }));
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    await renderReview("g-restart");
+    await flush();
+    for (let i = 0; i < 2; i += 1) {
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      await flush();
+    }
+    expect(container.querySelector("[data-testid='decryption-loading']")).not.toBeNull();
+    for (let i = 0; i < 40; i += 1) {
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      await flush();
+    }
+    expect(container.textContent).toContain(shows);
+    expect(ask).toBe(missed === 99 ? 26 : 5);
+  });
+
   test("a generating review stays loading and its retry is cancelled on game change", async () => {
     jest.useFakeTimers();
     global.fetch = jest.fn((url) => {

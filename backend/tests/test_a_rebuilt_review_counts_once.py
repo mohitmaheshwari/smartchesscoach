@@ -17,6 +17,7 @@ import routes.coach as coach
 import routes.games as games_route
 from services import game_decryption_v5_service as v5
 from services import player_habits_service as habits
+from tests.test_a_review_never_gets_stuck import _Coll, _Db
 
 OLD = v5.V5_COACHING_VERSION - 1
 REPORT = {
@@ -25,70 +26,6 @@ REPORT = {
     "phase_performance": {"opening": {"accuracy": 80.0}, "middlegame": {"accuracy": 50.0}},
     "behavior_patterns": {"counts": {"impulse_move": 2}},
 }
-
-
-class _Rows:
-    def __init__(self, rows):
-        self.rows = rows
-
-    def sort(self, *_a, **_k):
-        return self
-
-    limit = sort
-
-    async def to_list(self, length=None):
-        return [dict(r) for r in self.rows]
-
-
-class _Coll:
-    """Rows with the few Mongo rules these paths rely on. No step waits
-    between reading a row and changing it, as in the database itself."""
-
-    def __init__(self, *rows):
-        self.rows = [dict(r) for r in rows]
-
-    def _hit(self, query):
-        for row in self.rows:
-            if all(isinstance(v, dict) or row.get(k) == v for k, v in query.items()):
-                return row
-        return None
-
-    async def find_one(self, query, *_a, **_k):
-        await asyncio.sleep(0)
-        row = self._hit(query)
-        return dict(row) if row else None
-
-    def find(self, *_a, **_k):
-        return _Rows(self.rows)
-
-    async def count_documents(self, *_a, **_k):
-        return 0
-
-    async def update_one(self, query, update, upsert=False, **_k):
-        await asyncio.sleep(0)
-        row = self._hit(query)
-        if row is None:
-            if not upsert:
-                return SimpleNamespace(modified_count=0, matched_count=0)
-            row = {**query, **update.get("$setOnInsert", {})}
-            self.rows.append(row)
-        row.update(update.get("$set", {}))
-        for key in update.get("$unset", {}):
-            row.pop(key, None)
-        return SimpleNamespace(modified_count=1, matched_count=1)
-
-    async def insert_one(self, doc):
-        self.rows.append(dict(doc))
-
-
-class _Db:
-    def __init__(self, **colls):
-        self._colls = colls
-
-    def __getattr__(self, name):
-        return self._colls.setdefault(name, _Coll())
-
-    __getitem__ = __getattr__
 
 
 # ── once per game ────────────────────────────────────────────────────

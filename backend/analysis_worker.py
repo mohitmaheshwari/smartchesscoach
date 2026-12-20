@@ -2110,6 +2110,12 @@ def _process_job(db, job):
             "cct_held_initiative": held_initiative_summary,
             "cct_held_initiative_segments": held_initiative_segments,
             "analysis_depth": STOCKFISH_DEPTH,
+            # A review being built from the older analysis must not be saved
+            # over this one, and an earlier failure says nothing about it
+            # (services/review_build.py).
+            "decryption_v5_build": None,
+            "decryption_v5_failed": None,
+            "decryption_v5_plan_tried": None,
             "analyzed_at": datetime.now(timezone.utc),
             "created_at": datetime.now(timezone.utc),
             "analysis_duration_seconds": elapsed,

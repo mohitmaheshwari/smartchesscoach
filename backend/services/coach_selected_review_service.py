@@ -329,7 +329,7 @@ async def _load_candidates(
             "game_teaching_plan": 1,
         },
     ).to_list(None)
-    from services.game_decryption_v5_service import V5_COACHING_VERSION
+    from services.review_build import cards_are_current
 
     result = []
     projection_env = _projection_env(env)
@@ -356,7 +356,7 @@ async def _load_candidates(
             focus_key=focus_key,
         )
         if candidate:
-            if (analysis.get("decryption_v5_version") or 0) < V5_COACHING_VERSION:
+            if not cards_are_current(analysis):
                 candidate = _without_card_words(candidate)
             result.append(candidate)
     return rank_candidates(result)

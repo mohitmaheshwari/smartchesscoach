@@ -911,10 +911,8 @@ async def get_game_coach_review(game_id: str, user: User = Depends(get_current_u
         # have been corrected since, and while the page builds new cards there
         # are none, which left the student with the general template. The page
         # asks again once its cards have arrived (LabV2, onCardsBuilt).
-        from services.game_decryption_v5_service import V5_COACHING_VERSION
-        cards_are_current = bool(analysis.get("decryption_v5_data")) and (
-            (analysis.get("decryption_v5_version") or 0) >= V5_COACHING_VERSION)
-        story = cards_are_current and compose_story(
+        from services.review_build import cards_are_current
+        story = cards_are_current(analysis) and compose_story(
             evals=evals,
             result_str=game.get("result", ""),
             user_color=user_color,
