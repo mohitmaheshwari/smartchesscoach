@@ -907,3 +907,176 @@ that says "mistake" with no reason proved, or that never says the reason.
 **What is dropped.** A punishment that was never played and shows no such reason is no
 longer a stop. A costly move whose own game line is shown stays a stop, quiet or not
 (Mohit, 2026-12-08); the coach says only which move was stronger.
+
+## 20. A library of other players' games, tagged by the problem they show (Mohit, 2026-12-20)
+
+Mohit's brief: "I want these sections like a coach can show games watched from other
+players too. But the problem is we want just the language change on what each player
+played. Maybe we could also tag each game with what problems it has, and then we suggest
+these games to watch to other players."
+
+Mohit, 2026-12-20, on whose games: **other players' real games, with no names shown.**
+
+### 20.0 Existing surfaces (checked 2026-12-20, release-148 `f6dec224c`)
+
+Most of this already exists. What is new is smaller than it looks.
+
+- **Watching a game that is not yours already works.** `services/watch_session/model_game.py`
+  builds a Watch session from a **master's** game, not the student's. It is built once per
+  (position, move, side) and **shared by every student**, and it is tied to a learning
+  objective. That is section 16 of this document.
+- **The third-person voice already exists, for that one path.** `model_game.py:85` rewrites
+  "your knight" into "White's knight" for a game the viewer did not play. It writes every
+  sentence from board facts with no model, so nothing in it can be made up.
+- **The main voice cannot do this yet.** The ordinary Watch narration is written by the
+  model from a prompt where "you" is the viewer and the game is the viewer's own.
+  `services/watch_session/writer.py` mentions you/your on **107 lines**, including the
+  rule "'you' is the viewer (the player whose game this is)". This is a second voice for
+  the whole prompt, not a find-and-replace.
+- **The tags already exist, one per stop.** `picker.py:237 stop_topic()` gives every stop
+  one topic: `mate`, `safety`, `missed_win`, `plan`, `looks_free`, `punish`, `good_find`.
+  `picker.py:261 MOTIF_IDEA` gives the board's pattern names as curriculum ideas:
+  `mate_in_one`, `fork`, `skewer`, `hanging_piece`, `trapped_piece`. The comment there says
+  these are "the keys coach memory files theme answers under (`lesson:theme:<idea>`)" — the
+  same keys the curriculum already teaches by. **Tagging a game is adding up its stops, not
+  new detection.**
+- **The topic words are written in second person.** `picker.py:226 TOPIC_WORDS` says "a good
+  move you found", "a chance their mistake gave you". A library needs the other wording.
+- **A student can only open their own game.** `routes/coach_watch.py:55 _owned_game()` uses
+  `user_scope_filter`, which is "my games only" for a student and "everyone's games" for a
+  reviewer. This is the one gate that blocks the feature.
+- **The Watch page shows the newest 30 imported games only** (`coach_watch.py:38`
+  `GAMES_LIMIT = 30`, sorted by `imported_at`). A built game falls off the page as newer
+  games arrive. There is no place in the product where a ready game is gathered.
+- **Nothing is built in the background any more.** `coach_watch.py:50`: "Since 2026-12-14
+  the worker builds only games a student presses (no automatic builds), which bounds the
+  cost." A library of pre-built games reopens exactly the cost that change closed.
+
+**Overlap:** watching someone else's game, sharing one built session across students,
+speaking in third person, and naming the problem a stop teaches — all already built.
+
+**Genuine difference:** the games are other ChessGuru players' games instead of masters';
+the tag is for the whole game, not one stop; and the coach hands a tagged game to the
+student who has that weakness.
+
+**Decision: EXTEND.** This is section 20 of this document, built on section 16's machinery.
+Not a new feature and not a new document.
+
+### 20.1 What it is
+
+The coach keeps a small shelf of games played by other students, with the names taken off.
+Each game on the shelf is labelled with the problem it shows — a piece left hanging, a
+capture that only looked free, a mate that was there. When a student keeps making one of
+those mistakes, the coach hands them a game from the shelf where someone else made it, and
+watches it with them. The coach talks about that player in the third person, because it is
+not the student's game: "White leaves the knight on f3 with nothing guarding it."
+
+The point is that watching someone else walk into your own mistake is easier than watching
+yourself do it. There is no blame in it, so the student looks properly.
+
+### 20.2 What the student sees
+
+On the Watch page, under their own games:
+
+    GAMES TO LEARN FROM
+    Picked for you, because you have left pieces to be taken in 4 of your last 10 games.
+
+    A player around your level · 38 moves
+    Leaves a piece to be taken · 3 moments          [ Watch ]
+
+    A player a little stronger · 51 moves
+    A capture that only looks free · 2 moments      [ Watch ]
+
+Inside the game, the coach speaks about a stranger, not the student:
+
+    Stop 1 of 3 · move 14
+    What would you play here, if you were White?
+    White played Nf3. Now the knight on f3 has nothing guarding it, and Black
+    can take it with the bishop on g4.
+    Remember: before you move a piece, look at what stops guarding it.
+
+No name, no rating number, no date, and no link to the player.
+
+And in the day's work, when the coach already knows the weakness:
+
+    LOOK BACK
+    Watch someone else leave a piece hanging.
+    You have done it four times in ten games. It is easier to spot in
+    someone else's game first.                                   [ Watch ]
+
+### 20.3 In scope (V1)
+
+- When a Watch session is built, its stops' topics and ideas are added up and stored on the
+  session as the game's own tags.
+- A game only joins the shelf if it has at least two stops of the same topic.
+- A shelf endpoint returns tagged games with the player's name, rating, date, platform and
+  game link **removed**, and never returns the student their own game.
+- A second voice in the writer for a shelf game: the players are "White" and "Black", never
+  "you" and "your opponent". The question beat asks "if you were White".
+- Third-person topic words beside the second-person `TOPIC_WORDS`.
+- The Watch page gets a "Games to learn from" list under the student's own games.
+- The coach picks one shelf game for the student's weakest idea, using the
+  `lesson:theme:<idea>` keys coach memory already files answers under.
+- A code check that no shelf response carries a name, rating, date, platform or game link.
+
+### 20.4 Out of scope (V1)
+
+- **Asking the player's permission.** Mohit chose names-off instead, 2026-12-20. If that
+  turns out not to be enough, consent is the next step, not a V1 change.
+- **Letting a student browse or search the shelf.** The coach hands them one game. A shelf
+  a student can rummage through is a different product.
+- **Rewriting sessions that already exist into third person.** Only newly built shelf games
+  get the new voice; an old session stays the owner's own.
+- **Master games on the same shelf.** Section 16 already serves those, from an opening
+  objective. Mixing the two is a later decision.
+- **The student's own game ever joining the shelf.** Until the anonymity rule is settled,
+  a game only leaves its owner if it is somebody else's problem being taught.
+- **Any change to how stops are chosen.** The shelf uses the stops Watch already builds.
+
+### 20.5 Success criteria
+
+All three numbers are proposals and must go through `/lock-via-data` before code.
+
+- Of students shown a shelf game for a weakness, at least 30% open it and reach the last
+  stop, within two weeks of launch.
+- Of students who watch a shelf game for an idea, the share who then get that idea right on
+  their own is higher than for students taught the same idea without one. Measured on the
+  coach-memory states already stored per idea.
+- The shelf holds at least five games for each of the three commonest ideas before it is
+  shown to anybody.
+
+Not success: that the shelf exists, or that games got tagged.
+
+### 20.6 Open questions
+
+- **Question:** Is taking the name off actually enough? A player can recognise their own
+  game, and so can the opponent they played.
+  **Why unresolved:** this is a judgement about real students, not a measurement.
+  **Unblocking step:** Mohit decides, having seen one real example with the names off.
+
+- **Question:** Who pays for building the shelf? Automatic building was switched off on
+  2026-12-14 to bound cost, and a shelf needs games built before anyone asks for them.
+  **Why unresolved:** the cost of building N shelf games has not been measured.
+  **Unblocking step:** time one build on the real worker, multiply by the shelf size in
+  20.5, and put the number in front of Mohit.
+
+- **Question:** How is "a player around your level" decided when the rating is stripped?
+  **Why unresolved:** the rating is removed from the response, but the picker still needs
+  it to choose. Whether a band ("around your level") can be shown without leaking is open.
+  **Unblocking step:** Mohit's call on whether a band is safe to show.
+
+- **Question:** Does a shelf game teach better than the student's own game with the same
+  mistake?
+  **Why unresolved:** no data; the whole idea rests on it being easier to look at someone
+  else's mistake.
+  **Unblocking step:** the second success criterion in 20.5 answers it after launch.
+
+### 20.7 Before any code
+
+- Mohit signs off on this section.
+- The anonymity rule is settled (first open question in 20.6).
+- The build cost of a shelf is measured and accepted (second open question).
+- `/lock-via-data` has run on the three numbers in 20.5.
+- The third-person writer prompt is written and checked against real stops, before any
+  shelf game is shown to a student.
+- `/audit-pre-code` has run.
