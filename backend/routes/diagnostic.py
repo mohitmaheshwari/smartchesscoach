@@ -1105,25 +1105,6 @@ async def _answered_item_ids(user_id: str) -> set:
     return set(ids or [])
 
 
-def _enough_checkmates(attempts: List[Dict[str, Any]], bank: Dict[str, Any]) -> bool:
-    """True when two of his last four "What will they play?" questions were
-    checkmates, so the next must not be: any five in a row hold at most two.
-
-    Taking turns alone did not keep that. It balances the whole history, so
-    three real ones in the first lesson were paid back as MMM, and from 27
-    real against 20 checkmates "it's checkmate" would become a good guess
-    (coordinator, 20 Dec). Better nothing left to ask than mates only.
-    """
-    replies = [bank[a["item_id"]] for a in sorted(attempts, key=lambda a: str(a.get("created_at") or ""))
-               if a.get("item_id") in bank and bank[a["item_id"]].task == "opponent_reply"]
-    return sum(i.answer_is_none for i in replies[-4:]) >= 2
-
-
-def _in_reach(item, top: int) -> bool:
-    """Not far above his level. An item nobody rated is not held back."""
-    return item.rating is None or item.rating <= top
-
-
 async def _probe_attempts_for(user_id: str) -> List[Dict[str, Any]]:
     cur = db[PROBE_ATTEMPTS].find({"user_id": user_id}, {"_id": 0})
     return await cur.to_list(length=2000)
@@ -1201,42 +1182,22 @@ async def next_probe_item(
     builds the response by naming what goes out rather than by deleting
     what must not.
     """
+    from services import probe_serving
     from services.detector_probe import public_item
 
     bank = _probe_bank()
     if not bank:
         raise HTTPException(status_code=503,
                             detail="no probe item bank is installed")
-    done = await _answered_item_ids(user.user_id)
-    # Never serve a second item built from a position he has already
-    # been shown. Measured on the bank on 2026-12-02: all 40 real
-    # opponent_reply items come from the same 40 Lichess puzzles as the
-    # 40 board_move items, and all 40 of those prompts state the
-    # board_move item's answer in SAN ("You played Rgxf4..."). Serving
-    # both measures the second one against someone who has been told,
-    # and the arrow added the same day would have drawn it on the board.
-    # 100 of the bank's 140 positions are used by one item only, so the
-    # exclusion costs a one-answer session nothing.
-    seen_positions = {bank[k].position_key() for k in done if k in bank}
-    remaining = [i for k, i in sorted(bank.items()) if k not in done
-                 and not i.retired
-                 and i.position_key() not in seen_positions
-                 and (row_id is None or row_id in i.row_ids)]
-    # Opened from the day card: his level decides. Until 20 Dec the order was
-    # the item id, so a 700 could be given a 2000. The level is the day card's
-    # own, and the top is the one every puzzle he gets already has
-    # (rating_window). Easier ones stay; a bare /probe is unchanged.
+    # Opened from the day card: the day card's own level decides what is in
+    # his reach and what comes first. Until 20 Dec the order was the item id.
+    # A bare /probe is not held to his level.
     level: Optional[int] = None
     if row_id is not None:
         from services.daily_plan import student_level
-        from services.topic_practice_themes import rating_window
         level = await student_level(db, user.user_id)
-        top = rating_window(level)[1]
-        remaining = [i for i in remaining if _in_reach(i, top)]
     attempts = await _probe_attempts_for(user.user_id)
-    if _enough_checkmates(attempts, bank):
-        remaining = [i for i in remaining
-                     if not (i.task == "opponent_reply" and i.answer_is_none)]
+    remaining = probe_serving.servable(bank, attempts, row_id, level)
     if not remaining:
         return {"item": None,
                 "remaining": 0,
@@ -1246,7 +1207,7 @@ async def next_probe_item(
     if context == CONTEXT:
         moments = load_moments()
         item_id = choose_moment(
-            [i.item_id for i in remaining],
+            sorted(i.item_id for i in remaining),
             attempts,
             await _first_lesson_rating(user.user_id), moments,
             lead=await _first_lesson_lead(user.user_id))
@@ -1259,49 +1220,11 @@ async def next_probe_item(
                          "note": moments[item_id].get("note") or ""},
                 "remaining": len([i for i in remaining if i.item_id in moments])}
 
-    # Serve the item belonging to the row we know LEAST about.
-    #
-    # Plain sorted order put every CG-08-01 control first, so a session
-    # that gets one answer -- the measured median on this product -- only
-    # ever probed one row, and the other rows stayed at zero forever
-    # while the bank looked full. Ordering by evidence held makes the
-    # first three taps of a session land on three different rows, which
-    # is the only way a one-answer session is worth anything.
-    counts: Dict[str, int] = {}
-    kind_counts: Dict[tuple, int] = {}
-    for doc in attempts:
-        item = bank.get(doc.get("item_id"))
-        kind = "control" if (item is not None and item.is_control()) else "real"
-        for r in (doc.get("row_ids") or []):
-            counts[r] = counts.get(r, 0) + 1
-            kind_counts[(r, kind)] = kind_counts.get((r, kind), 0) + 1
-
-    def _priority(item) -> tuple:
-        rows = item.row_ids or ("",)
-        # The row this item would most help.
-        row = min(rows, key=lambda r: counts.get(r, 0))
-        kind = "control" if item.is_control() else "real"
-        # ...and then the KIND of item that row has least of.
-        #
-        # Without this second term the item_id tiebreak served every real
-        # item before any control -- "p1506-" sorts before "p1506c-" --
-        # so a session shorter than the whole bank never answered a
-        # control, and a row whose observation REQUIRES one abstained
-        # forever while looking well supplied. Found by
-        # scripts/probe_actor.py on 2026-12-02: the actor who answered
-        # all 60 items correctly still got no CG-15-06 verdict.
-        # With a row: the one nearest his level, inside that kind.
-        far = 0 if level is None else abs(item.rating - level) if item.rating is not None else 10_000
-        return (counts.get(row, 0), kind_counts.get((row, kind), 0),
-                far, item.item_id)
-
-    remaining.sort(key=_priority)
     chosen = remaining[0]
     return {"item": public_item(chosen),
             "remaining": len(remaining),
             "row_title": _row_title(row_id),
-            "serving_row": min(chosen.row_ids or ("",),
-                               key=lambda r: counts.get(r, 0))}
+            "serving_row": probe_serving.serving_row(chosen, probe_serving.row_counts(attempts))}
 
 
 @router.post("/probe/answer")

@@ -332,3 +332,131 @@ def test_the_row_check_sees_the_rows():
     assert NUMBER_WORDS.search("Five positions.") and NUMBER_WORDS.search("Two games at ")
     assert NUMBER_WORDS.search("One puzzle to show it stuck.")
     assert not NUMBER_WORDS.search("This one slipped. Find it in one of your games, one position at a time.")
+
+
+# --------------------------------------------------------------------------
+# A row never promises a visit its page cannot give (20 Dec)
+# --------------------------------------------------------------------------
+# "What will they play?" needs five answers. Served by rating, a 600 had two
+# positions left: the row could never be ticked.
+def _student(level, games=0, visits=0):
+    """A student in a small database, his visits answered in the real order."""
+    from services import player_coach_file as pcf
+    from services import probe_serving
+    from services.detector_probe import load_item_bank
+    from tests.test_probe_routes import _DB as ProbeDB
+
+    db, bank = ProbeDB(), load_item_bank()
+    db[pcf.COLLECTION].rows.append({"user_id": "u", "rating": level})
+    db.games.rows.extend({"user_id": "u", "is_analyzed": True, "game_id": f"g{n}"} for n in range(games))
+    for n in range(visits * 5):
+        _answer_next(db, bank, level, n)
+    return db, bank
+
+
+def _answer_next(db, bank, level, n):
+    from services import probe_serving
+
+    rows = db.diagnostic_probe_attempts.rows
+    item = probe_serving.servable(bank, rows, dp.DEVELOP_PROBE_ROW, level)[0]
+    rows.append({"user_id": "u", "item_id": item.item_id, "row_ids": list(item.row_ids),
+                 "created_at": f"2026-12-{1 + n // 24:02d}T{n % 24:02d}"})
+
+
+def _row(db, level, shown=(), lead=None):
+    closed = asyncio.run(dp.develop_closed(db, "u", shown))
+    return dp.pick_develop([], WED, level, lead=lead, closed=closed)
+
+
+def test_a_600_with_no_games_gets_the_probe_and_after_eight_visits_no_row():
+    db, _ = _student(600)
+    assert _row(db, 600)["develop"] == "probe"
+    db, _ = _student(600, visits=7)
+    assert _row(db, 600)["develop"] == "probe"       # the eighth visit is whole
+    db, _ = _student(600, visits=8)
+    assert _row(db, 600) is None                     # no games, nothing left: no row, never an empty page
+
+
+def test_a_600_after_eight_visits_works_out_lines_from_his_games():
+    db, _ = _student(600, games=3, visits=8)
+    assert _row(db, 600)["develop"] == "calculation"
+    assert _row(db, 600, lead=("probe", "pressure"))["develop"] == "calculation"
+
+
+def test_a_1400_with_games_keeps_what_his_games_say():
+    db, _ = _student(1400, games=3)
+    assert asyncio.run(dp.develop_closed(db, "u")) == frozenset()
+    assert _row(db, 1400, lead=("calculation", "games"))["develop"] == "calculation"
+    assert _row(db, 1400, lead=("probe", "pressure"))["develop"] == "probe"
+
+
+def test_a_1400_with_no_games_is_not_sent_to_lines_from_his_own_games():
+    db, _ = _student(1400)
+    assert _row(db, 1400)["develop"] == "probe"
+
+
+def test_a_row_already_on_todays_card_does_not_change_after_three_answers():
+    db, bank = _student(600, games=3, visits=7)
+    row = _row(db, 600)
+    assert row["develop"] == "probe"
+    for n in range(35, 38):
+        _answer_next(db, bank, 600, n)               # three of today's five
+    assert "probe" in asyncio.run(dp.develop_closed(db, "u"))           # fewer than five are left ...
+    again = _row(db, 600, shown=[{**row, "slot": "develop"}])
+    assert again == row                                                  # ... and his row stays
+    for n in range(38, 40):
+        _answer_next(db, bank, 600, n)               # and it can be finished
+
+
+def test_the_coach_s_own_step_gives_way_when_nothing_is_left_there():
+    lead = {"chosen_from": "coach_lead", "topic_key": "t", "title": "Their threats",
+            "activity": {"kind": "develop", "develop": "probe", "slot": "develop"}}
+    assert dp.objective_task(lead, 600, (), WED, [])["develop"] == "probe"
+    assert dp.objective_task(lead, 600, (), WED, [], closed={"probe"}) is None
+
+
+def test_a_failed_read_closes_nothing():
+    assert asyncio.run(dp.develop_closed(object(), "u")) == frozenset()
+
+
+def _card(monkeypatch, db, level, shown=(), lead=None):
+    """The Develop row as the real `_picks` makes it; only the parts that have
+    nothing to do with Develop are stubbed."""
+    class History:
+        def find(self, *a, **k):
+            return self
+
+        sort = limit = find
+
+        async def to_list(self, n=None):
+            return []
+
+    def gives(value):
+        async def stub(*a, **k):
+            return value
+        return stub
+
+    db._colls[dp.COLLECTION] = History()
+    monkeypatch.setattr(dp, "fix_answers", gives([]))
+    monkeypatch.setattr(dp, "with_fix_lesson", gives([]))
+    monkeypatch.setattr(dp, "_knowledge_and_game", gives(([], None, None)))
+    monkeypatch.setattr(dp, "curriculum", gives(({"level": level, "stage": None}, {})))
+    monkeypatch.setattr(dp, "lead_for_day", gives(lead))
+    monkeypatch.setattr(dp, "student_repertoire", gives({}))
+    tasks = asyncio.run(dp._picks(db, "u", {"rating": level}, {}, WED, NOW, shown=shown))[3]
+    return next((t for t in tasks if t["slot"] == "develop"), None)
+
+
+def test_the_card_itself_follows_what_is_left(monkeypatch):
+    coach = {"chosen_from": "coach_lead", "topic_key": "t", "title": "Their threats",
+             "activity": {"kind": "develop", "develop": "probe", "slot": "develop"}}
+    fresh, _ = _student(600)
+    assert _card(monkeypatch, fresh, 600)["develop"] == "probe"
+    spent, _ = _student(600, visits=8)
+    assert _card(monkeypatch, spent, 600) is None
+    assert _card(monkeypatch, spent, 600, lead=coach) is None
+    games, _ = _student(600, games=3, visits=8)
+    assert _card(monkeypatch, games, 600, lead=coach)["develop"] == "calculation"
+    # The same spent bank, but the row is on his card already: it stays.
+    mine = {"id": "develop:probe:2026-12-14", "slot": "develop", "develop": "probe"}
+    assert _card(monkeypatch, spent, 600, shown=[mine])["id"] == mine["id"]

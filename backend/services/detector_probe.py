@@ -239,9 +239,6 @@ class ProbeItem:
     # Never served again, because it can teach nothing (one legal move, or
     # every move equal). Kept in the bank so an old answer still resolves.
     retired: bool = False
-    # The Lichess rating of the puzzle it was built from; None when unrated.
-    # Serving only: never shown, never part of the grade.
-    rating: Optional[int] = None
 
     def is_control(self) -> bool:
         return self.control_kind in _CONTROL_KINDS
@@ -665,7 +662,6 @@ def load_item_bank(path: Optional[str] = None) -> Dict[str, ProbeItem]:
                 class_of_move=dict(row.get("class_of_move") or {}),
                 note=str(row.get("note") or ""),
                 context_move=str(row.get("context_move") or ""),
-                rating=row["rating"] if isinstance(row.get("rating"), int) else None,
             )
         except Exception as exc:
             logger.warning("[probe] skipping malformed item %r: %s",

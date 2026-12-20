@@ -89,11 +89,12 @@ def fake(monkeypatch, coll, fresh, plan=None, started=(), during=None):
     """_picks returns `fresh`; `during` runs inside it, between the read and the write."""
     seen = {}
 
-    async def picks(db, user_id, file, week_done, day, now, game=dp._USE_PREP, write=False):
+    async def picks(db, user_id, file, week_done, day, now, game=dp._USE_PREP, write=False, shown=()):
         # `write`: the student's own visit may record a change of lead (9C phase 2).
         seen["write"] = write
         seen.setdefault("clocks", []).append(now)
         seen["game"] = game
+        seen["shown"] = [t["id"] for t in shown]
         if during:
             await during()
         return [], None, ({"look_backs_due": []} if plan is None else plan), copy.deepcopy(fresh)
@@ -299,3 +300,12 @@ def test_an_added_row_never_pushes_a_touched_row_off_the_card():
 def test_touched_ids_are_done_rows_the_session_and_started_games():
     doc = {"tasks": [FIX_DONE, CAPTURES], "session": {"activity": "talk", "done": ["x"]}}
     assert dp.touched_ids(doc, {"play:coach"}) == {FIX_DONE["id"], "talk", "x", "play:coach"}
+
+
+def test_the_pickers_are_told_which_rows_are_already_on_the_card(monkeypatch):
+    """develop_closed needs them: a Develop row he is in the middle of stays."""
+    row = {"id": "develop:probe:2026-12-14", "slot": "develop", "kind": "develop", "develop": "probe"}
+    db, seen = fake(monkeypatch, Coll(stored_day([FIX_DONE, row])), [row])
+    out = repick(db, stored_day([FIX_DONE, row]))
+    assert seen["shown"] == [FIX_DONE["id"], row["id"]]
+    assert row["id"] in [t["id"] for t in out["tasks"]]
