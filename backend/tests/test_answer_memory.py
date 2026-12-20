@@ -257,13 +257,11 @@ def test_the_probe_route_keeps_the_answer(monkeypatch):
     from services import detector_probe
 
     db = _RouteDB()
-    # answer_is_none: develop-title-matches (b8178d999) added it to ProbeItem
-    # with a default of False and the route now reads it. The real item always
-    # has it; this hand-built stub did not, which is the only thing the merge
-    # broke here.
-    item = types.SimpleNamespace(item_id="r1", row_ids=("CG-05-02",), task="opponent_reply",
-                                 truth_source="test", accept=("e2e4",), answer_is_none=False,
-                                 is_control=lambda: False)
+    # A real ProbeItem, not a hand-built stub: the stub broke each time the
+    # route read one more field (answer_is_none, then fen and retired).
+    item = detector_probe.ProbeItem(
+        item_id="r1", row_ids=("CG-05-02",), task="opponent_reply", accept=("e2e4",), truth_source="test",
+        fen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
 
     async def answered(user_id):
         return {"r1"}

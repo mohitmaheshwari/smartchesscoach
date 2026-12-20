@@ -72,7 +72,7 @@ const MOVE_TASKS = new Set(["board_move", "opponent_reply", "move_and_reason"]);
 
 export default function ProbeSession() {
   const [item, setItem] = useState(null);
-  const [remaining, setRemaining] = useState(0);
+  const [rowTitle, setRowTitle] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(null); // the answer, awaiting confidence
@@ -95,7 +95,12 @@ export default function ProbeSession() {
         setItem(null);
       } else {
         setItem(data.item);
-        setRemaining(data.remaining || 0);
+        // `data.remaining` is deliberately not kept: the page used to show
+        // "54 left". The day card promises "a few positions", and student
+        // text carries no numbers.
+        // row_title is "" when he opened /probe bare, or on an older
+        // server that does not send it: then the title does not render.
+        setRowTitle(data.row_title || "");
         setStartedAt(Date.now());
       }
     } catch (err) {
@@ -204,15 +209,35 @@ export default function ProbeSession() {
 
   return (
     <Shell>
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold">{item.prompt}</h1>
-        <span className="text-xs text-muted-foreground">
-          {remaining} left
-        </span>
-      </div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {item.side_to_move === "white" ? "White" : "Black"} to move
-      </p>
+      {/* The row's own title, so the page he lands on says the same thing
+          the day card's Develop row promised him. Only when he arrived
+          through a row; opened bare, there is no promise to repeat. */}
+      {rowTitle && (
+        <p className="cg-eyebrow mb-2">{rowTitle}</p>
+      )}
+      <h1 className="text-lg font-semibold">{item.prompt}</h1>
+      {/* No counter. The day card promises "a few positions", not a number,
+          and student text carries no numbers at all. `remaining` is still
+          read from the server -- it just is not shown to him. */}
+
+      {/* How to answer, in the words of the side he has to think for.
+          Mohit, 20 Dec: he read the "no reply" button as the app's
+          statement and could not see that the board itself takes his
+          answer. So this sits right above the board, in body size, not
+          as a grey aside. */}
+      {isMove ? (
+        <p className="mt-2 text-body font-medium">
+          {item.task === "opponent_reply"
+            ? "Your turn to think like them. Move a "
+            : "Move a "}
+          {item.side_to_move === "white" ? "white" : "black"} piece on the
+          board.
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-muted-foreground">
+          {item.side_to_move === "white" ? "White" : "Black"} to move
+        </p>
+      )}
 
       <div className="mt-4 max-w-md">
         <LichessBoard
@@ -251,16 +276,35 @@ export default function ProbeSession() {
         </div>
       )}
 
-      {/* A move question whose true answer may be "no reply" (the
-          opponent_reply controls: his move was mate). Offered on every such
-          item, so offering it is not a clue. */}
+      {/* The second way to answer, and it must READ as second: the board is
+          the answer, this is the exception.
+          Mohit, 20 Dec, on the old wording ("There is no reply"): he read it
+          as the app telling him there was no reply, not as an answer he could
+          pick -- so it sat where the only visible control was, and the board
+          looked dead.
+          The wording is safe because it is always true when it is right:
+          all 20 answer_is_none opponent_reply items in data/probe_items.json
+          are checkmate on the board, and no other opponent_reply item is
+          game-over (checked with python-chess, 20 Dec). Still offered on
+          EVERY such item, so offering it remains no clue. */}
       {!pending && !result && isMove && item.may_answer_none && (
-        <div className="mt-5">
+        <div className="mt-5 border-t pt-4">
+          <p className="text-sm text-muted-foreground">
+            Or, if they can't move:
+          </p>
           <Button
+            className="mt-2"
             variant="outline"
-            onClick={() => setPending({ payload: { answered_none: true }, label: "No reply" })}
+            size="sm"
+            onClick={() =>
+              setPending({
+                payload: { answered_none: true },
+                label: "they have no move",
+                mono: false,
+              })
+            }
           >
-            There is no reply
+            They have no move. It's checkmate.
           </Button>
         </div>
       )}
@@ -268,9 +312,14 @@ export default function ProbeSession() {
       {/* step 2 — how sure, asked before anything is revealed */}
       {pending && !result && (
         <div className="mt-5">
+          {/* Monospace suits a move ("h3"); it makes a sentence
+              ("they have no move") look like code. */}
           <p className="text-sm font-medium">
-            You said <span className="font-mono">{pending.label}</span>. How
-            sure are you?
+            You said{" "}
+            <span className={pending.mono === false ? "" : "font-mono"}>
+              {pending.label}
+            </span>
+            . How sure are you?
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {CONFIDENCE.map((c) => (

@@ -43,7 +43,8 @@ def game(me_white=True, me=None, them=None, moves=40, tc="600+0", result="0-1",
 def test_no_digit_ever_reaches_the_student():
     for table in (cn._LINES, cn._HABIT_LINES, cn._GAP_LINES):
         for text in table.values():
-            assert not re.search(r"\d", text), text
+            assert not re.search(r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|twice|half|third|quarter|dozen)\b",
+                                 text, re.I), text
 
 
 def test_reads_both_clocks_after_blacks_move():
