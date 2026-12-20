@@ -473,6 +473,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Error initializing home answer indexes: {e}")
 
+    try:
+        from services.diagnostic_reader import ensure_probe_indexes
+        await ensure_probe_indexes(db)
+    except Exception as e:
+        logger.error(f"Error initializing probe answer indexes: {e}")
+
     # The coach's memory: one topic document per (student, topic). The unique
     # index must exist before the first write, or two concurrent first writes
     # make two documents.
