@@ -493,12 +493,14 @@ _VERDICT_WORDS = {
 }
 
 # The card's five tiers, in the three words this answer speaks in.
-_TIER_VERDICT = {"good": "near_best", "inaccuracy": "a_bit_worse",
+_TIER_VERDICT = {"best": "near_best", "excellent": "near_best",
+                 "good": "near_best", "inaccuracy": "a_bit_worse",
                  "mistake": "much_worse", "serious": "much_worse",
                  "blunder": "much_worse"}
 
 
-def stored_verdict(cost_cp: Optional[int]) -> Optional[str]:
+def stored_verdict(cost_cp: Optional[int],
+                   graded: Optional[str] = None) -> Optional[str]:
     """How the review already graded this move, in the chat's own words.
 
     The card is written from the analysis, which scores the played move and
@@ -509,9 +511,25 @@ def stored_verdict(cost_cp: Optional[int]) -> Optional[str]:
     (services/severity.py, after 574 of 10,557 cards contradicted their own
     caption), so a move out of his own game is graded there, not here.
 
-    None when there is no stored number: a live game, or a move he tried on
+    `graded` is the grade THE CARD shows, off the card record he is looking
+    at. The student reads the card and the chat side by side, so the chat
+    must not be a third grader (coordinator, 20 Dec). Not the analysis row's
+    own `evaluation`, which disagrees with the card both ways: G-S03-28 m24
+    is 49cp / "blunder" on the row and 9039cp / "blunder" on the card, and
+    G-S10-12 m33 is 397cp / "inaccuracy" on the row where the card says
+    blunder and its text says "allows a forced mate".
+
+    None when there is no grade to read: a live game, or a move he tried on
     the board. Those are the engine's to judge, as before.
     """
+    word = str(graded or "").strip().lower()
+    # The worker writes this as an Enum, so a stored row can read back
+    # "Evaluation.BLUNDER" instead of "blunder".
+    if "." in word:
+        word = word.rsplit(".", 1)[-1]
+    if word in _TIER_VERDICT:
+        return _TIER_VERDICT[word]
+    # No card for this move: the cost answers, as it did before any card.
     if not isinstance(cost_cp, (int, float)):
         return None
     from services.severity import classify_severity
@@ -536,6 +554,7 @@ def _stored_cost(pos: Optional[ChatPosition],
             # 0 is a real grade ("good"); None means nobody graded it.
             return move.stored_cp
     return None
+
 
 
 def describe_move(facts: MomentFacts, subject: Subject,
@@ -1445,10 +1464,71 @@ _SAN_IN_TEXT = re.compile(
 # "You play 1.e4 and, after 1...e5, ..." is the opening book, not this move.
 _NUMBERED_MOVE = re.compile(r"\b\d+\s*\.")
 
+# A card sentence that claims material, and the pieces it names. Counted the
+# same way our own sentences are: a claim the board does not back goes, even
+# in a card. Stored cards on prod are old until they are re-rendered, and the
+# old text called a rook TRADE "a free piece" (G-S10-28 m24, 20 Dec).
+_PIECE_WORD = r"(?:pawn|knight|bishop|rook|queen)"
+_CARD_FREE = re.compile(rf"\bfree\s+{_PIECE_WORD}\b|\bnothing guarding it\b"
+                        rf"|\bhanging\b", re.I)
+_CARD_WINS = re.compile(rf"\bwins?\s+(?:a|an|the|two|three)?\s*{_PIECE_WORD}s?\b"
+                        rf"|\bwinning\s+(?:a|an)\s+{_PIECE_WORD}\b", re.I)
+_CARD_LOSES = re.compile(
+    rf"\blos(?:e|es|ing)\s+(?:a|an|the|your|two|three)?\s*{_PIECE_WORD}s?\b"
+    rf"|\bdrops?\s+(?:a|an|the|your)\s+{_PIECE_WORD}\b", re.I)
+# A sentence that only says the move was fine is not a reason it was worse.
+_CARD_PRAISE = re.compile(
+    r"\b(?:is|was)\s+(?:the\s+)?(?:calm|strong|best|right|good|solid|natural|"
+    r"correct)\b|\bkeeps you winning\b|\bgood (?:move|choice)\b", re.I)
+_PIECES_NAMED = re.compile(
+    rf"\b(a|an|the|your|two|three)\s+({_PIECE_WORD}s?)\b", re.I)
+_HOW_MANY = {"a": 1, "an": 1, "the": 1, "your": 1, "two": 2, "three": 3}
+
+
+def _pieces_named(said: str) -> List[str]:
+    """Every piece a sentence names: "two pawns" -> [pawn, pawn]."""
+    out: List[str] = []
+    for count, piece in _PIECES_NAMED.findall(said):
+        out += [piece.lower().rstrip("s")] * _HOW_MANY[count.lower()]
+    return out
+
+
+def _card_claim_holds(said: str, material: Optional[Mapping[str, Any]]) -> bool:
+    """Does our own count back what this card sentence claims?
+
+    True when the sentence claims nothing about material, or when it does and
+    the count agrees. `material` carries both the raw capture lists and the
+    cancelled ones, because a TRADE is not a free piece and cancelling hides
+    it.
+    """
+    if not material:
+        return True
+    named = _pieces_named(said)
+    if _CARD_FREE.search(said):
+        # Free for whoever gets it: taken and never paid for.
+        theirs = bool(material["raw_lost"]) and not material["raw_took"]
+        his = bool(material["best_took"]) and not material["best_lost"]
+        if not (theirs or his):
+            return False
+        pool = material["raw_lost"] if theirs else material["best_took"]
+        return all(n in pool for n in named)
+    if _CARD_WINS.search(said):
+        pool = material["up"] if material["net"] >= material["best_net"] \
+            else material["best_up"]
+        if max(material["net"], material["best_net"]) <= 0:
+            return False
+        return all(n in pool for n in named)
+    if _CARD_LOSES.search(said):
+        if not material["down"] and material["net"] >= 0:
+            return False
+        return all(n in material["down"] for n in named)
+    return True
+
 
 def card_reason(caption: Optional[str],
                 allowed: Optional[Sequence[str]] = None,
-                rule_name: Optional[str] = None) -> Optional[str]:
+                rule_name: Optional[str] = None,
+                material: Optional[Mapping[str, Any]] = None) -> Optional[str]:
     """The part of the review card that is a REASON about this move.
 
     The card beside the chat is the written, checked explanation, and the
@@ -1474,6 +1554,13 @@ def card_reason(caption: Optional[str],
     the pipeline itself labelled an opening lecture goes whole, and
     `allowed` -- the moves the engine actually looked at, with their lines --
     drops any sentence that puts forward a move from nowhere else.
+
+    `material`, last, is our own count of the two lines. A card sentence that
+    says free, wins or loses has to agree with it, piece for piece, or it
+    goes -- the same bar our own sentences meet. Asked for by the coordinator
+    on 20 Dec: stored cards on prod stay old until they are re-rendered, and
+    old text called a rook trade "a free piece". A sentence that only praises
+    the move he played goes too: it is not a reason it was worse.
     """
     from services.card_parts import _BARE, _sentences
 
@@ -1488,6 +1575,10 @@ def card_reason(caption: Optional[str],
             continue
         if bare_allowed and any(m.rstrip("+#") not in bare_allowed
                                 for m in _SAN_IN_TEXT.findall(said)):
+            continue
+        if _CARD_PRAISE.search(said):
+            continue
+        if not _card_claim_holds(said, material):
             continue
         kept.append(said)
     return " ".join(kept) if kept else None
@@ -1521,7 +1612,7 @@ def _in_words(names: Sequence[str]) -> str:
 
 
 def _settled_walk(board: chess.Board, moves: Sequence[chess.Move],
-                  mover: chess.Color) -> Optional[Dict[str, Any]]:
+                  mover: chess.Color) -> Optional[Tuple[Dict[str, Any], int]]:
     """walk() the line as far as the material SETTLES, the way Watch does.
 
     A bare walk() stops after a few quiet plies, so a pawn the same line wins
@@ -1533,16 +1624,54 @@ def _settled_walk(board: chess.Board, moves: Sequence[chess.Move],
     own branch() calls for exactly this reason (18 Dec, "the loss comes after
     the shown line ends", 7 of 32). Game Review owns it and asked us to call
     it rather than keep a second copy, so this is their two lines, not ours.
+
+    Returns the walk and the ply the line settles at -- which can be LATER
+    than the walk shows, because walk() also stops at its own cut (a prover
+    names a tactic at ply i, and it breaks at i+3). The material is counted
+    to the settle ply by _taken_over; the tactics come from the walk.
     """
     from services.watch_session.lines import settles_at, walk
 
     if len(moves) < 2:
         return None
     walked = walk(board, moves, mover)
-    settle = settles_at(board, moves, walked["shown_plies"])
+    shown = int(walked.get("shown_plies") or 0)
+    settle = settles_at(board, moves, shown)
     if settle is not None:
         walked = walk(board, moves[:settle], mover, max_plain=settle)
-    return walked
+        shown = max(int(walked.get("shown_plies") or 0), settle)
+    return walked, shown
+
+
+def _taken_over(board: chess.Board, moves: Sequence[chess.Move],
+                mover: chess.Color) -> Tuple[List[str], List[str]]:
+    """Which pieces each side loses over these plies: (his, theirs).
+
+    walk() stops counting at its own cut -- when a prover names a tactic at
+    ply i it breaks at i+3 -- so on G-S10-26 m39 it counted the bishop he
+    loses at ply 4 and not the pawn he wins back at ply 9, and the answer
+    said "a bishop down" in a line that is a bishop for a pawn (Game Review,
+    20 Dec). This counts captures over the whole of the settled line, and
+    nothing else: the tactics, motifs and mate are still walk()'s to find.
+    Delete it once their `whole=True` is on working-code.
+    """
+    from services.watch_session.lines import NAME
+
+    his: List[str] = []
+    theirs: List[str] = []
+    replay = board.copy(stack=False)
+    for move in moves:
+        if replay.is_capture(move):
+            square = move.to_square
+            if replay.is_en_passant(move):
+                square += -8 if replay.turn == chess.WHITE else 8
+            victim = replay.piece_at(square)
+            if victim is not None:
+                name = NAME.get(victim.piece_type)
+                if name:
+                    (theirs if replay.turn == mover else his).append(name)
+        replay.push(move)
+    return his, theirs
 
 
 def _ends_down(board: chess.Board, moves: Sequence[chess.Move],
@@ -1555,11 +1684,14 @@ def _ends_down(board: chess.Board, moves: Sequence[chess.Move],
     come); they are fixing that in lines.py. Until then this refuses to make
     a claim there rather than make a wrong one.
     """
-    walked = _settled_walk(board, moves, mover)
-    if walked is None:
+    settled = _settled_walk(board, moves, mover)
+    if settled is None:
         return None
-    end = chess.Board(walked["end_fen"])
-    shown = int(walked.get("shown_plies") or 0)
+    walked, shown = settled
+    shown = min(shown, len(moves))
+    end = board.copy(stack=False)
+    for mv in moves[:shown]:
+        end.push(mv)
     if shown:
         # Whoever took last: if the other side can take back on that square,
         # the trade is unfinished and nothing about it is settled. Both ways
@@ -1573,9 +1705,99 @@ def _ends_down(board: chess.Board, moves: Sequence[chess.Move],
                 m.to_square == last.to_square for m in end.legal_moves
                 if end.is_capture(m)):
             return None
-    mine, theirs = _left_over(walked["mover_lost"], walked["other_lost"])
-    return {"down": mine, "up": theirs, "net": walked["material_for_mover"],
+    # Counted to the settle ply, not to walk()'s cut.
+    lost, won = _taken_over(board, moves[:shown], mover)
+    mine, theirs = _left_over(lost, won)
+    from services.watch_session.lines import VALUE
+    net = sum(VALUE.get(n, 0) for n in theirs) - sum(VALUE.get(n, 0) for n in mine)
+    return {"down": mine, "up": theirs, "net": net,
             "mated": bool(walked["ends_in_mate"]) and end.turn == mover}
+
+
+def _mate_in_one(facts: MomentFacts) -> Optional[str]:
+    """The mate he had in one, if the engine named it. Proved on the board.
+
+    The stored cost cannot say it: a mate scores at the cap, so G-S03-28 m24
+    came back 49cp and the answer opened "Rad1 was playable" when Rd8# was
+    mate in one (Game Review, 20 Dec).
+    """
+    board = chess.Board(facts.fen_before)
+    for option in facts.options:
+        if option.is_played:
+            continue
+        try:
+            move = board.parse_san(str(option.san))
+        except Exception:                                  # noqa: BLE001
+            continue
+        after = board.copy(stack=False)
+        after.push(move)
+        if after.is_checkmate():
+            return board.san(move)
+    return None
+
+
+# A mate score, as the analysis stores it (99999 for mate, counting down).
+_MATE_SCORE = 90000
+
+
+def _missed_mate(facts: MomentFacts) -> Optional[str]:
+    """What to say about a mate he had, or None. Longest claim first.
+
+    Mate in one is proved here on the board. A longer one is the engine's
+    own verdict -- it scores the move at the cap -- and is said as such,
+    without naming moves we cannot prove: G-S01-26 m18 Rxd8+ scores 99998
+    (mate in two) and the answer talked about material instead.
+    """
+    one = _mate_in_one(facts)
+    if one:
+        return f"You had checkmate: {one}."
+    for option in facts.options:
+        if option.is_played or option.eval_cp is None:
+            continue
+        if int(option.eval_cp) >= _MATE_SCORE:
+            return (f"You had a forced mate here, starting with "
+                    f"{option.san}.")
+    return None
+
+
+def _card_material(facts: MomentFacts) -> Optional[Dict[str, Any]]:
+    """Our own count of both lines, for checking what a card sentence claims.
+
+    Raw AND cancelled: a rook trade cancels to nothing, so only the raw lists
+    can tell a trade from a free piece.
+    """
+    from services.watch_session.lines import VALUE
+
+    board = chess.Board(facts.fen_before)
+    mover = board.turn
+
+    def plies(option: Optional[MoveOption]) -> List[chess.Move]:
+        moves: List[chess.Move] = []
+        replay = board.copy(stack=False)
+        for san in (option.line_san if option else ()) or ():
+            try:
+                move = replay.parse_san(str(san))
+            except Exception:                              # noqa: BLE001
+                break
+            moves.append(move)
+            replay.push(move)
+        return moves
+
+    best = next((o for o in facts.options
+                 if o.is_engine_best and not o.is_played), None)
+    raw_lost, raw_took = _taken_over(board, plies(facts.played), mover)
+    best_lost, best_took = _taken_over(board, plies(best), mover)
+    down, up = _left_over(raw_lost, raw_took)
+    bdown, bup = _left_over(best_lost, best_took)
+
+    def worth(names: Sequence[str]) -> int:
+        return sum(VALUE.get(n, 0) for n in names)
+
+    return {"raw_lost": raw_lost, "raw_took": raw_took,
+            "best_lost": best_lost, "best_took": best_took,
+            "down": down, "up": up, "best_down": bdown, "best_up": bup,
+            "net": worth(up) - worth(down),
+            "best_net": worth(bup) - worth(bdown)}
 
 
 def _cost_reasons(facts: MomentFacts) -> List[str]:
@@ -1601,7 +1823,8 @@ def _cost_reasons(facts: MomentFacts) -> List[str]:
             return None
         # Settled, not bare: cost_reasons counts material off this walk, so a
         # bare one hands it a mid-trade number (see _settled_walk).
-        walked = _settled_walk(board, moves, mover) or walk(board, moves, mover)
+        settled = _settled_walk(board, moves, mover)
+        walked = settled[0] if settled else walk(board, moves, mover)
         shown = int(walked.get("shown_plies") or len(moves))
         return {**walked, "san": option.san, "moves": moves,
                 "line_san": [str(s) for s in option.line_san[:shown]]}
@@ -1613,6 +1836,12 @@ def _cost_reasons(facts: MomentFacts) -> List[str]:
                           if o.is_engine_best and not o.is_played), None))
     played_san = facts.played.san
     out: List[str] = []
+
+    # Checkmate comes before everything. Nothing else about the move matters
+    # next to a mate he had in one.
+    mate = _missed_mate(facts)
+    if mate:
+        out.append(mate)
 
     # What the whole line costs him, before anything else is said. A reason
     # that he came off worse cannot stand in a line he ends up ahead in.
@@ -1641,27 +1870,58 @@ def _cost_reasons(facts: MomentFacts) -> List[str]:
         # one above is made from the end of the line instead.
         if not why or "lose more than you get" in why:
             continue
+        # Every sentence about the better move is said from my own count
+        # below instead. Its own better-move arms claim a take on a weak gate
+        # -- "Rb8 instead leads to Qxa3 by you, which takes a free knight"
+        # where the line is Bxb2+ Rxb2 Qxa3, a bishop for a pawn and a knight
+        # (G-S04-24 m15, Game Review, 20 Dec). Nothing unchecked ships.
+        if better is not None and why.lstrip().startswith(better["san"]):
+            continue
         if "instead leaves you with more" in why:
             continue                      # said from the numbers below
         if ahead:
             continue                      # he ends the line ahead; nothing here stands
-        for lead in ("in its line ", "it "):
-            if why.startswith(lead):
-                why = why[len(lead):]
-                break
+        # These all open "it lets ..." or "it allows ...", which after
+        # "After Qxd6," reads "After Qxd6, lets your opponent play Qxb2+".
+        # Give the clause its own subject instead.
+        if why.startswith("in its line "):
+            why = why[len("in its line "):]
+        elif why.startswith("it allows mate: "):
+            rest = why[len("it allows mate: "):]
+            why = ("your opponent has mate with "
+                   + rest.replace(" by your opponent", ""))
+        elif why.startswith("it lets your opponent "):
+            why = "your opponent can " + why[len("it lets your opponent "):]
+        elif why.startswith("it "):
+            why = why[len("it "):]
         # Never recase it: these sentences can open on a move's name, and
         # lowercasing turned "Rxd8+ instead leaves you with more" into
         # "rxd8+", a move that does not exist.
         out.append(f"After {played_san}, {why}.")
 
-    # What the better move would have won, when the board proves it and it
-    # is better than what he got. Said from its own numbers, not from a
-    # sentence that mixed the two lines.
-    if better is not None:
+    # "After Rf4, you get mated" next to "your opponent has mate with Qxg7#"
+    # is the same fact twice. The one that names the move stays.
+    if any("has mate with" in line for line in out):
+        out = [line for line in out if not line.endswith("you get mated.")]
+
+    # What the better move would have left him, said as the DIFFERENCE from
+    # what he really got. The total was wrong where the move he played won
+    # the same piece: "Bxf5 would have won a bishop" on G-S11-27 m24, where
+    # Rxf5 took that bishop too and the whole difference was a pawn (Game
+    # Review, 20 Dec). A pawn is not worth a sentence; a piece is.
+    if better is not None and not mate:
         gain = _ends_down(board, better["moves"], mover)
-        if gain and not gain["down"] and gain["up"] and (
-                not cost or gain["net"] > max(0, cost["net"])):
-            out.append(f"{better['san']} would have won {_in_words(gain['up'])}.")
+        if gain and cost:
+            extra, given = _left_over(gain["up"] + cost["down"],
+                                      cost["up"] + gain["down"])
+        elif gain:
+            extra, given = gain["up"], gain["down"]
+        else:
+            extra, given = [], []
+        from services.watch_session.lines import VALUE
+        if extra and not given and sum(VALUE.get(n, 0) for n in extra) >= 3:
+            out.append(f"{better['san']} would have left you "
+                       f"{_in_words(extra)} better off.")
     return out
 
 
@@ -1970,6 +2230,7 @@ async def answer_student(
     reviewed: Optional[Mapping[str, Mapping[str, Any]]] = None,
     card: Optional[str] = None,
     card_rule: Optional[str] = None,
+    card_grade: Optional[str] = None,
     history: Sequence[Mapping[str, Any]] = (),
     llm: Optional[Callable[..., Awaitable[str]]] = None,
     model: str = CHAT_MODEL,
@@ -2027,7 +2288,14 @@ async def answer_student(
     briefing = student_briefing(who)
 
     # A move out of his own reviewed game keeps the grade the review gave it.
-    graded = stored_verdict(_stored_cost(pos, subject))
+    graded = stored_verdict(_stored_cost(pos, subject), card_grade)
+    # A mate he had in one is never "playable", whatever the cost says: a
+    # mate scores at the cap, so the cost comes back small. The card's own
+    # severity has mate sentinels for this (caption_pipeline.py:1074); here
+    # the board settles it, and only where the board settles it.
+    if (facts is not None and subject.kind == "played"
+            and graded != "much_worse" and _missed_mate(facts)):
+        graded = "much_worse"
     # The card beside him on the page, where it carries a reason about this
     # move. It is the written, checked explanation and he is looking at it.
     # The moves the engine actually looked at, so the card cannot put forward
@@ -2035,8 +2303,10 @@ async def answer_student(
     looked_at = [o.san for o in (facts.options if facts else ())]
     looked_at += [s for o in (facts.options if facts else ())
                   for s in (o.line_san or ())]
-    said_on_the_card = (card_reason(card, looked_at, card_rule)
-                        if subject.kind == "played" else None)
+    said_on_the_card = (
+        card_reason(card, looked_at, card_rule,
+                    _card_material(facts) if facts else None)
+        if subject.kind == "played" else None)
     if facts is not None:
         chess_part = describe_move(facts, subject, who, graded, said_on_the_card)
     elif read is not None:

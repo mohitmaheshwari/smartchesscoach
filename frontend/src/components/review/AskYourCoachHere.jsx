@@ -13,8 +13,8 @@
  * that move, which is why the ready questions and the "About ..." line are
  * rebuilt from `move` on every render rather than kept in state.
  */
-import { useCallback, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Loader2, X } from "lucide-react";
 
 import { API } from "@/App";
 
@@ -55,14 +55,37 @@ export default function AskYourCoachHere({
   userWhite = true,
   faulted = false,
   cardAsksWhy = false,
+  /* On a phone the box sat under the card, so reading an answer pushed the
+     board off the top of the screen -- and the answer is about a move he can
+     only follow on the board. On a phone it opens as a sheet over the bottom
+     of the screen instead, and the board stays where it is. */
+  phone = false,
+  boardRef = null,
   className = "",
 }) {
   const [turns, setTurns] = useState([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
   const inFlight = useRef(false);
 
   const about = aboutLine(move, userWhite);
+  const sheet = phone && open;
+
+  /* Stepping to another move closes the sheet: the question it was holding
+     was about the move he has just left. */
+  const at = move ? `${move.move_number}/${move.move_san}` : "";
+  useEffect(() => { setOpen(false); }, [at]);
+
+  /* The board first, then the sheet over the bottom of it. */
+  useEffect(() => {
+    if (!sheet) return undefined;
+    const board = boardRef?.current;
+    if (board?.scrollIntoView) {
+      board.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    return undefined;
+  }, [sheet, boardRef]);
 
   const ask = useCallback(
     async (question) => {
@@ -111,14 +134,74 @@ export default function AskYourCoachHere({
     [turns, gameId, move, about]
   );
 
+  /* On a phone, before the sheet is open: the label and the ready questions,
+     and nothing else. Tapping one opens the sheet and asks it, so he never
+     taps twice to get an answer. */
+  if (phone && !open) {
+    return (
+      <section data-testid="review-ask-coach" className={className}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <p className="text-meta font-medium uppercase tracking-[0.22em] text-primary">Ask your coach</p>
+          {about && (
+            <p data-testid="review-ask-about" className="text-note text-muted-foreground">
+              About {about}
+            </p>
+          )}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {readyQuestions(move, faulted, cardAsksWhy).map((q) => (
+            <button
+              key={q}
+              type="button"
+              data-testid="review-ask-ready"
+              onClick={() => { setOpen(true); ask(q); }}
+              className="rounded-full border border-border/70 px-3 py-1.5 text-note text-foreground hover:border-primary/60"
+            >
+              {q}
+            </button>
+          ))}
+          <button
+            type="button"
+            data-testid="review-ask-open"
+            onClick={() => setOpen(true)}
+            className="rounded-full border border-dashed border-border/70 px-3 py-1.5 text-note text-muted-foreground"
+          >
+            Ask something else
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section data-testid="review-ask-coach" className={className}>
+    <section
+      data-testid="review-ask-coach"
+      data-sheet={sheet ? "open" : undefined}
+      className={sheet
+        /* Over the bottom of the screen, never more than half of it, with its
+           own scroll, and clear of the phone's home bar. */
+        ? "fixed inset-x-0 bottom-0 z-40 max-h-[52vh] overflow-y-auto rounded-t-2xl "
+          + "border-t border-border bg-background p-4 shadow-[0_-8px_24px_rgba(0,0,0,0.18)] "
+          + "pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
+        : className}
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <p className="text-meta font-medium uppercase tracking-[0.22em] text-primary">Ask your coach</p>
         {about && (
           <p data-testid="review-ask-about" className="text-note text-muted-foreground">
             About {about}
           </p>
+        )}
+        {sheet && (
+          <button
+            type="button"
+            data-testid="review-ask-close"
+            aria-label="Close"
+            onClick={() => setOpen(false)}
+            className="ml-auto rounded-full p-1 text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
         )}
       </div>
 

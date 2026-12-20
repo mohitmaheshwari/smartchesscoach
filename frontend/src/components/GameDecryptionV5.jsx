@@ -212,6 +212,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   
   const boardRef = useRef(null);
   const containerRef = useRef(null);
+  /* The block the board sits in, so the phone sheet can bring it back into
+     view before it opens over the bottom of the screen. Not boardRef --
+     that one carries the chessboard's own playVariation/setPosition API. */
+  const boardBlockRef = useRef(null);
   const decryptionLoadRef = useRef({ generation: 0, retryTimer: null, gameId: null });
   const gameActionOwnerRef = useRef({ generation: 0, gameId: null });
   const fetchDecryptionDataRef = useRef(null);
@@ -1533,6 +1537,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
          (see WhyThisWasBad below). One why question, in one place. */
       cardAsksWhy={Boolean(currentMove && isFaultedCard(currentMove)
                            && !isCoachStudyCard(currentMove))}
+      /* On a phone it opens as a sheet over the bottom, so the board he is
+         asking about stays on the screen while he reads the answer. */
+      phone={!wide}
+      boardRef={boardBlockRef}
     />
   );
 
@@ -1997,7 +2005,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
          className={wide
            ? "mx-auto grid max-w-[1240px] gap-6 p-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]"
            : "scroll-mt-14 space-y-3 p-4 pt-3"}>
-      <div className={`min-w-0 space-y-3 ${wide ? "lg:sticky lg:top-5 lg:self-start" : ""}`}>
+      <div ref={boardBlockRef} className={`min-w-0 space-y-3 ${wide ? "lg:sticky lg:top-5 lg:self-start" : ""}`}>
         {board}
         {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
         {wide && evalGraph}

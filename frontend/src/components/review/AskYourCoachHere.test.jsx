@@ -205,3 +205,70 @@ test("the question is kept with the move it was asked on", async () => {
   expect(all("review-ask-turn")[0].textContent).toContain("(14...Nxe4)");
   expect(q("review-ask-about").textContent).toContain("About 21...Rd8");
 });
+
+/* The phone sheet. On a phone the box used to sit under the card, so reading
+   an answer pushed the board off the top of the screen -- and the answer is
+   about a move he can only follow on the board (20 Dec). */
+describe("on a phone", () => {
+  test("it shows only the questions until he asks one", async () => {
+    await mount({ move: HIS_MISTAKE, faulted: true, phone: true });
+    expect(all("review-ask-ready").length).toBeGreaterThan(0);
+    expect(q("review-ask-input")).toBeNull();
+    expect(q("review-ask-coach").dataset.sheet).toBeUndefined();
+  });
+
+  test("tapping a question opens the sheet and asks it, not one then the other", async () => {
+    await mount({ move: HIS_MISTAKE, faulted: true, phone: true });
+    await tap(WHY_BAD);
+    expect(q("review-ask-coach").dataset.sheet).toBe("open");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.message).toBe(WHY_BAD);
+    expect(q("review-ask-answer").textContent).toContain("nothing holding it");
+  });
+
+  test("the sheet does not cover the whole screen", async () => {
+    await mount({ move: HIS_MISTAKE, faulted: true, phone: true });
+    await tap(WHY_BAD);
+    const cls = q("review-ask-coach").className;
+    expect(cls).toContain("fixed");
+    expect(cls).toContain("bottom-0");
+    expect(cls).toMatch(/max-h-\[5\dvh\]/);          // half the screen at most
+    expect(cls).toContain("overflow-y-auto");
+    expect(cls).toContain("env(safe-area-inset-bottom");
+  });
+
+  test("it brings the board back into view before opening over it", async () => {
+    const scrolled = [];
+    const boardRef = { current: { scrollIntoView: (o) => scrolled.push(o) } };
+    await mount({ move: HIS_MISTAKE, faulted: true, phone: true, boardRef });
+    expect(scrolled).toHaveLength(0);
+    await tap(WHY_BAD);
+    expect(scrolled).toHaveLength(1);
+    expect(scrolled[0].block).toBe("start");
+  });
+
+  test("he can close it and get the questions back", async () => {
+    await mount({ move: HIS_MISTAKE, faulted: true, phone: true });
+    await tap(WHY_BAD);
+    await act(async () => q("review-ask-close")
+      .dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(q("review-ask-coach").dataset.sheet).toBeUndefined();
+    expect(q("review-ask-input")).toBeNull();
+  });
+
+  test("stepping to another move closes it: the question was about the old one", async () => {
+    await mount({ move: HIS_MISTAKE, faulted: true, phone: true });
+    await tap(WHY_BAD);
+    expect(q("review-ask-coach").dataset.sheet).toBe("open");
+    await rerender({ move: { move_number: 15, move_san: "Bb5", is_user_move: true },
+                     faulted: true, phone: true });
+    expect(q("review-ask-coach").dataset.sheet).toBeUndefined();
+  });
+
+  test("on a wide screen nothing is a sheet", async () => {
+    await mount({ move: HIS_MISTAKE, faulted: true, phone: false });
+    expect(q("review-ask-input")).not.toBeNull();
+    expect(q("review-ask-coach").dataset.sheet).toBeUndefined();
+    expect(q("review-ask-coach").className).not.toContain("fixed");
+  });
+});

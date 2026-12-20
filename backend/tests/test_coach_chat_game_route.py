@@ -206,3 +206,50 @@ def test_no_move_number_asks_for_no_card(monkeypatch):
                             "game_id": "g1"})
     assert seen["card"] is None
     assert "decryption_v5_data" not in db.game_analyses.projections[0]
+
+
+def test_the_grade_comes_off_the_card_not_the_analysis_row(monkeypatch):
+    """The student reads the card and the chat side by side, so the chat must
+    show the card's grade. The analysis row's own `evaluation` disagrees with
+    it both ways -- G-S03-28 m24 is 49cp / "blunder" on the row and 9039cp on
+    the card; G-S10-12 m33 is "inaccuracy" on the row where the card says
+    blunder and its text says "allows a forced mate" (20 Dec)."""
+    analysis = {"decryption_v5_data": [
+        {"move_number": 5, "is_user_move": True, "move_san": "Nxd5",
+         "caption": "You missed a forced mate.", "rule_name": "R01_mate",
+         "cp_loss": 9039, "severity": "blunder",
+         "severity_canonical": "blunder", "caption_severity_word": None}]}
+    _res, seen, db = _post(monkeypatch,
+                           {"message": "Why was this bad?", "game_id": "g1",
+                            "move_number": 5, "is_user_move": True},
+                           analysis=analysis)
+    assert seen["card_grade"] == "blunder"
+    # And it rides in the same read, with no extra field on the engine rows.
+    assert db.game_analyses.reads == 1
+    # "move_evaluations" holds the word, so match the field itself.
+    assert all(not k.endswith(".evaluation")
+               for k in db.game_analyses.projections[0]), \
+        db.game_analyses.projections[0]
+
+
+def test_the_word_in_the_cards_own_text_is_the_grade_it_shows(monkeypatch):
+    """G-S11-27 m24: the card is built at severity "good" and its text says
+    "Rxf5 was a mistake". He reads the text, so the text's word wins."""
+    analysis = {"decryption_v5_data": [
+        {"move_number": 5, "is_user_move": True, "move_san": "Nxd5",
+         "caption": "Nxd5 was a mistake. Bxd5 was better.",
+         "rule_name": "R_TIER2_capture", "severity": "good",
+         "severity_canonical": "inaccuracy",
+         "caption_severity_word": "mistake"}]}
+    _res, seen, _db = _post(monkeypatch,
+                            {"message": "Why was this bad?", "game_id": "g1",
+                             "move_number": 5, "is_user_move": True},
+                            analysis=analysis)
+    assert seen["card_grade"] == "mistake"
+
+
+def test_a_move_with_no_card_is_graded_by_its_cost(monkeypatch):
+    _res, seen, _db = _post(monkeypatch,
+                            {"message": "Why was this bad?", "game_id": "g1",
+                             "move_number": 5, "is_user_move": True})
+    assert seen["card_grade"] is None

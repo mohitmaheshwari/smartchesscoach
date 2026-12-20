@@ -2677,14 +2677,21 @@ async def _reviewed_position(db, user: User, request: Dict):
         if isinstance(m.get("cp_loss"), (int, float)):
             costs[str(m["fen_before"])] = int(m["cp_loss"])
 
-    one = ((doc or {}).get("decryption_v5_data") or [None])[0]
-    card = (one or {}).get("caption")
-    card_rule = (one or {}).get("rule_name")
+    one = ((doc or {}).get("decryption_v5_data") or [None])[0] or {}
+    card = one.get("caption")
+    card_rule = one.get("rule_name")
+    # The grade the CARD shows, so the chat is not a third grader. The word
+    # in its own text first, then the tier it was built with. The analysis
+    # row's `evaluation` is not used: it disagrees with the card both ways
+    # (G-S03-28 m24 row 49cp "blunder" vs card 9039cp; G-S10-12 m33 row
+    # "inaccuracy" where the card says blunder and mate).
+    card_grade = (one.get("caption_severity_word") or one.get("severity")
+                  or one.get("severity_canonical"))
 
     pos = coach_chat.position_from_game(game, ply=ply, costs=costs, tried=tried)
     if pos is None:
         raise HTTPException(status_code=404, detail="No moves to talk about")
-    return pos, rows, card, card_rule
+    return pos, rows, card, card_rule, card_grade
 
 
 @router.post("/chat")
@@ -2718,9 +2725,9 @@ async def coach_chat_message(
     if not isinstance(history, list):
         history = []
 
-    reviewed = reviewed_rows = card = card_rule = None
+    reviewed = reviewed_rows = card = card_rule = card_grade = None
     if game_id and not session_id:
-        reviewed, reviewed_rows, card, card_rule = await _reviewed_position(
+        reviewed, reviewed_rows, card, card_rule, card_grade = await _reviewed_position(
             db, user, request)
 
     session_doc = None
@@ -2747,7 +2754,8 @@ async def coach_chat_message(
         answer = await coach_chat.answer_student(
             db, user_id=user.user_id, question=message,
             session=session_doc, position=reviewed, reviewed=reviewed_rows,
-            card=card, card_rule=card_rule, history=history)
+            card=card, card_rule=card_rule, card_grade=card_grade,
+            history=history)
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")

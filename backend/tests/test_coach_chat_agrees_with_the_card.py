@@ -407,3 +407,240 @@ def test_a_sacrifice_the_board_cannot_price_is_left_unexplained():
 
 def test_an_unplayable_line_is_no_reason_at_all():
     assert what_goes_wrong(_facts(line=("Nxd5", "Qh8"))) is None
+
+
+# ---------------------------------------------------------------------------
+# What a reason may claim. Game Review replayed 11 doubtful moves from the
+# stored lines on 20 Dec and found four answers of ours that were wrong. Each
+# one is a test here, on the position and the stored line it was found on.
+
+S11_27_M24 = {
+    "fen_before": "r4rk1/pp3pp1/1bp5/4nbB1/4B3/7P/PPP3P1/R4R1K w - - 0 24",
+    "move": "Rxf5", "cp_loss": 60, "evaluation": "inaccuracy",
+    "best_move": "Bxf5", "candidates": [{"move_san": "Bxf5", "eval_cp": -9},
+                                        {"move_san": "Rxf5", "eval_cp": -71}],
+    "pv_after_played": ["Nc4", "Rff1", "Rfe8", "Bf5", "Nxb2", "Rab1", "Nc4"],
+    "pv_after_best": ["g6", "Bf6", "Rfe8", "Rae1", "Bc7", "Bg4", "Nc4",
+                      "Rxe8+", "Rxe8", "Rd1", "Kf8", "Bc3"]}
+
+S04_24_M15 = {
+    "fen_before": "r1bq1rk1/5ppp/p3pb2/2pp4/2P5/N4P1N/PP2Q1PP/2KR3R b - - 2 15",
+    "move": "Qb6", "cp_loss": 49, "evaluation": "inaccuracy",
+    "best_move": "Rb8", "candidates": [{"move_san": "Rb8", "eval_cp": 430},
+                                       {"move_san": "Qb6", "eval_cp": 405}],
+    "pv_after_played": ["Rd3", "Qc7", "Nf2", "Rb8", "Rb3", "Bd7", "h4"],
+    "pv_after_best": ["Rd2", "Qc7", "f4", "Bd7", "Qd3", "Qb6", "Qe2", "Qa5",
+                      "Nf2", "Bxb2+", "Rxb2", "Qxa3"]}
+
+S03_28_M24 = {
+    "fen_before": "2k5/pp2r3/3RN2p/8/2P3pP/8/PP3PP1/R5K1 w - - 1 24",
+    "move": "Rad1", "cp_loss": 49, "evaluation": "blunder",
+    "best_move": "Rd8#", "candidates": [{"move_san": "Rd8#", "eval_cp": 99999},
+                                        {"move_san": "Rad1", "eval_cp": 983}],
+    "pv_after_played": ["b6", "Kf1", "Kb7", "Rd7+", "Rxd7", "Rxd7+", "Kc6"],
+    "pv_after_best": []}
+
+S10_26_M39 = {
+    "fen_before": "8/4qpk1/3N2pp/p1pP4/2P3P1/Pb5P/1n1QBP2/5K2 b - - 2 39",
+    "move": "Qxd6", "cp_loss": 296, "evaluation": "mistake",
+    "best_move": "Na4", "candidates": [{"move_san": "Na4", "eval_cp": -214},
+                                       {"move_san": "Qxd6", "eval_cp": -510}],
+    "pv_after_played": ["Qxb2+", "Kf8", "Qxb3", "Qh2", "Qf3", "g5", "d6",
+                        "Qxd6", "Bd3", "Qe6", "Kg2", "Ke7"],
+    "pv_after_best": ["Qf4", "Nc3", "Bd3", "Bd1", "Kg2", "a4", "Nc8", "Ne2",
+                      "Bxe2", "Qxe2", "Nd6", "Qe7"]}
+
+
+def _said(row):
+    from services.coach_chat import _cost_reasons, facts_from_stored
+    facts = facts_from_stored(row)
+    assert facts is not None
+    return " ".join(_cost_reasons(facts))
+
+
+def test_a_piece_the_move_played_also_won_is_not_the_better_moves_prize():
+    """G-S11-27 m24: "Bxf5 would have won a bishop" -- Rxf5 took that bishop
+    too, and the whole difference between the two lines is one pawn."""
+    said = _said(S11_27_M24)
+    assert "bishop" not in said, said
+    assert "Bxf5 would have won" not in said, said
+
+
+S11_27_M27 = {
+    "fen_before": "3r1rk1/pp4p1/2p2p2/2b1nRB1/4B3/7P/PPP3P1/5R1K w - - 4 27",
+    "move": "Bd2", "cp_loss": 494, "evaluation": "blunder", "best_move": "Re1",
+    "candidates": [{"move_san": "Re1", "eval_cp": -18},
+                   {"move_san": "Bd2", "eval_cp": -512}],
+    "pv_after_played": ["Rxd2", "g4", "Re2", "Bg2", "g6", "Rxf6", "Rxf6",
+                        "Rxf6", "Kg7", "g5", "Rxc2", "Re6"],
+    "pv_after_best": ["Rfe8", "Bc1", "Re7", "b3", "Nd7", "Rd1", "Bb6", "Bf3",
+                      "Nc5", "Rxd8+", "Bxd8", "Rxc5"]}
+
+S10_12_M33 = {
+    "fen_before": "8/3qprk1/3pRrp1/pppP2P1/7Q/2PP4/PP6/4R1K1 b - - 0 33",
+    "move": "Rf4", "cp_loss": 397, "evaluation": "inaccuracy",
+    "best_move": "a4", "candidates": [{"move_san": "Rxe6", "eval_cp": -731},
+                                      {"move_san": "Rf4", "eval_cp": -1128}],
+    "pv_after_played": ["Qh6+", "Kg8", "Rxg6+", "Rg7", "Qxg7#"],
+    "pv_after_best": ["Qh6+", "Kg8", "gxf6", "Rxf6", "Rxf6", "exf6", "Qxg6+"]}
+
+S01_26_M18 = {
+    "fen_before": "3r2k1/p1p2ppp/B4n2/4n3/2P5/4B3/PrP2PPP/3R1RK1 w - - 3 18",
+    "move": "Bd4", "cp_loss": 703, "evaluation": "blunder",
+    "best_move": "Rxd8+", "candidates": [{"move_san": "Rxd8+", "eval_cp": 99998},
+                                         {"move_san": "Bd4", "eval_cp": 312}],
+    "pv_after_played": ["Rxd4", "Rxd4", "g6", "a4", "Nc6", "Rdd1", "Rxc2",
+                        "Rc1", "Ra2", "Ra1", "Rc2", "Rfc1"],
+    "pv_after_best": ["Ne8", "Rxe8#"]}
+
+
+def test_the_better_move_is_measured_against_what_he_really_got():
+    """Where it IS pieces ahead of the move played, the sentence fires -- so
+    the test above is a real gate, not an answer that says nothing."""
+    said = _said(S11_27_M27)
+    assert "Re1 would have left you a knight and a bishop better off." in said, said
+
+
+def test_a_forced_mate_the_engine_scored_leads_the_answer():
+    """G-S01-26 m18: Rxd8+ scores 99998 -- mate in two -- and the answer
+    talked about winning material instead."""
+    said = _said(S01_26_M18)
+    assert said == "You had a forced mate here, starting with Rxd8+.", said
+
+
+def test_mate_is_not_said_twice():
+    """Not "you get mated" next to "your opponent has mate with Qxg7#"."""
+    said = _said(S10_12_M33)
+    assert "your opponent has mate with Qxg7#" in said, said
+    assert "you get mated" not in said, said
+
+
+def test_the_grade_is_the_one_the_card_shows():
+    """The student reads the card and the chat side by side, so the chat is
+    never a third grader. The card's own grade wins over the cost, in both
+    directions: G-S03-28 m24 is 49cp on the analysis row and "blunder" on
+    the card (a missed mate, which the card scores at 9039), and a card that
+    says "good" over a 108cp move still says good."""
+    from services.coach_chat import stored_verdict
+    assert stored_verdict(49, "blunder") == "much_worse"
+    assert stored_verdict(108, "good") == "near_best"
+    assert stored_verdict(0, "best") == "near_best"
+    # No card for this move: the cost answers, as it did before any card.
+    assert stored_verdict(400, None) == "much_worse"
+    assert stored_verdict(None, None) is None
+
+
+def test_a_free_piece_the_line_does_not_win_is_never_claimed():
+    """G-S04-24 m15: "Rb8 instead leads to Qxa3 by you, which takes a free
+    knight". The line is Bxb2+ Rxb2 Qxa3: a bishop for a pawn and a knight."""
+    said = _said(S04_24_M15)
+    assert "free" not in said, said
+    assert "knight" not in said, said
+
+
+def test_a_mate_in_one_opens_the_answer_and_is_never_playable():
+    """G-S03-28 m24: Rd8# was mate in one. The stored cost is 49 -- a mate
+    scores at the cap -- and the answer opened "Rad1 was playable"."""
+    from services.coach_chat import _cost_reasons, _mate_in_one, facts_from_stored, stored_verdict
+    facts = facts_from_stored(S03_28_M24)
+    assert _mate_in_one(facts) == "Rd8#"
+    reasons = _cost_reasons(facts)
+    assert reasons and reasons[0] == "You had checkmate: Rd8#.", reasons
+    # And the grade: 49cp on its own is only an inaccuracy, which is how a
+    # missed mate came to be offered as nearly fine.
+    assert stored_verdict(49) == "a_bit_worse"
+    assert stored_verdict(49, "blunder") == "much_worse"
+
+
+def test_every_word_a_card_grades_with_is_understood():
+    from services.coach_chat import stored_verdict
+    assert stored_verdict(296, "mistake") == "much_worse"
+    assert stored_verdict(296, "serious") == "much_worse"
+    assert stored_verdict(60, "inaccuracy") == "a_bit_worse"
+    assert stored_verdict(7, "excellent") == "near_best"
+    # Written as an Enum somewhere upstream, it can read back this way.
+    assert stored_verdict(49, "Evaluation.BLUNDER") == "much_worse"
+
+
+def test_a_pawn_won_back_later_in_the_line_is_counted():
+    """G-S10-26 m39: "you end up a bishop down" -- the same line wins a pawn
+    back on d6, nine plies in, past where walk() stops counting."""
+    said = _said(S10_26_M39)
+    assert "you give up a bishop for only a pawn" in said, said
+    assert "you end up a bishop down" not in said, said
+
+
+def test_what_the_opponent_gets_is_given_its_own_subject():
+    """Not "After Qxd6, lets your opponent play Qxb2+, a fork"."""
+    said = _said(S10_26_M39)
+    assert "your opponent can play Qxb2+, a fork" in said, said
+    assert ", lets " not in said, said
+
+
+def test_the_material_count_reaches_the_end_of_the_settled_line():
+    import chess
+    from services.coach_chat import _ends_down, _taken_over
+    board = chess.Board(S10_26_M39["fen_before"])
+    moves, replay = [], board.copy(stack=False)
+    # pv_after_played opens on the OPPONENT's reply, so the line is the move
+    # he played and then the stored one.
+    for san in [S10_26_M39["move"]] + S10_26_M39["pv_after_played"]:
+        move = replay.parse_san(san)
+        moves.append(move)
+        replay.push(move)
+    lost, won = _taken_over(board, moves[:9], board.turn)
+    assert sorted(lost) == ["bishop", "knight"], lost
+    assert sorted(won) == ["knight", "pawn"], won
+    cost = _ends_down(board, moves, board.turn)
+    assert cost == {"down": ["bishop"], "up": ["pawn"], "net": -2,
+                    "mated": False}, cost
+
+
+# ---------------------------------------------------------------------------
+# A card sentence is counted the same way ours is. Stored cards on prod stay
+# old until they are re-rendered, and the old text on these very moves was
+# wrong about material (Game Review, 20 Dec).
+
+S10_28_M24 = {
+    "fen_before": "8/pp2kp2/2p3p1/3r3p/3R3P/2P3P1/PP2KP2/8 w - - 2 24",
+    "move": "Rxd5", "cp_loss": 40, "evaluation": "inaccuracy",
+    "best_move": "Re4+", "candidates": [{"move_san": "Re4+", "eval_cp": 20},
+                                        {"move_san": "Rxd5", "eval_cp": -20}],
+    "pv_after_played": ["cxd5", "Kd3", "Kd6", "b4", "f5"],
+    "pv_after_best": ["Kd6", "Rd4", "Ke7", "Re4+", "Kd6"]}
+
+
+def _card(caption, row=S11_27_M24):
+    from services.coach_chat import _card_material, card_reason, facts_from_stored
+    facts = facts_from_stored(row)
+    looked = [o.san for o in facts.options]
+    looked += [s for o in facts.options for s in (o.line_san or ())]
+    return card_reason(caption, looked, None, _card_material(facts))
+
+
+def test_a_trade_the_card_calls_a_free_piece_is_dropped():
+    """G-S10-28 m24 at version 250: "Rxd4 allows a free piece: your rook on
+    d4 has nothing guarding it." It was a rook trade -- Rxd4 took a rook,
+    then exd4 -- and cancelling the two hides it, so the raw capture lists
+    are what decide."""
+    said = _card("Rxd5 allows a free piece: your rook on d5 has nothing "
+                 "guarding it.", S10_28_M24)
+    assert said is None, said
+
+
+def test_a_piece_the_card_names_has_to_be_the_piece_that_is_won():
+    """Rxf5 wins a bishop, not a rook."""
+    assert _card("Rxf5 wins a rook on f5.") is None
+    # And the true version of the same sentence survives, so this is a gate
+    # on the piece and not on the words "wins a".
+    assert _card("Rxf5 wins a bishop on f5.") is not None
+
+
+def test_a_sentence_that_only_praises_his_move_is_not_a_reason():
+    assert _card("Rxf5 is the calm, strong choice here.") is None
+    assert _card("Rxf5 keeps you winning, but it was not the best move.") is None
+
+
+def test_a_card_that_claims_no_material_is_left_alone():
+    said = _card("Rxf5 puts your rook where the knight on e5 can hit it.")
+    assert said is not None, "a sentence claiming no material must survive"
