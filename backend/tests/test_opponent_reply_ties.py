@@ -14,64 +14,43 @@ storing one move and presenting it as "what the opponent does" is the bug.
 
 These cases assert the honest property: when the top two are close, the tie
 flag must say so; when there is a real gap, it must say that instead.
+
+Needs a real engine. The engine is started inside the tests: it used to start
+while the file was being read, so on a machine without one at the default path
+the file stopped before any test ran. Set STOCKFISH_PATH to run it there.
 """
-import sys
-sys.path.insert(0, "/app/backend")
+import os
+import shutil
+
 import chess
-from stockfish_service import StockfishEngine, PUNISHMENT_DEPTH, REPLY_TIE_CP
+import pytest
 
-CASES = [
-    # (name, fen after the played move, expect_clear)
-    ("pos 1 - after 6.Qd2  (Bxc4 vs h6, teaches different lessons)",
-     "rn2kbnr/ppp2ppp/3pb1q1/4p1B1/2B1P3/3P1N2/PPPQ1PPP/RN2K2R b KQkq - 4 6",
-     False),
-    ("pos 2 - after 24.Nxa7 (Qd7 vs Qd5)",
-     "1k1r1b1r/N5p1/1p3p1p/2p2q2/2Q5/1P6/2P2PPP/R4RK1 b - - 0 24",
-     True),
-]
+from config import STOCKFISH_PATH
+from stockfish_service import PUNISHMENT_DEPTH, REPLY_TIE_CP, StockfishEngine
 
-FAILS = []
-print("PUNISHMENT_DEPTH=%d  REPLY_TIE_CP=%d\n" % (PUNISHMENT_DEPTH, REPLY_TIE_CP))
-
-with StockfishEngine() as eng:
-    for name, fen, expect_clear in CASES:
-        b = chess.Board(fen)
-        old = eng.get_top_replies(b, num=3, depth=12)
-        new = eng.get_top_replies(b, num=3, depth=PUNISHMENT_DEPTH)
-        print("=== %s ===" % name)
-        print("  depth 12 : %s" % ", ".join("%s %s" % (r["move_san"], r["eval_cp"]) for r in old))
-        print("  depth %d : %s" % (PUNISHMENT_DEPTH,
-              ", ".join("%s %s" % (r["move_san"], r["eval_cp"]) for r in new)))
-
-        # the helper must return several replies, not one
-        if len(new) < 2:
-            print("  FAIL returned %d replies, need >= 2" % len(new))
-            FAILS.append(name + " [too few replies]")
-            continue
-
-        gap = abs(new[0]["eval_cp"] - new[1]["eval_cp"])
-        clear = gap > REPLY_TIE_CP
-        print("  top=%s  2nd=%s  gap=%dcp  is_clear=%s (expected %s)"
-              % (new[0]["move_san"], new[1]["move_san"], gap, clear, expect_clear))
-        if clear != expect_clear:
-            FAILS.append(name)
-            print("  FAIL")
-        else:
-            print("  PASS")
-            if not clear:
-                print("       -> caption and arrows must NOT name one of these as"
-                      " 'what the opponent does'")
-        # ordering must be honest: best first
-        if new[0]["eval_cp"] < new[1]["eval_cp"]:
-            FAILS.append(name + " [not sorted best-first]")
-            print("  FAIL replies are not sorted best-first")
-        print()
-
-print("%s (%d failures)" % ("ALL PASS" if not FAILS else "FAILURES: " + "; ".join(FAILS), len(FAILS)))
-if __name__ == "__main__":
-    sys.exit(1 if FAILS else 0)
+pytestmark = pytest.mark.skipif(
+    not (os.path.exists(STOCKFISH_PATH) or shutil.which(STOCKFISH_PATH)),
+    reason="no Stockfish at %s; set STOCKFISH_PATH" % STOCKFISH_PATH)
 
 
-def test_no_tie_failures():
-    assert not FAILS, FAILS
+@pytest.fixture(scope="module")
+def engine():
+    with StockfishEngine() as eng:
+        yield eng
 
+
+@pytest.mark.parametrize("fen, expect_clear", [
+    # after 6.Qd2: Bxc4 and h6 are tied and teach different lessons, so the
+    # caption and the arrows must not name one of them as "what they do"
+    pytest.param("rn2kbnr/ppp2ppp/3pb1q1/4p1B1/2B1P3/3P1N2/PPPQ1PPP/RN2K2R b KQkq - 4 6",
+                 False, id="tied"),
+    # after 24.Nxa7: Qd7 is ahead of Qd5
+    pytest.param("1k1r1b1r/N5p1/1p3p1p/2p2q2/2Q5/1P6/2P2PPP/R4RK1 b - - 0 24",
+                 True, id="clear"),
+])
+def test_the_gap_between_the_top_two_replies_is_told_honestly(engine, fen, expect_clear):
+    replies = engine.get_top_replies(chess.Board(fen), num=3, depth=PUNISHMENT_DEPTH)
+    assert len(replies) >= 2, replies                    # several replies, not one
+    assert replies[0]["eval_cp"] >= replies[1]["eval_cp"], replies        # best first
+    clear = replies[0]["eval_cp"] - replies[1]["eval_cp"] > REPLY_TIE_CP
+    assert clear == expect_clear, replies

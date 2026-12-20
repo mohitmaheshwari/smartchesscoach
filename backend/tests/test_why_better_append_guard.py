@@ -13,10 +13,12 @@ begin with "it " and were all being replaced.
 """
 import json
 import re
+from pathlib import Path
 
 import pytest
 
-R12 = json.load(open("/app/backend/data/captions/R12_blunder.json", encoding="utf-8"))
+R12 = json.loads((Path(__file__).resolve().parents[1] / "data" / "captions" / "R12_blunder.json")
+                 .read_text(encoding="utf-8"))
 
 
 def _shell_pattern(best):
