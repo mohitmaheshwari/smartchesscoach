@@ -149,13 +149,22 @@ test("the Develop row's ?row= asks only that row's questions", async () => {
   }
 });
 
-test("an opponent_reply control can be answered 'There is no reply'", async () => {
+test("an opponent_reply control can be answered 'they have no move'", async () => {
   // S11, 17 Dec: "You played Qxg2#" was checkmate, so no reply existed, and
   // the page offered no way to say so.
+  //
+  // The wording changed on 20 Dec: Mohit read "There is no reply" as the
+  // app's own statement rather than an answer he could pick. The button now
+  // says what it means. It is safe to assert checkmate: all 20
+  // answer_is_none opponent_reply items in data/probe_items.json are
+  // checkmate on the board, and no other opponent_reply item is game-over
+  // (verified with python-chess, 20 Dec).
   served = { ...REPLY_ITEM, item_id: "p1506c-004yJ", may_answer_none: true,
              prompt: "You played Qxg2. What is the opponent's strongest reply?" };
   await mount();
-  await clickText("There is no reply");
+  await clickText("They have no move. It's checkmate.");
+  // What he is about to commit to is said back in words, not as "No reply".
+  expect(container.textContent).toContain("You said they have no move");
   await clickText("Certain");
   const answer = calls.find((c) => String(c.url).includes("/probe/answer"));
   expect(answer.body.answered_none).toBe(true);
@@ -165,7 +174,73 @@ test("an opponent_reply control can be answered 'There is no reply'", async () =
 test("a move question that cannot be 'none' shows no such button", async () => {
   served = REPLY_ITEM;                       // may_answer_none: false
   await mount();
+  expect(buttonsByText().some((b) => b.textContent.includes("checkmate"))).toBe(false);
   expect(buttonsByText().some((b) => b.textContent.includes("There is no reply"))).toBe(false);
+});
+
+test("the page tells him the BOARD takes his answer", async () => {
+  // Mohit, 20 Dec: he saw no way to answer except the checkmate button;
+  // nothing said the board itself was the answer. The instruction names
+  // the colour he must move, so it also says which side he is thinking for.
+  served = REPLY_ITEM;                       // black to move
+  await mount();
+  expect(container.textContent).toContain(
+    "Your turn to think like them. Move a black piece on the board."
+  );
+});
+
+test("a white-to-move reply item names white", async () => {
+  served = { ...REPLY_ITEM, side_to_move: "white" };
+  await mount();
+  expect(container.textContent).toContain("Move a white piece on the board.");
+});
+
+test("his OWN move is never framed as thinking like them", async () => {
+  // board_move asks for HIS move. "Think like them" would be wrong there.
+  served = { ...REPLY_ITEM, task: "board_move", context_move: "" };
+  await mount();
+  expect(container.textContent).toContain("Move a black piece on the board.");
+  expect(container.textContent).not.toContain("think like them");
+});
+
+test("the row's title is shown, and comes from the server", async () => {
+  // The page repeats the promise the day card made, and never invents it:
+  // with no row_title there is no title line.
+  global.fetch = jest.fn(async (url, options = {}) => {
+    calls.push({ url, body: options.body ? JSON.parse(options.body) : null });
+    return { ok: true,
+             json: async () => ({ item: REPLY_ITEM, remaining: 54,
+                                  row_title: "What will they play?" }) };
+  });
+  await mount();
+  expect(container.textContent).toContain("What will they play?");
+});
+
+test("no number is ever shown to him, counter included", async () => {
+  // The old header read "54 left". The day card promises "a few positions",
+  // and student text carries no numbers.
+  global.fetch = jest.fn(async (url, options = {}) => {
+    calls.push({ url, body: options.body ? JSON.parse(options.body) : null });
+    return { ok: true,
+             json: async () => ({ item: REPLY_ITEM, remaining: 54,
+                                  row_title: "What will they play?" }) };
+  });
+  await mount();
+  expect(container.textContent).not.toContain("54");
+  expect(container.textContent).not.toContain("left");
+  // No COUNT anywhere -- a bare number, or one followed by a counting word.
+  // Square names are not counts: "Rgxf4" and "h3" are how chess is written,
+  // and stripping digits from notation would make the prompt unreadable.
+  expect(container.textContent).not.toMatch(/\d+\s*(left|of|\/|remaining|questions?)/i);
+});
+
+test("he is given no list of moves to pick from", async () => {
+  // He must find the move on the board himself. Any button naming a square
+  // would be a multiple choice, and a clue.
+  served = REPLY_ITEM;
+  await mount();
+  const labels = buttonsByText().map((b) => b.textContent.trim());
+  expect(labels.some((l) => /^[KQRBN]?[a-h][1-8]/.test(l))).toBe(false);
 });
 
 test("the answer URL is exactly right too", async () => {

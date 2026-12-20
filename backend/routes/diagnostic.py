@@ -1084,6 +1084,22 @@ def _probe_bank():
     return load_item_bank()
 
 
+def _row_title(row_id: Optional[str]) -> str:
+    """The title the day card promised, for the row he arrived through.
+
+    Read from `daily_plan.DEVELOP_KINDS`, never copied, so the page he
+    lands on cannot drift from the row that sent him. Mohit, 20 Dec: he
+    could not tell what the /probe page was for. Empty when he opened
+    /probe bare -- then no row promised him anything to repeat.
+    """
+    if not row_id:
+        return ""
+    from services.daily_plan import DEVELOP_KINDS, DEVELOP_PROBE_ROW
+    if row_id == DEVELOP_PROBE_ROW:
+        return str(DEVELOP_KINDS.get("probe", {}).get("title") or "")
+    return ""
+
+
 async def _answered_item_ids(user_id: str) -> set:
     ids = await db[PROBE_ATTEMPTS].distinct("item_id", {"user_id": user_id})
     return set(ids or [])
@@ -1246,6 +1262,7 @@ async def next_probe_item(
     chosen = remaining[0]
     return {"item": public_item(chosen),
             "remaining": len(remaining),
+            "row_title": _row_title(row_id),
             "serving_row": min(chosen.row_ids or ("",),
                                key=lambda r: counts.get(r, 0))}
 
