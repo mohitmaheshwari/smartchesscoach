@@ -23,7 +23,8 @@ if _BACKEND_ROOT not in sys.path:
 from routes import diagnostic as routes                                     # noqa: E402
 from services.detector_probe import load_item_bank, public_item             # noqa: E402
 from services.line_board import board_balance                               # noqa: E402
-from services.probe_judgement import RIGHT, TIERS, judge_reply, load_table   # noqa: E402
+from services.probe_judgement import RIGHT, TIERS, findable, judge_reply, load_table  # noqa: E402
+from services.probe_serving import MIN_FINDABLE                             # noqa: E402
 from tests.test_probe_routes import _DB, _run, _user                        # noqa: E402
 
 BANK = load_item_bank()
@@ -296,7 +297,6 @@ def test_retired_items_are_never_served_and_still_resolve(db):
                     "p1506-06lS0", "p1506-03TpT", "p1506-00IF1", "p1506-06dhQ",
                     "p1506-01ew5", "p1506-00G81", "p1506-03KJd"}
     served = set()
-    _level(db, "all", 2100)            # every item is in his reach
     while True:
         out = _run(routes.next_probe_item(row_id="CG-15-06", user=_user("all")))
         if out["item"] is None:
@@ -333,7 +333,7 @@ def test_every_item_we_serve_explains_its_best_move():
 def test_any_five_in_a_row_hold_at_most_two_checkmates(db, lesson):
     """With the first lesson's real ones already answered it served MMM first."""
     u, got = _user("order"), []
-    _level(db, "order", 2100)          # every item is in his reach
+    _level(db, "order", 1200)
     for iid in lesson:
         _run(routes.answer_probe_item(routes.ProbeAnswerRequest(
             item_id=iid, answer=BANK[iid].accept[0], context="first_lesson"), user=u))
@@ -344,41 +344,38 @@ def test_any_five_in_a_row_hold_at_most_two_checkmates(db, lesson):
         got.append(BANK[out["item"]["item_id"]].answer_is_none)
         _run(routes.answer_probe_item(
             routes.ProbeAnswerRequest(item_id=out["item"]["item_id"], unsure=True), user=u))
-    assert got.count(False) == 27 - len(lesson)      # every real one is reached
+    reach = {i.item_id for i in REAL if not i.retired and findable(i.item_id, i.fen, 1200) >= MIN_FINDABLE}
+    assert got.count(False) == len(reach - set(lesson))      # every real one in reach is reached
     assert any(got[:5])                              # and a visit still has a checkmate in it
     assert max(sum(got[k:k + 5]) for k in range(len(got))) <= 2
 
 
 @pytest.mark.parametrize("level", [600, 800, 1000, 1200, 1400, 1600, 2000])
-def test_the_day_card_never_serves_far_above_his_level(db, level):
-    """Served by item id, a 700 could be given a 2000 (found 20 Dec)."""
-    from services.topic_practice_themes import rating_window
-    top = rating_window(level)[1]
+def test_the_day_card_serves_what_players_at_his_level_can_find(db, level):
+    """Served by item id, a 700 could be given anything (found 20 Dec)."""
     _level(db, "lv", level)
     got = _serve_all("lv")
-    assert got and max(i.rating for i in got) <= top
-    # All the real ones he can reach, the nearest first; still two in five.
     real = [i for i in got if not i.answer_is_none]
-    assert len(real) == sum(1 for i in REAL if not i.retired and i.rating <= top)
-    for kind in (real, [i for i in got if i.answer_is_none]):
-        far = [abs(i.rating - level) for i in kind]
-        assert far == sorted(far)
+    shares = [findable(i.item_id, i.fen, level) for i in real]
+    # Every one in his reach is served, the one most players find first.
+    assert shares == sorted(shares, reverse=True) and shares[-1] >= MIN_FINDABLE
+    assert len(real) == sum(1 for i in REAL if not i.retired and findable(i.item_id, i.fen, level) >= MIN_FINDABLE)
+    assert len(got) >= 35                            # seven visits of five, at every level
     mates = [i.answer_is_none for i in got]
     assert max(sum(mates[k:k + 5]) for k in range(len(mates))) <= 2
 
 
-def test_with_no_rating_the_level_is_the_day_cards_own(db):
-    """student_level: what he said at /welcome, else the shared default."""
-    from services.daily_plan import student_level
-    db.users.rows.append({"user_id": "said", "self_assessed_level": "know_rules"})
-    for uid in ("said", "nothing"):
-        level = _run(student_level(db, uid))
-        assert level == {"said": 800, "nothing": 1200}[uid]
-        assert _serve_all(uid)[0].rating <= level + 250
+def test_under_900_everyone_gets_the_same_share():
+    """Maia has one answer there; the table must not pretend otherwise."""
+    for i in REAL:
+        assert set(TABLE[i.item_id]["findable"]) == {"900", "1100", "1300", "1500"}
+        assert findable(i.item_id, i.fen, 600) == findable(i.item_id, i.fen, 900)
+        assert findable(i.item_id, i.fen, 2000) == findable(i.item_id, i.fen, 1500)
+        assert 0 <= findable(i.item_id, i.fen, 900) <= 1
 
 
 def test_a_bare_probe_is_not_held_to_his_level(db):
-    """No row: the order is what it was, so his level must change nothing."""
+    """No row: his level must change nothing."""
     def first(uid):
         return _run(routes.next_probe_item(user=_user(uid)))
     _level(db, "low", 600)
@@ -391,4 +388,4 @@ def test_the_question_leaks_none_of_it():
     for i in REAL:
         sent = public_item(i)
         assert not {"judgement", "best_san", "best_uci", "why_best", "why_played", "line_uci",
-                    "played_san", "played_uci", "retired", "accept", "rating"} & set(sent)
+                    "played_san", "played_uci", "retired", "accept", "findable"} & set(sent)

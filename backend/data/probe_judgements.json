@@ -6,6 +6,12 @@
    "fen": "3q1k1r/5p2/4p2p/p2pP2Q/5R2/P1r5/6PP/5RK1 b - - 0 32",
    "best": "d8b6",
    "stored": "d8b6",
+   "findable": {
+    "900": 0.063,
+    "1100": 0.072,
+    "1300": 0.073,
+    "1500": 0.073
+   },
    "against": {
     "uci": "h8h7",
     "text": "Rh7 instead lets you force checkmate, starting with Rxf7+."
@@ -338,6 +344,12 @@
    "fen": "8/8/p5P1/P2kn3/3p1K2/8/8/8 w - - 0 62",
    "best": "g6g7",
    "stored": "g6g7",
+   "findable": {
+    "900": 1.0,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "retired": "every reply is equally good",
    "moves": {
     "f4g5": {
@@ -378,6 +390,12 @@
    "fen": "1k6/p1p5/P2p4/3P4/1PK2P1p/8/8/4B3 b - - 0 58",
    "best": "h4h3",
    "stored": "h4h3",
+   "findable": {
+    "900": 1.0,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "retired": "every reply is right",
    "moves": {
     "h4h3": {
@@ -426,6 +444,12 @@
    "fen": "8/8/8/6pp/7k/5K2/6PP/8 b - - 9 49",
    "best": "g5g4",
    "stored": "g5g4",
+   "findable": {
+    "900": 1.0,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "retired": "one legal move",
    "moves": {
     "g5g4": {
@@ -442,6 +466,12 @@
    "fen": "1q5k/6p1/1pQ2n1p/1Pp5/2Bp4/3NpP2/4P2b/2N3K1 w - - 0 34",
    "best": "g1h1",
    "stored": "g1h1",
+   "findable": {
+    "900": 0.602,
+    "1100": 0.631,
+    "1300": 0.64,
+    "1500": 0.635
+   },
    "against": {
     "uci": "g1g2",
     "text": "Kg2 instead lets you force checkmate, starting with Qg3+."
@@ -477,6 +507,12 @@
    "fen": "8/8/3p1k2/6p1/1pKP2P1/7P/8/8 b - - 1 40",
    "best": "f6e6",
    "stored": "f6e6",
+   "findable": {
+    "900": 0.606,
+    "1100": 0.617,
+    "1300": 0.608,
+    "1500": 0.575
+   },
    "moves": {
     "f6e6": {
      "san": "Ke6",
@@ -540,6 +576,12 @@
    "fen": "8/4Qr1k/p6p/4B1pq/8/1Pr2PKN/6PP/7R w - - 4 29",
    "best": "e7f7",
    "stored": "e7f7",
+   "findable": {
+    "900": 0.127,
+    "1100": 0.144,
+    "1300": 0.19,
+    "1500": 0.219
+   },
    "against": {
     "uci": "e7e6",
     "text": "Qe6 instead lets you play Qh4#, checkmate."
@@ -847,6 +889,12 @@
    "fen": "5rk1/1N4pp/p1nQ4/8/8/8/qP4PP/3Rb2K w - - 0 27",
    "best": "d1e1",
    "stored": "d1e1",
+   "findable": {
+    "900": 0.75,
+    "1100": 0.82,
+    "1300": 0.84,
+    "1500": 0.854
+   },
    "moves": {
     "d1e1": {
      "san": "Rxe1",
@@ -1168,6 +1216,12 @@
    "fen": "6k1/5p1p/R2P2p1/2p3q1/Q2bP3/8/1r4PP/4R2K w - - 1 36",
    "best": "a6a8",
    "stored": "a6a8",
+   "findable": {
+    "900": 0.38,
+    "1100": 0.405,
+    "1300": 0.459,
+    "1500": 0.497
+   },
    "against": {
     "uci": "e1g1",
     "text": "Rg1 instead lets you force checkmate, starting with Qxg2+."
@@ -1473,6 +1527,12 @@
    "fen": "2r1k3/ppBb3p/7q/8/Q2PP3/P4nP1/P6P/2R2R1K w - - 5 25",
    "best": "a4c2",
    "stored": "a4c2",
+   "findable": {
+    "900": 0.143,
+    "1100": 0.233,
+    "1300": 0.316,
+    "1500": 0.393
+   },
    "against": {
     "uci": "a4a7",
     "text": "Qxa7 instead lets you play Qxh2#, checkmate."
@@ -1788,6 +1848,12 @@
    "fen": "8/8/8/1n6/1P6/3NK1kp/8/8 w - - 0 62",
    "best": "d3f2",
    "stored": "d3f2",
+   "findable": {
+    "900": 0.706,
+    "1100": 0.691,
+    "1300": 0.662,
+    "1500": 0.639
+   },
    "against": {
     "uci": "d3f4",
     "text": "Nf4 instead lets your pawn through to make a new queen."
@@ -1886,6 +1952,12 @@
    "fen": "8/8/2Nk2pp/8/3K4/7P/6P1/8 b - - 0 43",
    "best": "d6c6",
    "stored": "d6c6",
+   "findable": {
+    "900": 0.988,
+    "1100": 0.993,
+    "1300": 0.996,
+    "1500": 0.998
+   },
    "moves": {
     "d6c6": {
      "san": "Kxc6",
@@ -1941,6 +2013,12 @@
    "fen": "8/1Q6/4pp2/3p1p1p/2kP3P/pqP1P1P1/5P2/6K1 w - - 8 53",
    "best": "b7a6",
    "stored": "b7c8",
+   "findable": {
+    "900": 0.523,
+    "1100": 0.637,
+    "1300": 0.707,
+    "1500": 0.733
+   },
    "moves": {
     "b7a6": {
      "san": "Qa6+",
@@ -2166,6 +2244,12 @@
    "fen": "7r/p3kp2/4p2p/4P3/R4Pp1/6P1/P1P4P/1r2K2R w K - 3 26",
    "best": "e1f2",
    "stored": "e1f2",
+   "findable": {
+    "900": 1.0,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "retired": "every reply is equally good",
    "moves": {
     "e1f2": {
@@ -2198,6 +2282,12 @@
    "fen": "2R5/7k/6pp/4N2q/3p1PB1/3P1KP1/7r/8 b - - 4 50",
    "best": "h2f2",
    "stored": "h2f2",
+   "findable": {
+    "900": 0.33,
+    "1100": 0.389,
+    "1300": 0.466,
+    "1500": 0.543
+   },
    "moves": {
     "h2f2": {
      "san": "Rf2+",
@@ -2353,6 +2443,12 @@
    "fen": "8/6p1/7p/8/6P1/8/1kr1R2P/5K2 b - - 0 64",
    "best": "g7g6",
    "stored": "b2c3",
+   "findable": {
+    "900": 0.073,
+    "1100": 0.057,
+    "1300": 0.057,
+    "1500": 0.064
+   },
    "retired": "the engine cannot settle it",
    "moves": {
     "g7g6": {
@@ -2457,6 +2553,12 @@
    "fen": "3rk2r/ppp1q3/4n2n/1Q4p1/7p/7P/Pb2BPPB/RN2K2R b KQk - 1 19",
    "best": "e8f7",
    "stored": "e8f7",
+   "findable": {
+    "900": 1.0,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "retired": "every reply is right",
    "moves": {
     "e8f8": {
@@ -2505,6 +2607,12 @@
    "fen": "6k1/1q3p2/p3p1np/1p2r1p1/5n2/1P2QNPP/P4P1K/1B1R4 w - - 0 33",
    "best": "d1d8",
    "stored": "d1d8",
+   "findable": {
+    "900": 0.674,
+    "1100": 0.704,
+    "1300": 0.716,
+    "1500": 0.727
+   },
    "against": {
     "uci": "f3e5",
     "text": "Nxe5 instead lets you play Qg2#, checkmate."
@@ -2892,6 +3000,12 @@
    "fen": "3r2k1/pp4bp/4Ppp1/4p3/8/4Q2P/4B1P1/2rR3K b - - 0 27",
    "best": "d8d1",
    "stored": "d8d1",
+   "findable": {
+    "900": 0.853,
+    "1100": 0.93,
+    "1300": 0.966,
+    "1500": 0.979
+   },
    "moves": {
     "d8d1": {
      "san": "Rdxd1+",
@@ -3187,6 +3301,12 @@
    "fen": "7k/p6p/5bp1/3b4/8/P2p4/1P3RPP/7K w - - 0 31",
    "best": "f2f6",
    "stored": "f2f6",
+   "findable": {
+    "900": 0.653,
+    "1100": 0.612,
+    "1300": 0.555,
+    "1500": 0.549
+   },
    "moves": {
     "f2f6": {
      "san": "Rxf6",
@@ -3312,6 +3432,12 @@
    "fen": "2k2r2/ppp3pp/8/4p2Q/1P2P3/P7/1BnP1qPP/R3R1K1 w - - 0 18",
    "best": "g1h1",
    "stored": "g1h1",
+   "findable": {
+    "900": 1.0,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "retired": "one legal move",
    "moves": {
     "g1h1": {
@@ -3328,6 +3454,12 @@
    "fen": "8/8/2n5/ppkP4/4K3/P7/8/8 w - - 0 48",
    "best": "d5c6",
    "stored": "d5c6",
+   "findable": {
+    "900": 0.792,
+    "1100": 0.888,
+    "1300": 0.921,
+    "1500": 0.943
+   },
    "moves": {
     "d5c6": {
      "san": "dxc6",
@@ -3399,6 +3531,12 @@
    "fen": "6bk/p1R5/1p5p/8/P4Q2/1r6/5PPK/q7 b - - 5 43",
    "best": "a1g7",
    "stored": "a1g7",
+   "findable": {
+    "900": 0.273,
+    "1100": 0.413,
+    "1300": 0.506,
+    "1500": 0.575
+   },
    "moves": {
     "a1g7": {
      "san": "Qg7",
@@ -3695,6 +3833,12 @@
    "fen": "8/8/2R5/8/3k1PK1/r7/1p6/8 w - - 0 59",
    "best": "c6d6",
    "stored": "c6b6",
+   "findable": {
+    "900": 0.967,
+    "1100": 0.982,
+    "1300": 0.987,
+    "1500": 0.991
+   },
    "retired": "the engine cannot settle it",
    "moves": {
     "c6d6": {
@@ -3855,6 +3999,12 @@
    "fen": "8/2P5/5k2/p7/P3K3/8/5rp1/8 w - - 0 39",
    "best": "c7c8q",
    "stored": "c7c8q",
+   "findable": {
+    "900": 0.991,
+    "1100": 0.994,
+    "1300": 0.995,
+    "1500": 0.996
+   },
    "moves": {
     "c7c8q": {
      "san": "c8=Q",
@@ -3926,6 +4076,12 @@
    "fen": "rn2k2r/pp3pp1/3qbb1p/4p3/4P3/3B4/PPP2PPP/RN1QK2R w KQkq - 0 11",
    "best": "d3b5",
    "stored": "d3b5",
+   "findable": {
+    "900": 0.985,
+    "1100": 0.992,
+    "1300": 0.995,
+    "1500": 0.996
+   },
    "moves": {
     "d3b5": {
      "san": "Bb5+",
@@ -4192,6 +4348,12 @@
    "fen": "6k1/5pp1/7p/3pP3/3P4/8/1prbN1PP/1R1K4 b - - 7 39",
    "best": "c2c1",
    "stored": "c2c1",
+   "findable": {
+    "900": 0.515,
+    "1100": 0.542,
+    "1300": 0.539,
+    "1500": 0.523
+   },
    "moves": {
     "c2c1": {
      "san": "Rc1+",
@@ -4386,6 +4548,12 @@
    "fen": "2r1n2R/p3bpk1/p3p3/PbNpN1p1/1P1P2P1/2P2PB1/5K2/R7 b - - 0 28",
    "best": "g7h8",
    "stored": "g7h8",
+   "findable": {
+    "900": 0.993,
+    "1100": 0.996,
+    "1300": 0.998,
+    "1500": 0.998
+   },
    "moves": {
     "g7h8": {
      "san": "Kxh8",
@@ -4597,6 +4765,12 @@
    "fen": "rnb1kbnr/pp1pq2p/2p2pp1/4N2Q/3PP3/8/PPP2PPP/RNB1KB1R w KQkq - 0 6",
    "best": "h5h4",
    "stored": "h5h4",
+   "findable": {
+    "900": 0.962,
+    "1100": 0.988,
+    "1300": 0.994,
+    "1500": 0.997
+   },
    "moves": {
     "h5h4": {
      "san": "Qh4",
@@ -4998,6 +5172,12 @@
    "fen": "8/5p2/4p1p1/2p1PpP1/p2k1P2/1P4P1/3K4/8 w - - 0 37",
    "best": "b3a4",
    "stored": "b3a4",
+   "findable": {
+    "900": 1.0,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "retired": "every reply is right",
    "moves": {
     "b3a4": {
@@ -5070,6 +5250,12 @@
    "fen": "8/8/R1p1r3/P2p4/5kp1/2P5/1P4PK/8 w - - 1 45",
    "best": "g2g3",
    "stored": "g2g3",
+   "findable": {
+    "900": 0.267,
+    "1100": 0.217,
+    "1300": 0.14,
+    "1500": 0.089
+   },
    "against": {
     "uci": "a6b6",
     "text": "Rb6 instead lets you force checkmate, starting with g3+."
@@ -5161,6 +5347,12 @@
    "fen": "2r5/5k2/p4Pp1/2K3Pp/2R5/P7/8/8 w - - 1 52",
    "best": "c5d4",
    "stored": "c5d4",
+   "findable": {
+    "900": 1.0,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "retired": "every reply is right",
    "moves": {
     "c5b4": {
@@ -5209,6 +5401,12 @@
    "fen": "6QK/8/1kp4R/p1p5/8/p1PP4/2P5/6r1 b - - 0 38",
    "best": "g1g8",
    "stored": "g1g8",
+   "findable": {
+    "900": 0.983,
+    "1100": 0.994,
+    "1300": 0.996,
+    "1500": 0.996
+   },
    "moves": {
     "g1g8": {
      "san": "Rxg8+",
@@ -5413,6 +5611,12 @@
    "fen": "8/4k3/5R2/3pPK2/p1pP4/2P5/5r2/8 w - - 1 41",
    "best": "f5g6",
    "stored": "f5g6",
+   "findable": {
+    "900": 1.0,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "retired": "every reply is right",
    "moves": {
     "f5g6": {
@@ -5445,6 +5649,12 @@
    "fen": "2r1k2r/1p2bppp/3p4/p2Pp1P1/P4n1P/1q3P2/1PPQ4/2KR1B1R w k - 0 18",
    "best": "f1b5",
    "stored": "f1b5",
+   "findable": {
+    "900": 0.781,
+    "1100": 0.811,
+    "1300": 0.836,
+    "1500": 0.861
+   },
    "moves": {
     "f1b5": {
      "san": "Bb5+",
@@ -5681,6 +5891,12 @@
    "fen": "8/8/p2k2pp/1p1p1P2/PP1K4/1P3P2/7P/8 b - - 0 37",
    "best": "g6f5",
    "stored": "g6f5",
+   "findable": {
+    "900": 0.998,
+    "1100": 0.999,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "moves": {
     "g6f5": {
      "san": "gxf5",
@@ -5760,6 +5976,12 @@
    "fen": "8/2p3k1/1p1p2pp/p2P4/P1Pqb3/1P3N1P/6P1/7K w - - 0 34",
    "best": "f3d4",
    "stored": "f3d4",
+   "findable": {
+    "900": 0.998,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "moves": {
     "f3d4": {
      "san": "Nxd4",
@@ -5879,6 +6101,12 @@
    "fen": "7R/8/8/6p1/2p3k1/2Pbp2p/P4K2/8 w - - 0 72",
    "best": "f2e3",
    "stored": "f2e3",
+   "findable": {
+    "900": 0.812,
+    "1100": 0.787,
+    "1300": 0.751,
+    "1500": 0.719
+   },
    "moves": {
     "f2e3": {
      "san": "Kxe3",
@@ -5910,6 +6138,12 @@
    "fen": "8/p7/1p5P/5Q2/2P1q3/3k4/P3p1P1/7K w - - 2 42",
    "best": "f5d5",
    "stored": "f5e4",
+   "findable": {
+    "900": 0.485,
+    "1100": 0.526,
+    "1300": 0.533,
+    "1500": 0.548
+   },
    "retired": "every reply is equally good",
    "moves": {
     "f5d5": {
@@ -6163,6 +6397,12 @@
    "fen": "k7/P7/K7/1N6/2n5/4p1p1/8/8 b - - 3 60",
    "best": "e3e2",
    "stored": "e3e2",
+   "findable": {
+    "900": 1.0,
+    "1100": 1.0,
+    "1300": 1.0,
+    "1500": 1.0
+   },
    "retired": "every reply allows mate in one",
    "moves": {
     "c4a3": {

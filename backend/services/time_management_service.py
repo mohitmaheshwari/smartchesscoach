@@ -270,19 +270,21 @@ PACE_WORDS = {
     "later": "You keep most of your time for the later part of the game.",
 }
 LONG_THINK_WORDS = {
-    "none": "Most of your games have no move that takes you over a minute.",
-    "one": "In many of your games, one move takes you over a minute.",
-    "few": "In many of your games, a few moves take you over a minute.",
-    "many": "In many of your games, lots of moves take you over a minute.",
+    "none": "In most of your games, no move takes you a long time.",
+    "one": "In many of your games, a move takes you a long time.",
+    "few": "In many of your games, a few moves take you a long time.",
+    "many": "In many of your games, lots of moves take you a long time.",
 }
-LONG_THINK_NOTE = "You are not slow. One or two decisions per game run long."
+# No number words either (coordinator, 18 Dec: "one or two", "over a minute"
+# went the way of "Three positions").
+LONG_THINK_NOTE = "You are not slow. A few decisions per game run long."
 THINK_LENGTH_WORDS = {
-    "under_a_minute": "less than a minute",
-    "over_a_minute": "over a minute",
-    "few_minutes": "a few minutes",
-    "many_minutes": "many minutes",
+    "under_a_minute": "a short time",
+    "over_a_minute": "a long time",
+    "few_minutes": "a very long time",
+    "many_minutes": "far longer than any other move",
 }
-LONGEST_WORDS = "Your longest think was {length}."
+LONGEST_WORDS = "Your longest think took {length}."
 WHERE_WORDS = {
     "opening": "In the opening",
     "middle": "In the middle of the game",

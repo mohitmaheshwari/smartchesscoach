@@ -96,6 +96,19 @@ def is_retired(item_id: str, fen: str) -> bool:
     return bool((_entry(item_id, fen) or {}).get("retired"))
 
 
+def findable(item_id: str, fen: str, level: int) -> Optional[float]:
+    """The share of players at `level` who find a right reply, 0-1, as Maia
+    sees them (worked out offline, build_probe_judgements.py). None when it
+    was not measured.
+
+    Maia has one answer for everyone under 900, and the table stops at 1500:
+    a 600 gets the 900 share, a 2000 the 1500 share."""
+    shares = (_entry(item_id, fen) or {}).get("findable")
+    if not shares:
+        return None
+    return shares[min(shares, key=lambda k: (abs(int(k) - level), int(k)))]
+
+
 def _played_uci(fen: str, answer: Optional[str]) -> str:
     if not answer:
         return ""

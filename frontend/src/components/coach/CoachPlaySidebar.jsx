@@ -13,6 +13,7 @@ import ClickableMoves from "@/components/shared/ClickableMove";
 import { shouldShowWaitingLine } from "@/components/coach/coachWaitingLine";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import ClockRunStep from "./ClockRunStep";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useState } from "react";
@@ -954,6 +955,7 @@ const CoachPlaySidebar = ({
      one move it was about (docs/objective_practice_connection_scope.md) */
   practiceObjective,
   practiceVerdict,
+  onClockNext,
   /* what this session is about and why, composed by the backend since the
      pilot shipped and rendered by nobody until now */
   sessionObjective,
@@ -1058,6 +1060,7 @@ const CoachPlaySidebar = ({
   onAskCoach,
 }) => {
   const [showLessonPicker, setShowLessonPicker] = useState(false);
+  const clockPractice = Boolean(practiceObjective?.clock);
 
   // When the new coaching flow is wired up, suppress ALL old coaching sections.
   // The ActiveCoachingCard (board-adjacent) handles live coaching.
@@ -1096,7 +1099,11 @@ const CoachPlaySidebar = ({
       data-testid="coach-chat-panel"
     >
       {/* ═══ Clean UI Mode ═══ */}
-      {cleanUIMode && session && !gameOver ? (
+      {/* A clock-practice game stays here when it ends: the practice card
+          below keeps its line and the run's Next button. The postgame panel
+          would put "Play Again" there instead, and the run would stop at a
+          mating move (18 Dec run, try four). */}
+      {cleanUIMode && session && (!gameOver || clockPractice) ? (
         <>
           {/* Header — editorial eyebrow (redesign/04_CoachPlay.html spec) */}
           <div className="px-4 py-3 border-b border-border">
@@ -1183,7 +1190,10 @@ const CoachPlaySidebar = ({
               />
             )}
 
-            {practiceObjective?.objectiveKey && !gameOver && (
+            {/* Clock practice keeps its card after the game ends: a mating
+                move or a move after the clock ran out still gets its line,
+                and the run its Next button. */}
+            {practiceObjective?.objectiveKey && (!gameOver || clockPractice) && (
               <div
                 className={`rounded-lg border px-3.5 py-3 ${
                   practiceVerdict?.verdict === "met"
@@ -1209,7 +1219,11 @@ const CoachPlaySidebar = ({
                   >
                     {practiceVerdict.coaching}
                   </p>
-                ) : (
+                ) : null}
+                {clockPractice && practiceVerdict?.coaching ? (
+                  <ClockRunStep objective={practiceObjective} onNext={onClockNext} />
+                ) : null}
+                {practiceVerdict?.coaching ? null : (
                   <>
                     {practiceObjective.recall && (
                       <p className="text-note leading-relaxed text-muted-foreground">
@@ -1249,7 +1263,10 @@ const CoachPlaySidebar = ({
                 what today was about. Outside the pilot `sessionObjective` is
                 absent and the older focus text below is exactly what it has
                 always been. */}
-            {openingVoice?.practising ? null : sessionObjective?.has_objective && !gameOver ? (
+            {/* Clock practice (9H) is about the clock only: no goal, greeting,
+                waiting line or mission beside it (a forks goal sat next to the
+                drill, shot clk2_bad, 18 Dec). */}
+            {openingVoice?.practising || clockPractice ? null : sessionObjective?.has_objective && !gameOver ? (
               <SessionObjectiveCard
                 objective={sessionObjective}
                 className={
@@ -1290,7 +1307,7 @@ const CoachPlaySidebar = ({
                 Deliberately not a restatement of the goal card above it: the
                 focus bundle already supplies that text, and saying it twice
                 is the duplication that removed the pre-game banner. */}
-            {!openingVoice?.speaking && shouldShowWaitingLine({
+            {!openingVoice?.speaking && !clockPractice && shouldShowWaitingLine({
               gameOver,
               guardianIntervention,
               geometryMoment,
@@ -1321,6 +1338,7 @@ const CoachPlaySidebar = ({
             {session?.session_greeting?.text &&
              !sessionObjective?.has_objective &&
              !openingVoice?.practising &&
+             !clockPractice &&
              (session?.move_history?.length ?? 0) < 3 &&
              !gameOver && (
               <div
@@ -1340,7 +1358,7 @@ const CoachPlaySidebar = ({
                 2026-07-03: Live counter that shows how many focus-relevant
                 moments came up this game and how many the user handled
                 cleanly. Only renders when scoreboard has fired at least once. */}
-            {session?.mission_scoreboard?.matched_moments > 0 && !gameOver && (
+            {session?.mission_scoreboard?.matched_moments > 0 && !gameOver && !clockPractice && (
               <div className="rounded-lg border border-border bg-muted/20 px-3.5 py-3">
                 <div className="flex items-center justify-between mb-1.5">
                   <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-semibold">
@@ -2022,8 +2040,9 @@ const CoachPlaySidebar = ({
         </div>
       )}
 
-      {/* Post-Game Reflection (both modes) */}
-      {session && gameOver && summary && summary.has_data && (
+      {/* Post-Game Reflection (both modes). Not in a clock run: there the
+          card above carries the run on, and "Play Again" would leave it. */}
+      {session && gameOver && !clockPractice && summary && summary.has_data && (
         <div className="p-4 border-b border-border">
           <PostGameReflection
             data={summary}
@@ -2034,7 +2053,7 @@ const CoachPlaySidebar = ({
       )}
 
       {/* Post-Game Lesson — only if no reflection data */}
-      {session && gameOver && (!summary || !summary.has_data) && (
+      {session && gameOver && !clockPractice && (!summary || !summary.has_data) && (
         <div className="p-4 border-b border-border">
           <PostGameLesson
             sessionId={session.session_id}

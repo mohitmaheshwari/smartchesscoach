@@ -39,6 +39,12 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
     user,
     /* game state */
     session,
+    // Clock practice: the time his clock started. While set, the clock runs.
+    clockRunningSince = null,
+    clockPractice = false,
+    // Clock practice: the opponent's clock, in seconds -- his game's gap,
+    // scaled to the drill. It does not run: it is his move.
+    clockTheirs = null,
     currentFen,
     boardOrientation,
     lastMove,
@@ -95,6 +101,18 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
   // A game can end without a move (resigning, the clock). The board itself
   // sounds a mate; the two are heard once.
   const wasOver = useRef(Boolean(gameOver));
+  // A running clock for clock practice; otherwise the stored time, as before.
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!clockRunningSince) return undefined;
+    const id = setInterval(() => setClockNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [clockRunningSince]);
+  const storedClock = session?.user_time_remaining || 900;
+  const shownClock = clockRunningSince
+    ? Math.max(0, storedClock - (clockNow - clockRunningSince) / 1000)
+    : storedClock;
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   useEffect(() => {
     if (gameOver && !wasOver.current) playSound("gameEnd");
     wasOver.current = Boolean(gameOver);
@@ -126,14 +144,44 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
           the board grew taller than the column, and because the column
           centres its content, the overflow clipped the TOP of the board --
           rank 8 and the opponent bar both disappeared. */}
-      <div className="w-full mx-auto max-w-[min(96vw,calc(100dvh-340px))] lg:max-w-[min(calc(100vh-230px),100%)]">
+      {/* Clock practice on a phone: the coach sheet is fixed over the foot of
+          the column, so the board is a little smaller and both clocks sit
+          above it. At 390x664 (iPhone 13) the sheet covered the bottom rank
+          and his running clock -- in a clock drill (18 Dec). */}
+      {/* On a desktop the column centres its content and clips at both ends,
+          so the clocks above the board need the board a little shorter too
+          (at 1440x900 the bar was cut off the top). */}
+      <div className={`w-full mx-auto ${clockPractice
+        ? "max-w-[min(96vw,calc(100dvh-385px))] lg:max-w-[min(calc(100vh-290px),100%)]"
+        : "max-w-[min(96vw,calc(100dvh-340px))] lg:max-w-[min(calc(100vh-230px),100%)]"}`}>
+        {clockPractice ? (
+          <div className="flex items-center justify-between mb-2 p-2 rounded-lg bg-muted/50 text-sm" data-testid="clock-practice-clocks">
+            <span className="flex items-center gap-2 text-muted-foreground">
+              Them
+              <Badge variant="outline" className="text-xs" data-testid="clock-practice-theirs">
+                <Clock className="w-3 h-3 mr-1" />
+                {clockTheirs == null ? "–" : mmss(clockTheirs)}
+              </Badge>
+            </span>
+            <span className="flex items-center gap-2 font-medium">
+              You
+              <Badge variant="outline" className="text-sm font-semibold border-primary/60" data-testid="clock-practice-mine">
+                <Clock className="w-3.5 h-3.5 mr-1" />
+                {mmss(shownClock)}
+              </Badge>
+            </span>
+          </div>
+        ) : (
+        <>
         {/* Coach info bar */}
         <div className="flex items-center justify-between mb-2 p-2 rounded-lg bg-muted/50 text-sm">
           <div className="flex items-center gap-2">
             <Brain className="w-4 h-4 text-primary" />
             <span className="font-medium">Coach</span>
           </div>
-          <Badge variant="outline" className="text-xs">
+          {/* The coach's clock is never lowered (9H audit), so in clock
+              practice, where only his clock matters, it is not shown. */}
+          <Badge variant="outline" className={`text-xs${clockPractice ? " hidden" : ""}`} data-testid="coach-clock">
             <Clock className="w-3 h-3 mr-1" />
             {Math.floor((session?.coach_time_remaining || 900) / 60)}:
             {String(
@@ -141,6 +189,8 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
             ).padStart(2, "0")}
           </Badge>
         </div>
+        </>
+        )}
 
         {/* Board + eval bar. The bar was removed on 2026-04-15 (043cc7fe)
             because "coach doesn't give away the position", and Mohit asked
@@ -163,7 +213,8 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
               component can mask the score to "?" when the backend sets
               hide_eval, and that is what the April removal note was guarding
               ("coach doesn't give away the position") -- he chose the plain
-              bar over that. One prop to put the masking back. */}
+              bar over that. One prop to put the masking back.
+              Clock-practice positions keep it too (Mohit, 19 Dec: always on). */}
           <div className="w-6 shrink-0" data-testid="coach-play-eval-bar">
             <EvalBar
               evaluation={evaluation}
@@ -475,12 +526,10 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                 checklist under the coach sheet. Resign and Flip have to stay
                 reachable; the clock is the one thing here that is also shown
                 elsewhere on the screen. */}
-            <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex">
+            <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex" data-testid="player-clock">
               <Clock className="w-3 h-3 mr-1" />
-              {Math.floor((session?.user_time_remaining || 900) / 60)}:
-              {String(
-                Math.floor((session?.user_time_remaining || 900) % 60)
-              ).padStart(2, "0")}
+              {Math.floor(shownClock / 60)}:
+              {String(Math.floor(shownClock % 60)).padStart(2, "0")}
             </Badge>
             <Button
               variant="outline"

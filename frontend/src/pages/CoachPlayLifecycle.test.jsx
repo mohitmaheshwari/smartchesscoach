@@ -64,6 +64,7 @@ jest.mock("@/components/coach/CoachPlaySidebar", () => (props) => (
   <div>
     <span data-testid="sidebar-session">{props.session?.session_id || "none"}</span>
     <span data-testid="chat-messages">{props.chatMessages.map((message) => message.content || message.message).join("|")}</span>
+    <button data-testid="clock-next" onClick={props.onClockNext}>Next position</button>
   </div>
 ), { virtual: true });
 jest.mock("@/components/streak", () => ({ PostGameStreakResult: () => null }), { virtual: true });
@@ -74,8 +75,17 @@ jest.mock("@/components/coach/CoachTimelinePanel", () => () => null, { virtual: 
 jest.mock("@/components/coach/CommentaryPanel", () => () => null, { virtual: true });
 jest.mock("@/components/coach/PredictMovePanel", () => () => null, { virtual: true });
 jest.mock("@/components/coach/RateMovePanel", () => () => null, { virtual: true });
+// One component per tag, kept. A new one on every read made each re-render of
+// the page a different element type, so React remounted the whole game screen
+// every render; OpeningPracticeCard's mount-time onVoice re-rendered the page
+// again, and the suite looped until the heap ran out (18 Dec).
 jest.mock("framer-motion", () => ({
-  motion: new Proxy({}, { get: () => ({ children, ...props }) => <div {...props}>{children}</div> }),
+  motion: new Proxy({}, {
+    get: (made, tag) => {
+      if (!made[tag]) made[tag] = ({ children, ...props }) => <div {...props}>{children}</div>;
+      return made[tag];
+    },
+  }),
 }));
 jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() },
@@ -789,10 +799,14 @@ describe("CoachPlay lifecycle ownership", () => {
     expect(container.querySelector("[data-testid='sidebar-session']").textContent)
       .toBe("session-1");
 
-    // A new game still starts from nothing in hand.
+    // A new game still starts from nothing in hand: the setup screen, with
+    // no board and no session. (This read "board-session is none", which
+    // newGame never gives -- it unmounts the board -- and went unseen while
+    // the suite looped on the motion mock.)
     act(() => container.querySelector("[data-testid='new-game']").click());
     await flush();
-    expect(container.querySelector("[data-testid='board-session']").textContent).toBe("none");
+    expect(container.querySelector("[data-testid='board-session']")).toBeNull();
+    expect(container.querySelector("[data-testid='start-game']")).not.toBeNull();
   });
 
   test("unified postgame owns the resignation message without a legacy toast", async () => {
@@ -996,5 +1010,188 @@ describe("arriving to replay one position from his own games", () => {
     await flush();
 
     expect(container.querySelector("[data-testid='board-session']").textContent).toBe("old-game");
+  });
+});
+
+describe("clock practice starts as a plain game", () => {
+  // Mohit, 18 Dec: a clock position starts in "play". The free plan allows
+  // one coached game a day and a clock run is several positions, so in
+  // "coach" mode the second position hit the daily limit. The practice card
+  // grades the move itself, so the run needs no coach.
+  let container;
+  let root;
+
+  const CLOCK_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+
+  beforeEach(() => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    mockSearchParams = new URLSearchParams("mode=practice&clock=1");
+    window.history.replaceState({}, "", "/play-with-coach?mode=practice&clock=1");
+    sessionStorage.clear();
+    mockHandleStartLesson.mockReset();
+    mockEvaluateMove.mockReset();
+    mockHandleFlowUserMove.mockReset();
+    useTeachingMode.mockReturnValue(teachingState());
+    usePlayerData.mockReturnValue(playerState());
+    useGuardian.mockReturnValue(guardianState());
+    useStockfishEval.mockReturnValue({ ready: false, evalMove: jest.fn() });
+    useCoachFlow.mockReturnValue(flowState());
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    window.history.replaceState({}, "", "/");
+    delete global.fetch;
+    jest.restoreAllMocks();
+  });
+
+  const flush = async () => {
+    await act(async () => {
+      for (let i = 0; i < 24; i += 1) await Promise.resolve();
+    });
+  };
+
+  const withClockPositions = () => {
+    const calls = [];
+    global.fetch = jest.fn((url, options) => {
+      const u = String(url);
+      calls.push({ url: u, body: options?.body ? JSON.parse(options.body) : null });
+      if (u.endsWith("/coach/play/clock-practice")) {
+        return Promise.resolve(response({
+          positions: [{
+            position_id: "pos-1",
+            fen: CLOCK_FEN,
+            to_move: "white",
+            game_id: "game-9",
+            topic_key: "time_management",
+            time_control: "1+0",
+            seconds: 20,
+          }, {
+            position_id: "pos-2",
+            fen: CLOCK_FEN,
+            to_move: "white",
+            game_id: "game-10",
+            topic_key: "time_management",
+            time_control: "1+0",
+            seconds: 20,
+          }],
+        }));
+      }
+      if (u.endsWith("/coach/play/active")) {
+        return Promise.resolve(response({ active_sessions: [] }));
+      }
+      if (u.endsWith("/coach/play/start")) {
+        return Promise.resolve(response({
+          session: { ...session("clock-1"), game_mode: "play" },
+          current_fen: CLOCK_FEN,
+          is_player_turn: true,
+        }));
+      }
+      if (u.endsWith("/coach/play/move")) {
+        return Promise.resolve(response({
+          current_fen: AFTER_E4,
+          awaiting_coach: false,
+          game_over: false,
+        }));
+      }
+      if (u.endsWith("/coach/play/clock-practice/attempt")) {
+        return Promise.resolve(response({ recorded: true }));
+      }
+      if (u.includes("/geometry?")) return Promise.resolve(response({ plans: [] }));
+      return Promise.resolve(response({}));
+    });
+    return calls;
+  };
+
+  test("asks the server for a plain game, not a coached one", async () => {
+    const calls = withClockPositions();
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+    await act(async () => container.querySelector("[data-testid='start-game']").click());
+    await flush();
+
+    const start = calls.find((c) => c.url.endsWith("/coach/play/start"));
+    expect(start).toBeDefined();
+    expect(start.body).toMatchObject({
+      game_mode: "play",
+      starting_fen: CLOCK_FEN,
+      practice_mode: true,
+      clock_practice: true,
+      time_control: "1+0",
+    });
+  });
+
+  test("commits his move at once and still grades it as a clock try", async () => {
+    const calls = withClockPositions();
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+    await act(async () => container.querySelector("[data-testid='start-game']").click());
+    await flush();
+
+    act(() => container.querySelector("[data-testid='make-e4']").click());
+    await flush();
+
+    // No "are you sure?" pause: that would tell him whether the move was safe.
+    expect(mockEvaluateMove).not.toHaveBeenCalled();
+    expect(mockHandleFlowUserMove).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.url.endsWith("/coach/play/move"))).toBe(true);
+    const attempt = calls.find((c) => c.url.endsWith("/coach/play/clock-practice/attempt"));
+    expect(attempt).toBeDefined();
+    expect(calls.some((c) => c.url.endsWith("/coach/play/practice-attempt"))).toBe(false);
+  });
+
+  test("after a clock position ends in mate, the next position takes moves", async () => {
+    const calls = withClockPositions();
+    const plain = global.fetch.getMockImplementation();
+    let moves = 0;
+    global.fetch.mockImplementation((url, options) => {
+      if (String(url).endsWith("/coach/play/move")) {
+        moves += 1;
+        calls.push({ url: String(url), body: null });
+        // The first move ends the game, as a mate would.
+        return Promise.resolve(response(moves === 1
+          ? { current_fen: AFTER_E4, game_over: true, result: "win" }
+          : { current_fen: AFTER_E4, awaiting_coach: false, game_over: false }));
+      }
+      return plain(url, options);
+    });
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+    await act(async () => container.querySelector("[data-testid='start-game']").click());
+    await flush();
+    act(() => container.querySelector("[data-testid='make-e4']").click());
+    await flush();
+    expect(moves).toBe(1);
+
+    await act(async () => container.querySelector("[data-testid='clock-next']").click());
+    await flush();
+    act(() => container.querySelector("[data-testid='make-e4']").click());
+    await flush();
+
+    expect(calls.filter((c) => c.url.endsWith("/coach/play/start"))).toHaveLength(2);
+    expect(moves).toBe(2);
+  });
+
+  test("an ordinary replay of a position is still a coached game", async () => {
+    mockSearchParams = new URLSearchParams("mode=practice");
+    window.history.replaceState({}, "", "/play-with-coach?mode=practice");
+    sessionStorage.setItem(
+      "practice_position",
+      JSON.stringify({ fen: CLOCK_FEN, userColor: "white", source: "coach_file", gameId: "game-77" }),
+    );
+    const calls = withClockPositions();
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+    await act(async () => container.querySelector("[data-testid='start-game']").click());
+    await flush();
+
+    const start = calls.find((c) => c.url.endsWith("/coach/play/start"));
+    expect(start.body.game_mode).toBe("coach");
+    expect(start.body.clock_practice).toBeUndefined();
   });
 });

@@ -302,6 +302,12 @@ def contrast(moves: Dict[str, Any], maia: Dict[str, Dict[str, float]]) -> Option
     return {"uci": u, "text": first.replace(" ", " instead ", 1) + "."} if first.startswith(moves[u]["san"]) else None
 
 
+def findable(moves: Dict[str, Any], maia: Dict[str, Dict[str, float]]) -> Dict[str, float]:
+    """Maia level -> the share of those players who play a reply we count right."""
+    right = [u for u, m in moves.items() if m["judgement"] in TIERS[:2]]
+    return {level: round(sum(odds[u] for u in right), 3) for level, odds in maia.items()}
+
+
 def build(raws: List[Dict[str, Any]]) -> Dict[str, Any]:
     items: Dict[str, Any] = {}
     for raw in raws:
@@ -330,6 +336,7 @@ def build(raws: List[Dict[str, Any]]) -> Dict[str, Any]:
         if not why_best and not against and sum(m["tier"] <= 1 for m in j["moves"].values()) > 1:
             moves[best["uci"]]["why"] = "Several moves are good for them here."
         items[iid] = {"fen": raw["fen"], "best": best["uci"], "stored": raw["stored"],
+                      "findable": findable(moves, raw["maia"]),
                       **({"against": against} if against else {}),
                       **({"retired": RETIRED[iid]} if iid in RETIRED else {}), "moves": moves}
     return {"generated_by": "backend/scripts/build_probe_judgements.py",
