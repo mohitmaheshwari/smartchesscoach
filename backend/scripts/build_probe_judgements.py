@@ -196,6 +196,8 @@ _VERB = {"attacking": "attacks", "moving": "moves", "protecting": "protects", "b
 def what_it_does(board: chess.Board, mv: chess.Move, rest: Sequence[chess.Move]) -> str:
     """What their move does, read off the board. The student is the other side."""
     san, user = board.san(mv), not board.turn
+    if san.endswith("#"):
+        return f"{san} is checkmate."
     mine = NAME[board.piece_type_at(mv.from_square)]
     threat = _mate_threat(board)
     stops = f" It stops {threat}, which would be checkmate." if threat and _stops_the_mate(board, mv) else ""
@@ -227,12 +229,73 @@ def what_it_does(board: chess.Board, mv: chess.Move, rest: Sequence[chess.Move])
     return f"{san} stops {threat}, which would be checkmate." if stops else ""
 
 
+def won_piece(board: chess.Board, line: Sequence[chess.Move]) -> Optional[Tuple[int, str, str]]:
+    """(ply, move, piece): the first piece their winning line takes for good,
+    within two more moves. None when it wins none that soon."""
+    b = board.copy(stack=False)
+    for i, mv in enumerate(line[:5]):
+        took, worth = _taken(b, mv), VALUE.get(NAME[b.piece_type_at(mv.from_square)], 0)
+        if i % 2 == 0 and took and VALUE[took[0]] >= PIECE:
+            back = i + 1 < len(line) and line[i + 1].to_square == mv.to_square
+            if VALUE[took[0]] - (worth if back else 0) >= 2:
+                return i, b.san(mv), took[0]
+        b.push(mv)
+    return None
+
+
+def what_it_wins(board: chess.Board, line: Sequence[chess.Move]) -> Tuple[str, int]:
+    """(what their winning reply takes one or two moves later, plies to show).
+    "Nf6+ gives check" and "Rxd8 trades rooks" are true and miss the point: the
+    queen or the bishop falls on the next move. Empty when the first move
+    already takes it for good, or the line wins no piece."""
+    won = won_piece(board, line)
+    if not won or won[0] == 0:
+        return "", 0
+    if won[0] == 2:
+        after = board.copy(stack=False)
+        after.push(line[0])
+        return f"After {after.san(line[1])}, {won[1]} takes your {won[2]}.", 3
+    return f"Later {won[1]} takes your {won[2]}.", won[0] + 1
+
+
+def lets_it_go(board: chess.Board, line: Sequence[chess.Move], best_line: Sequence[chess.Move]) -> str:
+    """The best reply wins a piece soon; this line never takes one like it."""
+    won = won_piece(board, best_line)
+    if not won:
+        return ""
+    b = board.copy(stack=False)
+    for i, mv in enumerate(line):
+        took = _taken(b, mv)
+        if i % 2 == 0 and took and VALUE[took[0]] >= VALUE[won[2]]:
+            return ""
+        b.push(mv)
+    return f"{board.san(line[0])} lets your {won[2]} get away. {board.san(best_line[0])} would win it."
+
+
+def pawn_runs(board: chess.Board, line: Sequence[chess.Move]) -> str:
+    """Their pawn move whose own pawn makes a queen in the line and keeps it."""
+    if board.piece_type_at(line[0].from_square) != chess.PAWN:
+        return ""
+    at = line[0].to_square
+    for i, mv in enumerate(line[2:], 2):
+        if i % 2 == 0 and mv.from_square == at:
+            at = mv.to_square
+            if mv.promotion == chess.QUEEN:
+                kept = i + 1 >= len(line) or line[i + 1].to_square != at
+                return f"{board.san(line[0])} pushes their pawn closer to making a new queen." if kept else ""
+        elif i % 2 and mv.to_square == at:
+            return ""
+    return ""
+
+
 def what_it_allows(board: chess.Board, m: Dict[str, Any], best: Dict[str, Any], best_san: str) -> Tuple[str, int]:
     """(why their move is worse than the best one, plies of the line to show)."""
     mv = moves_of(m["line"])
     san = board.san(mv[0])
     after = board.copy(stack=False)
     after.push(mv[0])
+    if best_san.endswith("#"):
+        return f"{san} lets you play on. {best_san} is checkmate.", min(len(mv), 4)
     if len(mv) < 2:
         return "", 1
     reply = after.san(mv[1])
@@ -276,7 +339,8 @@ def what_it_allows(board: chess.Board, m: Dict[str, Any], best: Dict[str, Any], 
             if motif in e["motifs"]:
                 return f"{san} lets you play {e['san']}, a {motif}.{tail}", max(end, e["i"] + 1)
     gain = _taken(board, moves_of(best["line"])[0])
-    if gain and not board.is_capture(mv[0]) and worse >= VALUE[gain[0]]:
+    # A pawn left alone is not why they end up a piece short.
+    if gain and not board.is_capture(mv[0]) and worse >= VALUE[gain[0]] and not (gain[0] == "pawn" and worse >= PIECE):
         return f"{san} leaves your {gain[0]} on {gain[1]} alone.{tail}", end
     return f"After {san} they end up {_size(worse)} worse off than after {best_san}.", end
 
@@ -317,18 +381,28 @@ def build(raws: List[Dict[str, Any]]) -> Dict[str, Any]:
         best_mv = moves_of(best["line"])
         best_san = board.san(best_mv[0])
         why_best = what_it_does(board, best_mv[0], best_mv[1:])
+        # In the first 40 they are losing whatever they play. In the later ones
+        # his move was the mistake and this reply wins, so say what it wins.
+        winning, shown = chance(next(r for r in raw["d24"] if r["uci"] == best["uci"])) > 50, 4
+        if winning:
+            wins, upto = what_it_wins(board, best_mv)
+            why_best = " ".join(x for x in (why_best or pawn_runs(board, best_mv), wins) if x)
+            shown = max(shown, upto)
         others = [m for m in j["moves"].values() if m["uci"] != best["uci"]]
         if others and all(m["tier"] == 3 for m in others):
-            why_best = f"{why_best} Every other move costs them much more.".strip()
+            why_best = (f"{why_best} Every other move is much worse for them." if winning
+                        else f"{why_best} Every other move costs them much more.").strip()
         moves = {}
         for u, m in sorted(j["moves"].items(), key=lambda kv: (kv[1]["tier"], kv[1]["points"], kv[0])):
             mv = moves_of(m["line"])
             if u == best["uci"]:
-                why, plies = why_best, min(len(mv), 4)
+                why, plies = why_best, min(len(mv), shown)
             elif m["tier"] <= 1:
                 why, plies = what_it_does(board, mv[0], mv[1:]), min(len(mv), 4)
             else:
                 why, plies = what_it_allows(board, m, best, best_san)
+                if winning and not why:
+                    why = lets_it_go(board, mv, best_mv)
             moves[u] = {"san": board.san(mv[0]), "judgement": TIERS[m["tier"]], "why": why,
                         "pv": " ".join(m["line"]), "show": plies, "points": m["points"],
                         **({"pulled_down_by": m["pulled"]} if m["pulled"] else {})}
