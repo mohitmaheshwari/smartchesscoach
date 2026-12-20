@@ -158,6 +158,27 @@ _TOPIC_WORDS = {
     "time_management": re.compile(
         r"\b(?:clock|time trouble|rush\w*|too fast|slow(?:ing)? down)\b", re.I),
 }
+# How a student ASKS about one, where that is not how a coach talks about it.
+# "Why did I lose on time?" has none of the time topic's words above, so an
+# answer that said "clock" was refused as a second subject (R148 gate run 4).
+# A bare "time" is left out: "last time", "next time" are not about the clock.
+_ASKED_WORDS = {
+    "time_management": re.compile(
+        r"\b(?:clock|time (?:trouble|pressure|control)|on time|out of time|"
+        r"tim(?:e|ed|ing) ?out|flag(?:s|ged|ging)?|rush\w*|too (?:fast|slow|quick\w*|long)|"
+        r"slow(?:ly|er)?|(?:play|move)\w* (?:so |too )?(?:fast|quick\w*)|(?:so|how|too) long|"
+        r"my time|use (?:of )?(?:my |the )?time|minutes?|seconds?)\b", re.I),
+}
+
+
+def asked_about(topic: str, question: str) -> bool:
+    """Did the student's question raise this topic himself?"""
+    rx = _TOPIC_WORDS.get(topic)
+    asked = _ASKED_WORDS.get(topic)
+    return bool(question) and bool((rx and rx.search(question))
+                                   or (asked and asked.search(question)))
+
+
 _MOST_OFTEN_RX = re.compile(
     r"\b(?:most (?:often|common)|commonest|common mistakes?|mistakes? (?:do|am) i|"
     r"keep (?:making|doing)|get wrong)\b", re.I)
@@ -450,7 +471,7 @@ def second_objective(text: str, *, student: StudentContext, question: str = "",
         if in_a_game and not _HABIT_RX.search(sentence):
             continue
         other = next((t for t, rx in _TOPIC_WORDS.items()
-                      if t != own and rx.search(sentence) and not rx.search(question)), None)
+                      if t != own and rx.search(sentence) and not asked_about(t, question)), None)
         if other:
             return [_violation(
                 "second_objective",

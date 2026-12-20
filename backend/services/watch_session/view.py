@@ -43,6 +43,14 @@ def public_stop(stop: Dict[str, Any]) -> Dict[str, Any]:
     out = {"ply": stop["ply"], "move_number": stop["move_number"], "fen": stop["fen"],
            "mover": stop["mover"], "is_user": stop["is_user"], "kinds": stop.get("kinds") or [],
            "lines": lines, "beats": [], "remember": script.get("remember", "")}
+    # A saved Remember line that teaches a move its own lines do not back is left out; the stop
+    # itself stays (lesson_checks.py). Written before the check existed, it cannot be rewritten here.
+    from services.watch_session.lesson_checks import remember_problems
+    if out["remember"] and remember_problems(script, stop):
+        out["remember"] = ""
+    # No habit proved here: no Remember line (writer.finish_script; re-rate 18 Dec).
+    from services.watch_session.writer import finish_script
+    out["remember"] = finish_script({"remember": out["remember"]}, stop)["remember"]
     try:
         out["beats"] = board_steps(stop["fen"], lines, script.get("beats") or [])
     except Unplayable as exc:
@@ -74,12 +82,15 @@ def playable_stops(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     in the database never reaches the page (false_claims.py, 18 Dec: 9 of 120 shown stops,
     every one passed by the Sonnet checker). The whole stop is held: its beats lean on each other."""
     from services.watch_session.false_claims import false_claims
+    from services.watch_session.same_piece import say_who_gets_nothing
 
     passed = []
     for s in doc.get("stops") or []:
         if s.get("status") != "passed":
             continue
-        wrong = false_claims(s.get("script") or {}, s)
+        # "your opponent gets nothing back" about what they took: put right, not dropped (20 Dec).
+        s = {**s, "script": say_who_gets_nothing(s.get("script") or {}, s)}
+        wrong = false_claims(s["script"], s)
         if wrong:
             _log_dropped(doc.get("game_id"), doc.get("created_at"), s.get("ply"), wrong[0]["check"], 1,
                          len(doc.get("stops") or []))
@@ -99,7 +110,9 @@ COUNT_FIELDS = {"_id": 0, "game_id": 1, "created_at": 1, "stops.ply": 1, "stops.
                 "stops.branches.san": 1, "stops.branches.line_san": 1, "stops.branches.happened": 1,
                 "stops.branches.missed": 1, "stops.branches.game_reply_san": 1, "stops.branches.game_line_san": 1,
                 # read by false_claims at serve time
-                "stops.branches.cp_at_end_for_mover": 1, "stops.branches.takes_back_on": 1}
+                "stops.branches.cp_at_end_for_mover": 1, "stops.branches.takes_back_on": 1,
+                "stops.branches.material_for_mover": 1, "stops.branches.ends_in_mate": 1,
+                "stops.branches.game_reply_missed": 1}
 _counts: Dict[Any, int] = {}
 
 

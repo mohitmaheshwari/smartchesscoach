@@ -11,7 +11,13 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 jest.mock("@/lib/analytics", () => ({ ANALYTICS_EVENTS: new Proxy({}, { get: (_t, k) => k }), track: jest.fn() }), { virtual: true });
 jest.mock("@/App", () => ({ API: "/api" }), { virtual: true });
-jest.mock("@/lib/coachFile", () => ({ playFrom: jest.fn() }), { virtual: true });
+// The coach file DayCard reads to know whether there is a plan below. Set
+// `coachFile.value` in a test to put the student in a state.
+const coachFile = { value: { enabled: true, state: "ready", plan: { steps: [{ id: "s1" }] } } };
+jest.mock("@/lib/coachFile", () => ({
+  playFrom: jest.fn(),
+  useCoachFile: () => coachFile.value,
+}), { virtual: true });
 jest.mock("react-router-dom", () => ({
   Link: ({ to, children, onClick, ...rest }) => <a href={to} onClick={(e) => { e.preventDefault(); onClick && onClick(e); }} {...rest}>{children}</a>,
   useNavigate: () => jest.fn(),
@@ -36,7 +42,13 @@ async function render(body, props = {}) {
   return host;
 }
 
-afterEach(() => { document.body.innerHTML = ""; delete global.fetch; });
+const A_PLAN = { enabled: true, state: "ready", plan: { steps: [{ id: "s1" }] } };
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  delete global.fetch;
+  coachFile.value = A_PLAN;
+});
 
 test("shows the server's tasks in order, with the browser's time zone in the request", async () => {
   const host = await render(DAY);
@@ -104,6 +116,45 @@ test("an ordinary day keeps the plan line and has no stage", async () => {
   const onStage = jest.fn();
   const host = await render(DAY, { flush: true, onStage });
   expect(onStage).toHaveBeenLastCalledWith(null);
+  expect(host.textContent).toContain("From step one of your plan, below.");
+});
+
+/* The line promises a plan below, so it may only speak when there is one.
+   A student with no analysed game still gets these rows -- New and Develop
+   are picked at his level and need no games -- and he was reading
+   "From step one of your plan, below." directly above CoachPlanCard's
+   "Your coach needs a game before he can make you a plan." */
+test("no games, so no plan below: the rows stay and the plan line goes", async () => {
+  coachFile.value = { enabled: true, state: "ready", no_games: true };
+  const host = await render(DAY, { flush: true });
+  expect(host.textContent).not.toContain("From step one of your plan, below.");
+  expect(host.textContent).toContain("Today");
+  expect([...host.querySelectorAll("li")].length).toBe(3);
+});
+
+test("the file is still being built, so no plan line yet", async () => {
+  coachFile.value = { enabled: true, state: "building" };
+  const host = await render(DAY, { flush: true });
+  expect(host.textContent).not.toContain("From step one of your plan, below.");
+  expect([...host.querySelectorAll("li")].length).toBe(3);
+});
+
+test("no file at all: the rows still render and the plan line does not", async () => {
+  coachFile.value = null;
+  const host = await render(DAY, { flush: true });
+  expect(host.textContent).not.toContain("From step one of your plan, below.");
+  expect([...host.querySelectorAll("li")].length).toBe(3);
+});
+
+test("a plan with no steps is not a plan below either", async () => {
+  coachFile.value = { enabled: true, state: "ready", plan: { steps: [] } };
+  const host = await render(DAY, { flush: true });
+  expect(host.textContent).not.toContain("From step one of your plan, below.");
+});
+
+test("a ready plan with steps says the line", async () => {
+  coachFile.value = { enabled: true, state: "ready", plan: { steps: [{ id: "s1" }, { id: "s2" }] } };
+  const host = await render(DAY, { flush: true });
   expect(host.textContent).toContain("From step one of your plan, below.");
 });
 

@@ -13,7 +13,7 @@ import { CheckCircle2, Circle, CircleDot } from "lucide-react";
 
 import { API } from "@/App";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
-import { playFrom } from "@/lib/coachFile";
+import { playFrom, useCoachFile } from "@/lib/coachFile";
 
 const SLOT_WORDS = { fix: "Fix", new: "New", look_back: "Look back", develop: "Develop", play: "Play" };
 const SIZE_WORDS = { short: "Short", normal: "Normal", long: "Long" };
@@ -100,6 +100,10 @@ function TaskAction({ task, onOpen }) {
  *  what a student in that stage cannot use yet. */
 export default function DayCard({ flush = false, onStage }) {
   const [data, setData] = useState(null);
+  // The same file CoachPlanCard reads, from the shared cache, so the two
+  // cannot disagree about whether there is a plan below.
+  const file = useCoachFile();
+  const planHasSteps = (file?.plan?.steps?.length || 0) > 0;
   const viewed = useRef(false);
   const stageRef = useRef(onStage);
   stageRef.current = onStage;
@@ -200,8 +204,18 @@ export default function DayCard({ flush = false, onStage }) {
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
           <p className="cg-eyebrow">{data.all_done ? "Today · done" : "Today"}</p>
-          {/* A First Steps class is not a step of the plan below. */}
-          {flush && !data.tasks.some((t) => t.kind === "steps") && (
+          {/* A First Steps class is not a step of the plan below.
+
+              And the line only speaks when there IS a plan below with steps
+              in it. A student with no analysed game still gets these rows,
+              because New and Develop are picked at his level and need no
+              games, so he read "From step one of your plan, below." directly
+              above "Your coach needs a game before he can make you a plan."
+              (CoachPlanCard's no_games box). The same held while the file was
+              still being built. The rows are the coach's pick for today
+              either way; it is this line that promised a plan he does not
+              have. */}
+          {flush && planHasSteps && !data.tasks.some((t) => t.kind === "steps") && (
             <p className="mt-1 text-meta text-muted-foreground">From step one of your plan, below.</p>
           )}
         </div>

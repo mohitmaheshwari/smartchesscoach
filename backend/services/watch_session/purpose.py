@@ -198,6 +198,43 @@ def _outpost(before: chess.Board, mv: chess.Move) -> bool:
         return False
 
 
+SLIDERS = (chess.BISHOP, chess.ROOK, chess.QUEEN)
+
+
+def attacks_the_guard(before: chess.Board, after: chess.Board, mv: chess.Move) -> Optional[Dict[str, int]]:
+    """Does `mv` attack the ONLY guard of a piece that the same move uncovers a line onto?
+
+    Mohit's Watch stop, 18 Dec (S01 move 11): after 11.Nxe5 Nh5 the knight on f6 had
+    been blocking Black's bishop on g7. Moving it put that bishop onto White's knight on
+    e5, whose only guard was the bishop on f4, and the knight on h5 attacks that bishop.
+    Watch said only "attacking your bishop on f4". Every fact here is read off the
+    board: the slider was blocked by the moved piece before and sees the target now, the
+    target has exactly one guard, and the moved piece attacks that guard.
+    Returns {"guard", "target", "slider"} squares, or None."""
+    side = before.turn
+    reach = after.attacks(mv.to_square)
+    for target, q in sorted(after.piece_map().items(), key=lambda kv: -VALUE[kv[1].piece_type]):
+        if q.color == side or q.piece_type in (chess.KING, chess.PAWN):
+            continue
+        guards = list(after.attackers(not side, target))
+        if len(guards) != 1 or guards[0] not in reach or after.piece_type_at(guards[0]) == chess.KING:
+            continue
+        # The lesson is the guard, so the guarded piece must matter as much: when the
+        # guard is the bigger piece (a queen guarding a bishop), attacking it is simply
+        # attacking the queen, and the move's own words already say that. Measured on
+        # the cohort's Watch stops, 18 Dec: 30 fires without this rule, most of them a
+        # queen or rook hit while guarding a pawn.
+        if VALUE[q.piece_type] < VALUE[after.piece_type_at(guards[0])]:
+            continue
+        for s in after.attackers(side, target):
+            p = after.piece_at(s)
+            if (s != mv.to_square and p.piece_type in SLIDERS and before.piece_at(s) == p
+                    and target not in before.attacks(s)
+                    and chess.BB_SQUARES[mv.from_square] & chess.between(s, target)):
+                return {"guard": guards[0], "target": target, "slider": s}
+    return None
+
+
 def move_purpose(before: chess.Board, mv: chess.Move, user: chess.Color, rest: Sequence[chess.Move] = (),
                  prev_prep: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """The one reason move `mv` is played in `before`, said for the viewer (`user`'s side
@@ -233,6 +270,22 @@ def move_purpose(before: chess.Board, mv: chess.Move, user: chess.Color, rest: S
         if hit:
             hit.sort(key=lambda s: -VALUE[after.piece_at(s).piece_type])
             direct = [s for s in hit if s in after.attacks(mv.to_square)]
+            guard = attacks_the_guard(before, after, mv)
+            if guard and guard["guard"] in direct:
+                slider = after.piece_at(guard["slider"])
+                return {"kind": "attacks_the_guard",
+                        # "now on": the guarded piece often reaches its square only in the
+                        # line (S01: the knight that took on e5), and the writer drops the
+                        # square from "<piece> on <square>" then, leaving "your knight" with
+                        # two knights on the board (writer._keep_square).
+                        "text": (f"attacking {_piece_on(after, guard['guard'], user)}, the only guard of "
+                                 f"{_owner(after.color_at(guard['target']), user)} "
+                                 f"{NAME[after.piece_type_at(guard['target'])]} now on "
+                                 f"{chess.square_name(guard['target'])}, and opening "
+                                 f"{_owner(slider.color, user)} {NAME[slider.piece_type]} on "
+                                 f"{chess.square_name(guard['slider'])} onto that "
+                                 f"{NAME[after.piece_type_at(guard['target'])]}"),
+                        "squares": [chess.square_name(guard["guard"]), chess.square_name(guard["target"])]}
             if direct:
                 text = "attacking " + " and ".join(_piece_on(after, s, user) for s in direct[:2])
                 return {"kind": "attacks", "text": text, "squares": [chess.square_name(s) for s in direct[:2]]}
@@ -256,6 +309,12 @@ def move_purpose(before: chess.Board, mv: chess.Move, user: chess.Color, rest: S
             return {"kind": "steps_away", "text": f"moving {me} {NAME[moved.piece_type]} away before "
                                                   f"{prev_prep['go_short']} and hits it"}
         if in_danger(before, mv.from_square) and moved.piece_type != chess.KING:
+            took = before.piece_at(mv.to_square) if before.is_capture(mv) else None
+            if took is not None and mv.to_square in _real_attackers(before, not side, mv.from_square):
+                # Taking with the attacked piece itself: out of attack and the attacker
+                # gone in one move (S01 move 11, Bxe5: the pawn on e5 hit the bishop).
+                return {"kind": "escapes", "text": f"moving {me} {NAME[moved.piece_type]} out of attack "
+                                                   f"by taking the {NAME[took.piece_type]} that attacked it"}
             return {"kind": "escapes", "text": f"moving {me} {NAME[moved.piece_type]} out of attack"}
     if exposes:
         return exposes

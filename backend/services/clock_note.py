@@ -53,17 +53,18 @@ TWICE_RATE_FACTOR = 2.0
 
 HABITS = ("keep_a_third", "twice_your_time")
 
-# What the student reads. No digit in any of them (test_clock_note.py).
+# What the student reads. No digit and no number word in any of them
+# (test_clock_note.py; coordinator, 18 Dec: "far more time than you").
 _LINES = {
     "middle": "By the middle of the game you had used much more of your clock than they had.",
-    "middle_twice": "By the middle of the game they had more than twice your time.",
+    "middle_twice": "By the middle of the game they had far more time than you.",
     "ending": "By the ending you had used much more of your clock than they had.",
-    "ending_twice": "By the ending they had more than twice your time.",
+    "ending_twice": "By the ending they had far more time than you.",
 }
 _HABIT_LINES = {
-    "keep_a_third": "Next game: keep a third of your clock for the middle of the game. "
+    "keep_a_third": "Next game: keep a good part of your clock for the end of the game. "
                     "Your good games look like that.",
-    "twice_your_time": "Next game: when they have twice your time, stop hunting for the best move. "
+    "twice_your_time": "Next game: when they have far more time than you, stop hunting for the best move. "
                        "Play safe moves fast.",
 }
 

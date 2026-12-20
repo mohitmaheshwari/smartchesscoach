@@ -62,7 +62,8 @@ def test_after_he_answers_he_sees_the_better_move_and_the_line():
         assert board["replaces"] == "s1"
         assert ["d2", "e4", "green"] in board["arrows"]
         assert board["note"].startswith("Nxe4 was better.")
-        assert "One way it goes: Nxe4, Qh4+, Qf2, Qxf2+." in board["note"]
+        # No bare list of moves under it (the 2 Oct rule; dropped 18 Dec).
+        assert "One way it goes" not in board["note"]
         closing = next(t for t in turns if t.get("id") == "s1r")
         assert mr.CAPTURE_HABIT in closing["lines"]
 
@@ -79,7 +80,7 @@ def test_when_their_capture_is_shown_the_better_move_is_still_named():
                                        "last_move": ["d2", "f1"]}):
         turns = h2.reply_turns(one, "missed", "")
     closing = next(t for t in turns if t.get("id") == "s1r")
-    assert closing["lines"][0] == "Nxe4 was better. One way it goes: Nxe4, Qh4+, Qf2, Qxf2+."
+    assert closing["lines"][0] == "Nxe4 was better."      # no bare move list (18 Dec)
 
 
 def test_nothing_is_claimed_when_the_prover_stands_behind_nothing():
@@ -149,3 +150,48 @@ async def test_a_mate_moment_keeps_its_own_lesson():
     moments = [_moment(mate={"san": "Qh4", "by": "Black"})]
     await mr.attach(_Db([{**NXF1, "move": "Nxf1"}]), moments)
     assert "reason" not in moments[0]
+
+
+# ------------------------------------------- 18 Dec: "X was better" says only what is proved
+
+import chess  # noqa: E402
+
+from services import moment_reason as _mr  # noqa: E402
+
+
+def test_a_capture_taken_straight_back_is_named_as_a_trade():
+    # Black's queen takes the white queen on f2 with check; the king takes back.
+    board = chess.Board("6k1/8/1q6/8/8/8/5Q2/6K1 b - - 0 1")
+    best = board.parse_san("Qxf2+")
+    assert _mr.better_words(board, best, ["Kxf2"]) == "Qxf2+ was better: it trades queens, and Kxf2 takes back."
+
+
+def test_a_capture_that_is_not_taken_back_is_not_called_a_trade():
+    board = chess.Board("6k1/8/1q6/8/8/8/5N2/6K1 b - - 0 1")
+    best = board.parse_san("Qxf2+")
+    assert _mr.better_words(board, best, ["Kh1"]) == "Qxf2+ was better."
+
+
+def test_a_quiet_move_is_just_better():
+    board = chess.Board("6k1/8/1q6/8/8/8/5Q2/6K1 b - - 0 1")
+    assert _mr.better_words(board, board.parse_san("Qb1+"), ["Kh2"]) == "Qb1+ was better."
+
+
+def test_a_gap_under_the_naming_bar_says_no_better_move(monkeypatch):
+    import services.card_reason as cr
+    monkeypatch.setattr(cr, "proved_reason", lambda *a, **k: {"kind": "k", "better": "it wins a pawn"})
+    one = {"fen": "6k1/8/1q6/8/8/8/5Q2/6K1 b - - 0 1", "played": {"san": "Kh8"}}
+    entry = {"best_move": "Qb1+", "pv_after_best": ["Kh2"], "pv_after_played": ["Qa2"]}
+    assert _mr.reason_for(one, {**entry, "cp_loss": 40}) is None
+    shown = _mr.reason_for(one, {**entry, "cp_loss": 120})
+    assert shown and shown["said"].startswith("Qb1+ was better.")
+
+
+def test_no_bare_move_list_is_added():
+    reason = {"said": "Qxf2+ was better: it trades queens, and Kxf2 takes back.", "best_uci": "b6f2",
+              "best_san": "Qxf2+", "better_words": "Qxf2+ was better: it trades queens, and Kxf2 takes back.",
+              "line": ["Qxf2+", "Kxf2", "Bb4", "a3"]}
+    note = _mr.lesson_board({"reason": reason, "fen": "6k1/8/1q6/8/8/8/5Q2/6K1 b - - 0 1"}, "t")["note"]
+    assert "One way it goes" not in note
+    from services.home_two_student import better
+    assert better({"reason": reason}) == "Qxf2+ was better: it trades queens, and Kxf2 takes back."

@@ -236,6 +236,9 @@ class ProbeItem:
     # it would turn "did you notice" into "can you answer when told".
     # That is the one substitution the pack forbids.
     context_move: str = ""
+    # Never served again, because it can teach nothing (one legal move, or
+    # every move equal). Kept in the bank so an old answer still resolves.
+    retired: bool = False
 
     def is_control(self) -> bool:
         return self.control_kind in _CONTROL_KINDS
@@ -685,6 +688,14 @@ def load_item_bank(path: Optional[str] = None) -> Dict[str, ProbeItem]:
                          "ANSWER; serving with no arrow",
                          item.item_id, item.context_move)
             item = replace(item, context_move="")
+        # "What will they play?": every reply judged as good as the best one
+        # is right, not only the one the Lichess line happened to hold
+        # (services/probe_judgement.py, scored offline).
+        if item.task == "opponent_reply" and not item.answer_is_none:
+            from services.probe_judgement import is_retired, right_moves
+            good = right_moves(item.item_id, item.fen)
+            item = replace(item, accept=tuple(good) or item.accept,
+                           retired=is_retired(item.item_id, item.fen))
         out[item.item_id] = item
     return out
 

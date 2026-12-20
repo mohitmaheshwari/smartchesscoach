@@ -1084,6 +1084,22 @@ def _probe_bank():
     return load_item_bank()
 
 
+def _row_title(row_id: Optional[str]) -> str:
+    """The title the day card promised, for the row he arrived through.
+
+    Read from `daily_plan.DEVELOP_KINDS`, never copied, so the page he
+    lands on cannot drift from the row that sent him. Mohit, 20 Dec: he
+    could not tell what the /probe page was for. Empty when he opened
+    /probe bare -- then no row promised him anything to repeat.
+    """
+    if not row_id:
+        return ""
+    from services.daily_plan import DEVELOP_KINDS, DEVELOP_PROBE_ROW
+    if row_id == DEVELOP_PROBE_ROW:
+        return str(DEVELOP_KINDS.get("probe", {}).get("title") or "")
+    return ""
+
+
 async def _answered_item_ids(user_id: str) -> set:
     ids = await db[PROBE_ATTEMPTS].distinct("item_id", {"user_id": user_id})
     return set(ids or [])
@@ -1166,26 +1182,22 @@ async def next_probe_item(
     builds the response by naming what goes out rather than by deleting
     what must not.
     """
+    from services import probe_serving
     from services.detector_probe import public_item
 
     bank = _probe_bank()
     if not bank:
         raise HTTPException(status_code=503,
                             detail="no probe item bank is installed")
-    done = await _answered_item_ids(user.user_id)
-    # Never serve a second item built from a position he has already
-    # been shown. Measured on the bank on 2026-12-02: all 40 real
-    # opponent_reply items come from the same 40 Lichess puzzles as the
-    # 40 board_move items, and all 40 of those prompts state the
-    # board_move item's answer in SAN ("You played Rgxf4..."). Serving
-    # both measures the second one against someone who has been told,
-    # and the arrow added the same day would have drawn it on the board.
-    # 100 of the bank's 140 positions are used by one item only, so the
-    # exclusion costs a one-answer session nothing.
-    seen_positions = {bank[k].position_key() for k in done if k in bank}
-    remaining = [i for k, i in sorted(bank.items()) if k not in done
-                 and i.position_key() not in seen_positions
-                 and (row_id is None or row_id in i.row_ids)]
+    # Opened from the day card: the day card's own level decides what is in
+    # his reach and what comes first. Until 20 Dec the order was the item id.
+    # A bare /probe is not held to his level.
+    level: Optional[int] = None
+    if row_id is not None:
+        from services.daily_plan import student_level
+        level = await student_level(db, user.user_id)
+    attempts = await _probe_attempts_for(user.user_id)
+    remaining = probe_serving.servable(bank, attempts, row_id, level)
     if not remaining:
         return {"item": None,
                 "remaining": 0,
@@ -1195,8 +1207,8 @@ async def next_probe_item(
     if context == CONTEXT:
         moments = load_moments()
         item_id = choose_moment(
-            [i.item_id for i in remaining],
-            await _probe_attempts_for(user.user_id),
+            sorted(i.item_id for i in remaining),
+            attempts,
             await _first_lesson_rating(user.user_id), moments,
             lead=await _first_lesson_lead(user.user_id))
         if item_id is None:
@@ -1208,46 +1220,11 @@ async def next_probe_item(
                          "note": moments[item_id].get("note") or ""},
                 "remaining": len([i for i in remaining if i.item_id in moments])}
 
-    # Serve the item belonging to the row we know LEAST about.
-    #
-    # Plain sorted order put every CG-08-01 control first, so a session
-    # that gets one answer -- the measured median on this product -- only
-    # ever probed one row, and the other rows stayed at zero forever
-    # while the bank looked full. Ordering by evidence held makes the
-    # first three taps of a session land on three different rows, which
-    # is the only way a one-answer session is worth anything.
-    counts: Dict[str, int] = {}
-    kind_counts: Dict[tuple, int] = {}
-    for doc in await _probe_attempts_for(user.user_id):
-        item = bank.get(doc.get("item_id"))
-        kind = "control" if (item is not None and item.is_control()) else "real"
-        for r in (doc.get("row_ids") or []):
-            counts[r] = counts.get(r, 0) + 1
-            kind_counts[(r, kind)] = kind_counts.get((r, kind), 0) + 1
-
-    def _priority(item) -> tuple:
-        rows = item.row_ids or ("",)
-        # The row this item would most help.
-        row = min(rows, key=lambda r: counts.get(r, 0))
-        kind = "control" if item.is_control() else "real"
-        # ...and then the KIND of item that row has least of.
-        #
-        # Without this second term the item_id tiebreak served every real
-        # item before any control -- "p1506-" sorts before "p1506c-" --
-        # so a session shorter than the whole bank never answered a
-        # control, and a row whose observation REQUIRES one abstained
-        # forever while looking well supplied. Found by
-        # scripts/probe_actor.py on 2026-12-02: the actor who answered
-        # all 60 items correctly still got no CG-15-06 verdict.
-        return (counts.get(row, 0), kind_counts.get((row, kind), 0),
-                item.item_id)
-
-    remaining.sort(key=_priority)
     chosen = remaining[0]
     return {"item": public_item(chosen),
             "remaining": len(remaining),
-            "serving_row": min(chosen.row_ids or ("",),
-                               key=lambda r: counts.get(r, 0))}
+            "row_title": _row_title(row_id),
+            "serving_row": probe_serving.serving_row(chosen, probe_serving.row_counts(attempts))}
 
 
 @router.post("/probe/answer")
@@ -1313,14 +1290,24 @@ async def answer_probe_item(
 
     doc["verdict"] = outcome.verdict
     doc["counts_toward_numerator"] = outcome.counts_toward_numerator
+    # How good the reply he named is, and why: read from a table scored
+    # offline, never from an engine here. Empty for every other task.
+    judged: Dict[str, Any] = {}
+    if item.task == "opponent_reply":
+        from services.probe_judgement import judge_reply
+        judged = judge_reply(item.item_id, item.fen, request.answer,
+                             bool(request.answered_none))
+        if outcome.verdict in ("correct", "incorrect") and judged["judgement"]:
+            doc["judgement"] = judged["judgement"]
     await db[PROBE_ATTEMPTS].insert_one(dict(doc))
     # The answer reaches the coach's memory (Milestone 1 Step 3, part M). Never raises.
     from services.answer_memory import probe_answered
 
     await probe_answered(db, user.user_id, doc)
 
-    remaining = len([k for k in bank
-                     if k not in await _answered_item_ids(user.user_id)])
+    answered = await _answered_item_ids(user.user_id)
+    remaining = len([k for k, i in bank.items()
+                     if k not in answered and not i.retired])
     out = {
         "verdict": outcome.verdict,
         "counted": outcome.counts_toward_numerator,
@@ -1333,6 +1320,7 @@ async def answer_probe_item(
         # accepted move to show.
         "answer_was_none": bool(item.answer_is_none),
         "remaining": remaining,
+        **judged,
     }
     from services.onboarding_moments import CONTEXT, load_moments
     if request.context == CONTEXT and item.item_id in load_moments():
