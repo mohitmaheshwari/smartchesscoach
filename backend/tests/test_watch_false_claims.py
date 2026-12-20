@@ -144,7 +144,8 @@ def test_naming_the_other_capture_without_telling_it_is_still_held():
 
 
 def test_a_recapture_lesson_is_not_held():
-    stop = _stop(TRADE, [{"label": "played", "san": "Nxf6+", "line_san": ["Nxf6+", "gxf6"]}])
+    # The viewer is Black: gxf6 is his, and the knight it takes is theirs.
+    stop = _stop(TRADE, [{"label": "played", "san": "Nxf6+", "line_san": ["Nxf6+", "gxf6"]}], is_user=False)
     assert _checks(stop, remember="When they take your knight, look for your recapture: here gxf6 took "
                                   "their knight.") == []
 
@@ -166,7 +167,7 @@ def test_a_pawn_capture_is_not_mistaken_for_the_piece_capture_with_the_same_lett
     fen = "4k3/1p6/2n5/8/4B3/8/8/4K3 w - - 0 1"
     board = chess.Board(fen)
     assert board.san(board.parse_san("Bxc6+")) == "Bxc6+"
-    stop = _stop(fen, [{"label": "played", "san": "Bxc6+", "line_san": ["Bxc6+", "bxc6"]}])
+    stop = _stop(fen, [{"label": "played", "san": "Bxc6+", "line_san": ["Bxc6+", "bxc6"]}], is_user=False)
     # Called free, the take-back is still held, and Bxc6+ is not taken for the pawn's bxc6.
     assert _checks(stop, remember="When they give check with a bishop, look for a pawn that can take it: here "
                                   "bxc6 took their bishop for free.") == ["trade_told_as_lost"]

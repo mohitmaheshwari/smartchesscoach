@@ -132,7 +132,7 @@ STYLE RULES. These are as strict as the hard rules above. Read every beat agains
 
 11. A line that did NOT happen in the game ALWAYS opens with "Suppose" or "If", and every later sentence about that line keeps "would" or "then": "Suppose you play Rxb7. Then Qe8# would be checkmate." This rule beats rule 2. Never tell a line that did not happen in the plain past or present as if it was played. Only the line marked as played in the game is told as what happened.
 
-12. Every line that has captures gets one sentence that says what each side gives up, taken ONLY from that line's lists of pieces each side loses. Write it as a trade: "You give a rook, and you get a bishop and a pawn back." When both lists hold the same pieces, say "the trades come out even". When one list is empty, say only what the other side loses: "Your opponent loses a rook and gets nothing back." Never count pieces that are not in those lists, and never add up pawn values or points. A line with no captures gets no such sentence. A line that ends in checkmate gets no such sentence: the mate is the story. When a line gives up more pieces than it gets back and still ends better for that side, the trade sentence is followed by rule 5's "Even so, at the end of this line ...". This sentence is the summing-up rule 3 asks for, so the captures themselves need not be named one by one.
+12. Every line that has captures gets one sentence that says what each side gives up, taken ONLY from that line's lists of pieces each side loses. Write it as a trade: "You give a rook, and you get a bishop and a pawn back." When both lists hold the same pieces, say "the trades come out even". When one list is empty, say only what the other side loses: "Your opponent loses a rook and gets nothing back.", or, when it is the player who loses it, "You lose a rook and get nothing back." Only the side that gives a piece can get nothing back: never say it of the side that took it. Never count pieces that are not in those lists, and never add up pawn values or points. A line with no captures gets no such sentence. A line that ends in checkmate gets no such sentence: the mate is the story. When a line gives up more pieces than it gets back and still ends better for that side, the trade sentence is followed by rule 5's "Even so, at the end of this line ...". This sentence is the summing-up rule 3 asks for, so the captures themselves need not be named one by one.
 
 13. Mate that is ALLOWED. When the facts say a move allows mate, every beat that names the mating move, and the remember line if it names it, must say in that SAME beat that the first move allows mate: "Suppose you play Kh1. Then Rf1# would be checkmate, so Kh1 allows mate." Never put the checkmate move in a beat of its own without the words "allows mate". Keep a mate line to at most two beats.
 """
@@ -375,7 +375,11 @@ def _punishment_facts(b: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
             out[f"what {mover} then played in the game instead of {line[n]}"] = game[n]
         return out
     where = "next" if n <= 1 else f"after {line[n - 1]}"
+    from services.watch_session.false_claims import chance_not_proved
     out[f"what {other} really played {where} in the game"] = reply + (
+        f". {line[n]} was stronger: say only that, never that a chance was missed, because this line "
+        f"wins nothing that can be shown"
+        if b.get("game_reply_missed", True) and n < len(line) and chance_not_proved(b) else
         ", which missed this" if b.get("game_reply_missed", True) else
         ". It is not proved that it missed anything: never say it did")
     return out
@@ -1244,6 +1248,12 @@ def _says_the_proved_reason(reasons: List[Dict[str, Any]], clause: str) -> bool:
         head = re.sub(r"^\S+ instead\s+", "", head)
         if len(head.split()) >= 3 and head in c:
             return True
+        # "because e6 would have left you with more" for the proved "e6 instead leaves you with more"
+        # (held-out 20 Dec, k33).
+        more = re.fullmatch(r"leaves (you|your opponent) with more", head)
+        if more and re.search(r"\b(?:leav\w+|left) " + ("you" if more.group(1) == "you" else r"(?:your opponent|them)")
+                              + r" with more\b", c):
+            return True
         if _rewords_the_count(r["why"], c):
             return True
     return False
@@ -1327,18 +1337,11 @@ def reason_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str,
                 cands = [b for b in _line_for(stop, beat, sent) if "mover_lost" in b and "cp_at_end_for_mover" in b]
                 # "They lose a pawn and get nothing back": true in material.
                 true = [b for b in cands if _lost(b, viewer, stop["is_user"]) and not _lost(b, not viewer, stop["is_user"])]
-                # "You lose a pawn, and your opponent gets nothing back": Luna's usual wording for "you
-                # get nothing back" (Sonnet passed it in 17 of 227 scripts). Allowed about the student's
-                # own losing move, but NOT when the side said to get nothing is the side whose move the
-                # line is about: then it says their stronger move won them nothing, the opposite of the
-                # lesson (held-out 18 Dec, h10: their Qh3 wins a knight, told as "your opponent would
-                # get nothing back"; s8, s15 and h37 have the same shape).
+                # "You lose a pawn, and your opponent gets nothing back" is false: they took it. It is put
+                # right before the checks (same_piece.say_who_gets_nothing) and held by false_claims when
+                # it cannot be; it was let through about the student's own move until 20 Dec.
                 took = [b for b in cands if _lost(b, not viewer, stop["is_user"]) and not _lost(b, viewer, stop["is_user"])]
-                if not true and took and viewer == bool(stop["is_user"]):
-                    out.append({"beat": where, "check": "nothing_back_but_took",
-                                "detail": f"'{m.group(0)}', but that side takes a piece in this line: say that the "
-                                          f"side who gave the piece gets nothing back"})
-                elif not true and not took:
+                if not true and not took:
                     out.append({"beat": where, "check": "nothing_back_not_proved",
                                 "detail": f"'{m.group(0)}' does not match the pieces lost in the line"})
                 elif not took and not re.search(r"\bbetter\b", text, re.I) and all(
@@ -1395,8 +1398,11 @@ def gift_question(stop: Dict[str, Any]) -> Optional[str]:
 def finish_script(ans: Dict[str, Any], stop: Dict[str, Any]) -> Dict[str, Any]:
     """No Remember line when no habit is proved here (habit.habit_to_teach is None). Re-rate 18 Dec:
     the commonest fault left was a Remember line that only said which move was stronger. The same
-    rule hides it on saved stops (view.public_stop)."""
+    rule hides it on saved stops (view.public_stop). And "your opponent gets nothing back" is said
+    of the side that really gets nothing (20 Dec, k31 and k36)."""
     from services.watch_session.habit import habit_to_teach
+    from services.watch_session.same_piece import say_who_gets_nothing
+    ans = say_who_gets_nothing(ans, stop)
     if ans.get("remember") and habit_to_teach(stop) is None:
         return {**ans, "remember": ""}
     return ans
