@@ -1539,7 +1539,6 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
                            && !isCoachStudyCard(currentMove))}
       /* On a phone it opens as a sheet over the bottom, so the board he is
          asking about stays on the screen while he reads the answer. */
-      phone={!wide}
       boardRef={boardBlockRef}
     />
   );

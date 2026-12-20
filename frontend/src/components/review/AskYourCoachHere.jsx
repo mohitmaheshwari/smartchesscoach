@@ -24,6 +24,8 @@ export const THEIR_THREAT = "What are they threatening?";
 export const WHY_BAD = "Why is this move bad?";
 export const WHAT_INSTEAD = "What should I play here?";
 const FAILED = "Your coach could not answer just now. Try again in a moment.";
+/* Tailwind's sm breakpoint: under it the review is one column. */
+const PHONE_WIDTH = "(max-width: 639px)";
 
 /** What the question is about, as the move list writes it: "14...Nxe4". */
 export function aboutLine(move, userWhite) {
@@ -58,8 +60,13 @@ export default function AskYourCoachHere({
   /* On a phone the box sat under the card, so reading an answer pushed the
      board off the top of the screen -- and the answer is about a move he can
      only follow on the board. On a phone it opens as a sheet over the bottom
-     of the screen instead, and the board stays where it is. */
-  phone = false,
+     of the screen instead, and the board stays where it is.
+
+     Left null, the box asks the SCREEN whether it is a phone. The review's
+     own `wide` could not answer it: `wide` is true only in the new phone
+     review on a computer, so `!wide` called a 1440px desktop a phone and put
+     the sheet over it (shot run, 20 Dec). Tests pass it to force either. */
+  phone = null,
   boardRef = null,
   className = "",
 }) {
@@ -70,7 +77,19 @@ export default function AskYourCoachHere({
   const inFlight = useRef(false);
 
   const about = aboutLine(move, userWhite);
-  const sheet = phone && open;
+  const [narrow, setNarrow] = useState(
+    () => (typeof window !== "undefined" && window.matchMedia
+      ? window.matchMedia(PHONE_WIDTH).matches : false));
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    const mq = window.matchMedia(PHONE_WIDTH);
+    const read = (e) => setNarrow(Boolean(e.matches));
+    read(mq);
+    mq.addEventListener?.("change", read);
+    return () => mq.removeEventListener?.("change", read);
+  }, []);
+  const onPhone = phone === null ? narrow : Boolean(phone);
+  const sheet = onPhone && open;
 
   /* Stepping to another move closes the sheet: the question it was holding
      was about the move he has just left. */
@@ -137,7 +156,7 @@ export default function AskYourCoachHere({
   /* On a phone, before the sheet is open: the label and the ready questions,
      and nothing else. Tapping one opens the sheet and asks it, so he never
      taps twice to get an answer. */
-  if (phone && !open) {
+  if (onPhone && !open) {
     return (
       <section data-testid="review-ask-coach" className={className}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">

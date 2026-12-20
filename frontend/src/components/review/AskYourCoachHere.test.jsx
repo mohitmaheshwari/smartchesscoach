@@ -272,3 +272,31 @@ describe("on a phone", () => {
     expect(q("review-ask-coach").className).not.toContain("fixed");
   });
 });
+
+describe("which screens get the sheet", () => {
+  const widths = (matches) => {
+    window.matchMedia = jest.fn().mockImplementation((query) => ({
+      matches, media: query,
+      addEventListener: jest.fn(), removeEventListener: jest.fn(),
+    }));
+  };
+
+  afterEach(() => { delete window.matchMedia; });
+
+  it("asks the screen when nothing is passed, and a phone gets the sheet", async () => {
+    widths(true);
+    await mount({ move: HIS_MISTAKE, faulted: true });
+    await tap(WHY_BAD);
+    expect(q("review-ask-coach").getAttribute("data-sheet")).toBe("open");
+  });
+
+  it("a desktop never gets the sheet, whatever the review's layout is", async () => {
+    // `wide` is true only in the new phone review on a computer, so the old
+    // phone={!wide} made a 1440px desktop a phone (shot run, 20 Dec).
+    widths(false);
+    await mount({ move: HIS_MISTAKE, faulted: true });
+    expect(q("review-ask-about")).toBeTruthy();
+    await tap(WHY_BAD);
+    expect(q("review-ask-coach").getAttribute("data-sheet")).toBe(null);
+  });
+});
