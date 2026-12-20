@@ -1400,6 +1400,42 @@
    "move": "g1g8",
    "rating": 1328
   },
+  "p1506-0GcmE": {
+   "moment": "reply",
+   "why": "Their knight takes your rook on e3.",
+   "move": "c4e3",
+   "rating": 826
+  },
+  "p1506-0jeJV": {
+   "moment": "reply",
+   "why": "Their queen takes your bishop on d5.",
+   "move": "d8d5",
+   "rating": 772
+  },
+  "p1506-0obvo": {
+   "moment": "reply",
+   "why": "Their rook takes your rook on e3.",
+   "move": "e6e3",
+   "rating": 790
+  },
+  "p1506-1Sm1g": {
+   "moment": "reply",
+   "why": "Their rook takes your queen on e1.",
+   "move": "e8e1",
+   "rating": 789
+  },
+  "p1506-1WURY": {
+   "moment": "reply",
+   "why": "Their queen takes your bishop on d6.",
+   "move": "e5d6",
+   "rating": 808
+  },
+  "p1506-2Bwtw": {
+   "moment": "reply",
+   "why": "Their rook takes your rook on d5.",
+   "move": "d6d5",
+   "rating": 817
+  },
   "p502-00Cqg": {
    "moment": "move",
    "why": "Your pawn takes the queen on e6, and nothing can take it back.",
