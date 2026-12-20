@@ -153,7 +153,8 @@ def test_the_answer_gives_the_reason_the_board_proves():
     said = plain_answer(student=StudentContext(), subject=Subject("played", HANGS, "a6"),
                         facts=_hanging(), read=None, question="Why is this move bad?",
                         graded="much_worse")
-    assert "After a6, you" in said
+    # The lead already named a6, so the reason opens "Then ...".
+    assert "Then you" in said and "After a6" not in said
     assert "queen" in said
 
 
@@ -163,7 +164,7 @@ def test_the_reason_comes_before_the_better_move():
     said = plain_answer(student=StudentContext(), subject=Subject("played", HANGS, "a6"),
                         facts=_hanging(), read=None, question="Why is this move bad?",
                         graded="much_worse")
-    assert said.index("After a6,") < said.index("Qd8 was the move.")
+    assert said.index("Then you") < said.index("Qd8 was the move.")
 
 
 def test_the_better_move_is_never_named_twice():
@@ -761,3 +762,60 @@ def test_the_tactic_comes_first_and_only_one_loss_is_said():
     # The first six half-moves show a knight for a pawn and the settled line
     # shows a rook for a pawn. They disagree, so no loss is said at all.
     assert said[1:] == [], said
+
+
+# ---------------------------------------------------------------------------
+# A card's claim is judged on the capture it NAMES, at that point in the line.
+# Cancelling the whole line hid two true reasons and the chat said "I can't
+# show you" beside a card that showed one (coordinator, 20 Dec).
+
+S02_17_M18 = {
+    "fen_before": "r2r2k1/p4pbp/b1p1p1p1/8/2p1NP2/4B3/P1P3PP/1R1R2K1 w - - 2 18",
+    "move": "Rb4", "cp_loss": 659, "evaluation": "blunder", "best_move": "Nc5",
+    "candidates": [{"move_san": "Nc5", "eval_cp": 19},
+                   {"move_san": "Rb4", "eval_cp": -640}],
+    "pv_after_played": ["Rxd1+", "Kf2", "Bb5", "a4", "a5", "axb5", "axb4",
+                        "bxc6", "Rd5", "Bd2", "b3", "c7"],
+    "pv_after_best": ["Rxd1+", "Rxd1", "Bb5", "a4", "a5", "Kf2", "h5", "h3"]}
+
+S10_28_M12 = {
+    "fen_before": "r1bqr3/pp1n1pkp/2p2np1/4p3/2P5/2N1PN2/PP1QBPPP/R4RK1 b - - 1 12",
+    "move": "Nc5", "cp_loss": 99, "evaluation": "inaccuracy", "best_move": "Qe7",
+    "candidates": [{"move_san": "Qe7", "eval_cp": 31},
+                   {"move_san": "Nc5", "eval_cp": -68}],
+    "pv_after_played": ["Qxd8", "Rxd8", "Nxe5", "Rd2", "b4", "Nfe4", "Rfd1",
+                        "Rxd1+", "Nxd1", "Na4", "Rc1", "a5"],
+    "pv_after_best": ["h3", "a5", "b3", "Nc5", "Qb2", "Bf5", "Rfd1", "a4"]}
+
+
+def test_a_piece_taken_and_never_paid_for_is_a_free_piece():
+    """G-S02-17 m18: the rook on d1 goes at ply 2 and nothing takes back
+    there. Later captures net it out, and cancelling the whole line made the
+    card's true "free piece" read as false."""
+    said = _card("Rb4 allows a free piece: your rook on d1 has nothing "
+                 "guarding it, and their rook takes it.", S02_17_M18)
+    assert said is not None, "a true free piece must survive"
+
+
+def test_a_pawn_the_line_wins_and_keeps_is_a_pawn_won():
+    """G-S10-28 m12: Nxe5 takes the pawn on e5 at ply 4 and nothing takes
+    back on e5."""
+    said = _card("Nc5 moves the knight that was guarding your pawn on e5, "
+                 "and Nxe5 wins it.", S10_28_M12)
+    assert said is not None, "a true win must survive"
+
+
+def test_taking_back_pays_for_the_capture_before_it():
+    """G-S10-28 m24 is Rxd5 cxd5: his rook on d5 is taken, but he took with
+    it first. Looking only forward called that trade a free piece."""
+    said = _card("Rxd5 allows a free piece: your rook on d5 has nothing "
+                 "guarding it.", S10_28_M24)
+    assert said is None, said
+
+
+def test_whose_material_the_sentence_is_about_decides_which_captures_count():
+    """"Rxf5 loses a rook" is borne out only by the opponent taking a rook of
+    his -- not by Rxf5 taking a bishop of theirs."""
+    assert _card("Rxf5 loses a rook.") is None
+    assert _card("Bxf5 was better - it wins a rook.") is None
+    assert _card("Bxf5 was better - it wins a bishop.") is not None

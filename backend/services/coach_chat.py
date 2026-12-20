@@ -1516,6 +1516,65 @@ def _pieces_named(said: str) -> List[str]:
     return out
 
 
+def _captures_in(board: chess.Board, moves: Sequence[chess.Move],
+                 mover: chess.Color) -> List[Dict[str, Any]]:
+    """Every capture in the line, and whether it was PAID FOR next ply.
+
+    A card names one capture -- "their rook takes it", "Nxe5 wins it" -- and
+    that capture is what its claim is about. Cancelling the whole line hides
+    it: G-S02-17 m18 loses a rook on d1 at ply 2 and later captures net it
+    out, so "a free piece" read as false (coordinator, 20 Dec).
+    """
+    from services.watch_session.lines import NAME
+
+    out: List[Dict[str, Any]] = []
+    replay = board.copy(stack=False)
+    for i, move in enumerate(moves):
+        if not replay.is_capture(move):
+            replay.push(move)
+            continue
+        square = move.to_square
+        if replay.is_en_passant(move):
+            square += -8 if replay.turn == chess.WHITE else 8
+        victim = replay.piece_at(square)
+        san = replay.san(move)
+        taker = "mover" if replay.turn == mover else "other"
+        replay.push(move)
+        # Paid for if the line takes back on that square -- or if this
+        # capture IS the taking back, which pays for the one before it. Only
+        # looking forward made "your rook on d5 has nothing guarding it"
+        # stand on a rook he had just captured with (a trade).
+        answered = bool(i + 1 < len(moves)
+                        and moves[i + 1].to_square == move.to_square
+                        and replay.is_capture(moves[i + 1]))
+        if i and moves[i - 1].to_square == move.to_square:
+            answered = True
+        if victim is not None:
+            out.append({"ply": i + 1, "by": taker, "san": san,
+                        "square": chess.square_name(move.to_square),
+                        "victim": NAME.get(victim.piece_type) or "",
+                        "answered": answered})
+    return out
+
+
+def _card_shows_loss(said: str, material: Optional[Mapping[str, Any]]) -> bool:
+    """The sentence names a capture of HIS that the line never pays back.
+
+    A sentence can say what goes wrong without any of the usual words: "Nc5
+    moves the knight that was guarding your pawn on e5, and Nxe5 wins it"
+    (G-S10-28 m12). The board says it plainly, so the board may vouch for it.
+    """
+    if not material or not re.search(r"\byour\b", said, re.I):
+        return False
+    named = _pieces_named(said)
+    squares = set(re.findall(r"\b([a-h][1-8])\b", said))
+    sans = {m.rstrip("+#") for m in _SAN_IN_TEXT.findall(said)}
+    return any(c["by"] == "other" and not c["answered"]
+               and (c["square"] in squares or c["san"].rstrip("+#") in sans)
+               and (not named or c["victim"] in named)
+               for c in (material.get("captures") or ()))
+
+
 def _card_claim_holds(said: str, material: Optional[Mapping[str, Any]]) -> bool:
     """Does our own count back what this card sentence claims?
 
@@ -1527,25 +1586,41 @@ def _card_claim_holds(said: str, material: Optional[Mapping[str, Any]]) -> bool:
     if not material:
         return True
     named = _pieces_named(said)
-    if _CARD_FREE.search(said):
-        # Free for whoever gets it: taken and never paid for.
-        theirs = bool(material["raw_lost"]) and not material["raw_took"]
-        his = bool(material["best_took"]) and not material["best_lost"]
-        if not (theirs or his):
-            return False
-        pool = material["raw_lost"] if theirs else material["best_took"]
-        return all(n in pool for n in named)
-    if _CARD_WINS.search(said):
-        pool = material["up"] if material["net"] >= material["best_net"] \
-            else material["best_up"]
-        if max(material["net"], material["best_net"]) <= 0:
-            return False
-        return all(n in pool for n in named)
+    if not (_CARD_FREE.search(said) or _CARD_WINS.search(said)
+            or _CARD_LOSES.search(said)):
+        return True
+
+    # The capture the sentence is ABOUT: the one it names, by its move, its
+    # square or the piece it takes. A capture the line never pays for is what
+    # "free", "wins" and "loses" all mean, and it is judged at that moment,
+    # not against everything taken later.
+    squares = set(re.findall(r"\b([a-h][1-8])\b", said))
+    sans = {m.rstrip("+#") for m in _SAN_IN_TEXT.findall(said)}
+    # Whose material the sentence is about. "your rook on d1 has nothing
+    # guarding it" and anything that says loses is HIS loss, so only captures
+    # BY the opponent can bear it out; "wins a bishop" is his gain. Without
+    # this, "Rxf5 loses a rook" was borne out by Rxf5 taking a bishop.
+    his_loss = bool(re.search(r"\byour\b", said, re.I)
+                    or _CARD_LOSES.search(said))
+    side = "other" if his_loss else "mover"
+    about = [c for c in (material.get("captures") or ())
+             if c["by"] == side
+             and (c["square"] in squares or c["san"].rstrip("+#") in sans
+                  or (named and c["victim"] in named))
+             and (not named or c["victim"] in named)]
+    if about:
+        return any(not c["answered"] for c in about)
+
+    # It names no capture of its own: fall back to the leftover count.
     if _CARD_LOSES.search(said):
         if not material["down"] and material["net"] >= 0:
             return False
         return all(n in material["down"] for n in named)
-    return True
+    pool = material["up"] if material["net"] >= material["best_net"] \
+        else material["best_up"]
+    if max(material["net"], material["best_net"]) <= 0:
+        return False
+    return all(n in pool for n in named)
 
 
 # What a sentence has to say if it is ONLY about the move he played: that
@@ -1575,6 +1650,37 @@ _CARD_PUTS_FORWARD = re.compile(
     r"\b(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|O-O(?:-O)?)\s+"
     r"(?:was|is)\s+(?:better|stronger|the stronger|the better)\b"
     r"|\binstead\b", re.I)
+
+
+# "You were still winning after both moves, so this changed little." The
+# card already says how little a slip changed; the chat repeats that rather
+# than saying it cannot show him anything.
+_STILL_STANDING = re.compile(
+    r"(?:^|\s)(You were (?:still )?(?:winning|losing|fine|better|worse)[^.!?]*)",
+    re.I)
+
+
+def _opens_upper(said: str) -> str:
+    """A capital on the first word, unless that word is a move's name.
+
+    "a5 was better" is a pawn move; "A5 was better" renames it, and the
+    no-repeat check then misses it and says "a5 was the move" after it.
+    Every SAN but castling carries a digit, so a first word with a digit is
+    left exactly as the card wrote it.
+    """
+    head = said.split(" ", 1)[0] if said else ""
+    if not said or any(c.isdigit() for c in head) or head.startswith("O-O"):
+        return said
+    return said[:1].upper() + said[1:]
+
+
+def _still_standing(caption: Optional[str]) -> Optional[str]:
+    """What the card says about how little the move changed, if it says it."""
+    found = _STILL_STANDING.search(str(caption or ""))
+    if not found:
+        return None
+    said = found.group(1).strip().rstrip(".")
+    return f"{said[:1].upper()}{said[1:]}, so this changed little."
 
 
 def card_reason(caption: Optional[str],
@@ -1640,7 +1746,8 @@ def card_reason(caption: Optional[str],
         # (coordinator, 20 Dec). One that names a better move is left alone.
         names_better = bool(_CARD_PUTS_FORWARD.search(said)) or bool(
             better and re.search(rf"(?<![\w]){re.escape(better)}(?![\w])", said))
-        if not names_better and not _CARD_WENT_WRONG.search(said):
+        if (not names_better and not _CARD_WENT_WRONG.search(said)
+                and not _card_shows_loss(said, material)):
             continue
         if not _card_claim_holds(said, material):
             continue
@@ -1879,7 +1986,9 @@ def _card_material(facts: MomentFacts) -> Optional[Dict[str, Any]]:
     def worth(names: Sequence[str]) -> int:
         return sum(VALUE.get(n, 0) for n in names)
 
-    return {"raw_lost": raw_lost, "raw_took": raw_took,
+    return {"captures": (_captures_in(board, plies(facts.played), mover)
+                         + _captures_in(board, plies(best), mover)),
+            "raw_lost": raw_lost, "raw_took": raw_took,
             "best_lost": best_lost, "best_took": best_took,
             "down": down, "up": up, "best_down": bdown, "best_up": bup,
             "net": worth(up) - worth(down),
@@ -2121,8 +2230,26 @@ def plain_answer(*, student: StudentContext, subject: Subject,
             # carries a reason for 51 of them, and for 15 of the 20 real
             # mistakes (20 Dec, read by hand).
             why = None if considering else (what_goes_wrong(facts) or card)
-            lead = (f"{san} was playable, but there was better."
-                    if little else f"{san} was a mistake.")
+            # Said once. With a reason following, "but there was better"
+            # repeats what the reason is about to say, and the card's own
+            # "You played d3; Nd3 was stronger" repeated the move's name a
+            # third time (coordinator, 20 Dec).
+            # The move is named once. The card can open with "You played
+            # d3; Nd3 was stronger" or with the move itself -- "Rb4 allows a
+            # free piece" -- and either way the lead said it already.
+            if why:
+                # Our own proved reason opens "After Nxc3, ..." and the lead
+                # has just said Nxc3. Said once (coordinator, 20 Dec).
+                why = re.sub(rf"^After {re.escape(san)}, ", "Then ", why)
+                short = re.sub(rf"^You played {re.escape(san)}[;,]\s*", "", why)
+                if short != why:
+                    why = _opens_upper(short)
+            names_it = bool(why) and bool(
+                re.match(rf"{re.escape(san)}(?![\w])", why))
+            subject = "That" if names_it else san
+            lead = ((f"{subject} was playable." if why
+                     else f"{san} was playable, but there was better.")
+                    if little else f"{subject} was a mistake.")
             instead = (f"{best} was {'a little better' if little else 'the move'}."
                        if best else "")
             # A reason that already works through the better move has named
@@ -2142,7 +2269,20 @@ def plain_answer(*, student: StudentContext, subject: Subject,
                     if little else
                     f"{san} was a mistake." + (f" {best} was the move." if best else ""))
                 if not considering:
-                    parts.append("I can't show you from here what goes wrong after it.")
+                    # "I can't show you from here what goes wrong after it"
+                    # came 53 times of 122, and on a small slip it reads as
+                    # the coach failing rather than as honesty. The card
+                    # usually says how little it changed; where it does not,
+                    # a small difference is said as one. The honest sentence
+                    # stays for a real mistake (coordinator, 20 Dec).
+                    stood = _still_standing(card)
+                    if stood:
+                        parts.append(stood)
+                    elif little:
+                        parts.append("It is a small difference.")
+                    else:
+                        parts.append("I can't show you from here what goes "
+                                     "wrong after it.")
         if parts:
             # A question about a move is answered about that move. What he is
             # working on comes in only where this move is that work
