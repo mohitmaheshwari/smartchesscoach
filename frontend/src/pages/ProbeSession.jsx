@@ -37,9 +37,10 @@
  * instead of a bare one, and the arrow above.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Check, HelpCircle, Loader2, SkipForward, X } from "lucide-react";
+import { Chess } from "chess.js";
 import { API } from "@/App";
 import LichessBoard from "@/components/LichessBoard";
 import { Button } from "@/components/ui/button";
@@ -70,6 +71,49 @@ const CONFIDENCE = [
 
 const MOVE_TASKS = new Set(["board_move", "opponent_reply", "move_and_reason"]);
 
+// What each verdict from services/probe_judgement.py is called to his face.
+//
+// "you" is the student and "they" the side he is answering for, the same
+// way the question and the server's own why texts are written.
+//
+// Two rules these lines are written to, and neither is a style choice:
+//   No numbers, no scores, no percentages (Mohit's standing rule for
+//   anything a student reads).
+//   Nothing that the table has not proved. The server grades by the change
+//   in winning chances, and part A measured that the side answering is
+//   already losing in all 40 items -- so "that loses" would be false of a
+//   position that was lost before he touched it. "makes it worse" is what
+//   the grade actually says.
+const JUDGEMENT_WORDS = {
+  best: { ok: true, text: "Yes. That is their best move." },
+  also_good: { ok: true, text: "Good. That works too." },
+  playable: { ok: false, text: "They could play that, but there is better." },
+  blunder: { ok: false, text: "That one makes it worse. There is better." },
+};
+
+/** The position after `plies` moves of `line` from `fen`, and the last move
+ *  played, or null if the line does not fit the board (never throws: a bad
+ *  row in the table must not cost him his answer). */
+function alongLine(fen, line, plies) {
+  if (!fen || !plies) return null;
+  try {
+    const board = new Chess(fen);
+    let last = null;
+    for (const uci of line.slice(0, plies)) {
+      const made = board.move({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        promotion: uci.slice(4, 5) || "q",
+      });
+      if (!made) return null;
+      last = [uci.slice(0, 2), uci.slice(2, 4)];
+    }
+    return { fen: board.fen(), lastMove: last };
+  } catch {
+    return null;
+  }
+}
+
 export default function ProbeSession() {
   const [item, setItem] = useState(null);
   const [rowTitle, setRowTitle] = useState("");
@@ -77,6 +121,10 @@ export default function ProbeSession() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(null); // the answer, awaiting confidence
   const [result, setResult] = useState(null);
+  // How far along the answer's line the board has been walked. 0 is the
+  // question's own position, which is where it always starts and where
+  // "Back to the question" returns it.
+  const [linePly, setLinePly] = useState(0);
   const [startedAt, setStartedAt] = useState(null);
   const [exhausted, setExhausted] = useState(false);
 
@@ -85,6 +133,7 @@ export default function ProbeSession() {
     setError("");
     setPending(null);
     setResult(null);
+    setLinePly(0);
     try {
       // The day card's Develop row opens /probe?row=<row> so every question
       // is the kind its title promises; the server filters by row_id.
@@ -132,6 +181,7 @@ export default function ProbeSession() {
         });
         setResult(data);
         setPending(null);
+        setLinePly(0);
       } catch (err) {
         setError(err.message);
       } finally {
@@ -208,6 +258,65 @@ export default function ProbeSession() {
       : [];
 
   return (
+    <Board
+      item={item}
+      rowTitle={rowTitle}
+      isMove={isMove}
+      contextArrows={contextArrows}
+      pending={pending}
+      result={result}
+      loading={loading}
+      linePly={linePly}
+      setLinePly={setLinePly}
+      setPending={setPending}
+      onMove={onMove}
+      onChoice={onChoice}
+      submit={submit}
+      loadNext={loadNext}
+    />
+  );
+}
+
+function Board({
+  item, rowTitle, isMove, contextArrows, pending, result, loading,
+  linePly, setLinePly, setPending, onMove, onChoice, submit, loadNext,
+}) {
+  // The two moves the result talks about, drawn in the palette LichessBoard
+  // measured for contrast against both square colours: his own move in the
+  // mover's navy, the best one in the payoff green, which is also the
+  // thickest line. One arrow, not two, when they are the same move.
+  //
+  // played_uci is "" whenever he named no move ("I'm not sure", a skip, the
+  // checkmate button), and best_uci is "" on a real checkmate -- so each
+  // arrow is drawn only when the server actually named that move.
+  const resultArrows = useMemo(() => {
+    if (!result) return null;
+    const played = result.played_uci || "";
+    const best = result.best_uci || "";
+    const out = [];
+    if (played.length >= 4 && played !== best) {
+      out.push([played.slice(0, 2), played.slice(2, 4), "blue"]);
+    }
+    if (best.length >= 4) {
+      out.push([best.slice(0, 2), best.slice(2, 4), "green"]);
+    }
+    return out;
+  }, [result]);
+
+  const line = (result && result.line_uci) || [];
+  const walked = alongLine(item.fen, line, linePly);
+  // While he is walking the line the board is somewhere else, so the two
+  // result arrows would point at the wrong squares: only the move just
+  // played is marked.
+  const boardFen = walked ? walked.fen : item.fen;
+  const boardArrows = walked ? [] : (resultArrows || contextArrows);
+  const boardLastMove = walked
+    ? walked.lastMove
+    : contextArrows.length > 0 && !result
+      ? [contextArrows[0][0], contextArrows[0][1]]
+      : null;
+
+  return (
     <Shell>
       {/* The row's own title, so the page he lands on says the same thing
           the day card's Develop row promised him. Only when he arrived
@@ -241,21 +350,21 @@ export default function ProbeSession() {
 
       <div className="mt-4 max-w-md">
         <LichessBoard
-          fen={item.fen}
+          fen={boardFen}
           orientation={item.side_to_move === "black" ? "black" : "white"}
           onMove={isMove ? onMove : undefined}
           interactive={isMove && !result && !pending}
           viewOnly={!isMove || Boolean(result) || Boolean(pending)}
-          /* Only the question's own move, never a coaching shape. With
-             no context move this is [] and disableArrows is on, so the
-             board draws nothing of ours -- he can still draw his own
-             arrows to think with, which chessground allows regardless. */
-          arrows={contextArrows}
+          /* Before the answer: only the question's own move, never a
+             coaching shape. With no context move this is [] and
+             disableArrows is on, so the board draws nothing of ours -- he
+             can still draw his own arrows to think with, which chessground
+             allows regardless.
+             After the answer: his move and the best one. */
+          arrows={boardArrows}
           vividArrows
-          disableArrows={contextArrows.length === 0}
-          lastMove={contextArrows.length > 0
-            ? [contextArrows[0][0], contextArrows[0][1]]
-            : null}
+          disableArrows={boardArrows.length === 0}
+          lastMove={boardLastMove}
           /* Edge coordinates (a-h, 1-8) as every chess site shows them,
              not LichessBoard's default all-64-square overlay, whose own
              comment calls that "clutter on a board you are actually
@@ -367,47 +476,160 @@ export default function ProbeSession() {
 
       {/* the verdict, and only now the truth */}
       {result && (
-        <div className="mt-5 rounded-lg border p-4">
-          <p className="flex items-center gap-2 font-medium">
-            {result.verdict === "correct" ? (
-              <>
-                <Check className="h-4 w-4 text-emerald-500" />
-                That works.
-              </>
-            ) : result.verdict === "skipped" ? (
-              <>Fine — that one is not counted either way.</>
-            ) : (
-              <>
-                <X className="h-4 w-4 text-red-500" />
-                Not this time.
-              </>
-            )}
-          </p>
-          {result.answer_was_none && result.verdict !== "skipped" && (
-            <p className="mt-2 text-sm text-muted-foreground">
-              There was no reply to find.
-            </p>
-          )}
-          {result.accepted_answers?.length > 0 &&
-            result.verdict !== "skipped" && (
-              <p className="mt-2 text-sm text-muted-foreground">
-                Accepted:{" "}
-                <span className="font-mono">
-                  {result.accepted_answers.join(", ")}
-                </span>
-              </p>
-            )}
-          {result.counted === false && result.why_not_counted && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              Not counted: {result.why_not_counted}
-            </p>
-          )}
-          <Button className="mt-4" onClick={loadNext} disabled={loading}>
-            Next
-          </Button>
-        </div>
+        <Verdict
+          result={result}
+          isMove={isMove}
+          line={line}
+          linePly={linePly}
+          setLinePly={setLinePly}
+          loading={loading}
+          loadNext={loadNext}
+        />
       )}
     </Shell>
+  );
+}
+
+/**
+ * What he is told after he answers.
+ *
+ * Mohit, 20 Dec, on the old panel: it said "Not this time. Accepted: f1b5,
+ * Bb5+" for a move that was perfectly playable. Three things were wrong and
+ * all three are the reason this component exists:
+ *   it judged his move only against one stored answer, so a fair move was
+ *     called wrong;
+ *   "f1b5" is computer notation, which no student reads;
+ *   it said nothing about WHY, and the board showed neither his move nor
+ *     the better one.
+ *
+ * So: the four-way result in words, then the why, then both moves on the
+ * board. Only ever what the server actually sent -- `judgement`, `why_played`
+ * and `why_best` can each be absent, and an empty box is worse than no box,
+ * so each part is drawn only when its text is really there. Nothing here
+ * invents a reason.
+ */
+function Verdict({ result, isMove, line, linePly, setLinePly, loading, loadNext }) {
+  const judged = JUDGEMENT_WORDS[result.judgement];
+  const skipped = result.verdict === "skipped";
+  // Best and also_good are both right, so both get the green tick: the
+  // server counts them the same way and the page must not disagree with it.
+  const ok = judged ? judged.ok : result.verdict === "correct";
+  // He played the best move himself, so there is nothing to show him
+  // instead of it -- and saying "their best move is X" after "that IS their
+  // best move" would read as a correction.
+  const bestIsHis =
+    Boolean(result.best_uci) && result.best_uci === result.played_uci;
+
+  return (
+    <div className="mt-5 rounded-lg border p-4">
+      <p className="flex items-center gap-2 font-medium">
+        {skipped ? (
+          <>Fine — that one is not counted either way.</>
+        ) : (
+          <>
+            {ok ? (
+              <Check className="h-4 w-4 text-emerald-500" />
+            ) : (
+              <X className="h-4 w-4 text-red-500" />
+            )}
+            {judged ? judged.text : ok ? "That works." : "Not this time."}
+          </>
+        )}
+      </p>
+
+      {/* The truth was "nothing here": there is no better move to show. */}
+      {result.answer_was_none && !skipped && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          There was no reply to find.
+        </p>
+      )}
+
+      {/* Why his own move is what it is. Often empty (the table has no
+          checked reason for every playable move), and then this says
+          nothing rather than something unchecked -- the board still shows
+          the move, and the line below can be walked. */}
+      {!skipped && result.why_played && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {result.why_played}
+        </p>
+      )}
+
+      {/* The better move, in normal notation, never "f1b5". Shown after a
+          skip is withheld on purpose: a skipped question is not answered,
+          and may be asked again. "I'm not sure" DOES get it -- being
+          honest about not knowing is the moment to be told. */}
+      {!skipped && !bestIsHis && result.best_san && (
+        <p className="mt-2 text-sm">
+          Their best move is{" "}
+          <span className="font-medium">{result.best_san}</span>.
+        </p>
+      )}
+      {!skipped && result.why_best && (
+        <p className="mt-1 text-sm text-muted-foreground">{result.why_best}</p>
+      )}
+
+      {/* Only opponent_reply items are judged, so a board_move item has no
+          best_san to name. It still has to say what the move was -- that is
+          the whole point of being told -- so the accepted moves stand in.
+          The server sends them in normal notation, best first.
+          Move tasks only: on a yes/no item these are "yes"/"no", which is
+          not a move and must never be announced as one. Not after a skip,
+          and not when there was no reply to find. */}
+      {!skipped && isMove && !result.best_san && !result.answer_was_none &&
+        result.accepted_answers?.length > 0 && (
+          <p className="mt-2 text-sm">
+            {result.accepted_answers.length === 1 ? "The move to find was " : "Moves that work: "}
+            <span className="font-medium">
+              {result.accepted_answers.join(", ")}
+            </span>
+            {result.accepted_answers.length === 1 ? "." : ""}
+          </p>
+        )}
+
+      {/* A yes/no item has a truth too, and he should still be told it --
+          it is just not a move, so it is never announced as one. */}
+      {!skipped && !isMove && result.accepted_answers?.length > 0 && (
+        <p className="mt-2 text-sm">
+          The answer was{" "}
+          <span className="font-medium">
+            {result.accepted_answers
+              .map((a) => (a === "yes" ? "Yes" : a === "no" ? "No" : a))
+              .join(", ")}
+          </span>
+          .
+        </p>
+      )}
+
+      {/* The line, a move at a time. He is never dropped somewhere he did
+          not ask to be: the board starts at the question and comes back
+          to it. */}
+      {!skipped && line.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          {linePly < line.length && (
+            <Button variant="outline" size="sm" onClick={() => setLinePly(linePly + 1)}>
+              {linePly === 0 ? "Play it out" : "Next move"}
+            </Button>
+          )}
+          {linePly > 0 && (
+            <button
+              className="text-xs text-muted-foreground underline"
+              onClick={() => setLinePly(0)}
+            >
+              Back to the question
+            </button>
+          )}
+        </div>
+      )}
+
+      {result.counted === false && result.why_not_counted && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Not counted: {result.why_not_counted}
+        </p>
+      )}
+      <Button className="mt-4" onClick={loadNext} disabled={loading}>
+        Next
+      </Button>
+    </div>
   );
 }
 
