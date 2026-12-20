@@ -378,8 +378,11 @@ async def for_session(db, user_id: str, session_doc: Mapping[str, Any]) -> Optio
         if not first_steps:
             # Off the beginner path a habit is his only on his own evidence;
             # a habit this game proved he missed is evidence too.
-            needs, _ = await dp.habit_needs(db, user_id, standings)
-            needs = needs | habits
+            # `level` too, or the end of a coach game would keep the old rule
+            # and promise a 1400 a beginner class that Home will not show him
+            # tomorrow (found in review, 20 Dec).
+            needs, _ = await dp.habit_needs(db, user_id, standings, (), level)
+            needs = needs | cm.proved_in_one_game(habits, ideas, level)
         ready = {i.id for i in cm.ready_ideas(ideas, standings, level, focus=habits, first_steps=first_steps,
                                               needs=needs)}
         choice = choose(session_doc, standings, ready, ideas, level, first_steps, needs)

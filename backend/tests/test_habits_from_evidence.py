@@ -188,6 +188,19 @@ def test_a_class_he_started_stays_until_he_passes_it_under_the_ceiling():
     assert plan["basics"]["id"] == "steps:threats" and plan["basics"]["reason_code"] == "continue"
 
 
+def test_opening_the_class_does_not_switch_off_a_measured_need_at_1500():
+    """Found in review, 20 Dec. A 1500 whose games show loose pieces is
+    offered that habit; he opens the class and does not pass. From the next
+    day his status is "started", which above the ceiling is not offered --
+    so clicking would have turned his real need off. It must not."""
+    started = _Coll([{"user_id": "u1", "self_serve": True, "kind": "class", "class_id": "loose_pieces",
+                      "passed": False, "started_at": at(1) - timedelta(minutes=5), "finished_at": at(1),
+                      "item_state": {}}])
+    db = _DB(academy_class_sessions=started, **_evidence(loose=(6, 14)))
+    plan, _ = day_plan(db, 1500)
+    assert plan["basics"]["id"] == "steps:loose_pieces"
+
+
 def test_a_class_he_started_stops_coming_back_above_the_ceiling():
     """Changed 20 Dec. This used to assert the opposite at 1400.
 

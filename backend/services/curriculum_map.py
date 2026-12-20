@@ -527,13 +527,56 @@ def _diagnostic_says(reading: Mapping[str, Any], habit: str) -> Optional[str]:
     return None
 
 
+def proved_in_one_game(habits: Iterable[str], ideas: Mapping[str, Idea],
+                       rating: Optional[int]) -> frozenset:
+    """Of the habits a single game proved he missed, those that may be put
+    into `needs` and so start a class.
+
+    One missed free capture is not a reason to start a beginner class a
+    player of his level is past (Mohit, 20 Dec). The game's own end screen
+    may still talk about the moment; it just must not promise a class that
+    Home will not show him tomorrow -- so BOTH callers, daily_plan.ready_for
+    and coach_game_idea.for_session, filter through this one rule.
+    """
+    out = set()
+    for habit in habits or ():
+        idea = ideas.get(habit)
+        if (rating is not None and idea is not None
+                and idea.family == "basics" and rating > idea.high):
+            continue
+        out.add(habit)
+    return frozenset(out)
+
+
+def _started(st: Optional[IdeaStanding]) -> bool:
+    """A class he opened and has not passed."""
+    return bool(st and st.state in IN_PROGRESS and not st.moved_on)
+
+
+def _started_decides(idea: Idea, rating: Optional[int]) -> bool:
+    """Whether "he started it" may stand in for evidence.
+
+    Under the habit's ceiling it may: finishing what he began is the
+    beginner path. Above it, it may not, and the games and the diagnostic
+    are read instead. Otherwise opening a class would TURN OFF a real need:
+    a 1500 whose games show loose pieces is offered the class, opens it,
+    does not pass, and from the next day his status is "started" -- which
+    above the ceiling is not offered -- so his measured need would vanish
+    because he clicked. Found in review, 20 Dec.
+    """
+    return rating is None or rating <= idea.high
+
+
 def habit_status(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],
                  chances: Mapping[str, Mapping[str, int]], games_read: int,
                  focus: Iterable[str] = (), diagnostic: Optional[Mapping[str, Any]] = None,
-                 band: Optional[str] = None) -> Dict[str, str]:
+                 band: Optional[str] = None, rating: Optional[int] = None) -> Dict[str, str]:
     """habit id -> what his own evidence says (HABIT_*), for a student not on
     the beginner path. In order:
-      started   a class he began and has not passed stays until he passes it
+      started   a class he began and has not passed stays until he passes it,
+                but only at or under its ceiling (`rating`); above it his
+                games and diagnostic are read instead, so opening a class
+                cannot switch off a measured need (_started_decides)
       then his games (recent chances, the calibrated drill rule, only where
       the count is Plan grade) and the diagnostic, whichever leads:
       the diagnostic while fewer than diagnostic_reader.GAMES_LEAD_AT games
@@ -553,7 +596,7 @@ def habit_status(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding
         if idea.id == HABIT_ROUTINE:
             continue
         st = standings.get(idea.id)
-        if st and st.state in IN_PROGRESS and not st.moved_on:
+        if _started(st) and _started_decides(idea, rating):
             out[idea.id] = HABIT_STARTED
             continue
         games = _games_say(idea.id, chances.get(idea.id), games_read, band)
@@ -569,7 +612,7 @@ def habit_status(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding
     if HABIT_ROUTINE in ideas:
         st = standings.get(HABIT_ROUTINE)
         parts = [out.get(h) for h in HABIT_CHANCE_TOPIC]
-        if st and st.state in IN_PROGRESS and not st.moved_on:
+        if _started(st) and _started_decides(ideas[HABIT_ROUTINE], rating):
             out[HABIT_ROUTINE] = HABIT_STARTED
         elif any(p == HABIT_NEEDS for p in parts):
             out[HABIT_ROUTINE] = HABIT_NEEDS
@@ -595,11 +638,14 @@ def needed_habits(status: Mapping[str, str], ideas: Optional[Mapping[str, Idea]]
     asked for on 15 Dec ("if that's not your weakness, it should not do
     that, i want you to be very adaptive").
 
-    That split is what fixes the reported bug without undoing 15 Dec:
-    captures and threats are Shadow grade (HABIT_QUALITY_ID), so their games
-    can never return HABIT_NEEDS -- above the ceiling they now have no route
-    to him at all. loose_pieces is Plan grade, so a 1500 whose own games
-    show it still gets it.
+    That split is what fixes the reported bug without undoing 15 Dec.
+    captures and threats are both Shadow grade (HABIT_QUALITY_ID), so their
+    GAMES can never return HABIT_NEEDS -- but only captures is left with no
+    route at all: threats is in DIAGNOSTIC_HABIT, so the diagnostic can still
+    say he needs it, and that is a measured need and reaches him. (Corrected
+    in review, 20 Dec; an earlier note here said threats had no route.)
+    loose_pieces is Plan grade, so a 1500 whose own games show it still
+    gets it.
 
     `ideas`/`rating` omitted: the old behaviour, for a caller that has not
     read his level.
@@ -1044,7 +1090,7 @@ async def lesson_look_backs_due(db, user_id: str, tz_name: Optional[str] = None)
     level = await dp.student_level(db, user_id)
     # Off the beginner path a habit is looked back at only while his own
     # evidence says he needs it, as on the day card.
-    needs = None if first_steps else (await dp.habit_needs(db, user_id, standings))[0]
+    needs = None if first_steps else (await dp.habit_needs(db, user_id, standings, (), level))[0]
     return set(all_due_topics(curriculum_map(), standings, dp.look_back_days(history), day, level, first_steps,
                               needs))
 
@@ -1065,8 +1111,9 @@ async def lesson_look_back_due(db, user_id: str, topic_key: str) -> Optional[dat
     if st is None:
         return None
     if curriculum_map()[idea_id].family == "basics":
-        needs = None if first_steps else (await dp.habit_needs(db, user_id, standings))[0]
-        if not offered(curriculum_map()[idea_id], await dp.student_level(db, user_id), first_steps, needs):
+        level = await dp.student_level(db, user_id)
+        needs = None if first_steps else (await dp.habit_needs(db, user_id, standings, (), level))[0]
+        if not offered(curriculum_map()[idea_id], level, first_steps, needs):
             return None
     history = await db[dp.COLLECTION].find({"user_id": user_id}, {"_id": 0, "day": 1, "tasks": 1}) \
         .sort("day", -1).limit(60).to_list(None)

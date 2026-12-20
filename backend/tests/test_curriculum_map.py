@@ -334,20 +334,76 @@ def test_a_class_he_merely_started_stops_coming_back_above_its_ceiling():
         assert _cm.needed_habits({"steps:captures": said}, ideas, 900) == frozenset()
 
 
-def test_captures_and_threats_have_no_route_to_a_strong_player():
-    """Why the fix above is enough for the class Mohit actually saw.
+def test_only_captures_is_left_with_no_route_to_a_strong_player():
+    """Which habits a player above the ceiling can still be given, and why.
 
-    captures and threats are Shadow grade, so their own games can never
-    return a measured need. With the started-class route closed, a player
-    above the ceiling has no route to them at all. loose_pieces is Plan
-    grade, so his games still can -- and must.
+    Corrected in review, 20 Dec: an earlier version of this test said
+    "captures and threats". threats is in DIAGNOSTIC_HABIT, so the
+    diagnostic can still call it a measured need, and a measured need
+    reaches him at any rating. Only captures has neither route.
     """
     from services import detector_quality as dq
 
+    # Shadow grade: their own games can never return a measured need.
     for habit in ("steps:captures", "steps:threats"):
         assert not _cm.games_may_decide(habit), habit
+    # ...but the diagnostic speaks for threats, and not for captures.
+    assert "steps:threats" in _cm.DIAGNOSTIC_HABIT.values()
+    assert "steps:captures" not in _cm.DIAGNOSTIC_HABIT.values()
+    # loose_pieces is Plan grade, so his games still decide it -- and must.
     assert _cm.games_may_decide("steps:loose_pieces")
     assert dq.can_influence(_cm.HABIT_QUALITY_ID["steps:loose_pieces"], "plan")
+
+
+def test_opening_a_class_cannot_switch_off_a_measured_need():
+    """Found in review, 20 Dec, in my own first fix.
+
+    habit_status sets "started" and returns BEFORE it reads the games, so a
+    1500 with a real loose_pieces need who opens the class would have been
+    "started" from the next day -- which above the ceiling is not offered.
+    Clicking would have turned his measured need off. Above the ceiling a
+    started class is judged on its evidence instead.
+    """
+    ideas = _cm.curriculum_map()
+    loose = "steps:loose_pieces"
+    started = {loose: _cm.standing_from_sessions([_class("loose_pieces", False, 1)])}
+    # 6 missed of 14 chances is the drill rule firing (test_habits_from_evidence).
+    chances = {loose: {"missed": 6, "handled": 8}}
+
+    # Above the ceiling "started" no longer short-circuits: the status is
+    # whatever his evidence says, so a measured need can still be found.
+    # (That it IS found for 6-of-14 is proved end to end, against the real
+    # calibration and band, by test_habits_from_evidence.py's
+    # test_opening_the_class_does_not_switch_off_a_measured_need_at_1500.)
+    at_1500 = _cm.habit_status(ideas, started, chances, games_read=10, rating=1500)
+    assert at_1500[loose] != _cm.HABIT_STARTED
+
+    # Under the ceiling, "finish what you began" still wins, as before.
+    at_1100 = _cm.habit_status(ideas, started, chances, games_read=10, rating=1100)
+    assert at_1100[loose] == _cm.HABIT_STARTED
+    # And with no rating given, the old behaviour is unchanged.
+    assert _cm.habit_status(ideas, started, chances, games_read=10)[loose] == _cm.HABIT_STARTED
+
+    # "Before every move" is judged the same way, not left on started.
+    routine = {_cm.HABIT_ROUTINE: _cm.standing_from_sessions(
+        [_class("before_you_move", False, 1)])}
+    assert _cm.habit_status(ideas, routine, chances, games_read=10,
+                            rating=1500)[_cm.HABIT_ROUTINE] != _cm.HABIT_STARTED
+    assert _cm.habit_status(ideas, routine, chances, games_read=10,
+                            rating=1100)[_cm.HABIT_ROUTINE] == _cm.HABIT_STARTED
+
+
+def test_one_game_cannot_start_a_beginner_class_above_the_ceiling():
+    """The single rule both callers use (daily_plan.ready_for and
+    coach_game_idea.for_session), so the coach game's end screen cannot
+    promise a class Home will not show tomorrow."""
+    ideas = _cm.curriculum_map()
+    proven = {"steps:captures", "theme:fork"}
+    # At 1400 the beginner class is filtered out; the tactic is not.
+    assert _cm.proved_in_one_game(proven, ideas, 1400) == frozenset({"theme:fork"})
+    # At and under the ceiling, and with no rating, nothing is filtered.
+    assert _cm.proved_in_one_game(proven, ideas, 1100) == frozenset(proven)
+    assert _cm.proved_in_one_game(proven, ideas, None) == frozenset(proven)
 
 
 def test_the_habit_positions_pools_hold_nothing_at_1400():

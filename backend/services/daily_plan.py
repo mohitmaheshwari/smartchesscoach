@@ -2189,7 +2189,7 @@ async def habit_needs(db, user_id: str, standings: Mapping[str, Any], focus: Ite
 
     ideas = cm.curriculum_map()
     games_read, chances, reading, band = await habit_evidence(db, user_id)
-    status = cm.habit_status(ideas, standings, chances, games_read, focus, reading, band)
+    status = cm.habit_status(ideas, standings, chances, games_read, focus, reading, band, rating)
     return cm.needed_habits(status, ideas, rating), status
 
 
@@ -2407,10 +2407,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
                 # a coach game. The game may still talk about that moment;
                 # it just does not set tomorrow's NEW. Below the ceiling,
                 # unchanged.
-                may_prove = frozenset(
-                    h for h in proven
-                    if level is None or h not in ideas
-                    or ideas[h].family != "basics" or level <= ideas[h].high)
+                may_prove = cm.proved_in_one_game(proven, ideas, level)
                 return [i.id for i in cm.ready_ideas(
                     ideas, standings, level, focus=habits, first_steps=first_steps,
                     needs=None if needs is None else needs | may_prove,
