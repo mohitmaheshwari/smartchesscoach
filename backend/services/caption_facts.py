@@ -5264,8 +5264,13 @@ def _confirm_own_alignment(
             shape,
             opponent_reply_san=pv_after_played[0],
             best_move_san=best_move_san,
-            best_move_guards_entry=bool(
-                after_best.attackers(own_color, chess.parse_square(shape["entry_square"]))
+            # "X covers d4" credits X, so X itself must look at the square,
+            # and nothing of ours may have looked at it already. Any guard at
+            # all used to count: one card read "Bxf7+ covers d4"
+            # when the queen on d1 was the guard (R152: 18 of 26 such cards).
+            best_move_guards_entry=(
+                entry_sq in after_best.attacks(best_move.to_square)
+                and not board_before.attackers(own_color, entry_sq)
             ),
         )
     return None
@@ -11127,6 +11132,7 @@ def _recommended_move_why(
         _opp, _opp_subj, _opp_obj = "your", "you", "you"
     else:
         _opp, _opp_subj, _opp_obj = "the opponent's", "the opponent", "them"
+    _opp_takes = "takes" if _opp_subj == "the opponent" else "take"
     try:
         pr = _classify_move_principle(board, move)
         mover = board.turn
@@ -11215,7 +11221,7 @@ def _recommended_move_why(
                 if deflection is not None:
                     lost_name, lost_square = deflection
                     return (f"costs {_opp_obj} the {lost_name} on "
-                            f"{lost_square} if {_opp_subj} takes back")
+                            f"{lost_square} if {_opp_subj} {_opp_takes} back")
             if see is not None and see >= 200:
                 return "wins material"
             if see is not None and see >= 80:
@@ -11233,7 +11239,7 @@ def _recommended_move_why(
             if deflection is not None:
                 lost_name, lost_square = deflection
                 return (f"costs {_opp_obj} the {lost_name} on "
-                        f"{lost_square} if {_opp_subj} takes back")
+                        f"{lost_square} if {_opp_subj} {_opp_takes} back")
 
         # CASTLE — its whole purpose is king safety; name that, not an incidental
         # "defends f7" the rook happens to add. Checked before threat/escape/defends.

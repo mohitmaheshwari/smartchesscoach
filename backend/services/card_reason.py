@@ -1298,6 +1298,8 @@ def _answers_it(text: str, before, played, best, pv_after_played) -> Optional[Di
             and reply.to_square not in before.attacks(best.from_square)
             and best.to_square in instead.attackers(us, reply.to_square)
             and reply in instead.legal_moves
+            # The better move may have taken or moved what the reply takes.
+            and instead.is_capture(reply)
             and legal_exchange_gain(instead, reply.to_square, not us, first_move=reply)
             < legal_exchange_gain(after, reply.to_square, not us, first_move=reply)):
         return {"kind": "guards", "better": f"it guards the {_at(before, reply.to_square)}",
@@ -1448,14 +1450,11 @@ _BOTH_TAKE = re.compile(
     r" easier\.)?")
 
 
-def _settle_same_capture(text: str, *, fen_before, played_san, best_san, pv_after_played,
-                         pv_after_best, last_capture=None) -> str:
-    """Two ways to take the same man: say which piece should take."""
-    before = chess.Board(fen_before)
-    played, best = _parse(before, played_san), _parse(before, best_san)
+def which_piece_takes(before: chess.Board, played, best) -> Optional[str]:
+    """"take with your rook, not your queen", when both moves take the same man."""
     if (played is None or best is None or played == best or played.to_square != best.to_square
             or not before.is_capture(played) or not before.is_capture(best)):
-        return text
+        return None
 
     def piece(move):
         name = _name(before, move.from_square)
@@ -1469,6 +1468,18 @@ def _settle_same_capture(text: str, *, fen_before, played_san, best_san, pv_afte
     words = f"take with {piece(best)}, not {piece(played)}"
     if before.gives_check(best) and not before.gives_check(played):
         words += ", because that comes with check"
+    return words
+
+
+def _settle_same_capture(text: str, *, fen_before, played_san, best_san, pv_after_played,
+                         pv_after_best, last_capture=None) -> str:
+    """Two ways to take the same man: say which piece should take."""
+    before = chess.Board(fen_before)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    words = which_piece_takes(before, played, best)
+    if words is None:
+        return text
+    if words.endswith("with check"):
         text = re.sub(r" \S+ took without the check, so the opponent has time to organise\.",
                       "", text)
     mine, better = before.san(played), before.san(best)
@@ -1486,7 +1497,42 @@ def _settle_same_capture(text: str, *, fen_before, played_san, best_san, pv_afte
 # straight back.
 _SACRIFICE = re.compile(
     r" — it sacrifices your \w+ to break open the pawn shield in front of their king\. The "
-    r"attack that follows is worth more than the \w+ you lose\.")
+    r"attack that follows is worth more than the \w+ you lose\."
+    r"| — it sacrifices your \w+ to open up a strong attack — the attack is worth more than "
+    r"the \w+ here\.")
+
+
+def _what_the_sacrifice_is(before, best, line, boards) -> Optional[str]:
+    """The stored line's own account of a piece put where it can be taken, or None.
+
+    "Sacrifice" is only said when the line takes the piece and it does not come
+    back: 10 of 20 such cards had a line that never took it at once (R152)."""
+    us, mine = before.turn, _name(before, best.from_square)
+    took = _at(before, best.to_square)
+    first = _parse(boards[0], line[0]) if line else None
+    if first is None:
+        return f" — it takes the {took}."
+    if first.to_square != best.to_square:
+        return (f" — it takes the {took}, and their best reply is "
+                f"{_plain_san(boards[0], line[0])}, not taking your {mine}.")
+
+    def ahead(board):
+        return (_material(board, us) - _material(board, not us)
+                - _material(before, us) + _material(before, not us))
+
+    mine_moved = range(2, len(boards), 2)        # the boards after each of our moves
+    back = next((i for i in mine_moved if all(ahead(boards[j]) >= 0 for j in mine_moved if j >= i)),
+                None)
+    if back is None or back > 4:
+        return None
+    win = _parse(boards[back - 1], line[back - 1])
+    if not boards[back - 1].is_capture(win) or boards[back - 1].is_en_passant(win):
+        return None
+    way = " and ".join(_plain_san(boards[i], line[i]) for i in range(1, back - 1, 2))
+    return (f" — you give up your {mine}, but it comes back: after {_plain_san(boards[0], line[0])}"
+            + (f", {way} comes first, and then " if way else ", ")
+            + f"{_plain_san(boards[back - 1], line[back - 1])} takes the "
+              f"{_at(boards[back - 1], win.to_square)}.")
 
 
 def _settle_sacrifice(text: str, *, fen_before, played_san, best_san, pv_after_played,
@@ -1498,8 +1544,14 @@ def _settle_sacrifice(text: str, *, fen_before, played_san, best_san, pv_after_p
         return text, None
     line = _line(before, best, pv_after_best)
     boards = _after(before, best, line)
+
+    def plain():
+        words = _what_the_sacrifice_is(before, best, line, boards)
+        return (text, None) if words is None else (
+            _SACRIFICE.sub(lambda _: words, text), [_arrow(best, "blue")])
+
     if len(boards) < 5:
-        return text, None
+        return plain()
     back, check, take = (_parse(boards[i], line[i]) for i in (0, 1, 3))
     us = before.turn
     won = (_material(boards[4], us) - _material(boards[4], not us)
@@ -1509,7 +1561,7 @@ def _settle_sacrifice(text: str, *, fen_before, played_san, best_san, pv_after_p
             or won < 100 or legal_exchange_gain(
                 boards[3], take.to_square, us, first_move=take)
             < _worth(boards[3], take.to_square)):
-        return text, None
+        return plain()
     words = (f" — after {boards[0].san(back)}, {boards[1].san(check)} gives check and then "
              f"{boards[3].san(take).rstrip('+#')} takes the {_at(boards[3], take.to_square)}.")
     if won < 200:
@@ -1695,6 +1747,30 @@ def mate_on_the_card(caption: Optional[str], better: Optional[int], played: Opti
     return None
 
 
+def still_mates_but_missed_one(*, fen_before: str, played_san: str, best_san: Optional[str],
+                               mate_info: Optional[Dict[str, Any]], user_color: str):
+    """(caption, arrows) when the move keeps a forced mate and checkmate was on the board.
+
+    The grade may stay good: the win is still forced. The lesson may not stay
+    unsaid: 22 of 25 such cards read only "Wins by force" (R152). `mate_info`
+    is White's and signed; without it nothing is claimed."""
+    after = mate_info.get("after") if isinstance(mate_info, dict) else None
+    if not after or (after > 0) != (user_color == "white"):
+        return None
+    try:
+        before = chess.Board(fen_before)
+    except ValueError:
+        return None
+    mine, best = _parse(before, played_san), _parse(before, best_san)
+    if mine is None or best is None or mine == best:
+        return None
+    if not _after(before, best)[0].is_checkmate() or _after(before, mine)[0].is_checkmate():
+        return None
+    return (f"{before.san(mine)} still wins, but {before.san(best).rstrip('#')} was checkmate at "
+            "once. Look at every check first: one of them can end the game.",
+            [_arrow(best, "blue")])
+
+
 _SAYS_IT_ALREADY = re.compile(
     r"\b(winning|losing|this won|being mated|changed little|change much|draw|stalemate)\b", re.I)
 _SAYS_WHICH_WAS_BETTER = re.compile(r"\b(was better(?! on [a-h][1-8]\.)|was stronger|stronger move)\b")
@@ -1878,6 +1954,8 @@ def _settle_going_back(text: str, *, fen_before, played_san, best_san, pv_after_
 _LOSES_TO = r"(?P<loses> loses to (?P<y1>\S+?)\.(?= |$))"
 _FORKS = (r"(?P<forks> allows (?P<y2>\S+) forking your \w+ on (?P<f1>[a-h][1-8]) and \w+ on "
           r"(?P<f2>[a-h][1-8])\.(?= |$))")
+_SHARE_A_LINE = (" When two of your pieces share a line, ask what happens if the front one must "
+                 "move.")
 _SKEWERS = (r"(?P<skewers> allows (?P<y3>\S+), skewering your \w+ on (?P<s1>[a-h][1-8]) — when it "
             r"moves, your \w+ on (?P<s2>[a-h][1-8]) goes too\."
             r"(?: \S+ covers [a-h][1-8]\.)?"
@@ -2006,6 +2084,8 @@ def _settle_what_follows(text: str, *, fen_before, played_san, best_san, pv_afte
     if (not bad and told in instead) or line[:3] == instead:
         words = f"{before.san(played)} was not the best move."   # it comes either way
     tip = said["tip"] or ""
+    if said["skewers"]:                          # no skewer, so no lesson about one
+        text = text[:said.end()] + text[said.end():].replace(_SHARE_A_LINE, "")
     out = (text[:said.start()] + words + tip + text[said.end():]).strip()
     if said["loses"]:
         return out, None

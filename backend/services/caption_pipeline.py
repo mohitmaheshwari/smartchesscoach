@@ -4147,6 +4147,13 @@ def _extract_caption_severity_word(caption_text: str) -> Optional[str]:
     return None
 
 
+def best_move_is_no_mistake(caption: Optional[str], played_san: str) -> Optional[str]:
+    """"Kc8 was a small mistake." about the best move there says what it was."""
+    import re
+    return re.sub(rf"^{re.escape(played_san)} was an? (?:\w+ )?mistake\.",
+                  f"{played_san} was the best move here.", caption or "") or caption
+
+
 def classify_caption_tier(
     *,
     caption_text: str,
@@ -4956,6 +4963,14 @@ def inject_eval_trajectory_facts(
         pass
 
 
+def _fen_after(moves_san: Sequence[str]) -> str:
+    """The position after these moves from the normal start."""
+    board = chess.Board()
+    for san in moves_san:
+        board.push_san(san)
+    return board.fen()
+
+
 def inject_curriculum_deviation_facts(
     caption_facts: Dict[str, Any],
     *,
@@ -4965,6 +4980,8 @@ def inject_curriculum_deviation_facts(
     is_user: bool,
     cp_loss: int,
     full_move_number: Optional[int],
+    fen_before: Optional[str] = None,
+    best_move: Optional[str] = None,
 ) -> None:
     """A11: curriculum-deviation detection.
 
@@ -4978,6 +4995,10 @@ def inject_curriculum_deviation_facts(
     curriculum_expected_move + curriculum_opening_name.
 
     Gate (V5 inline): is_user AND cp_loss >= 30 AND full_move_number <= 20.
+
+    Only the part of the note that is about this card ships (R152,
+    services/opening_note.py): one better move per card, and nothing about a
+    move nobody played. `best_move` is the move the card calls better.
 
     Inputs:
       move_history_san_excl_current — move history BEFORE this move
@@ -5008,6 +5029,7 @@ def inject_curriculum_deviation_facts(
             get_opening_guidance,
             _load_curriculum as _load_curr,
         )
+        from services.opening_note import note_for_this_card
         _user_color_norm = (user_color or "white").lower()
         _best_dev = None
         _curr_data = _load_curr()
@@ -5028,7 +5050,10 @@ def inject_curriculum_deviation_facts(
             if not _exp:
                 continue
             if _exp != move_san:
-                _wrong = _g.get("wrong_feedback")
+                _wrong = note_for_this_card(
+                    _g.get("wrong_feedback"),
+                    fen_before=fen_before or _fen_after(move_history_san_excl_current),
+                    played_san=move_san, book_san=_exp, better_san=best_move)
                 if _wrong:
                     _best_dev = {
                         "expected": _exp,
@@ -8674,6 +8699,8 @@ def build_move_teaching_decision(
         is_user=bool(inputs.mover_is_user),
         cp_loss=int(inputs.cp_loss or 0),
         full_move_number=inputs.full_move_number,
+        fen_before=inputs.fen_before,
+        best_move=inputs.best_move_san,
     )
 
     # ─── 7c. A12 blocked-own-pawn (gates on user blunder + best!=played) ──
@@ -10686,6 +10713,11 @@ def build_move_teaching_decision(
     #
     # _enforce_word_cap cuts at the last sentence boundary inside the window
     # and logs what it dropped, so no text disappears silently.
+    # The engine's own first choice is never "a small mistake" (R152: 16 cards).
+    # The cost came from two separate searches.
+    if inputs.best_move_san and inputs.played_san == inputs.best_move_san:
+        caption_payload["caption"] = best_move_is_no_mistake(
+            caption_payload.get("caption"), inputs.played_san)
     _final_caption = caption_payload.get("caption") or ""
     if _final_caption:
         try:

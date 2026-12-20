@@ -16,6 +16,7 @@ notation except the played move, the better move and the reader's own answer.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import chess
@@ -31,6 +32,8 @@ LESSON = {
     "free_piece": "Before you move, check which pieces have nothing guarding them.",
     # A "free piece" the line wins back: what was really given for what.
     "uneven_trade": "Before you take or leave a piece, count what you give and what you get back.",
+    # The piece had just taken something: taking it is taking back, not a gift.
+    "take_back": "When they take something, look first at what can take back.",
     "forced_mate": "Look at every check first: one of them can end the game.",
     "back_rank_mate": "A king shut in behind its own pawns can be mated on the back rank.",
     "discovered_attack": "When a piece moves, check what the piece behind it now attacks.",
@@ -82,8 +85,13 @@ def free_piece_holds(tag: Dict[str, Any], *, fen_before: str, played_san: str,
 
 def lesson_for(tag: Dict[str, Any], sentence: Optional[str]) -> str:
     """The tactic's own lesson, for the words the card ships with."""
-    if tag.get("motif") == "free_piece" and sentence and " get only " in sentence:
-        return LESSON["uneven_trade"]
+    if tag.get("motif") == "free_piece" and sentence:
+        if _WHICH_TAKES in sentence or " was better for them." in sentence:
+            return ""                    # which piece takes is the whole point
+        if " takes back on " in sentence:
+            return LESSON["take_back"]
+        if "free piece" not in sentence:
+            return LESSON["uneven_trade"]
     return LESSON.get(tag.get("motif"), "")
 
 
@@ -123,6 +131,34 @@ def pick_tag(tags: List[Dict[str, Any]], story: Optional[str]) -> Optional[Dict[
 
 
 _WORTH = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+_WHICH_TAKES = " was stronger \u2014 take with "
+_KIND = {name: kind for kind, name in _NAME.items()}
+
+
+def _taken_by(board: chess.Board, move: chess.Move) -> Optional[int]:
+    """The piece type this move takes, or None."""
+    if board.is_en_passant(move):
+        return chess.PAWN
+    return board.piece_type_at(move.to_square) if board.is_capture(move) else None
+
+
+def just_taken_by(board: chess.Board, move: chess.Move) -> Optional[Tuple[str, str]]:
+    """(square, piece name) this move captures there, or None."""
+    took = _taken_by(board, move)
+    return (chess.square_name(move.to_square), _NAME[took]) if took else None
+
+
+_CALLED_FREE = re.compile(r"\b(takes?) the \w+ \u2014 a free \w+\.")
+
+
+def say_took_back(caption: Optional[str], played_san: str,
+                  just_taken: Optional[Tuple[str, str]]) -> Optional[str]:
+    """"Your opponent takes the bishop -- a free piece" about a bishop that had
+    just taken something says "takes back on d2" instead. None when nothing changes."""
+    if not just_taken or played_san.rstrip("+#").split("=")[0][-2:] != just_taken[0]:
+        return None
+    said = _CALLED_FREE.sub(lambda m: f"{m[1]} back on {just_taken[0]}.", caption or "", count=1)
+    return said if said != caption else None
 
 
 def what_the_capture_costs(fen_before: str, played_san: str,
@@ -206,11 +242,15 @@ def _how_it_ends(board: chess.Board, line: Sequence[str]) -> str:
 def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
              mover_is_user: bool, better_san: Optional[str] = None,
              line: Sequence[str] = (),
+             just_taken: Optional[Tuple[str, str]] = None,
              ) -> Tuple[Optional[str], List[Dict[str, Any]]]:
     """(sentence, arrows) for one tag, or (None, []) when the facts do not
     carry what the sentence needs. Arrows are drawn on the board the card
     shows (after the played move) and only for ALLOWED tags, whose tactic is
-    on that board; a MISSED tactic belongs to the board before the move."""
+    on that board; a MISSED tactic belongs to the board before the move.
+
+    `just_taken` is (square, piece name) of what the move before this one
+    captured, so a recapture is never called a free piece."""
     motif, kind = tag.get("motif"), tag.get("kind")
     facts = tag.get("facts") or {}
     move = tag.get("move") or ""
@@ -236,6 +276,7 @@ def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
     own, other = ("your", "their") if reader_plays_it else ("their", "your")
     mover_piece = _NAME.get(tafter.piece_at(tmove.to_square).piece_type) if tafter.piece_at(tmove.to_square) else "piece"
     arrows: List[Dict[str, Any]] = []
+    taking_back = None
     frm, to = chess.square_name(tmove.from_square), chess.square_name(tmove.to_square)
 
     if motif == "fork":
@@ -270,6 +311,17 @@ def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
                                       line=line)
         if held == "no":
             return None, []
+        took = _taken_by(before, played)
+        if kind == "missed" and took and played.to_square == tmove.to_square:
+            # They did take it, with another piece: never "missed".
+            from services.card_reason import which_piece_takes
+            words = which_piece_takes(before, played, tmove) if better_san == move else None
+            if words and mover_is_user:
+                return f"You played {played_san}; {move} was stronger \u2014 {words}.", []
+            if words:
+                return (f"Your opponent took your {name} with their {_NAME[before.piece_type_at(played.from_square)]}. "
+                        f"{move} was better for them."), []
+            return None, []
         arrows = [_arrow(frm, sq, "blue" if reader_plays_it else "red")]
         if held == "uneven":
             # Taken, and something comes back, but less than it was worth.
@@ -287,6 +339,22 @@ def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
             else:
                 sentence = f"Their {played_san} lets you play {move}: {body}."
             return sentence, (arrows if kind == "allowed" else [])
+        # Free means nothing was paid for it (R152). Both sides count alike.
+        if kind == "missed" and just_taken and just_taken[0] == sq:
+            who = "You" if mover_is_user else "Your opponent"
+            taking_back = (f"{who} missed {move}: {own} {mover_piece} takes back on {sq}, where "
+                           f"{other} {name} had just taken {own} {just_taken[1]}.")
+        if kind == "allowed" and took:
+            if _WORTH[took] >= _WORTH.get(_KIND.get(name), 0):
+                return None, []
+            if not mover_is_user:
+                return (f"Their {played_san} takes a {_NAME[took]}, but you can play {move}: "
+                        f"you win a {name} for a {_NAME[took]}."), arrows
+            sentence = (f"{played_san} takes a {_NAME[took]}, but {own} {mover_piece} takes "
+                        f"{other} {name} on {sq}.")
+            if better_san and better_san != played_san:
+                sentence += f" {better_san} was better."
+            return sentence, arrows
         body = f"{other} {name} on {sq} has nothing guarding it, and {own} {mover_piece} takes it"
     elif motif in ("forced_mate", "back_rank_mate"):
         how = " on the back rank" if motif == "back_rank_mate" else ""
@@ -335,7 +403,9 @@ def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
     label = {"fork": "a fork", "free_piece": "a free piece", "forced_mate": "a forced mate",
              "back_rank_mate": "a back-rank mate", "discovered_attack": "a discovered attack",
              "pin": "a pin", "skewer": "a skewer"}[motif]
-    if mover_is_user and kind == "missed":
+    if taking_back:
+        sentence = taking_back
+    elif mover_is_user and kind == "missed":
         sentence = f"You missed {label}: with {move}, {body}."
     elif mover_is_user and kind == "allowed":
         sentence = f"{played_san} allows {label}: {body}."
