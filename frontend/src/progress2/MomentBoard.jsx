@@ -60,7 +60,12 @@ export default function MomentBoard({ moment, autoPlay = true, className = "", s
   const reduce = useReducedMotion();
   const frames = useMemo(() => framesFor(moment), [moment]);
   const last = frames.length - 1;
-  const [at, setAt] = useState(0);
+  /* With reduced motion the board starts on the move, in its first paint. It
+     used to paint the position first and step to the move from an effect: a
+     visible jump for exactly the readers who asked for no motion, and the one
+     thing Story.caption.test.jsx waited on (it failed now and then in full
+     runs with the caption missing). */
+  const [at, setAt] = useState(() => (reduce && autoPlay && last > 0 ? last : 0));
 
   useEffect(() => {
     if (frames.length < 2) { setAt(0); return undefined; }
