@@ -400,7 +400,8 @@ def offered(idea: Idea, rating: Optional[int], first_steps: bool = False,
       is new to chess (first_steps_student);
       a thinking habit: for that student, up to its ceiling (BASICS_HABITS_HIGH),
       the beginner path he chose; for everyone else only when his own evidence
-      says he needs it (`needs`, from habit_status), at any rating.
+      says he needs it (`needs`, from habit_status), at any rating. What counts
+      as evidence above the ceiling is narrowed by needed_habits, not here.
     Every other idea: yes (its own window decides when it is NEW).
     `rating`: the level he is taught at (daily_plan.level_of); None = not
     known, the ceiling is not checked. `needs` None: a caller that has not
@@ -581,9 +582,38 @@ def habit_status(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding
     return out
 
 
-def needed_habits(status: Mapping[str, str]) -> frozenset:
-    """The habits that may be offered to him (offered's `needs`)."""
-    return frozenset(h for h, s in status.items() if s in HABIT_OFFERED)
+def needed_habits(status: Mapping[str, str], ideas: Optional[Mapping[str, Idea]] = None,
+                  rating: Optional[int] = None) -> frozenset:
+    """The habits that may be offered to him (offered's `needs`).
+
+    Above a habit's ceiling, only a MEASURED need counts. Mohit, 20 Dec: a
+    1400 was given the beginner class "Spot every capture". HABIT_STARTED --
+    a class he opened once and never passed -- is not evidence that he needs
+    it; it came back every day because he had clicked it. A measured need
+    (HABIT_NEEDS: the calibrated drill rule on a Plan-grade count, or the
+    diagnostic) still reaches him at any rating, which is the rule Mohit
+    asked for on 15 Dec ("if that's not your weakness, it should not do
+    that, i want you to be very adaptive").
+
+    That split is what fixes the reported bug without undoing 15 Dec:
+    captures and threats are Shadow grade (HABIT_QUALITY_ID), so their games
+    can never return HABIT_NEEDS -- above the ceiling they now have no route
+    to him at all. loose_pieces is Plan grade, so a 1500 whose own games
+    show it still gets it.
+
+    `ideas`/`rating` omitted: the old behaviour, for a caller that has not
+    read his level.
+    """
+    out = set()
+    for habit, said in status.items():
+        if said not in HABIT_OFFERED:
+            continue
+        if said == HABIT_STARTED and ideas is not None and rating is not None:
+            idea = ideas.get(habit)
+            if idea is not None and idea.family == "basics" and rating > idea.high:
+                continue
+        out.add(habit)
+    return frozenset(out)
 
 
 async def said_at_welcome(db, user_id: str) -> Optional[str]:

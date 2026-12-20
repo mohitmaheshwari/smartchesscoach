@@ -2177,14 +2177,20 @@ async def habit_evidence(db, user_id: str
     return games_read, chances, reading, band
 
 
-async def habit_needs(db, user_id: str, standings: Mapping[str, Any], focus: Iterable[str] = ()
-                      ) -> Tuple[frozenset, Dict[str, str]]:
-    """(habits he may be offered, what the evidence says per habit)."""
+async def habit_needs(db, user_id: str, standings: Mapping[str, Any], focus: Iterable[str] = (),
+                      rating: Optional[int] = None) -> Tuple[frozenset, Dict[str, str]]:
+    """(habits he may be offered, what the evidence says per habit).
+
+    `rating` is the level he is taught at (level_of). With it, a class he
+    merely started no longer comes back above that habit's ceiling -- see
+    curriculum_map.needed_habits.
+    """
     from services import curriculum_map as cm
 
+    ideas = cm.curriculum_map()
     games_read, chances, reading, band = await habit_evidence(db, user_id)
-    status = cm.habit_status(cm.curriculum_map(), standings, chances, games_read, focus, reading, band)
-    return cm.needed_habits(status), status
+    status = cm.habit_status(ideas, standings, chances, games_read, focus, reading, band)
+    return cm.needed_habits(status, ideas, rating), status
 
 
 # The rules classes end with checkmate (data/first_steps_classes.json).
@@ -2381,7 +2387,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         first_steps = cm.first_steps_student(said)
         needs = None
         if not (first_steps or new_to_chess):
-            needs, _ = await habit_needs(db, user_id, standings, focus)
+            needs, _ = await habit_needs(db, user_id, standings, focus, level)
         now = now or datetime.now(timezone.utc)
         opening_ideas = {}
         if game and isinstance(game.get("idea"), Mapping) and game.get("opening"):
@@ -2394,10 +2400,20 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
             habits = frozenset(focus) | {i for i in ideas if i.startswith("steps:")}
 
             def ready_for(proven: frozenset) -> List[str]:
-                # A habit the game itself proved he missed is evidence too.
+                # A habit the game itself proved he missed is evidence too --
+                # but ONE miss is not a reason to start a beginner class
+                # someone of his level is past. Mohit, 20 Dec: a 1400 was
+                # given "Spot every capture" after one missed free capture in
+                # a coach game. The game may still talk about that moment;
+                # it just does not set tomorrow's NEW. Below the ceiling,
+                # unchanged.
+                may_prove = frozenset(
+                    h for h in proven
+                    if level is None or h not in ideas
+                    or ideas[h].family != "basics" or level <= ideas[h].high)
                 return [i.id for i in cm.ready_ideas(
                     ideas, standings, level, focus=habits, first_steps=first_steps,
-                    needs=None if needs is None else needs | proven,
+                    needs=None if needs is None else needs | may_prove,
                     missed=[f"theme:{k}" for k in priority])]
 
             game_idea = await last_coach_game_idea(db, user_id, standings, (), now, ready_for=ready_for)

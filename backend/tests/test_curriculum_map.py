@@ -305,6 +305,66 @@ def test_offered_moves_classes_by_his_answer_and_habits_by_their_ceiling():
     assert _cm.offered(ideas["theme:fork"], 1300)
 
 
+def test_a_class_he_merely_started_stops_coming_back_above_its_ceiling():
+    """Mohit, 20 Dec: a 1400 was given the beginner class "Spot every capture".
+
+    A class he once opened and never passed returned every day, because
+    HABIT_STARTED counts as a need at any rating. Clicking a class is not
+    evidence that he needs it. A MEASURED need still reaches him at any
+    rating -- that is Mohit's 15 Dec rule and it is kept.
+    """
+    ideas = _cm.curriculum_map()
+    assert ideas["steps:captures"].high == 1199
+
+    started = {"steps:captures": _cm.HABIT_STARTED}
+    measured = {"steps:captures": _cm.HABIT_NEEDS}
+
+    # Above the ceiling: a started class is dropped, a measured need is not.
+    assert _cm.needed_habits(started, ideas, 1400) == frozenset()
+    assert _cm.needed_habits(measured, ideas, 1400) == frozenset({"steps:captures"})
+    # At and under the ceiling: both reach him, exactly as before.
+    for level in (1100, 1199):
+        assert _cm.needed_habits(started, ideas, level) == frozenset({"steps:captures"})
+        assert _cm.needed_habits(measured, ideas, level) == frozenset({"steps:captures"})
+    # Level not known, or a caller that did not read it: unchanged.
+    assert _cm.needed_habits(started, ideas, None) == frozenset({"steps:captures"})
+    assert _cm.needed_habits(started) == frozenset({"steps:captures"})
+    # Evidence that teaches nothing is still never offered.
+    for said in (_cm.HABIT_KEEPS, _cm.HABIT_CANNOT_TELL, _cm.HABIT_NO_EVIDENCE):
+        assert _cm.needed_habits({"steps:captures": said}, ideas, 900) == frozenset()
+
+
+def test_captures_and_threats_have_no_route_to_a_strong_player():
+    """Why the fix above is enough for the class Mohit actually saw.
+
+    captures and threats are Shadow grade, so their own games can never
+    return a measured need. With the started-class route closed, a player
+    above the ceiling has no route to them at all. loose_pieces is Plan
+    grade, so his games still can -- and must.
+    """
+    from services import detector_quality as dq
+
+    for habit in ("steps:captures", "steps:threats"):
+        assert not _cm.games_may_decide(habit), habit
+    assert _cm.games_may_decide("steps:loose_pieces")
+    assert dq.can_influence(_cm.HABIT_QUALITY_ID["steps:loose_pieces"], "plan")
+
+
+def test_the_habit_positions_pools_hold_nothing_at_1400():
+    """Why a beginner class is not simply swapped for real positions.
+
+    If this ever fails because positions at 1400+ were built, serving those
+    to a strong player becomes possible and the choice should be revisited.
+    """
+    from services import habit_positions as hp
+    import json
+
+    data = json.loads(hp.DATA.read_text(encoding="utf-8"))
+    for pool, rows in data["pools"].items():
+        top = max(int(r[1]) for r in rows)
+        assert top < 1400, "%s now reaches %d" % (pool, top)
+
+
 def test_no_path_carries_a_class_he_is_not_offered():
     from datetime import date
 
