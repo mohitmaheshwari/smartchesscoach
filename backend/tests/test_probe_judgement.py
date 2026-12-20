@@ -65,7 +65,7 @@ def _answer(item_id, **kw):
 
 
 def test_every_legal_move_in_every_item_has_a_result():
-    assert len(REAL) == 40
+    assert len(REAL) == 80
     for i in REAL:
         row = TABLE[i.item_id]
         assert row["fen"] == i.fen
@@ -284,7 +284,7 @@ def test_saying_checkmate_when_it_is_not(db):
 
 
 def test_a_real_checkmate_says_so(db):
-    assert len(MATES) == 20
+    assert len(MATES) == 40
     for i in MATES:
         assert chess.Board(i.fen).is_checkmate()
     out = _answer(MATES[0].item_id, answered_none=True)
@@ -360,7 +360,7 @@ def test_the_day_card_serves_what_players_at_his_level_can_find(db, level):
     # Every one in his reach is served, the one most players find first.
     assert shares == sorted(shares, reverse=True) and shares[-1] >= MIN_FINDABLE
     assert len(real) == sum(1 for i in REAL if not i.retired and findable(i.item_id, i.fen, level) >= MIN_FINDABLE)
-    assert len(got) >= 35                            # seven visits of five, at every level
+    assert len(got) >= 100                           # twenty visits of five, at every level
     mates = [i.answer_is_none for i in got]
     assert max(sum(mates[k:k + 5]) for k in range(len(mates))) <= 2
 
@@ -389,3 +389,66 @@ def test_the_question_leaks_none_of_it():
         sent = public_item(i)
         assert not {"judgement", "best_san", "best_uci", "why_best", "why_played", "line_uci",
                     "played_san", "played_uci", "retired", "accept", "findable"} & set(sent)
+
+
+# --- the sixty positions for students below 900 (release 150) ---------------------------------
+
+def _new():
+    from scripts.build_probe_items import REPLY_IDS, REPLY_MATE_IDS
+    return [BANK["p1506-" + i] for i in REPLY_IDS], [BANK["p1506c-" + i] for i in REPLY_MATE_IDS]
+
+
+def test_the_new_positions_are_forty_and_twenty_and_have_one_right_reply():
+    real, mates = _new()
+    assert (len(real), len(mates)) == (40, 20)
+    assert not {i.position_key() for i in real + mates} & {i.position_key() for i in REAL + MATES if i not in real + mates}
+    for i in real:
+        row = TABLE[i.item_id]
+        assert [u for u, m in row["moves"].items() if m["judgement"] in RIGHT] == [row["best"]], i.item_id
+        assert row["stored"] == row["best"], i.item_id
+        assert findable(i.item_id, i.fen, 600) >= MIN_FINDABLE
+        assert not i.retired
+
+
+def test_what_a_winning_reply_takes_is_taken_in_the_line_we_show():
+    """"Rxd8 trades rooks. After Rxd8, Bxe4 takes your bishop." """
+    n = 0
+    for i in _new()[0]:
+        row = TABLE[i.item_id]
+        m = row["moves"][row["best"]]
+        hit = re.search(r"(?:After (\S+), |Later )(\S+) takes your (\w+)\.", m["why"])
+        b, sans = chess.Board(i.fen), []
+        for u in m["pv"].split()[:m["show"]]:
+            mv = chess.Move.from_uci(u)
+            san, at = b.san(mv), b.piece_type_at(mv.to_square)
+            if hit and san == hit.group(2) and at and chess.piece_name(at) == hit.group(3) and b.turn == chess.Board(i.fen).turn:
+                n += 1
+                assert not hit.group(1) or sans[-1] == hit.group(1), (i.item_id, m["why"])
+                break
+            sans.append(san)
+            b.push(mv)
+        else:
+            assert not hit, (i.item_id, m["why"])
+    assert n > 15
+
+
+def test_a_wrong_reply_that_misses_mate_says_the_mate():
+    n = 0
+    for i in _new()[0]:
+        row = TABLE[i.item_id]
+        for uci, m in row["moves"].items():
+            hit = re.search(r"misses (\S+), which is checkmate\.", m["why"])
+            if hit:
+                n += 1
+                b = chess.Board(i.fen)
+                b.push_san(hit.group(1))
+                assert b.is_checkmate() and uci != row["best"]
+    assert n > 100
+
+
+def test_a_trade_names_the_piece_won_and_not_the_one_taken_last():
+    """Rxe8 Rxe8 Qxe8 Qxe8 Rxe8: the queens come off level, a rook is won."""
+    from scripts.build_probe_judgements import won_piece
+    b = chess.Board(BANK["p1506-0yrTP"].fen)
+    line = [chess.Move.from_uci(u) for u in TABLE["p1506-0yrTP"]["moves"][TABLE["p1506-0yrTP"]["best"]]["pv"].split()]
+    assert won_piece(b, line)[1:] == ("Qxe8", "rook")

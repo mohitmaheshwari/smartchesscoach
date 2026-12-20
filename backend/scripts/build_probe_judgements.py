@@ -197,7 +197,7 @@ def what_it_does(board: chess.Board, mv: chess.Move, rest: Sequence[chess.Move])
     """What their move does, read off the board. The student is the other side."""
     san, user = board.san(mv), not board.turn
     if san.endswith("#"):
-        return f"{san} is checkmate."
+        return f"{san.rstrip('#')} is checkmate."
     mine = NAME[board.piece_type_at(mv.from_square)]
     threat = _mate_threat(board)
     stops = f" It stops {threat}, which would be checkmate." if threat and _stops_the_mate(board, mv) else ""
@@ -230,16 +230,31 @@ def what_it_does(board: chess.Board, mv: chess.Move, rest: Sequence[chess.Move])
 
 
 def won_piece(board: chess.Board, line: Sequence[chess.Move]) -> Optional[Tuple[int, str, str]]:
-    """(ply, move, piece): the first piece their winning line takes for good,
-    within two more moves. None when it wins none that soon."""
-    b = board.copy(stack=False)
-    for i, mv in enumerate(line[:5]):
-        took, worth = _taken(b, mv), VALUE.get(NAME[b.piece_type_at(mv.from_square)], 0)
-        if i % 2 == 0 and took and VALUE[took[0]] >= PIECE:
-            back = i + 1 < len(line) and line[i + 1].to_square == mv.to_square
-            if VALUE[took[0]] - (worth if back else 0) >= 2:
-                return i, b.san(mv), took[0]
+    """(ply, move, piece): the piece their winning line really comes out ahead by, within two more
+    moves. Captures on one square are counted together, so Rxe8 Rxe8 Qxe8 Qxe8 Rxe8 wins a rook and
+    not the queen taken last, and Qh8+ Bxh8 Rxh8 has won nothing yet. None when there is none."""
+    b, steps = board.copy(stack=False), []
+    for mv in line[:9]:
+        took = _taken(b, mv)
+        steps.append((b.san(mv), mv.to_square, took[0] if took else "", VALUE[took[0]] if took else 0))
         b.push(mv)
+    ahead = 0
+    i = 0
+    while i < len(steps):
+        j, net = i, 0
+        while j < len(steps) and steps[j][2] and steps[j][1] == steps[i][1]:
+            net += steps[j][3] if j % 2 == 0 else -steps[j][3]
+            j += 1
+        ahead += net
+        if i > 4:
+            return None
+        if net >= 2 and ahead >= 2:
+            mine = [k for k in range(i, j) if k % 2 == 0 and VALUE[steps[k][2]] >= PIECE]
+            even = len(mine) > 1 and steps[i][3] == steps[i + 1][3]       # the first two captures were a trade
+            for k in mine[1:] if even else mine:
+                if steps[k][3] == net or k == mine[-1] or not even:
+                    return k, steps[k][0], steps[k][2]
+        i = max(j, i + 1)
     return None
 
 
@@ -295,7 +310,7 @@ def what_it_allows(board: chess.Board, m: Dict[str, Any], best: Dict[str, Any], 
     after = board.copy(stack=False)
     after.push(mv[0])
     if best_san.endswith("#"):
-        return f"{san} lets you play on. {best_san} is checkmate.", min(len(mv), 4)
+        return f"{san} misses {best_san.rstrip('#')}, which is checkmate.", min(len(mv), 4)
     if len(mv) < 2:
         return "", 1
     reply = after.san(mv[1])

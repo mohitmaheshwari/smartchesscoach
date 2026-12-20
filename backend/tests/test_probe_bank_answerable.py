@@ -20,7 +20,7 @@ MOVE_TASKS = ("board_move", "opponent_reply", "move_and_reason")
 
 
 def test_the_bank_is_all_there():
-    assert len(BANK) == 300
+    assert len(BANK) == 360
 
 
 @pytest.mark.parametrize("item_id", sorted(BANK))
@@ -48,4 +48,4 @@ def test_each_question_is_answerable_and_its_answer_is_true(item_id):
 def test_every_opponent_reply_question_offers_no_reply_so_it_is_not_a_clue():
     replies = [i for i in BANK.values() if i.task == "opponent_reply"]
     assert replies and all(public_item(i)["may_answer_none"] for i in replies)
-    assert sum(i.answer_is_none for i in replies) == 20       # the row's controls stay
+    assert sum(i.answer_is_none for i in replies) == 40       # the row's controls stay
