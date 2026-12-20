@@ -137,7 +137,8 @@ export default function ReadingScene({ gameId, wasLoss, found, note, since, onOp
     >
       {!failed && (
         <ul className="fl-steps" aria-live="polite" data-testid="reading-steps">
-          {found > 0 && <Line done>I have {found} of your recent games.</Line>}
+          {/* Words, not a count: the page's published text carries no numbers. */}
+          {found > 0 && <Line done>{found === 1 ? "I have your most recent game." : "I have your recent games."}</Line>}
           <Line done>I’m starting with {which}.</Line>
           <Line done={ready}>{ready ? "I’ve read every move." : NOW[state]}</Line>
         </ul>

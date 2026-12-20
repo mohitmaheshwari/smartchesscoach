@@ -52,6 +52,11 @@ const DISCOVERY = {
   objective: GUESS,
 };
 
+// The waiting page's steps are published text: no digits, no number words.
+const NUMBERS = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|hundred|several|dozen)\b/i;
+const stepsHaveNoNumbers = () =>
+  expect(document.querySelector('[data-testid="reading-steps"]').textContent).not.toMatch(NUMBERS);
+
 describe("the first lesson", () => {
   let container;
   let root;
@@ -356,7 +361,8 @@ describe("the first lesson", () => {
     expect(mockTrack).toHaveBeenCalledWith("funnel_import_done", {
       source: "onboarding", status: "new_games", total_items: 12,
     });
-    expect(text()).toContain("I have 12 of your recent games.");
+    expect(text()).toContain("I have your recent games.");
+    stepsHaveNoNumbers();
     expect(text()).toContain("your most recent loss");
     // Still reading, so not finished.
     expect(finished()).toHaveLength(0);
@@ -371,7 +377,8 @@ describe("the first lesson", () => {
       { platform: "chess.com", username: "exampleplayer" },
       { platform: "lichess", username: "lichessplayer" },
     ]);
-    expect(text()).toContain("I have 8 of your recent games.");
+    expect(text()).toContain("I have your recent games.");
+    stepsHaveNoNumbers();
   });
 
   test("a name the server rejects says so and goes nowhere", async () => {
@@ -426,7 +433,8 @@ describe("the first lesson", () => {
     // Shown on the scene they land on, not on the form that just left.
     expect(el("connect-note").textContent).toBe(
       "I couldn\u2019t find your Lichess account, so I\u2019ve used your other games. You can fix that name in Settings.");
-    expect(text()).toContain("I have 4 of your recent games.");
+    expect(text()).toContain("I have your recent games.");
+    stepsHaveNoNumbers();
   });
 
   test("both sites failing is still a failure", async () => {
@@ -479,6 +487,8 @@ describe("the first lesson", () => {
     server["/import-games"] = { imported: 1, total_found: 1 };
     await click("connect-submit");
     expect(el("scene-reading")).not.toBeNull();
+    expect(text()).toContain("I have your most recent game.");
+    stepsHaveNoNumbers();
   });
 
   test("games already here count as a successful import", async () => {
@@ -495,7 +505,8 @@ describe("the first lesson", () => {
     server["/import-games"] = { imported: 30, total_found: 60 };
     await toConnect();
     await connect();
-    expect(text()).toContain("I have 30 of your recent games.");
+    expect(text()).toContain("I have your recent games.");
+    stepsHaveNoNumbers();
   });
 
   test("an account with no games says so instead of pretending to read", async () => {
