@@ -598,6 +598,59 @@ test("a skip is told nothing, because it may be asked again", async () => {
   expect(text).not.toContain("It guards the back rank.");
 });
 
+test("a skip is not given the answer by the BOARD either", async () => {
+  // Found in review, 20 Dec: the text withheld the best move and the green
+  // arrow drew it anyway, on the same screen. judge_reply sends best_uci
+  // whatever he did, a skip included.
+  graded = {
+    ...GRADED, verdict: "skipped", counted: false,
+    judgement: null, played_san: "", played_uci: "",
+    best_san: "Rc8", best_uci: "c3c8", why_played: "",
+    why_best: "It guards the back rank.", line_uci: ["c3c8"],
+  };
+  served = REPLY_ITEM;
+  await mount();
+  await clickText("Skip this one");
+  // The board is left exactly as the question left it: its own move, and
+  // nothing of the answer.
+  expect(global.__boardProps.arrows).toEqual([["g4", "f4", "blue"]]);
+  expect(global.__boardProps.lastMove).toEqual(["g4", "f4"]);
+  expect(global.__boardProps.fen).toBe(REPLY_ITEM.fen);
+  // And no way to walk the line to it.
+  expect(container.textContent).not.toContain("Play it out");
+});
+
+test("our own scoring notes are never shown to him", async () => {
+  // why_not_counted is written for us: "he said unsure, which is not a
+  // wrong answer", "retry 1", "hint shown" (services/detector_probe.py).
+  graded = {
+    ...GRADED, verdict: "skipped", counted: false,
+    why_not_counted: "he said unsure, which is not a wrong answer",
+    judgement: null, played_san: "", played_uci: "",
+    best_san: "Rc8", best_uci: "c3c8", why_played: "",
+    why_best: "It guards the back rank.", line_uci: ["c3c8"],
+  };
+  served = REPLY_ITEM;
+  await mount();
+  await clickText("I'm not sure");
+  expect(container.textContent).not.toContain("Not counted");
+  expect(container.textContent).not.toContain("which is not a wrong answer");
+});
+
+test("the question button is not called the same thing as the line button", async () => {
+  graded = {
+    ...GRADED, verdict: "incorrect", judgement: "blunder",
+    played_san: "Rc8", played_uci: "c3c8", best_san: "Rg8", best_uci: "h8g8",
+    why_played: "", why_best: "It stops the mate.", line_uci: ["c3c8", "h5f7"],
+  };
+  await playReply({ san: "Rc8", from: "c3", to: "c8" });
+  await clickText("Play it out");
+  const labels = buttonsByText().map((b) => b.textContent.trim());
+  expect(labels).toContain("Next move");
+  expect(labels).toContain("Next question");
+  expect(labels).not.toContain("Next");
+});
+
 test("a real checkmate says so, and offers no better move", async () => {
   graded = {
     ...GRADED, verdict: "correct", answer_was_none: true,

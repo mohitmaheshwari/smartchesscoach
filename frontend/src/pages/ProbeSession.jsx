@@ -303,6 +303,16 @@ function Board({
   // arrow is drawn only when the server actually named that move.
   const resultArrows = useMemo(() => {
     if (!result) return null;
+    // A SKIP MUST NOT DRAW THE ANSWER. The server sends best_uci whatever
+    // he did, a skip included, so without this the green arrow pointed at
+    // the best move on the very board the text was careful not to name it
+    // on -- and a skipped question may be asked again. Found in review,
+    // 20 Dec; the text was right and the board gave it away.
+    //
+    // null, not [], so the board falls back to the question's own arrow
+    // below: after a skip it must look exactly as it did while he was
+    // being asked, because that is what he will be asked again.
+    if (answerKind === "skip") return null;
     const played = result.played_uci || "";
     const best = result.best_uci || "";
     const out = [];
@@ -313,7 +323,7 @@ function Board({
       out.push([best.slice(0, 2), best.slice(2, 4), "green"]);
     }
     return out;
-  }, [result]);
+  }, [result, answerKind]);
 
   const line = (result && result.line_uci) || [];
   const walked = alongLine(item.fen, line, linePly);
@@ -322,9 +332,12 @@ function Board({
   // played is marked.
   const boardFen = walked ? walked.fen : item.fen;
   const boardArrows = walked ? [] : (resultArrows || contextArrows);
+  // The question's own move stays marked whenever its arrow is the one on
+  // the board -- before the answer, and after a skip, which must leave the
+  // board exactly as the question left it.
   const boardLastMove = walked
     ? walked.lastMove
-    : contextArrows.length > 0 && !result
+    : boardArrows === contextArrows && contextArrows.length > 0
       ? [contextArrows[0][0], contextArrows[0][1]]
       : null;
 
@@ -643,13 +656,17 @@ function Verdict({ result, isMove, answerKind, line, linePly, setLinePly, loadin
         </div>
       )}
 
-      {result.counted === false && result.why_not_counted && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Not counted: {result.why_not_counted}
-        </p>
-      )}
+      {/* why_not_counted is NOT shown. It is a note we write to ourselves
+          about our own scoring -- "he said unsure, which is not a wrong
+          answer", "he skipped it", "retry 1", "hint shown"
+          (services/detector_probe.py) -- and printing it told the student
+          how the measurement works in our words, not his. The headline
+          already says what he needs for a skip and for "I'm not sure".
+          Removed in review, 20 Dec. */}
+      {/* "Next question", not "Next": the line's own "Next move" button sits
+          right above it, and the two read alike. */}
       <Button className="mt-4" onClick={loadNext} disabled={loading}>
-        Next
+        Next question
       </Button>
     </div>
   );
