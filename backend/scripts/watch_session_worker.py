@@ -186,18 +186,18 @@ db.watch_worker.update_one({"_id": "pc"}, {"$set": {"last_pass_at": now(), "ever
 # 2026-12-14 is left alone: the student sees the button and a press makes it theirs.
 lease = (datetime.now(timezone.utc) + timedelta(minutes=int(PAYLOAD["lease_minutes"]))).isoformat()
 if gid:
-    cands = list(db.watch_queue.find({"game_id": gid}, {"_id": 0}).limit(1))
+    cands = list(db.watch_queue.find({"game_id": gid}, {"_id": 0, "part": 0}).limit(1))
 else:
     q = {"source": "pressed",
          "$or": [{"status": "queued"}, {"status": "running", "lease_until": {"$lt": now()}}]}
-    cands = list(db.watch_queue.find(q, {"_id": 0}).limit(200))
+    cands = list(db.watch_queue.find(q, {"_id": 0, "part": 0}).limit(200))
     cands.sort(key=lambda r: (r.get("status") != "running", r.get("pressed_at") or r.get("created_at") or ""))
 rows = []
 for row in cands[:limit] if not gid else cands[:1]:
     res = db.watch_queue.update_one({"game_id": row["game_id"], "status": row.get("status")},
                                     {"$set": {"status": "running", "lease_until": lease, "started_at": now(),
                                               "stage": "reading", "stage_at": now(), "plies": None, "stops": None},
-                                     "$inc": {"attempts": 1}})
+                                     "$unset": {"part": ""}, "$inc": {"attempts": 1}})
     if res.modified_count != 1 and not gid:
         continue
     game = db.games.find_one({"game_id": row["game_id"]},
@@ -237,7 +237,8 @@ s["written_at"] = now()
 db.watch_sessions.replace_one({"game_id": s["game_id"]}, s, upsert=True)
 row = db.watch_queue.find_one_and_update(
     {"game_id": s["game_id"], "status": {"$ne": "done"}},
-    {"$set": {"status": "done", "finished_at": now(), "lease_until": None, "last_error": None}},
+    {"$set": {"status": "done", "finished_at": now(), "lease_until": None, "last_error": None},
+     "$unset": {"part": ""}},
     projection={"_id": 0, "source": 1})
 # The spend log: what Watch cost today, automatic and pressed apart. Counted once per
 # finished queue row, so a session sent again after a lost reply is not counted twice.
@@ -259,6 +260,15 @@ db.watch_worker.update_one({"_id": "pc"}, {"$set": {"last_pass_at": now()}}, ups
 emit({"ok": True})
 '''
 
+# The stops written so far, for a student already watching (routes/coach_watch._state). Kept on
+# the queue row only while it is being built: the claim, the finished session and a release all
+# take it away, and a late report finds the row no longer running.
+_REMOTE_STOPS = _REMOTE_PRELUDE + r'''
+db.watch_queue.update_one({"game_id": PAYLOAD["game_id"], "status": "running"},
+                          {"$set": {"part": PAYLOAD["part"]}})
+emit({"ok": True})
+'''
+
 _REMOTE_RELEASE = _REMOTE_PRELUDE + r'''
 mine = {"game_id": PAYLOAD["game_id"], "status": "running"}
 error = str(PAYLOAD.get("error") or "")[:2000]
@@ -271,12 +281,13 @@ if status == "queued":
     free = bool(PAYLOAD.get("free"))
     again = db.watch_queue.update_one(
         mine if free else {**mine, "requeues": {"$not": {"$gte": int(PAYLOAD["max_requeues"])}}},
-        {"$set": {"status": "queued", "lease_until": None, "last_error": error},
+        {"$set": {"status": "queued", "lease_until": None, "last_error": error}, "$unset": {"part": ""},
          "$inc": {"attempts": -1} if free else {"requeues": 1, "attempts": -1}}).modified_count == 1
     status = "failed"
 if not again:
     db.watch_queue.update_one(mine, {"$set": {"status": status, "lease_until": None, "last_error": error,
-                                              "finished_at": now(), "requeues": 0}})
+                                              "finished_at": now(), "requeues": 0},
+                                     "$unset": {"part": ""}})
 emit({"ok": True, "again": again})
 '''
 
@@ -630,6 +641,16 @@ def report_stage(game_id: str, stage: str, **counts: Any) -> None:
     _stage_lane.submit(send)
 
 
+def report_stops(game_id: str, part: Dict[str, Any]) -> None:
+    """The stops written so far, for a student already watching. Beside the build, like report_stage."""
+    def send() -> None:
+        try:
+            remote(_REMOTE_STOPS, {"game_id": game_id, "part": part})
+        except Exception as exc:  # noqa: BLE001
+            log.warning("written stops for %s not reported: %s", game_id, str(exc)[:200])
+    _stage_lane.submit(send)
+
+
 def student_slice(user_id: Optional[str]) -> Optional[Dict[str, Any]]:
     """What the coach understands about this player: read ONCE per game, not per stop.
 
@@ -677,7 +698,7 @@ def _dates(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def build(game: Dict[str, Any], tools: Tools, on_stage=None,
-          fallback_elo: Optional[int] = None) -> Dict[str, Any]:
+          fallback_elo: Optional[int] = None, on_stops=None) -> Dict[str, Any]:
     """`fallback_elo`: the student's rating, stored on the queue row by the press
     (routes/coach_watch._rating_for) when the PGN has none. A Play with Coach game's
     PGN is moves only, and every coach game failed here before 2026-12-14."""
@@ -693,7 +714,7 @@ def build(game: Dict[str, Any], tools: Tools, on_stage=None,
     student = student_slice(game.get("user_id"))
     memory = student_memory(game.get("user_id"))
     return build_session(game, elo, tools.natural, None, ask, on_stage=on_stage, pool=tools.fresh_pool(),
-                         student=student, memory=memory)
+                         student=student, memory=memory, on_stops=on_stops)
 
 
 # Pending files that are not a session, already logged: never sent again.
@@ -878,13 +899,14 @@ def process(rows: List[Dict[str, Any]], tools: "Tools", dry_run: bool = False) -
         try:
             if not game:
                 raise ValueError("game not found")
-            on_stage = None
+            on_stage = on_stops = None
             if not dry_run:
                 from services.watch_session.picker import game_moves
                 report_stage(gid, "reading", plies=len(game_moves(game.get("pgn") or "")))
                 on_stage = lambda stage, **c: report_stage(gid, stage, **c)  # noqa: E731
+                on_stops = lambda part: report_stops(gid, part)  # noqa: E731
             session = build(game, tools, on_stage=on_stage,
-                            fallback_elo=(row.get("queue") or {}).get("viewer_rating"))
+                            fallback_elo=(row.get("queue") or {}).get("viewer_rating"), on_stops=on_stops)
         except LoginExpired as exc:
             if not dry_run:
                 for r in rows[n:]:

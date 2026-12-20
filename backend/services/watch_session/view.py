@@ -155,6 +155,12 @@ def more_moments(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [{**g, "moves": sorted(g["moves"])} for g in out.values()]
 
 
+def partial_session(part: Dict[str, Any]) -> Dict[str, Any]:
+    """A game the student can start to watch while its later stops are still being written:
+    the stops written so far, and the move the board must wait at (next_ply)."""
+    return {**public_session(part), "partial": True, "next_ply": part.get("next_ply")}
+
+
 def public_session(doc: Dict[str, Any]) -> Dict[str, Any]:
     stops = playable_stops(doc)
     op = doc.get("opening") or {}

@@ -66,6 +66,18 @@ def test_stops_written_together_come_back_in_game_order(monkeypatch):
     assert [s["script"]["remember"] for s in out["stops"]] == ["20", "21", "22", "23", "24"]
     assert len(seen) > 1 and time.time() - t < 0.5       # at the same time, not 0.75 s one after another
 
+    # A student already watching is told the stops from the start, never with a gap, never all of them
+    # (the finished session says that), and the finished session is the same one.
+    told = []
+    again = ws.build_session({"game_id": "g", "pgn": "", "user_color": "white"}, 1200, None, None, None,
+                             on_stops=told.append)
+    plies = [[s["ply"] for s in p["stops"]] for p in told]
+    assert plies[0] == [] and all(p == [20, 21, 22, 23, 24][:len(p)] for p in plies)
+    assert [len(p) for p in plies] == sorted({len(p) for p in plies}) and len(plies[-1]) < 5
+    assert [p["next_ply"] for p in told] == [20 + len(p) for p in plies]
+    same = [k for k in out if k not in ("seconds", "created_at")]
+    assert {k: again[k] for k in same} == {k: out[k] for k in same} and set(again) == set(out)
+
 
 class FakeWatcherProc:
     def __init__(self, alive=True):

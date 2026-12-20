@@ -61,8 +61,9 @@ def _project(doc, proj):
         return dict(doc)
     keep = [k for k, v in proj.items() if v and k != "_id"]
     out = {k: doc[k] for k in keep if k in doc} if keep else dict(doc)
-    if not keep and proj.get("_id") == 0:
-        out.pop("_id", None)
+    if not keep:
+        for k in proj:
+            out.pop(k, None)
     return out
 
 
@@ -100,6 +101,8 @@ class _Coll:
 
     def _apply(self, d, u):
         d.update(u.get("$set") or {})
+        for k in u.get("$unset") or {}:
+            d.pop(k, None)
         for k, v in (u.get("$inc") or {}).items():
             d[k] = d.get(k, 0) + v
 
@@ -233,6 +236,58 @@ def test_each_finished_game_adds_its_cost_once_automatic_and_pressed_apart(mp):
     assert day["latest_usd"] == pytest.approx(0.4) and day["latest_games"] == 1
     assert day["pressed_usd"] == pytest.approx(0.3) and day["pressed_games"] == 1
     assert len(db.watch_sessions.docs) == 2
+
+
+# ---- the stops written so far (20 Dec) -------------------------------------------------------
+
+PART = {"game_id": "g", "schema_version": 7, "stops": [{"ply": 14}], "next_ply": 30}
+
+
+def test_the_stops_so_far_sit_on_the_queue_row_until_the_lesson_is_saved(mp):
+    db = _DB(watch_queue=_Coll([{"game_id": "g", "status": "running", "source": "pressed"}]))
+    run(w._REMOTE_STOPS, {"game_id": "g", "part": PART}, db, *mp)
+    assert db.watch_queue.docs[0]["part"] == PART
+    run(w._REMOTE_WRITE, {"session": {"game_id": "g", "cost_usd": 0.1}}, db, *mp)
+    assert "part" not in db.watch_queue.docs[0] and len(db.watch_sessions.docs) == 1
+    run(w._REMOTE_STOPS, {"game_id": "g", "part": PART}, db, *mp)      # a late report
+    assert "part" not in db.watch_queue.docs[0]
+
+
+@pytest.mark.parametrize("status", ["queued", "failed"])
+def test_a_build_given_back_takes_its_stops_with_it(mp, status):
+    db = _DB(watch_queue=_Coll([{"game_id": "g", "status": "running", "source": "pressed", "part": PART}]))
+    run(w._REMOTE_RELEASE, {"game_id": "g", "status": status, "error": "x", "free": True, "max_requeues": 2}, db, *mp)
+    assert db.watch_queue.docs[0]["status"] == status and "part" not in db.watch_queue.docs[0]
+
+
+def test_a_build_that_died_is_taken_up_again_without_its_old_stops(mp):
+    past = (NOW - timedelta(minutes=5)).isoformat()
+    db = _DB(watch_queue=_Coll([{"game_id": "g", "status": "running", "source": "pressed", "lease_until": past,
+                                 "pressed_at": "5", "part": PART}]))
+    assert "part" not in _claim(db, mp)["rows"][0]["queue"]
+    assert "part" not in db.watch_queue.docs[0]
+
+
+def test_the_worker_reports_each_stop_and_a_failed_report_stops_nothing(monkeypatch, tmp_path):
+    sent, saved = [], []
+
+    def remote(script, payload):
+        sent.append(payload.get("part") or payload.get("stage"))
+        raise RuntimeError("ssh down")
+
+    def build(game, tools, on_stage=None, fallback_elo=None, on_stops=None):
+        on_stops(PART)
+        return {"game_id": "g", "counts": {"stops": 2, "shown": 2}, "cost_usd": 0.1,
+                "seconds": {"engine": 1.0, "writer": 2.0}}
+
+    monkeypatch.setattr(w, "PENDING_DIR", tmp_path)
+    monkeypatch.setattr(w, "remote", remote)
+    monkeypatch.setattr(w, "build", build)
+    monkeypatch.setattr(w, "send_one", saved.append)
+    game = {"game_id": "g", "user_id": "a", "pgn": "1. e4 e5", "user_color": "white"}
+    w.process([{"queue": {"game_id": "g"}, "game": game}], None)
+    w._stage_lane.submit(lambda: None).result(timeout=5)
+    assert sent == ["reading", PART, "saving"] and len(saved) == 1
 
 
 # ---- the routes ----------------------------------------------------------------------------
