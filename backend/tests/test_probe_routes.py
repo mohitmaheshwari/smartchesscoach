@@ -64,6 +64,9 @@ class _Coll:
     def find(self, query=None, projection=None):
         return _Cursor([r for r in self.rows if _matches(r, query)])
 
+    async def find_one(self, query=None, projection=None):
+        return next((dict(r) for r in self.rows if _matches(r, query)), None)
+
     async def insert_one(self, doc):
         self.rows.append(dict(doc))
 

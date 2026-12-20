@@ -41,6 +41,24 @@ def db():
     routes.set_db(None)
 
 
+def _level(db, uid, rating):
+    """What student_level reads: the coach file's rating."""
+    from services import player_coach_file as pcf
+    db[pcf.COLLECTION].rows.append({"user_id": uid, "rating": rating})
+
+
+def _serve_all(uid):
+    """Every item the day card's link serves him, in order."""
+    got = []
+    while True:
+        out = _run(routes.next_probe_item(row_id="CG-15-06", user=_user(uid)))
+        if out["item"] is None:
+            return got
+        got.append(BANK[out["item"]["item_id"]])
+        _run(routes.answer_probe_item(routes.ProbeAnswerRequest(item_id=got[-1].item_id, unsure=True),
+                                      user=_user(uid)))
+
+
 def _answer(item_id, **kw):
     return _run(routes.answer_probe_item(routes.ProbeAnswerRequest(item_id=item_id, **kw), user=_user()))
 
@@ -278,6 +296,7 @@ def test_retired_items_are_never_served_and_still_resolve(db):
                     "p1506-06lS0", "p1506-03TpT", "p1506-00IF1", "p1506-06dhQ",
                     "p1506-01ew5", "p1506-00G81", "p1506-03KJd"}
     served = set()
+    _level(db, "all", 2100)            # every item is in his reach
     while True:
         out = _run(routes.next_probe_item(row_id="CG-15-06", user=_user("all")))
         if out["item"] is None:
@@ -314,6 +333,7 @@ def test_every_item_we_serve_explains_its_best_move():
 def test_any_five_in_a_row_hold_at_most_two_checkmates(db, lesson):
     """With the first lesson's real ones already answered it served MMM first."""
     u, got = _user("order"), []
+    _level(db, "order", 2100)          # every item is in his reach
     for iid in lesson:
         _run(routes.answer_probe_item(routes.ProbeAnswerRequest(
             item_id=iid, answer=BANK[iid].accept[0], context="first_lesson"), user=u))
@@ -329,8 +349,46 @@ def test_any_five_in_a_row_hold_at_most_two_checkmates(db, lesson):
     assert max(sum(got[k:k + 5]) for k in range(len(got))) <= 2
 
 
+@pytest.mark.parametrize("level", [600, 800, 1000, 1200, 1400, 1600, 2000])
+def test_the_day_card_never_serves_far_above_his_level(db, level):
+    """Served by item id, a 700 could be given a 2000 (found 20 Dec)."""
+    from services.topic_practice_themes import rating_window
+    top = rating_window(level)[1]
+    _level(db, "lv", level)
+    got = _serve_all("lv")
+    assert got and max(i.rating for i in got) <= top
+    # All the real ones he can reach, the nearest first; still two in five.
+    real = [i for i in got if not i.answer_is_none]
+    assert len(real) == sum(1 for i in REAL if not i.retired and i.rating <= top)
+    for kind in (real, [i for i in got if i.answer_is_none]):
+        far = [abs(i.rating - level) for i in kind]
+        assert far == sorted(far)
+    mates = [i.answer_is_none for i in got]
+    assert max(sum(mates[k:k + 5]) for k in range(len(mates))) <= 2
+
+
+def test_with_no_rating_the_level_is_the_day_cards_own(db):
+    """student_level: what he said at /welcome, else the shared default."""
+    from services.daily_plan import student_level
+    db.users.rows.append({"user_id": "said", "self_assessed_level": "know_rules"})
+    for uid in ("said", "nothing"):
+        level = _run(student_level(db, uid))
+        assert level == {"said": 800, "nothing": 1200}[uid]
+        assert _serve_all(uid)[0].rating <= level + 250
+
+
+def test_a_bare_probe_is_not_held_to_his_level(db):
+    """No row: the order is what it was, so his level must change nothing."""
+    def first(uid):
+        return _run(routes.next_probe_item(user=_user(uid)))
+    _level(db, "low", 600)
+    _level(db, "high", 2100)
+    low, high = first("low"), first("high")
+    assert low["item"]["item_id"] == high["item"]["item_id"] and low["remaining"] == high["remaining"]
+
+
 def test_the_question_leaks_none_of_it():
     for i in REAL:
         sent = public_item(i)
         assert not {"judgement", "best_san", "best_uci", "why_best", "why_played", "line_uci",
-                    "played_san", "played_uci", "retired", "accept"} & set(sent)
+                    "played_san", "played_uci", "retired", "accept", "rating"} & set(sent)

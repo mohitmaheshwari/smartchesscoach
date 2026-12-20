@@ -1119,6 +1119,11 @@ def _enough_checkmates(attempts: List[Dict[str, Any]], bank: Dict[str, Any]) -> 
     return sum(i.answer_is_none for i in replies[-4:]) >= 2
 
 
+def _in_reach(item, top: int) -> bool:
+    """Not far above his level. An item nobody rated is not held back."""
+    return item.rating is None or item.rating <= top
+
+
 async def _probe_attempts_for(user_id: str) -> List[Dict[str, Any]]:
     cur = db[PROBE_ATTEMPTS].find({"user_id": user_id}, {"_id": 0})
     return await cur.to_list(length=2000)
@@ -1217,6 +1222,17 @@ async def next_probe_item(
                  and not i.retired
                  and i.position_key() not in seen_positions
                  and (row_id is None or row_id in i.row_ids)]
+    # Opened from the day card: his level decides. Until 20 Dec the order was
+    # the item id, so a 700 could be given a 2000. The level is the day card's
+    # own, and the top is the one every puzzle he gets already has
+    # (rating_window). Easier ones stay; a bare /probe is unchanged.
+    level: Optional[int] = None
+    if row_id is not None:
+        from services.daily_plan import student_level
+        from services.topic_practice_themes import rating_window
+        level = await student_level(db, user.user_id)
+        top = rating_window(level)[1]
+        remaining = [i for i in remaining if _in_reach(i, top)]
     attempts = await _probe_attempts_for(user.user_id)
     if _enough_checkmates(attempts, bank):
         remaining = [i for i in remaining
@@ -1274,8 +1290,10 @@ async def next_probe_item(
         # forever while looking well supplied. Found by
         # scripts/probe_actor.py on 2026-12-02: the actor who answered
         # all 60 items correctly still got no CG-15-06 verdict.
+        # With a row: the one nearest his level, inside that kind.
+        far = 0 if level is None else abs(item.rating - level) if item.rating is not None else 10_000
         return (counts.get(row, 0), kind_counts.get((row, kind), 0),
-                item.item_id)
+                far, item.item_id)
 
     remaining.sort(key=_priority)
     chosen = remaining[0]
