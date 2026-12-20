@@ -206,7 +206,17 @@ def _turning_move(rows: Sequence[Mapping[str, Any]], color: str) -> Optional[int
     if not evals or any(e is None for e in evals):
         return None
     last = max((i for i, e in enumerate(evals) if e >= RESULTS_LOST_FLOOR), default=None)
-    if last is None or last + 1 >= len(evals) or evals[last + 1] > LOST_CP:
+    if last is None:
+        return None
+    if last + 1 < len(evals):
+        after = evals[last + 1]
+    else:
+        # His last move of the game: no move of his comes after it, so read the
+        # position it left (eval before minus what it cost). Without this a
+        # game lost by its final move had no turning move (13 of 86 lost games
+        # without one, local cohort).
+        after = evals[last] - (rows[last].get("cp_loss") or 0)
+    if after > LOST_CP:
         return None
     return last if (rows[last].get("cp_loss") or 0) >= DECIDING_CP else None
 
@@ -259,7 +269,8 @@ def losses(games: Sequence[Mapping[str, Any]],
         i = _turning_move(moves, game.get("user_color") or "white")
         if i is None:
             continue
-        topic, taken = _topic_of(moves[i]), taken_piece(moves[i], moves[i + 1])
+        nxt = moves[i + 1] if i + 1 < len(moves) else None   # his last move has none
+        topic, taken = _topic_of(moves[i]), taken_piece(moves[i], nxt)
         if taken:                                # what the board shows comes first
             topic = "piece_safety"
         if topic:

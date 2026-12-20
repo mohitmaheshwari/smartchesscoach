@@ -464,6 +464,10 @@ def compose_story(
     # he won and a different one from the pick and the page header.
     from services.student_evidence import turning_move
     decided = turning_move(evals, user_color, result_str)
+    clock = _clock_sentence(evals, user_color, result_str, termination)
+    if clock and decided:
+        # The clock line says the board did not decide it, so no move did.
+        decided = None
     scored.sort(key=lambda e: (e is decided, e.get("cp_loss", 0)), reverse=True)
 
     principles: List[Dict[str, Any]] = []
@@ -656,7 +660,6 @@ def compose_story(
 
     # ── 7. Closing ──
     n = len(principles)
-    clock = _clock_sentence(evals, user_color, result_str, termination)
     closing = (
         f"{'One real mistake' if n == 1 else f'{n} real mistakes'} in this game. "
         + (f"{clock} " if clock else "")
