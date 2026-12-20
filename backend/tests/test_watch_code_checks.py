@@ -179,7 +179,8 @@ def test_a_count_of_pieces_is_the_lines_count():
 def test_nothing_back_is_the_material_and_not_hiding_who_is_better():
     stop = _rstop(START, _br("played", ["e4", "e5"], -300, ["pawn"], [], happened=True))
     assert w.reason_problems(_say("You lose a pawn and get nothing back."), stop) == []
-    # Luna's usual wording for the same fact: the meaning is clear, so it passes.
+    # "... and your opponent gets nothing back" about that line is false_claims' to hold
+    # (test_watch_same_piece.py), so it is said once.
     assert w.reason_problems(_say("You lose a pawn, and your opponent gets nothing back."), stop) == []
     # Shape of "Your opponent loses a pawn and gets nothing back" when they are better at the end.
     stop = _rstop(START, _br("played", ["e4", "e5"], -300, [], ["pawn"], happened=True))

@@ -31,8 +31,8 @@ def _knight_stop(is_user):
 
 
 def _nothing(stop, text):
-    return _checks(w.reason_problems({"beats": [{"say": text, "board": "stronger", "upto": 2}], "remember": ""},
-                                     stop))
+    ans = {"beats": [{"say": text, "board": "stronger", "upto": 2}], "remember": ""}
+    return _checks(w.reason_problems(ans, stop) + false_claims(ans, stop))
 
 
 def test_their_stronger_move_told_as_winning_them_nothing_is_held():
@@ -43,13 +43,13 @@ def test_their_stronger_move_told_as_winning_them_nothing_is_held():
         == ["nothing_back_but_took"]
 
 
-def test_the_student_losing_a_piece_may_still_say_the_usual_words():
-    # Shape of h23 / s41: the student's own losing line, "you give a pawn, and your opponent gets
-    # nothing back" (meaning: you get nothing back). Still allowed.
-    stop = _knight_stop(True)
-    stop["is_user"] = True
-    stop["branches"][1] = {**stop["branches"][1], "mover_lost": ["knight"], "other_lost": []}
-    assert "nothing_back_but_took" not in _nothing(stop, "You give a knight, and your opponent gets nothing back.")
+def test_the_same_words_about_the_students_own_losing_move_are_held_too():
+    # Shape of h4, k31 and k36. Let through until 20 Dec because the meaning was guessed; the words
+    # are false: the opponent took the knight.
+    stop = _left_stop()
+    ans = {"beats": [{"say": "You give a knight, and your opponent gets nothing back.", "board": "played", "upto": 2}],
+           "remember": ""}
+    assert _checks(false_claims(ans, stop)) == ["nothing_back_but_took"]
 
 
 # --- 1b. the proved material reason in other words -----------------------------------------------

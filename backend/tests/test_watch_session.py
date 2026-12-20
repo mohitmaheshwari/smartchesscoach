@@ -518,8 +518,11 @@ def test_a_saved_row_whose_reply_starts_the_line_never_says_it_was_missed():
     facts = str(_played_facts(stop))
     assert "missed this" not in facts and "never say anything was missed" in facts
     assert "no reason is proved" in packet(stop)["why Nxe5 cost something"]
-    # Any other saved reply reads as it did before.
+    # Any other saved reply: this line ends level and wins nothing, so it was no chance (20 Dec); one
+    # that ends better for them still reads as it did before.
     line["game_reply_san"] = "d5"
+    assert "never that a chance was missed" in _played_facts(stop)["what your opponent really played next in the game"]
+    line.update(cp_at_end_for_mover=-200, material_for_mover=-1)
     assert _played_facts(stop)["what your opponent really played next in the game"] == "d5, which missed this"
 
 

@@ -18,6 +18,10 @@ Four kinds, each read off the board and the stop's stored lines only:
   wrong_side             "When they leave a piece ..." about the viewer's own
                          piece ("here Nxc1 would take your bishop").
 
+and, from same_piece.py (second held-out check, 20 Dec): a move said to attack or
+win a piece it does not, or another piece than the one just named; and "your
+opponent gets nothing back" about the side that did the taking.
+
 Used by writer.code_checks (new scripts) and by view.playable_stops (scripts
 already saved), so a stop written before these checks cannot show it either.
 """
@@ -45,6 +49,9 @@ _LOSS_FRAME = re.compile(r"\b(?:check (?:whether|if)|can be taken|left where|for
 _CHANCE = re.compile(r"\bpunish\w*|\bmiss(?:ed|es|ing)?\s+(?:the |this |a |that |his |her |their |your )?"
                      r"(?:chance|punishment)|\b(?:gave|gives|give|giving)\s+(?:you|them|your opponent)\s+"
                      r"(?:a|the|this|that)\s+chance\b", re.I)
+# "Your opponent answered Kg1, starting to punish it": what the facts say when the game followed the
+# line and then left it. Nothing is said to be missed (held-out 20 Dec, k33, a good lesson held).
+_STARTED = re.compile(r"\bstart(?:s|ed|ing)?\s+to\s+punish\b", re.I)
 # Only "punished it with X": its position is known (after the punished move). "could have played X"
 # is often inside a suppose-line, about a later position (sampled 18 Dec: 2 wrong holds).
 _WITH_MOVE = re.compile(r"punish\w*[^.!?]*?\bwith\s+(" + SAN + ")", re.I)
@@ -196,6 +203,22 @@ def _wins_nothing(missed: Dict[str, Any]) -> bool:
     return missed["material_for_mover"] > -1 and not punisher_mates
 
 
+def chance_not_proved(missed: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+    """Why the line that was missed may not be called a chance: (check, reason), or None when it may.
+    writer.packet asks the same question, so the facts never invite a sentence this file holds
+    (held-out 20 Dec: k43 and k54 were told "which missed this" and then held for saying so)."""
+    cp = missed.get("cp_at_end_for_mover")
+    # Winning a piece is a chance even when the line ends level: g3 traps a bishop and takes it
+    # (held-out 20 Dec, k45, a good lesson held).
+    wins_a_piece = (missed.get("material_for_mover") or 0) <= -3 and missed.get("game_reply_missed", True)
+    if isinstance(cp, (int, float)) and cp > -LEVEL and not wins_a_piece:
+        return "punish_not_proved", "the punishing line does not end better for the side said to punish"
+    if _wins_nothing(missed):
+        return "chance_wins_nothing", ("the punishing line wins no material and gives no mate: say only that "
+                                       "another move was stronger")
+    return None
+
+
 def _missed_line(stop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return next((b for b in stop.get("branches") or [] if b.get("missed")), None)
 
@@ -248,20 +271,17 @@ def false_claims(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, An
                                               f"of it in the line is taken back: a trade, not a piece lost"})
             # 2. a missed chance the line does not prove
             if _CHANCE.search(sent) and missed is not None:
-                cp = missed.get("cp_at_end_for_mover")
+                unproved = chance_not_proved(missed)
                 game = list(missed.get("game_line_san") or
                             ([missed["san"], missed["game_reply_san"]] if missed.get("game_reply_san") else []))
                 n = _shared(game, list(missed["line_san"]))
-                if isinstance(cp, (int, float)) and cp > -LEVEL:
-                    out.append({"beat": where, "check": "punish_not_proved",
-                                "detail": "the punishing line does not end better for the side said to punish"})
-                elif n >= 2 and n % 2 == 0:
+                if unproved and unproved[0] == "punish_not_proved":
+                    out.append({"beat": where, "check": unproved[0], "detail": unproved[1]})
+                elif n >= 2 and n % 2 == 0 and not _STARTED.search(sent):
                     out.append({"beat": where, "check": "punish_not_proved",
                                 "detail": "the game followed the punishing line past its first reply: nothing was missed there"})
-                elif _wins_nothing(missed):
-                    out.append({"beat": where, "check": "chance_wins_nothing",
-                                "detail": "the punishing line wins no material and gives no mate: say only that "
-                                          "another move was stronger"})
+                elif unproved and not _STARTED.search(sent):
+                    out.append({"beat": where, "check": unproved[0], "detail": unproved[1]})
             # 3. a move that is not legal where the sentence puts it
             for m in _WITH_MOVE.finditer(sent):
                 punish = True
@@ -285,4 +305,6 @@ def false_claims(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, An
                 and re.search(r"\btake\w*\s+your\b", text or "", re.I):
             out.append({"beat": "remember", "check": "wrong_side",
                         "detail": "the piece left to be taken is the viewer's own, not theirs"})
-    return out
+    # 5. the piece named is the piece on the board, and nobody "gets nothing back" for what he took
+    from services.watch_session.same_piece import nothing_back_problems, piece_problems
+    return out + piece_problems(ans, stop) + nothing_back_problems(ans, stop)
