@@ -519,14 +519,17 @@ async def regenerate_coaching(
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
     
-    # Clear V5 coaching cache from game_analysis
-    result = await db.game_analysis.update_one(
+    # Mark the saved cards out of date. This wrote to `game_analysis` (no such
+    # collection; the rows live in `game_analyses`), so it answered 404 every
+    # time. The cards are not deleted: the page builds new ones when the
+    # version is behind (routes/coach.py), and the old ones stay until the new
+    # ones are saved (services/review_build.py). A failed build is cleared so
+    # the next open tries again.
+    from services import review_build
+    result = await db.game_analyses.update_one(
         {"game_id": game_id},
-        {"$unset": {
-            "decryption_v5_data": "",
-            "decryption_v5_generating": "",
-            "decryption_generated_at": ""
-        }}
+        {"$set": {"decryption_v5_version": 0},
+         "$unset": {review_build.FAILED: "", "decryption_v5_generating": ""}},
     )
     
     if result.matched_count == 0:
