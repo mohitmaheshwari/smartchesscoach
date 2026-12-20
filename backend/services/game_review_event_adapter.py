@@ -64,6 +64,7 @@ class MoveEventContext:
     requested_surface: QualitySurface = QualitySurface.CAPTION
     reflection_requested: bool = False
     quality_v2_requested: bool = False
+    turned_the_game: bool = False      # student_evidence.turning_move is this one
     source_version: str = PHASE2_SOURCE_VERSION
 
     def __post_init__(self) -> None:
@@ -128,6 +129,7 @@ def _visual(decision: MoveTeachingDecision) -> VisualReference:
 def _practical_frame(
     decision: MoveTeachingDecision,
     san: str,
+    turned_the_game: bool = False,
 ) -> PracticalFrame:
     meta = decision.teaching_meta
     cause = decision.cause
@@ -154,7 +156,9 @@ def _practical_frame(
             ),
             lead=f"You were already winning and {san} did not throw the game away.",
         )
-    if meta.decisiveness_changed:
+    # A position gets worse more than once in a game, but the game changes at one
+    # move. Any other says what happened there.
+    if meta.decisiveness_changed and turned_the_game:
         return PracticalFrame(
             kind=PracticalFrameKind.STATE_CHANGED,
             state_before=meta.mover_state_before,
@@ -604,7 +608,7 @@ def adapt_move_teaching_decision(
         if surface != QualitySurface.DIAGNOSTIC and not evidence.authorizes(surface):
             surface = QualitySurface.DIAGNOSTIC
         if use_quality_v2:
-            practical = _practical_frame(decision, context.san)
+            practical = _practical_frame(decision, context.san, context.turned_the_game)
             teaching = _cause_teaching(decision, context.san, practical)
         else:
             practical = None

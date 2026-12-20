@@ -166,7 +166,7 @@ def test_better_suffix_user_voice_unchanged():
         "mover_is_user": True, "cp_loss": 60, "mover_cp_loss": 60,
     }
     out = _better_suffix(facts)
-    assert "Though c4 was a bit stronger" in out, out
+    assert out == " c4 was a bit stronger — it attacks the knight on b3.", out
     assert "They had" not in out, out
 
 

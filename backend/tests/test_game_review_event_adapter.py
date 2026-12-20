@@ -187,15 +187,20 @@ def test_quality_v2_projects_allowed_mate_from_the_same_verified_line_cause():
         cp_loss=10608,
     )
     assert cause is not None
-    event = adapt_move_teaching_decision(
-        _decision(cause=cause, decisiveness_changed=True),
-        _context(
-            san="Rd2",
-            concept_id="calculation.verified_stored_line",
-            quality_v2_requested=True,
-        ),
-    )
-    payload = event.contract_dict()
+    def made(**more):
+        return adapt_move_teaching_decision(
+            _decision(cause=cause, decisiveness_changed=True),
+            _context(
+                san="Rd2",
+                concept_id="calculation.verified_stored_line",
+                quality_v2_requested=True,
+                **more,
+            ),
+        ).contract_dict()
+
+    # A position can get worse at several moves; the game changes at one.
+    assert made()["practical"]["headline"] == "This move allowed checkmate"
+    payload = made(turned_the_game=True)
     assert payload["cause"]["lesson_kind"] == "allowed_forced_mate"
     assert payload["practical"]["headline"] == "This is where the game changed"
     assert payload["practical"]["lead"] == (

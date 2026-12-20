@@ -12,7 +12,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { motion } from "framer-motion";
 import { ownStepSentence } from "../lib/ownStep";
-import { badgeDetail, badgesForCard, moveListTier, resolveBadgeTier } from "../lib/moveBadge";
+import { badgeDetail, badgesForCard, moveListTier, passedUpMate, resolveBadgeTier } from "../lib/moveBadge";
 import { thoughtReasons } from "../lib/thoughtReasons";
 import { shouldTranscribeLine } from "../lib/coachLine";
 import { COACH_STUDY_LABEL, FAULTED_SEVERITIES, isCoachStudyCard, isFaultedCard, namesMoveInText, whyButtonLabel }
@@ -2650,7 +2650,7 @@ const MoveCoachingCardV5 = ({
   } else if (['blunder', 'serious', 'mistake'].includes(severity)) {
     borderClass = 'border-red-500/30 bg-red-50 dark:bg-red-950/40';
     headerIcon = <AlertTriangle className="w-5 h-5 text-red-400" />;
-  } else if (severity === 'inaccuracy') {
+  } else if (severity === 'inaccuracy' || passedUpMate(move)) {
     borderClass = weaknessMatch 
       ? 'border-amber-500/40 bg-amber-950/15 ring-1 ring-amber-500/20'
       : 'border-orange-500/30 bg-orange-50 dark:bg-orange-950/40';

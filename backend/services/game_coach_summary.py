@@ -195,6 +195,7 @@ def _extract_facts(move_evaluations: List[Dict], user_color: str) -> Dict:
     # user NEVER came back above +2.0 afterwards. If they recovered, this
     # wasn't a true throw — it was an oscillating game and the real story
     # is elsewhere (repeated blunders, time loss, etc.).
+    # Where the game turned is the decisive moment below, when there is one.
     threw_from_winning = False
     throw_move = None
     if peak_user_eval >= 300:
@@ -218,18 +219,13 @@ def _extract_facts(move_evaluations: List[Dict], user_color: str) -> Dict:
     opponent_blunders = [m for m in opponent_moves if m["cp_loss"] >= 200]
     opponent_mistakes = [m for m in opponent_moves if 100 <= m["cp_loss"] < 200]
 
-    # Decisive moment: the EARLIEST user blunder after which the user's eval
-    # never came back above -150 (half a pawn down). That's the point Stockfish
-    # says the game was practically over — often far earlier than the last
-    # blunder the player hit before resigning.
-    decisive_blunder = None
-    for b in blunders:
-        if b["eval_after"] >= -150:
-            continue  # this blunder didn't lock in a lost position
-        later_user_moves = [m for m in user_moves if m["index"] > b["index"]]
-        if not later_user_moves or all(m["eval_after"] < -150 for m in later_user_moves):
-            decisive_blunder = b
-            break
+    # Decisive moment: the one rule every page reads (student_evidence). This
+    # used to be its own rule, and the header, its details and the story named
+    # different moves for the same game.
+    from services.student_evidence import deciding_move
+    decided = deciding_move(move_evaluations, user_color)
+    decisive_blunder = next(
+        (m for m in user_moves if move_evaluations[m["index"]] is decided), None)
 
     # Did the opponent offer chances back AFTER the decisive moment?
     opponent_offered_chances = False
@@ -347,8 +343,13 @@ def _describe_opponent(profile: Dict) -> str:
         return "Your opponent played clean — no mistakes to punish."
     if offered_chances:
         return f"Your opponent had {len(opp_blunders)} blunder{'s' if len(opp_blunders) != 1 else ''} after the game tilted — chances you didn't take."
+    n = len(opp_blunders)
+    if n and not profile.get("decisive_blunder"):
+        return f"Your opponent had {n} blunder{'s' if n != 1 else ''} in this game too."
     if opp_blunders:
-        return f"Your opponent had {len(opp_blunders)} blunder{'s' if len(opp_blunders) != 1 else ''} earlier, but didn't give you anything back once you tilted."
+        return f"Your opponent had {n} blunder{'s' if n != 1 else ''} earlier, but didn't give you anything back once you tilted."
+    if not profile.get("decisive_blunder"):
+        return "Your opponent made no big mistakes."
     return "Your opponent played cleanly once the game turned."
 
 
@@ -467,20 +468,24 @@ def _summarize_loss(profile: Dict, opening_name: str, termination: str) -> Dict:
 
     # 2. Threw a winning game — peak ≥ +3.0, one blunder from winning to losing.
     if profile["threw_from_winning"]:
-        t = profile["throw_move"]
+        t = profile["decisive_blunder"] or profile["throw_move"]
         peak = profile["peak_user_eval"]
+        was_winning = t["eval_before"] >= 200
         hung = _hung_piece(t)
         headline = "You were winning. You let it slip."
         if hung:
             subline = f"Move {t['move_number']} {t['san']} cost you {hung}."
-        else:
+        elif was_winning:
             subline = f"Move {t['move_number']} {t['san']} gave it back."
+        else:
+            subline = f"Move {t['move_number']} {t['san']} is where it turned."
         extra = [
             f"Peak advantage: +{peak / 100:.1f}",
             f"{t['cp_loss'] / 100:.1f} pawns of advantage given up on that move",
         ]
         if t.get("best_move"):
-            extra.append(f"{t['best_move']} would have held the win")
+            extra.append(f"{t['best_move']} would have held the win" if was_winning
+                         else f"{t['best_move']} was better")
         return _build_summary(
             GameDiagnosis.THROW,
             headline, subline, t,
@@ -515,7 +520,8 @@ def _summarize_loss(profile: Dict, opening_name: str, termination: str) -> Dict:
         if hung:
             headline = f"You hung {hung}."
         else:
-            headline = "One move turned the game."
+            headline = ("One move turned the game." if worst is profile["decisive_blunder"]
+                        else "One move cost you a lot.")
         subline = f"Move {worst['move_number']} {worst['san']}."
         extra = [
             f"{worst['cp_loss'] / 100:.1f} pawns of advantage gone on that move",

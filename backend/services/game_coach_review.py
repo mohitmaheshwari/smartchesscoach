@@ -424,7 +424,12 @@ def compose_story(
         e for e in user_evals
         if (e.get("cp_loss") or 0) >= PRINCIPLE_CP_FLOOR
     ]
-    scored.sort(key=lambda e: e.get("cp_loss", 0), reverse=True)
+    # The turning move has one rule for every page (student_evidence). The story
+    # used to call the biggest drop the turning move, so it named one in games
+    # he won and a different one from the pick and the page header.
+    from services.student_evidence import turning_move
+    decided = turning_move(evals, user_color, result_str)
+    scored.sort(key=lambda e: (e is decided, e.get("cp_loss", 0)), reverse=True)
 
     principles: List[Dict[str, Any]] = []
     seen_phase_gap: set = set()
@@ -525,11 +530,11 @@ def compose_story(
         return None
 
     # ── 2. Result arc ──
-    turning = principles[0]  # highest cp_loss
+    first = principles[0]  # the turning move, else the highest cp_loss
     result_arc = {
         "result_label": _result_label(result_str, user_color),
-        "decided_at_move": turning["move_number"],
-        "phase": turning["phase"],
+        "decided_at_move": first["move_number"] if decided else None,
+        "phase": first["phase"],
     }
 
     # ── 3. Opener line ──
@@ -561,10 +566,9 @@ def compose_story(
             lead = f"You played the {op} and {rl}. "
         else:
             lead = f"This game was a {op}, and {rl}. "
-    opener = (
-        lead
-        + f"The game turned at move {turning['move_number']} in the {turning['phase']}."
-    )
+    opener = lead + (
+        "The game turned" if decided else "Your biggest slip was"
+    ) + f" at move {first['move_number']} in the {first['phase']}."
 
     # ── 4. Good moves credit ──
     # "best" / "excellent" classifications, or cp_loss == 0 on a
@@ -618,8 +622,10 @@ def compose_story(
     # ── 7. Closing ──
     n = len(principles)
     closing = (
-        f"{'One real mistake' if n == 1 else f'{n} real mistakes'} decided this game. "
-        f"The biggest was move {turning['move_number']} — fix that pattern and the others follow."
+        f"{'One real mistake' if n == 1 else f'{n} real mistakes'} in this game. "
+        + (f"Move {first['move_number']} decided it" if decided
+           else f"The biggest was move {first['move_number']}")
+        + " — fix that pattern first."
     )
 
     return {

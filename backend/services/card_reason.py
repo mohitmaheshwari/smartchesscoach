@@ -1805,6 +1805,23 @@ def no_mistake_on_a_good_move(caption: Optional[str], played_san: str,
     return out.strip()
 
 
+_GRADE_IN_WORDS = {"blunder": "was a big mistake", "serious": "was a bad mistake",
+                   "mistake": "was a mistake", "inaccuracy": "was a small mistake"}
+
+
+def words_of_the_grade(caption: Optional[str], played_san: str, grade: str) -> Optional[str]:
+    """The card's words with the size of the mistake its grade gives, or None.
+
+    The words came from a scale of their own, so one card could be graded a
+    mistake and read "was a small mistake" (R153: 342 student cards in 466 games)."""
+    said = _GRADE_IN_WORDS.get(grade)
+    if not said or not caption:
+        return None
+    new = re.sub(rf"(?<!\S){re.escape(played_san)} was a (?:big |bad |small )?mistake\b",
+                 lambda _: f"{played_san} {said}", caption, count=1)
+    return new if new != caption else None
+
+
 _SAYS_IT_ALREADY = re.compile(
     r"\b(winning|losing|this won|being mated|changed little|change much|draw|stalemate)\b", re.I)
 _SAYS_WHICH_WAS_BETTER = re.compile(r"\b(was better(?! on [a-h][1-8]\.)|was stronger|stronger move)\b")

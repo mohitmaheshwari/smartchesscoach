@@ -220,3 +220,23 @@ describe("the move list shows the card's grade (tester, R141)", () => {
     expect(moveListTier({ is_user_move: true, move_san: "Qd2", severity: "serious" })).toBe("mistake");
   });
 });
+
+describe("a mate in one that was passed up", () => {
+  const { moveListTier } = require("./moveBadge");
+  // 6k1/5ppp/8/8/8/8/8/R5K1 w: Ra8 is mate, Kf1 is not.
+  const passed = { is_user_move: true, move_san: "Kf1", best_move_san: "Ra8#",
+    severity: "good", severity_practical: "good", is_best_move: true };
+  test("is never Good or Best, for either side, nor marked ! in the list", () => {
+    expect(resolveBadgeTier(passed)).toBe("miss");
+    expect(resolveBadgeTier({ ...passed, is_user_move: false, severity: "context", cp_loss: 0 })).toBe("miss");
+    expect(moveListTier(passed)).toBe(null);
+  });
+  test("keeps a worse grade, and a softened one is not green either", () => {
+    expect(resolveBadgeTier({ ...passed, severity: "blunder", severity_practical: "blunder" })).toBe("blunder");
+    expect(resolveBadgeTier({ ...passed, severity: "blunder" })).toBe("miss");
+  });
+  test("playing the mate is checkmate, and a longer mate is graded as before", () => {
+    expect(resolveBadgeTier({ ...passed, move_san: "Ra8#" })).toBe("checkmate");
+    expect(resolveBadgeTier({ ...passed, best_move_san: "Ra7" })).toBe("good");
+  });
+});

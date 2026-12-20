@@ -225,6 +225,16 @@ def deciding_move(evals: Sequence[Mapping[str, Any]], color: str) -> Optional[Ma
     return rows[i] if i is not None else None
 
 
+def turning_move(evals: Sequence[Mapping[str, Any]], color: str,
+                 result: str) -> Optional[Mapping[str, Any]]:
+    """deciding_move, for a page that says "the game turned here".
+
+    Only a lost game has one: he can stand lost on the board and still win on
+    the clock (7 of the 466 local games), and that game did not turn there."""
+    game = {"user_color": color or "white", "result": result}
+    return deciding_move(evals, color) if user_lost(game) else None
+
+
 def _ran_out_of_time(game: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> bool:
     """He lost on the clock in a game he was not losing."""
     if not lost_on_time(game) or not rows:

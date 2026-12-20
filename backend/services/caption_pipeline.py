@@ -10064,7 +10064,7 @@ def build_move_teaching_decision(
         # The cp gate is the canonical mistake bar, not the 50cp flag: Mohit
         # 2026-10-10 on a 51cp card, "this is actually not a bad move, right
         # we should stop flagging 51cp as inaccuracy". Below 100 the gentler
-        # "Though {best} was a bit stronger" in caption_fallback_tiers owns
+        # "{best} was a bit stronger" in caption_fallback_tiers owns
         # the band and this must not talk over it.
         try:
             _sb_cap = (caption_payload.get("caption") or "").strip()
