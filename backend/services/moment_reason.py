@@ -60,6 +60,35 @@ def _sentence(text: str) -> str:
     return text if text.endswith((".", "!", "?")) else text + "."
 
 
+_PIECE = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop", chess.ROOK: "rook",
+          chess.QUEEN: "queen", chess.KING: "king"}
+_WORTH = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
+
+
+def better_words(board: chess.Board, best: chess.Move, best_line: Sequence[str]) -> str:
+    """ "<best> was better.", and when <best> is a capture they simply take back for the same
+    value, that it is a trade (18 Dec, G-S11-02 23...Qxf2+ Kxf2: told only "Qxf2+ was better",
+    which reads as winning their queen)."""
+    san = board.san(best)
+    words = f"{san} was better."  # allow-noncentral-caption
+    if not board.is_capture(best) or not best_line:
+        return words
+    took = board.piece_type_at(best.to_square)
+    mine = board.piece_type_at(best.from_square)
+    after = board.copy(stack=False)
+    after.push(best)
+    try:
+        reply = after.parse_san(str(best_line[0]))
+    except ValueError:
+        return words
+    if took is None or reply.to_square != best.to_square or not after.is_capture(reply) \
+            or abs(_WORTH[mine] - _WORTH[took]) > 1:
+        return words
+    what = (f"it trades {_PIECE[took]}s" if mine == took
+            else f"it trades your {_PIECE[mine]} for their {_PIECE[took]}")
+    return f"{san} was better: {what}, and {after.san(reply)} takes back."  # allow-noncentral-caption
+
+
 def _line(fen: str, sans: Sequence[str]) -> List[str]:
     """The moves that are legal in turn from `fen`, as far as they go."""
     out: List[str] = []
@@ -142,6 +171,12 @@ def reason_for(one: Mapping[str, Any], entry: Mapping[str, Any]) -> Optional[Dic
         return None
     if not reason or not (reason.get("played") or reason.get("better")):
         return None
+    # "X was better" only when the engine's gap clears the bar every other surface uses for
+    # naming a stronger move (fast_eval_service.MIN_NAMING_GAP_CP).
+    from services.fast_eval_service import MIN_NAMING_GAP_CP
+    gap = entry.get("cp_loss")
+    if isinstance(gap, (int, float)) and gap < MIN_NAMING_GAP_CP:
+        return None
     board = chess.Board(fen)
     try:
         best = board.parse_san(str(best_san))
@@ -153,12 +188,13 @@ def reason_for(one: Mapping[str, Any], entry: Mapping[str, Any]) -> Optional[Dic
         reply = after.parse_san(str(played_line[0])) if played_line else None
     except ValueError:
         reply = None
+    better = better_words(board, best, best_line)
     if reason.get("played"):
         said = _their_answer(board, after, reply, san, str(reason["played"]))
-        said += f" {board.san(best)} was better."  # allow-noncentral-caption
+        said += f" {better}"
     else:
         # The card's own proved clause, said the way the card says it.
-        said = f"{board.san(best)} was better. " + _sentence(str(reason["better"]))  # allow-noncentral-caption
+        said = f"{better} " + _sentence(str(reason["better"]))
     line = _line(fen, [board.san(best)] + best_line)[:LINE_SHOWN]
     arrows = [[a["from"], a["to"], _ARROW.get(str(a.get("color")), "red")]
               for a in reason.get("arrows") or []
@@ -167,6 +203,7 @@ def reason_for(one: Mapping[str, Any], entry: Mapping[str, Any]) -> Optional[Dic
         "kind": str(reason.get("kind") or ""),
         "said": said,
         "best_san": board.san(best),
+        "better_words": better,
         "best_uci": best.uci(),
         "line": line,
         "arrows": arrows,
@@ -199,10 +236,9 @@ def lesson_board(one: Mapping[str, Any], turn_id: str) -> Optional[Dict[str, Any
     reason = (one or {}).get("reason") or None
     if not reason:
         return None
-    line = reason.get("line") or []
+    # The proved sentence only. "One way it goes: Qxf2+, Kxf2, Bb4, a3." was a bare list of
+    # moves (the 2 Oct rule) that never said Qxf2+ Kxf2 is only a trade (18 Dec, G-S11-02).
     note = reason["said"]
-    if len(line) > 1:
-        note += " One way it goes: " + ", ".join(line) + "."
     # Only the better move: the board is the position BEFORE his move, and
     # their answer to his move drawn on it points at a piece not there yet.
     arrows = [[reason["best_uci"][:2], reason["best_uci"][2:4], "green"]]
