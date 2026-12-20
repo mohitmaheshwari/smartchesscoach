@@ -27,6 +27,7 @@ LINE_PLIES = 14        # longest line the walker looks at (10 until 18 Dec: loss
 PLAYED_PLAIN = 4       # the game's own line is shown this far when nothing is named
 HYPO_PLAIN = 6         # a line that did not happen, likewise
 END_DEPTH = 16         # depth for "who is better at the end of this line"
+TRADE_PLIES = 8        # how far past its end a line may be played to finish a trade
 
 NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop", chess.ROOK: "rook",
         chess.QUEEN: "queen", chess.KING: "king"}
@@ -102,8 +103,11 @@ def san_line(board: chess.Board, moves: Sequence[chess.Move]) -> List[str]:
 
 
 def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
-         max_plain: int = HYPO_PLAIN, took_on: Optional[int] = None) -> Dict[str, Any]:
+         max_plain: int = HYPO_PLAIN, took_on: Optional[int] = None, whole: bool = False) -> Dict[str, Any]:
     """Replay a line; name each move the provers call a tactic; count what each side loses.
+
+    whole: every move given is replayed. Without it the line stops soon after a tactic,
+    which is right for a line still being cut and wrong for one that is already cut.
 
     took_on: the square the game's previous move captured on, if it captured. A first
     move that takes back there is a trade, never a "free piece" (2026-12-08, 227b774d:
@@ -121,7 +125,7 @@ def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
     for i, mv in enumerate(moves):
         if mv not in b.legal_moves:
             break
-        over = (cut is not None and i > cut) or (cut is None and i >= max_plain)
+        over = not whole and ((cut is not None and i > cut) or (cut is None and i >= max_plain))
         recapture = prev is not None and prev[1] and b.is_capture(mv) and mv.to_square == prev[0]
         if over:
             if recapture and extra < 2:
@@ -329,6 +333,29 @@ def settles_at(board: chess.Board, moves: Sequence[chess.Move], shown: int) -> O
     return last + 1 if last + 1 > shown else None
 
 
+def trade_left(board: chess.Board, after: Sequence[chess.Move]) -> int:
+    """How many of the moves that follow a line belong to a trade the line stopped inside.
+
+    20 Dec 2026, h23: the line ended on ...Nxc3 and the words said "you get nothing"; the next
+    move was bxc3, taking the knight. A trade is running when the very next move changes the
+    material. It is over when two moves in a row change nothing (or the game is)."""
+    bal = _balance(board, after[:TRADE_PLIES])
+    last = 0
+    for i, now in enumerate(bal):
+        if now != (bal[i - 1] if i else 0):
+            last = i + 1
+        elif i + 1 - last >= (2 if last else 1):
+            break
+    end = board.copy()
+    for mv in after[:last]:
+        end.push(mv)
+    if last and last < len(after) and end.gives_check(after[last]):
+        end.push(after[last])
+        if end.is_checkmate():
+            return last + 1            # the trade ends in mate: show it
+    return last
+
+
 def branch(eng: chess.engine.SimpleEngine, board: chess.Board, move: chess.Move, label: str,
            depth: int, game_line: Optional[Sequence[chess.Move]] = None,
            took_on: Optional[int] = None) -> Dict[str, Any]:
@@ -350,9 +377,20 @@ def branch(eng: chess.engine.SimpleEngine, board: chess.Board, move: chess.Move,
     if settle is not None:
         # The reason must be on the board the student sees: the line is shown as far as the
         # material settles (18 Dec, A: "the loss comes after the shown line ends", 7 of 32).
-        w = walk(board, pv[:settle], board.turn, max_plain=settle, took_on=took_on)
+        w = walk(board, pv[:settle], board.turn, took_on=took_on, whole=True)
+    # ... and it never stops inside a trade, whatever cut it (20 Dec 2026: 14 plies, a short
+    # engine line). The game's own line is finished with the game's moves, never the engine's.
+    end = chess.Board(w["end_fen"])
+    if not end.is_game_over():
+        n = w["shown_plies"]
+        after = list(game_line[n:]) if game_line is not None else best(eng, end, END_DEPTH)[2]
+        more = trade_left(end, after)
+        if more:
+            pv = list(pv[:n]) + list(after[:more])
+            w = walk(board, pv, board.turn, took_on=took_on, whole=True)
     w["takes_back_on"] = (chess.square_name(took_on) if took_on is not None and pv
                           and pv[0].to_square == took_on and board.is_capture(pv[0]) else None)
     w["cp_at_end_for_mover"] = end_cp(eng, w, board.turn)
     return {"label": label, "uci": move.uci(), "san": board.san(move), "cp_for_mover": clip(cp),
-            "happened": game_line is not None, "line_san": san_line(board, pv)[:w["shown_plies"]], **w}
+            "happened": game_line is not None, "line_san": san_line(board, pv)[:w["shown_plies"]],
+            "trade_done": True, **w}       # read by same_piece.nothing_back_problems

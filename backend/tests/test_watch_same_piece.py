@@ -165,3 +165,38 @@ def test_the_facts_do_not_invite_a_chance_the_check_would_hold():
     key = "what your opponent really played next in the game"
     assert "never that a chance was missed" in w._punishment_facts(_missed(49, 0)["branches"][0], True)[key]
     assert "which missed this" in w._punishment_facts(_missed(-400, -5)["branches"][0], True)[key]
+
+
+def _as_the_list_reads_it(doc, paths):
+    """What Mongo returns for COUNT_FIELDS: only the named fields, through lists."""
+    if isinstance(doc, list):
+        return [_as_the_list_reads_it(d, paths) for d in doc]
+    out = {}
+    for k, v in doc.items():
+        below = [p[1:] for p in paths if p[0] == k and len(p) > 1]
+        if [k] in paths:
+            out[k] = v
+        elif below and isinstance(v, (dict, list)):
+            out[k] = _as_the_list_reads_it(v, below)
+    return out
+
+
+def test_the_watch_list_counts_the_stops_the_lesson_shows():
+    """The list reads fewer fields than the lesson: every field a check needs must be among them."""
+    from services.watch_session.view import COUNT_FIELDS, shown_count
+    paths = [k.split(".") for k, v in COUNT_FIELDS.items() if v]
+    reworded = "You give a rook, and your opponent gets nothing back."
+    assert say_who_gets_nothing({"beats": [{"say": reworded, "board": "played", "upto": 4}]}, ROOK_GONE
+                                )["beats"][0]["say"] != reworded
+    cases = [(ROOK_GONE, reworded),
+             (KNIGHTS, "Here dxe5 attacked your knight, and fxe5 won it."),
+             (_missed(60, 3), "Your opponent played Kf8, which missed this chance."),
+             (_missed(60, 0), "Your opponent played Kf8, which missed this chance.")]
+    counts = []
+    for n, (stop, say) in enumerate(cases):
+        doc = {"game_id": f"count-{n}", "created_at": "x", "stops": [
+            {**stop, "status": "passed", "script": {"beats": [{"say": say, "board": "played", "upto": 4}],
+                                                    "remember": ""}}]}
+        counts.append(len(playable_stops(doc)))
+        assert shown_count(_as_the_list_reads_it(doc, paths)) == counts[-1]
+    assert set(counts) == {0, 1}      # some shown, some held: the comparison means something

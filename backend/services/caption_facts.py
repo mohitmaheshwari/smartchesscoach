@@ -5264,8 +5264,13 @@ def _confirm_own_alignment(
             shape,
             opponent_reply_san=pv_after_played[0],
             best_move_san=best_move_san,
-            best_move_guards_entry=bool(
-                after_best.attackers(own_color, chess.parse_square(shape["entry_square"]))
+            # "X covers d4" credits X, so X itself must look at the square,
+            # and nothing of ours may have looked at it already. Any guard at
+            # all used to count: one card read "Bxf7+ covers d4"
+            # when the queen on d1 was the guard (R152: 18 of 26 such cards).
+            best_move_guards_entry=(
+                entry_sq in after_best.attacks(best_move.to_square)
+                and not board_before.attackers(own_color, entry_sq)
             ),
         )
     return None
@@ -11127,6 +11132,22 @@ def _recommended_move_why(
         _opp, _opp_subj, _opp_obj = "your", "you", "you"
     else:
         _opp, _opp_subj, _opp_obj = "the opponent's", "the opponent", "them"
+    _opp_takes = "takes" if _opp_subj == "the opponent" else "take"
+
+    def _and_if_taken_back(lost_name: str, lost_square: str) -> str:
+        """"takes their pawn on f7, and if they take back, you can take their queen on d8",
+        or, when the piece that takes back is the one that falls, "if their bishop takes
+        back, you can take it too"."""
+        us = {"their": "you", "your": "they"}.get(_opp, "the other side")
+        taken = board.piece_at(move.to_square)
+        taken_name = PIECE_TYPE_NAMES.get(taken.piece_type, "piece") if taken else "pawn"
+        at = chess.square_name(move.to_square)
+        if lost_square == at:
+            return (f"takes {_opp} {taken_name} on {at}, and if {_opp} {lost_name} takes back, "
+                    f"{us} can take it too")
+        return (f"takes {_opp} {taken_name} on {at}, and if "
+                f"{_opp_subj} {_opp_takes} back, {us} can take {_opp} {lost_name} on {lost_square}")
+
     try:
         pr = _classify_move_principle(board, move)
         mover = board.turn
@@ -11214,8 +11235,7 @@ def _recommended_move_why(
                 deflection = _recapture_costs_him(board, move)
                 if deflection is not None:
                     lost_name, lost_square = deflection
-                    return (f"costs {_opp_obj} the {lost_name} on "
-                            f"{lost_square} if {_opp_subj} takes back")
+                    return _and_if_taken_back(lost_name, lost_square)
             if see is not None and see >= 200:
                 return "wins material"
             if see is not None and see >= 80:
@@ -11232,8 +11252,7 @@ def _recommended_move_why(
             deflection = _recapture_costs_him(board, move)
             if deflection is not None:
                 lost_name, lost_square = deflection
-                return (f"costs {_opp_obj} the {lost_name} on "
-                        f"{lost_square} if {_opp_subj} takes back")
+                return _and_if_taken_back(lost_name, lost_square)
 
         # CASTLE — its whole purpose is king safety; name that, not an incidental
         # "defends f7" the rook happens to add. Checked before threat/escape/defends.

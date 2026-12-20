@@ -68,6 +68,20 @@ describe("WatchWithCoach", () => {
     expect(container.innerHTML).toBe("");
   });
 
+  it.each([[true, "letters on the edge"], [false, "a name on every square"]])("phone %s: %s", async (phone) => {
+    const was = window.matchMedia;
+    window.matchMedia = (query) => ({ matches: phone && query.includes("max-width"), addEventListener() {}, removeEventListener() {} });
+    try {
+      mockApi({ available: true, watch: FIXTURE });
+      await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+      await flush();
+      await click("watch-open");
+      await flush();
+      expect(global.mockBoardProps.edgeCoordinates).toBe(phone);
+      expect(global.mockBoardProps.showCoordinates).toBe(!phone);
+    } finally { window.matchMedia = was; }
+  });
+
   it("says the coach is preparing when the session is not built yet", async () => {
     mockApi({ available: true, watch: { state: "preparing" } });
     await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
@@ -171,6 +185,130 @@ describe("WatchWithCoach", () => {
     expect(events.filter((e) => e === "watch_stop_answered")).toHaveLength(stops.length);
     expect(events).toContain("watch_started");
     expect(events).toContain("watch_finished");
+  });
+
+  // 20 Dec: a student does not wait for the whole lesson; each stop is shown as it is written.
+  describe("while the coach is still writing the stops", () => {
+    const all = FIXTURE.session.stops;
+    const on = { stage: "writing", worker_online: true, eta_seconds: 40, fraction: 0.8 };
+    const part = (n, next, progress = on) => ({ state: "preparing", progress, session: {
+      ...FIXTURE.session, stops: all.slice(0, n), partial: true, next_ply: next } });
+    let answers;
+    const openWith = async (first) => {
+      answers = first;
+      global.fetch = jest.fn((url) => Promise.resolve({ ok: true, status: 200,
+        json: () => Promise.resolve(url.endsWith("/availability") ? { available: true } : answers) }));
+      await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+      await flush();
+      await click("watch-open");
+      await flush();
+    };
+    const next = async (body) => {
+      answers = body;
+      await act(async () => { jest.advanceTimersByTime(2500); });
+      await flush();
+    };
+    const finishStop = async () => {
+      const i = Number(/Stop (\d+)/.exec(q("watch-stop").textContent)[1]) - 1;
+      await click("watch-show-me");
+      for (let b = 1; b < all[i].beats.length - 1; b += 1) await click("watch-next-beat");
+      await click("watch-next-stop");
+    };
+    const taken = () => q("watch-captures")?.querySelectorAll("piece").length || 0;
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it("plays to the first stop, waits there, and goes on as each is written", async () => {
+      await openWith(part(0, all[0].ply));
+      expect(q("watch-running").textContent).toMatch(/getting the next stop ready/);
+      await click("watch-skip");
+      expect(q("watch-running").textContent).toMatch(/getting this stop ready/);
+      expect(q("watch-skip")).toBeNull();
+      const held = q("board").getAttribute("data-fen");
+      const tookBefore = taken();
+      expect(tookBefore).toBeGreaterThan(0);
+      await next(part(0, all[0].ply));
+      expect(q("board").getAttribute("data-fen")).toBe(held);      // not a move further
+
+      await next(part(1, all[1].ply));
+      expect(q("watch-stop").textContent).toContain(all[0].beats[0].say);
+      expect(q("watch-stop").textContent).toContain("Stop 1");
+      expect(q("watch-stop").textContent).not.toContain("of 1");   // more may come
+      expect(q("board").getAttribute("data-fen")).toBe(all[0].fen);
+      expect(taken()).toBe(tookBefore);                            // same board, same pieces taken
+      await finishStop();
+      await click("watch-skip");
+      expect(q("watch-running").textContent).toMatch(/getting this stop ready/);
+
+      await next(FIXTURE);
+      expect(q("watch-stop").textContent).toContain(all[1].beats[0].say);
+      expect(q("watch-stop").textContent).toContain(`Stop 2 of ${all.length}`);
+      for (let i = 1; i < all.length; i += 1) {
+        await finishStop();
+        await click("watch-skip");
+      }
+      expect(q("watch-end")).not.toBeNull();
+      expect(q("watch-cut")).toBeNull();
+      expect(mockTrack.mock.calls.filter((c) => c[0] === "watch_started")).toHaveLength(1);
+    });
+
+    it("does not move a student back when another stop arrives while they read this one", async () => {
+      await openWith(part(1, all[1].ply));
+      await click("watch-skip");
+      await click("watch-show-me");
+      await next(FIXTURE);
+      expect(q("watch-stop").textContent).toContain(all[0].beats[1].say);
+      expect(q("watch-show-me")).toBeNull();                       // still on the coach's lines
+    });
+
+    it("passes a stop whose words were held back", async () => {
+      await openWith(part(0, all[0].ply));
+      await click("watch-skip");
+      const held = q("board").getAttribute("data-fen");
+      await next(part(0, all[1].ply));
+      await click("watch-skip");
+      expect(q("watch-running").textContent).toMatch(/getting this stop ready/);
+      expect(q("board").getAttribute("data-fen")).not.toBe(held);
+    });
+
+    it("plays the game out when the rest can't be written, and says so", async () => {
+      await openWith(part(1, all[1].ply));
+      await click("watch-skip");
+      await finishStop();
+      await next({ state: "failed" });
+      await click("watch-skip");
+      expect(q("watch-end").textContent).toContain(all[0].remember);
+      expect(q("watch-cut").textContent).toMatch(/could not finish the later stops/);
+    });
+
+    it("never says the game had no moment when no stop could be written", async () => {
+      await openWith(part(0, all[0].ply));
+      await click("watch-skip");
+      await next({ state: "failed" });
+      expect(q("watch-status").textContent).toMatch(/could not prepare this game/);
+      expect(document.body.textContent).not.toMatch(/no moment worth stopping/);
+    });
+
+    it("says so when every stop was held", async () => {
+      await openWith(part(0, all[0].ply));
+      await next({ state: "no_lesson", session: { ...FIXTURE.session, stops: [] } });
+      expect(q("watch-status").textContent).toMatch(/can't show this lesson properly/);
+    });
+
+    it("keeps the stops on screen when the game is built again from the start", async () => {
+      await openWith(part(1, all[1].ply));
+      await click("watch-skip");
+      await next({ state: "preparing", progress: { ...on, stage: "reading" } });
+      await act(async () => { jest.advanceTimersByTime(2500); });
+      await next(part(0, all[0].ply));
+      expect(q("watch-stop").textContent).toContain(all[0].beats[0].say);
+    });
+
+    it("keeps the waiting card while the coach's computer is off", async () => {
+      await openWith(part(0, all[0].ply, { ...on, worker_online: false }));
+      expect(q("watch-status").textContent).toMatch(/computer is off/);
+      expect(q("watch-running")).toBeNull();
+    });
   });
 
   // Mohit, 2026-12-09: "when coach says Bxe6, the move is already done way back".
@@ -563,6 +701,9 @@ describe("CaptureTray", () => {
     expect(rows[0].querySelectorAll("piece.knight.black")).toHaveLength(1);
     expect(rows[1].textContent).toContain("They took");
     expect([...rows[1].querySelectorAll("piece")].map((p) => p.className)).toEqual(["rook white", "pawn white"]);
+    // Side by side in one row that can wrap, each on a light square so a black piece is seen.
+    expect(el.querySelector('[data-testid="watch-captures"]').className).toContain("flex-wrap");
+    expect(rows[0].querySelector("piece").closest("[class*='--cg-sq-light']")).toBeTruthy();
     act(() => root.unmount());
     el.remove();
   });

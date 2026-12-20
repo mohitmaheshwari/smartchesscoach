@@ -112,7 +112,7 @@ COUNT_FIELDS = {"_id": 0, "game_id": 1, "created_at": 1, "stops.ply": 1, "stops.
                 # read by false_claims at serve time
                 "stops.branches.cp_at_end_for_mover": 1, "stops.branches.takes_back_on": 1,
                 "stops.branches.material_for_mover": 1, "stops.branches.ends_in_mate": 1,
-                "stops.branches.game_reply_missed": 1}
+                "stops.branches.game_reply_missed": 1, "stops.branches.trade_done": 1}
 _counts: Dict[Any, int] = {}
 
 
@@ -153,6 +153,12 @@ def more_moments(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
             if d["move_number"] not in g["moves"]:
                 g["moves"].append(d["move_number"])
     return [{**g, "moves": sorted(g["moves"])} for g in out.values()]
+
+
+def partial_session(part: Dict[str, Any]) -> Dict[str, Any]:
+    """A game the student can start to watch while its later stops are still being written:
+    the stops written so far, and the move the board must wait at (next_ply)."""
+    return {**public_session(part), "partial": True, "next_ply": part.get("next_ply")}
 
 
 def public_session(doc: Dict[str, Any]) -> Dict[str, Any]:

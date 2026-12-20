@@ -17,7 +17,7 @@
  * not even in the guard's allowlist, so it cannot answer until the game ends.
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React from "react";
 import LichessBoard from "@/components/LichessBoard";
 
 import LiveSearchBoard from "./LiveSearchBoard";
@@ -28,21 +28,8 @@ import {
   PlayerCard,
   ResultCard,
   ResultModal,
-  captured as capturedFrom,
-  replay,
 } from "./LiveGameSurfaces";
-
-// The API base ends in /api, the same as App.js's `API`, so a call is
-// `${API}/coach/...`. This file used to keep the bare backend URL and add
-// /api in every call; next to the shared base, that is how a doubled /api spread.
-// Not imported from App.js: that pulls the whole router into this file's tests.
-const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
-const POLL_MS = 1500;
-// How long we keep asking for the rating after a rated game ends.
-// 8 x 2s = 16s, which is comfortably past the 15s timeout on the server's
-// own call to Lichess's export endpoint.
-const RATING_POLL_MS = 2000;
-const RATING_TRIES = 8;
+import useLiveLichessGame, { API, boardView } from "./useLiveLichessGame";
 
 const TIME_CONTROL_BLURB =
   "Lichess allows Rapid and slower for games played through other apps, so these are the three we offer.";
@@ -60,249 +47,14 @@ function describeTimeControl(tc) {
   return Number(inc) > 0 ? `${minutes} + ${inc}s a move` : minutes;
 }
 
-async function call(path, options = {}) {
-  const response = await fetch(`${API}/coach/play/live${path}`, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
-  let body = null;
-  try {
-    body = await response.json();
-  } catch (_) {
-    body = null;
-  }
-  if (!response.ok) {
-    const detail = body && body.detail;
-    const error = new Error(
-      (detail && (detail.message || detail)) || "Something went wrong."
-    );
-    error.status = response.status;
-    error.reason = detail && detail.reason;
-    throw error;
-  }
-  return body;
-}
-
 export default function PlayVsHuman({ onExit }) {
-  const [timeControls, setTimeControls] = useState(["10+0", "10+5", "15+10"]);
-  const [chosen, setChosen] = useState("10+0");
-  // Rated by default because the casual pool is a fraction of the size, and
-  // casual-by-default reads as "nobody is here". It moves the player's real
-  // Lichess rating, so the choice is on screen, not hidden in a default.
-  const [rated, setRated] = useState(true);
-  // The player's real Lichess handle and rating, shown on the search screen.
-  const [me, setMe] = useState(null);
-  // What stands between this account and a game, if anything. Known before a
-  // single choice is made, so the screen never sets someone up and then
-  // refuses them.
-  const [blocker, setBlocker] = useState(null);
-  // A 401 means the ChessGuru session ended, which has nothing to do with
-  // Lichess -- but the page used to swallow it, so the lobby still looked
-  // signed in and the Play button still looked live. Clicking it then did
-  // nothing visible, which reads as "matchmaking is broken" rather than
-  // "you are logged out". Reported live on 2026-11-26 after twelve 401s in
-  // fifteen seconds left the page looking perfectly normal.
-  const [signedOut, setSignedOut] = useState(false);
-  // Which half-move the board is showing. null means "follow the live game";
-  // a number means the player has deliberately stepped back to look at that
-  // half-move. It used to start at 0 and only be read once the game ended,
-  // which had two costs: the move list was dead the whole time you were
-  // playing, and the board jumped to the STARTING position the moment a game
-  // finished, because 0 was still sitting there.
-  const [ply, setPly] = useState(null);
-  const [state, setState] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const [reconnect, setReconnect] = useState(null);
-  const [review, setReview] = useState(null);
-  // The result pop-up shows once per game and then stays shut. The same
-  // result keeps standing in the sidebar, so dismissing it costs nothing.
-  const [resultSeen, setResultSeen] = useState(false);
-  const [askResign, setAskResign] = useState(false);
-  // True only while we are still asking Lichess what the game was worth.
-  const [ratingPending, setRatingPending] = useState(false);
-
-  const game = state && state.game;
-  const seeking = Boolean(state && state.seeking);
-  const playing = Boolean(game && !game.finished);
-
-  useEffect(() => {
-    let alive = true;
-    call("/time-controls")
-      .then((data) => {
-        if (alive && data && data.options) {
-          setTimeControls(data.options);
-          setChosen(data.default || data.options[0]);
-          if (typeof data.default_rated === "boolean") setRated(data.default_rated);
-          if (data.me) setMe(data.me);
-          setBlocker(data.blocker || null);
-        }
-      })
-      .catch((e) => {
-        // Was a bare swallow. A 401 here is the whole reason the lobby could
-        // sit there looking usable with a dead session behind it.
-        if (alive && e && e.status === 401) setSignedOut(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const poll = useCallback(async () => {
-    try {
-      const next = await call("/state");
-      setState(next);
-      setError(null);
-      setSignedOut(false);
-    } catch (e) {
-      if (e.status === 401) setSignedOut(true);
-      else if (e.status === 409) setReconnect(e.message);
-      else setError(e.message);
-    }
-  }, []);
-
-  // Poll while there is anything to watch, and stop once the game is over, so
-  // a finished board does not keep a timer alive for the rest of the session.
-  //
-  // This used to clear a stored interval id and null it out, which stopped the
-  // poll for the whole session rather than for the finished game: `poll` never
-  // changes identity, so the effect that created the interval never ran again.
-  // The path that exposes it is the one every player takes -- finish a game,
-  // press New game, look for another opponent -- and the search screen then
-  // sat there forever, because the pairing it was waiting for only ever
-  // arrives on a /state poll. Making the interval's existence a function of
-  // whether there is something to watch means it comes back on its own.
-  const watching = !(game && game.finished);
-  useEffect(() => {
-    poll();
-    if (!watching) return undefined;
-    const id = setInterval(poll, POLL_MS);
-    return () => clearInterval(id);
-  }, [poll, watching]);
-
-  // A new game means the announcement is owed again, and the board goes back
-  // to following the live position rather than staying wherever the last
-  // game was left parked.
-  const gameId = game ? game.game_id : null;
-  useEffect(() => {
-    setResultSeen(false);
-    setPly(null);
-  }, [gameId]);
-
-  // The rating arrives AFTER the result does, and the main poll has already
-  // stopped by then.
-  //
-  // The server learns the game is over from the Lichess game stream, marks it
-  // finished, and only then asks /game/export what the game was worth --
-  // a network round trip. Any /state answered inside that window is correctly
-  // finished and correctly has no rating in it. Since the poll above shuts
-  // down on the first finished payload, that empty one used to be the last
-  // word the browser ever got, and the rating line simply never appeared.
-  //
-  // So: keep asking, slower, for a bounded time, and only on a rated game
-  // (a casual game has no rating change to wait for).
-  const needRating = Boolean(
-    game && game.finished && game.rated && game.our_rating == null
-  );
-  useEffect(() => {
-    if (!needRating) {
-      setRatingPending(false);
-      return undefined;
-    }
-    setRatingPending(true);
-    let alive = true;
-    let tries = 0;
-    const id = setInterval(async () => {
-      tries += 1;
-      if (tries > RATING_TRIES) {
-        clearInterval(id);
-        // Say nothing rather than wait forever. Lichess owns this number and
-        // sometimes does not give it to us.
-        if (alive) setRatingPending(false);
-        return;
-      }
-      try {
-        const next = await call("/state");
-        if (alive) setState(next);
-      } catch (_) {
-        // A failed catch-up costs the rating line and nothing else.
-      }
-    }, RATING_POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [needRating, gameId]);
-
-  // The game is over, so the seal is lifted and we may ask where the review is.
-  useEffect(() => {
-    if (!game || !game.finished) return;
-    let alive = true;
-    let tries = 0;
-    const ask = async () => {
-      tries += 1;
-      try {
-        const data = await call(`/review/${game.game_id}`);
-        if (!alive) return;
-        setReview(data);
-        if (!data.ready && tries < 20) setTimeout(ask, 3000);
-      } catch (_) {
-        if (alive && tries < 20) setTimeout(ask, 3000);
-      }
-    };
-    ask();
-    return () => {
-      alive = false;
-    };
-  }, [game]);
-
-  // Seconds spent searching, so a quiet pool reads as "still looking" rather
-  // than "this button does nothing".
-  const [waited, setWaited] = useState(0);
-  useEffect(() => {
-    if (!seeking) {
-      setWaited(0);
-      return undefined;
-    }
-    const started = Date.now();
-    const tick = setInterval(
-      () => setWaited(Math.floor((Date.now() - started) / 1000)),
-      1000
-    );
-    return () => clearInterval(tick);
-  }, [seeking]);
-
-  const act = async (path, body) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await call(path, { method: "POST", body: JSON.stringify(body || {}) });
-      await poll();
-    } catch (e) {
-      if (e.status === 409) setReconnect(e.message);
-      else setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // LichessBoard hands us {from, to, ...}; it already promotes to a queen
-  // internally, so a promoting move needs the q suffix in the UCI we relay.
-  const onBoardMove = (moveData) => {
-    if (!moveData || !playing || !game.our_turn) return;
-    // Nothing may be sent from a position the player has stepped back to.
-    // The comment by `shownPly` below used to claim the board itself froze
-    // the pieces while browsing; it does not (LichessBoard treats any
-    // `movableColor` as interactive, whatever `viewOnly` says), so a drag on
-    // move 4 of a live rated game would have been relayed as this move.
-    if (ply !== null) return;
-    const { from, to } = moveData;
-    const promoting =
-      (to[1] === "8" || to[1] === "1") &&
-      String(moveData.piece || "").toLowerCase().includes("p");
-    act("/move", { uci: `${from}${to}${promoting ? "q" : ""}` });
-  };
+  const live = useLiveLichessGame();
+  const {
+    timeControls, chosen, setChosen, rated, setRated, me, blocker, signedOut,
+    ply, setPly, state, game, seeking, playing, busy, error, reconnect, review,
+    resultSeen, setResultSeen, askResign, setAskResign, ratingPending, waited,
+    act, onBoardMove,
+  } = live;
 
   // ---------------------------------------------------------------- reconnect
 
@@ -525,43 +277,10 @@ export default function PlayVsHuman({ onExit }) {
   const opponent = (game && game.opponent) || {};
   const ourColor = (game && game.color) || "white";
 
-  const { sans, fens } = replay(game.initial_fen, game.moves);
-  const livePly = sans.length;
-  // Browsing the moves played so far is not outside help -- it is what every
-  // chess client, Lichess's own board included, does with the arrow keys. The
-  // rule this screen lives under is that nothing may help you CHOOSE a move:
-  // no evaluation, no arrow, no hint. Stepping back over your own game is
-  // none of those, and `onBoardMove` above refuses to relay anything while
-  // you are not on the live position, so a move can never be sent from a
-  // past one. (It says so there because the board does NOT freeze the pieces
-  // for us, which this comment used to claim.)
-  //
-  // Following is the default (ply === null), so a new move always brings the
-  // board back to the game on its own.
-  const shownPly = ply === null ? livePly : Math.min(ply, livePly);
-  const shownFen = fens[shownPly] || game.fen;
-  // Asking for the newest half-move means "show me the game", not "park me
-  // here". On screen the two are the same picture, so a tap on the newest
-  // move looked like nothing happened -- and then the board quietly stopped
-  // following, with no "Back to the game" button to say so, because the
-  // screen still believed it was live. Reported from a real game.
-  const seek = (next) => setPly(next >= livePly ? null : next);
-  const atLive = shownPly === livePly;
-
-  const taken = capturedFrom(shownFen);
-  const ourTaken = ourColor === "white" ? taken.white : taken.black;
-  const theirTaken = ourColor === "white" ? taken.black : taken.white;
-  const edge = ourColor === "white" ? taken.advantage : -taken.advantage;
-
-  const ourClock = ourColor === "white" ? game.white_time_ms : game.black_time_ms;
-  const theirClock = ourColor === "white" ? game.black_time_ms : game.white_time_ms;
-  // Whose clock is running is the server's call, not ours: it is the only side
-  // that knows whether the stream is still alive and whose turn it is. While we
-  // are browsing a finished game, neither clock runs.
-  const theirColor = ourColor === "white" ? "black" : "white";
-  const ourClockRunning = game.ticking === ourColor;
-  const theirClockRunning = game.ticking === theirColor;
-  const ourTurn = Boolean(!finished && game.our_turn);
+  const {
+    sans, livePly, shownPly, shownFen, seek, atLive, ourTaken, theirTaken, edge,
+    ourClock, theirClock, ourClockRunning, theirClockRunning, ourTurn,
+  } = boardView(game, ply, setPly);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-5">

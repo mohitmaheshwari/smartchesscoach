@@ -3,6 +3,7 @@
 GET  /api/coach/watch/availability   is Watch on for this user (the per-user flag)
 GET  /api/coach/watch/games          the player's recent games, each with its Watch state and ETA
 GET  /api/coach/watch/{game_id}      the session, or where it is: preparing / not_started / failed
+                                     (preparing carries the stops written so far, once there are any to wait for)
 POST /api/coach/watch/{game_id}      ask for a session (queues the game; the worker builds it)
 POST /api/coach/watch/{game_id}/try  the viewer's own move at a stop: Stockfish reads it (scope section 12)
 
@@ -26,7 +27,8 @@ from routes.auth import User, get_current_user
 from services.access_scope import user_scope_filter
 from services.standard_chess import without_variants
 from services.watch_session import SCHEMA_VERSION, progress
-from services.watch_session.view import COUNT_FIELDS, known_count, public_session, shown_count, with_steps
+from services.watch_session.view import (COUNT_FIELDS, known_count, partial_session, public_session, shown_count,
+                                         with_steps)
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +190,24 @@ def _stale(doc: Dict[str, Any]) -> bool:
     return int(doc.get("schema_version") or 0) < SCHEMA_VERSION
 
 
+def _part(q: Dict[str, Any] | None) -> Dict[str, Any] | None:
+    """The stops written so far of a game being built right now (the worker's _REMOTE_STOPS)."""
+    part = (q or {}).get("part")
+    return part if part and q.get("status") == "running" and not _stale(part) else None
+
+
+async def _stop_at(game_id: str, ply: int) -> Dict[str, Any]:
+    """The stop the student is looking at: of the finished lesson, or one already shown while
+    the coach is still writing the later ones."""
+    q = await db.watch_queue.find_one({"game_id": game_id, "status": "running"}, {"_id": 0, "status": 1, "part": 1})
+    doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
+    stop = next((s for s in ((_part(q) or {}).get("stops") or []) + ((doc or {}).get("stops") or [])
+                 if s.get("ply") == ply and s.get("status") == "passed"), None)
+    if not stop:
+        raise HTTPException(status_code=404, detail="No stop at this move")
+    return stop
+
+
 async def _state(game_id: str) -> Dict[str, Any]:
     doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0})
     q = await db.watch_queue.find_one({"game_id": game_id}, {"_id": 0})
@@ -200,7 +220,11 @@ async def _state(game_id: str) -> Dict[str, Any]:
         state = "ready" if session["stops"] else ("no_lesson" if doc.get("stops") else "no_moment")
         return {"state": state, "session": session, "old_rules": _stale(doc)}
     if waiting:
-        return {"state": "preparing", "progress": await _progress(q)}
+        out = {"state": "preparing", "progress": await _progress(q)}
+        part = _part(q)
+        if part:
+            out["session"] = partial_session(part)
+        return out
     if status == "failed":
         return {"state": "failed"}
     if status == "unsupported":
@@ -261,7 +285,7 @@ async def watch_games(user: User = Depends(get_current_user)):
     sessions = {d["game_id"]: d async for d in db.watch_sessions.find(
         {"game_id": {"$in": ids}}, {"_id": 0, "game_id": 1, "schema_version": 1, "counts": 1, "created_at": 1})}
     shown = await _shown(sessions)
-    queue = {d["game_id"]: d async for d in db.watch_queue.find({"game_id": {"$in": ids}}, {"_id": 0})}
+    queue = {d["game_id"]: d async for d in db.watch_queue.find({"game_id": {"$in": ids}}, {"_id": 0, "part": 0})}
     worker = await db.watch_worker.find_one({"_id": "pc"}, {"_id": 0})
     speed = await _speed()
     busy = await _busy()
@@ -463,11 +487,7 @@ async def line_shown(game_id: str, body: LineShown, user: User = Depends(get_cur
     if game_id.startswith("model:") or not await _enabled(user):
         return {"kept": False}
     owner = (await _owned_game(game_id, user)).get("user_id")
-    doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
-    stop = next((s for s in (doc or {}).get("stops") or []
-                 if s.get("ply") == body.ply and s.get("status") == "passed"), None)
-    if not stop:
-        raise HTTPException(status_code=404, detail="No stop at this move")
+    stop = await _stop_at(game_id, body.ply)
     if not (stop.get("is_user") and owner and owner == user.user_id):
         return {"kept": False}
     from services.answer_memory import watch_line_shown
@@ -490,11 +510,7 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
         if not await _enabled(user):
             raise HTTPException(status_code=404, detail="Not available")
         owner = (await _owned_game(game_id, user)).get("user_id")
-        doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
-        stop = next((s for s in (doc or {}).get("stops") or []
-                     if s.get("ply") == body.ply and s.get("status") == "passed"), None)
-        if not stop:
-            raise HTTPException(status_code=404, detail="No stop at this move")
+        stop = await _stop_at(game_id, body.ply)
         from services.watch_session.view import public_stop
         lines = public_stop(stop)["lines"]
     try:

@@ -907,3 +907,20 @@ that says "mistake" with no reason proved, or that never says the reason.
 **What is dropped.** A punishment that was never played and shows no such reason is no
 longer a stop. A costly move whose own game line is shown stays a stop, quiet or not
 (Mohit, 2026-12-08); the coach says only which move was stronger.
+
+## 20. Each stop is shown as it is written (2026-12-20)
+
+Was: the student waited until every stop of the game was written. Now the game starts as soon
+as the engine part is done, and each stop is shown when its words are ready.
+
+- The board plays to the first stop and waits there until it is written: "Your coach is getting
+  this stop ready." It goes on by itself when the stop arrives. A stop held back is passed over.
+- "Stop 1 of 3" is said only when the whole lesson is written; before that it is "Stop 1".
+- A move can be tried at a stop already shown while the later ones are being written.
+- If the rest cannot be written, the game plays on with the stops there are, and the last card
+  says the later ones could not be finished. With none written, the card says the game could not
+  be prepared. It never says the game had no moment.
+- The stops so far are kept on the game's `watch_queue` row (`part`) only while it is being
+  built. There is no new collection, and nothing is read ahead: a game is still built only when
+  a student asks for it.
+- The pieces taken are counted from the start of the game at a stop too, not from the stop.

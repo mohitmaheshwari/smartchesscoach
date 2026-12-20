@@ -283,6 +283,12 @@ def _run(sessions: List[Mapping[str, Any]]) -> str:
     return {"skipped": "skipped", "abandoned": "stopped"}.get(status, "in_progress")
 
 
+async def ensure_probe_indexes(db) -> None:
+    """The probe answers are read by student on every Home load (here and in daily_plan) and
+    on every probe question (routes/diagnostic), and the collection had no index on it."""
+    await db.diagnostic_probe_attempts.create_index("user_id")
+
+
 async def load_diagnostic_reading(db, user_id: str,
                                   analyzed_games: Optional[int] = None) -> Dict[str, Any]:
     """Read one student. Two small reads and, unless the caller

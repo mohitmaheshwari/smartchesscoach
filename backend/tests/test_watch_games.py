@@ -5,6 +5,8 @@ Mohit, 2026-12-09: "i need an option to see games watch with coach directly on s
 import asyncio
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from routes import coach_watch as r
 from services.watch_session import SCHEMA_VERSION
 from services.watch_session import progress as p
@@ -112,6 +114,66 @@ def test_a_press_on_an_old_session_remakes_it(monkeypatch):
     assert out["state"] == "preparing"
     row = next(d for d in db.watch_queue.docs if d["game_id"] == "old")
     assert row["status"] == "queued" and row["source"] == "pressed" and row["attempts"] == 0
+
+
+# ---- the stops shown as they are written (20 Dec) ---------------------------------------------
+
+SCRIPT = {"beats": [{"say": "What would you play here?", "board": "position", "upto": 0}], "remember": ""}
+
+
+def _stop(ply, status="passed", **kw):
+    return {"ply": ply, "move_number": ply // 2, "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "mover": "white", "is_user": False, "branches": [], "status": status, "script": SCRIPT, **kw}
+
+
+def _writing(monkeypatch, stops, next_ply, status="running", version=SCHEMA_VERSION):
+    db = _db(watch_queue=[{"game_id": "new", "status": status, "source": "pressed", "stage": "writing", "stops": 3,
+                           "stage_at": datetime.now(timezone.utc).isoformat(),
+                           "part": {"game_id": "new", "schema_version": version, "user_color": "white",
+                                    "moves_uci": ["e2e4"], "stops": stops, "next_ply": next_ply}}])
+    monkeypatch.setattr(r, "db", db)
+    monkeypatch.setattr(r, "user_scope_filter", lambda u: {"user_id": u.user_id})
+    r._speed_cache.update(at=0.0, speed=None)
+    return db
+
+
+def test_the_game_can_start_before_any_stop_is_written(monkeypatch):
+    _writing(monkeypatch, [], 14)
+    out = asyncio.run(r.request_watch("new", _User()))
+    assert out["state"] == "preparing" and out["progress"]["stage"] == "writing"
+    s = out["session"]
+    assert s["partial"] is True and s["stops"] == [] and s["next_ply"] == 14 and s["moves"] == ["e2e4"]
+
+
+def test_the_stops_written_so_far_are_sent_and_a_held_one_is_not(monkeypatch):
+    _writing(monkeypatch, [_stop(14, packet={"secret": 1}), _stop(22, status="held")], 30)
+    s = asyncio.run(r._state("new"))["session"]
+    assert [x["ply"] for x in s["stops"]] == [14] and s["next_ply"] == 30
+    assert "packet" not in s["stops"][0]
+
+
+def test_stops_of_a_build_no_longer_running_or_of_older_rules_are_not_sent(monkeypatch):
+    _writing(monkeypatch, [_stop(14)], 30, status="queued")
+    assert "session" not in asyncio.run(r._state("new"))
+    _writing(monkeypatch, [_stop(14)], 30, version=SCHEMA_VERSION - 1)
+    assert "session" not in asyncio.run(r._state("new"))
+
+
+def test_a_move_can_be_tried_at_a_stop_while_later_ones_are_being_written(monkeypatch):
+    """2026-12-10: "I'll move a piece" answered "No stop at this move" until the whole lesson was written."""
+    _writing(monkeypatch, [_stop(14), _stop(22, status="held")], 30)
+    monkeypatch.setattr(r, "_judge_try_sync", lambda fen, san, mover, lines, best: {"san": san})
+
+    def trying(ply):
+        return asyncio.run(r.try_move("new", r.TryMove(ply=ply, san="e4"), user=_User()))
+    assert trying(14) == {"san": "e4"}
+    assert asyncio.run(r.line_shown("new", r.LineShown(ply=14), user=_User())) == {"kept": False}   # not his own stop
+    for ply in (22, 30):      # held, and not written yet
+        with pytest.raises(r.HTTPException) as e:
+            trying(ply)
+        assert e.value.status_code == 404
+        with pytest.raises(r.HTTPException):
+            asyncio.run(r.line_shown("new", r.LineShown(ply=ply), user=_User()))
 
 
 def test_a_press_on_a_current_session_changes_nothing(monkeypatch):

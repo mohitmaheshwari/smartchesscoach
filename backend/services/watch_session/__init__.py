@@ -8,9 +8,9 @@ on Mohit's PC and (later) a server worker run the same code.
 from __future__ import annotations
 
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import chess.engine
 
@@ -37,7 +37,8 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
                   eng: Optional[chess.engine.SimpleEngine], ask: Ask,
                   on_stage: Optional[Callable[..., None]] = None, pool=None, *,
                   student: Optional[Dict[str, Any]] = None,
-                  memory: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+                  memory: Optional[Dict[str, str]] = None,
+                  on_stops: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
     """game: a `games` row with game_id, pgn and user_color. Returns the watch_sessions row.
 
     on_stage(stage, **counts) is told when the engine part ends and the writing starts,
@@ -51,7 +52,12 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
 
     memory is the student's coach memory by theme idea (answer_memory.watch_memory), read
     once for the game: it changes which moments are taught (picker.teach_once). With None
-    the stops are the ones the game alone gives."""
+    the stops are the ones the game alone gives.
+
+    on_stops(part) is told once the engine part ends, and again each time one more stop is
+    written: the same row with the stops written so far, from the start of the game and with
+    no gap, and next_ply, the move of the first one still being written. So a student who is
+    waiting can watch the first stop while the later ones are still being written."""
     t0 = time.time()
     user_color = (game.get("user_color") or "white").lower()
     moves = game_moves(game.get("pgn") or "")
@@ -76,11 +82,7 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
     # Passed only when there is something to pass: with no student the call is the
     # one that shipped, argument for argument.
     kw = {"student": student} if student else {}
-    with ThreadPoolExecutor(max(1, min(WRITE_LANES, len(stops))), thread_name_prefix="watch-write") as ex:
-        words = list(ex.map(lambda s: write_stop(s, user_color, ask, **kw), stops))
-    written = [{**s, **w} for s, w in zip(stops, words)]
-    shown = [s for s in written if s["status"] == "passed"]
-    return {
+    game_row = {
         "schema_version": SCHEMA_VERSION,
         "game_id": game["game_id"],
         "user_id": game.get("user_id"),
@@ -90,9 +92,30 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
         "opening": opening,
         "opening_note": note,
         "trap_to_know": trap_to_know(moves, user_color, skip_keys=passed_traps),
+        "dropped": dropped,
+    }
+    done: List[Optional[Dict[str, Any]]] = [None] * len(stops)
+    told = -1
+
+    def tell() -> None:
+        nonlocal told
+        ready = next((i for i, s in enumerate(done) if s is None), len(done))
+        if on_stops and told < ready < len(done):      # all written: the finished session says it
+            told = ready
+            on_stops({**game_row, "stops": done[:ready], "next_ply": stops[ready]["ply"]})
+
+    tell()
+    with ThreadPoolExecutor(max(1, min(WRITE_LANES, len(stops))), thread_name_prefix="watch-write") as ex:
+        jobs = {ex.submit(write_stop, s, user_color, ask, **kw): i for i, s in enumerate(stops)}
+        for job in as_completed(jobs):
+            done[jobs[job]] = {**stops[jobs[job]], **job.result()}
+            tell()
+    written = [s for s in done if s is not None]
+    shown = [s for s in written if s["status"] == "passed"]
+    return {
+        **game_row,
         "status": "ready",
         "stops": written,
-        "dropped": dropped,
         "memory": memory or {},
         "counts": {"positions": len(rows), "silent": count_silent(rows), "stops": len(written),
                    "shown": len(shown), "held": len(written) - len(shown)},

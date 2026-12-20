@@ -285,3 +285,24 @@ def test_a_yes_no_question_counts_under_the_idea_it_asks_about():
     assert ask("CG-08-25", "CG-24-02") == "piece_safety"
     # A question about an idea the reader does not know is not called a fork.
     assert ask("CG-99-99") is None
+
+
+# ---- the index on a student's probe answers (20 Dec) ----
+
+def test_the_probe_answers_are_indexed_by_student_when_the_server_starts():
+    import asyncio
+    import inspect
+    from services.diagnostic_reader import ensure_probe_indexes
+    made = []
+
+    class _Coll:
+        async def create_index(self, key, **kw):
+            made.append((key, kw))
+
+    class _DB:
+        diagnostic_probe_attempts = _Coll()
+
+    asyncio.run(ensure_probe_indexes(_DB()))
+    assert made == [("user_id", {})]
+    import server
+    assert "await ensure_probe_indexes(db)" in inspect.getsource(server.lifespan)

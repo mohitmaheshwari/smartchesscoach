@@ -20,6 +20,8 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 import chess
 
+from services.defensive_move_puzzle_proof import static_exchange_value
+
 SAN = r"(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?)[+#]?"
 SAN_RE = re.compile(r"\b" + SAN)
 _PTYPE = {"pawn": chess.PAWN, "knight": chess.KNIGHT, "bishop": chess.BISHOP, "rook": chess.ROOK,
@@ -304,6 +306,19 @@ def _each(ans: Dict[str, Any]) -> List[Tuple[Any, Optional[str], str]]:
         + [("remember", None, ans.get("remember", "") or "")]
 
 
+def _takes_straight_back(line: List[Ply], color: chess.Color) -> bool:
+    """The line stops on a capture from `color`, and that side can take back on the same square
+    without losing by it: "gets nothing back" is said one move too early."""
+    if not line:
+        return False
+    board, last = line[-1]
+    if board.turn == color or not board.is_capture(last):
+        return False
+    end = board.copy(stack=False)
+    end.push(last)
+    return any(m.to_square == last.to_square and static_exchange_value(end, m) >= 0 for m in end.legal_moves)
+
+
 def nothing_back_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, Any]]:
     """"Your opponent gets nothing back" about the side that did the taking. Never true, whoever's
     move the line is (until 20 Dec it was let through about the student's own losing move)."""
@@ -316,7 +331,16 @@ def nothing_back_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dic
             for m in _NOTHING.finditer(sent):
                 color = _side_color(m.group(1), viewer)
                 lines = _lines_for(stop, board, sent)
-                if not _got_nothing(lines, color) and any(_losses(p, not color) for p in lines):
+                true = [p for p in lines if _got_nothing([p], color)]
+                # Lessons saved before 20 Dec 2026: the line could stop inside a trade (lines.trade_left).
+                # A line made since then carries trade_done and has been played to its end.
+                done = {tuple(b["line_san"]) for b in stop.get("branches") or [] if b.get("trade_done")}
+                if true and all(tuple(b.san(mv) for b, mv in p) not in done
+                                and _takes_straight_back(p, color) for p in true):
+                    out.append({"beat": where, "check": "nothing_back_but_takes_back",
+                                "detail": f"'{m.group(0)}', but that side can take back on the next move"})
+                    continue
+                if not true and any(_losses(p, not color) for p in lines):
                     out.append({"beat": where, "check": "nothing_back_but_took",
                                 "detail": f"'{m.group(0)}', but that side takes a piece in this line: say that the "
                                           f"side who gave the piece gets nothing back"})

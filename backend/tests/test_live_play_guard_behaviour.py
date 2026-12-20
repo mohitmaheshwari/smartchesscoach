@@ -239,7 +239,7 @@ def test_the_player_is_refused_an_engine_derived_path():
     # only says "no" reads as a broken page, which is how this shipped on
     # 2026-11-25 -- correct, and indistinguishable from the app being down.
     assert "review" in payload["detail"].lower()
-    assert payload["open"] == "/play-with-coach"
+    assert payload["open"] == "/play-with-coach-2"
     assert payload["open_label"]
 
 

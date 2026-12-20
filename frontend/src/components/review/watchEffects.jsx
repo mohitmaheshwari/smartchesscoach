@@ -107,12 +107,16 @@ function PieceIcon({ type, color }) {
 
 function Tray({ label, pieces, color }) {
   return (
-    <div className="flex min-h-8 min-w-0 items-center gap-2">
-      <span className="shrink-0 text-meta font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+    <div className="flex min-h-8 max-w-full items-center gap-2">
+      <span className="shrink-0 whitespace-nowrap text-meta font-semibold uppercase tracking-[0.08em] text-muted-foreground">
         {label}
       </span>
-      <div className="flex min-w-0 flex-wrap items-center -space-x-1">
-        {pieces.length === 0 && <span className="text-note text-muted-foreground/60">—</span>}
+      {/* The pieces stand on a light square, as on the board: a black piece on the
+          dark page could not be seen. They stay side by side; when the row is full,
+          "They took" moves under "You took". */}
+      {pieces.length === 0 && <span className="text-note text-muted-foreground/60">—</span>}
+      {pieces.length > 0 && (
+      <div className="flex min-w-0 flex-wrap items-center rounded-md bg-[var(--cg-sq-light)] px-1 -space-x-1">
         {pieces.map((t, i) => (
           <motion.span key={`${t}-${i}`}
                        initial={{ opacity: 0, scale: 0.2, y: -14, rotate: -25 }}
@@ -122,6 +126,7 @@ function Tray({ label, pieces, color }) {
           </motion.span>
         ))}
       </div>
+      )}
     </div>
   );
 }
@@ -136,7 +141,7 @@ export function CaptureTray({ baseFen, fen, userColor }) {
     return { mine: { pieces: taken(base, now, them), color: them }, theirs: { pieces: taken(base, now, me), color: me } };
   }, [baseFen, fen, userColor]);
   return (
-    <div className="grid grid-cols-2 gap-x-3 rounded-card border border-border/70 bg-card/60 px-3 py-1.5 backdrop-blur" data-testid="watch-captures">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-card border border-border/70 bg-card/60 px-3 py-1.5 backdrop-blur" data-testid="watch-captures">
       <Tray label="You took" pieces={mine.pieces} color={mine.color} />
       <Tray label="They took" pieces={theirs.pieces} color={theirs.color} />
     </div>

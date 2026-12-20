@@ -57,6 +57,20 @@ LICHESS_AUTH_URL = "https://lichess.org/oauth"
 LICHESS_TOKEN_URL = "https://lichess.org/api/token"
 LICHESS_PROFILE_URL = "https://lichess.org/api/account"
 
+# Where a student who pressed Connect goes back to. Names, never an address
+# from the request: an address would let a link send a student to another site.
+DEFAULT_RETURN = "/settings"
+RETURN_TO = {"play_2": "/play-with-coach-2?play=lichess"}
+
+
+def _return_url(oauth_doc, **result) -> str:
+    """The page the student connected from, carrying how it went."""
+    from urllib.parse import urlencode
+
+    page = RETURN_TO.get((oauth_doc or {}).get("return_to"), DEFAULT_RETURN)
+    joiner = "&" if "?" in page else "?"
+    return f"{os.environ.get('FRONTEND_URL', '')}{page}{joiner}{urlencode(result)}"
+
 
 # ─── PKCE HELPERS ────────────────────────────────────────────────
 
@@ -71,7 +85,7 @@ def _generate_pkce():
 # ─── LICHESS CONNECT ─────────────────────────────────────────────
 
 @router.get("/lichess/connect")
-async def lichess_connect(request: Request, user: User = Depends(get_current_user)):
+async def lichess_connect(request: Request, next: str = None, user: User = Depends(get_current_user)):
     """
     Start Lichess OAuth flow. Redirects user to Lichess authorization page.
     """
@@ -89,6 +103,7 @@ async def lichess_connect(request: Request, user: User = Depends(get_current_use
             "state": state,
             "code_verifier": code_verifier,
             "platform": "lichess",
+            "return_to": next if next in RETURN_TO else None,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }},
         upsert=True,
@@ -143,8 +158,8 @@ async def lichess_callback(background_tasks: BackgroundTasks, code: str = None, 
     if error:
         logger.warning(f"[OAUTH] Lichess auth error: {error}")
         # Redirect to frontend with error
-        frontend_url = os.environ.get("FRONTEND_URL", "")
-        return RedirectResponse(url=f"{frontend_url}/settings?lichess_error={error}")
+        asked = await db.oauth_states.find_one({"state": state}) if state else None
+        return RedirectResponse(url=_return_url(asked, lichess_error=error))
 
     if not code or not state:
         raise HTTPException(status_code=400, detail="Missing code or state")
@@ -174,8 +189,7 @@ async def lichess_callback(background_tasks: BackgroundTasks, code: str = None, 
 
             if token_response.status_code != 200:
                 logger.error(f"[OAUTH] Token exchange failed: {token_response.status_code} {token_response.text}")
-                frontend_url = os.environ.get("FRONTEND_URL", "")
-                return RedirectResponse(url=f"{frontend_url}/settings?lichess_error=token_exchange_failed")
+                return RedirectResponse(url=_return_url(oauth_doc, lichess_error="token_exchange_failed"))
 
             token_data = token_response.json()
             access_token = token_data.get("access_token")
@@ -202,8 +216,7 @@ async def lichess_callback(background_tasks: BackgroundTasks, code: str = None, 
 
     except httpx.HTTPError as e:
         logger.error(f"[OAUTH] HTTP error during Lichess OAuth: {e}")
-        frontend_url = os.environ.get("FRONTEND_URL", "")
-        return RedirectResponse(url=f"{frontend_url}/settings?lichess_error=connection_failed")
+        return RedirectResponse(url=_return_url(oauth_doc, lichess_error="connection_failed"))
 
     # Store Lichess connection on user
     await db.users.update_one(
@@ -241,8 +254,7 @@ async def lichess_callback(background_tasks: BackgroundTasks, code: str = None, 
     background_tasks.add_task(_import_lichess_games, user_id, lichess_username)
 
     # Redirect to frontend
-    frontend_url = os.environ.get("FRONTEND_URL", "")
-    return RedirectResponse(url=f"{frontend_url}/settings?lichess_connected=true&username={lichess_username}")
+    return RedirectResponse(url=_return_url(oauth_doc, lichess_connected="true", username=lichess_username))
 
 
 @router.get("/lichess/status")

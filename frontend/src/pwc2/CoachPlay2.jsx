@@ -23,7 +23,6 @@ import { Target } from "lucide-react";
 import { PostGameStreakResult } from "@/components/streak";
 import EnforcementCheckboxModal from "@/components/coach-play/EnforcementCheckboxModal";
 import CoachPlaySetup from "@/components/coach/CoachPlaySetup";
-import PlayVsHuman from "@/components/coach/PlayVsHuman";
 import CoachPlayBoard from "./CoachPlayBoard";
 import CoachPlaySidebar from "@/components/coach/CoachPlaySidebar";
 import UnifiedCoachPanel from "./UnifiedCoachPanel";
@@ -40,6 +39,7 @@ import ActiveCoachingCard from "@/components/coach/ActiveCoachingCard";
 import ActiveCoachStrip from "@/components/coach/ActiveCoachStrip";
 import OpeningPracticeCard from "@/components/coach/OpeningPracticeCard";
 import StartDoor from "./StartDoor";
+import useRoomFonts from "./useRoomFonts";
 import OpeningLessonRoom from "./OpeningLessonRoom";
 import { openingToLearn } from "./openingToLearn";
 import { openingPracticeFromSearch } from "@/lib/openingPractice";
@@ -73,7 +73,7 @@ const THINKING_MESSAGES = [
   "Checking the candidates...",
 ];
 
-const CoachPlay = ({ user }) => {
+const CoachPlay = ({ user, onPlayLichess }) => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const boardRef = useRef(null);
@@ -140,9 +140,6 @@ const CoachPlay = ({ user }) => {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(false);
   const [gameStarted, setGameStarted] = useState(false);
-  // Play vs Human (Lichess) is a sibling of the coach game, not a variant of
-  // it: while it is open the coach game is not running, and vice versa.
-  const [playVsHuman, setPlayVsHuman] = useState(false);
   const [experienceConfig, setExperienceConfig] = useState(null);
   const [experienceLoading, setExperienceLoading] = useState(true);
   const [unifiedHelp, setUnifiedHelp] = useState(null);
@@ -154,15 +151,7 @@ const CoachPlay = ({ user }) => {
     || (!gameStarted && experienceConfig?.experience_version === "unified_v1")
   );
 
-  // Manrope and Newsreader, self-hosted. The same link the first lesson adds.
-  useEffect(() => {
-    const href = "/fonts/fonts.css";
-    if (!unifiedExperience || document.querySelector(`link[href="${href}"]`)) return;
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = href;
-    document.head.appendChild(link);
-  }, [unifiedExperience]);
+  useRoomFonts(unifiedExperience);
 
   useEffect(() => {
     setUnifiedHelp(null);
@@ -4618,18 +4607,6 @@ const CoachPlay = ({ user }) => {
     );
   }
 
-  // Play vs Human: a real Lichess opponent on this board. A section of Play
-  // with Coach rather than its own page, so setup/board/sidebar stay in one
-  // flow. Self-contained on purpose: nothing in the coach game needs to know
-  // about it, and nothing in it may ever suggest a move (see PlayVsHuman.jsx).
-  if (!gameStarted && playVsHuman) {
-    return (
-      <div className="pwc-root">
-        <PlayVsHuman onExit={() => setPlayVsHuman(false)} />
-      </div>
-    );
-  }
-
   if (!gameStarted && unifiedExperience) {
     return (
       <StartDoor
@@ -4647,6 +4624,7 @@ const CoachPlay = ({ user }) => {
           startGame(options);
         }}
         onLearnOpening={learnAnOpening}
+        onPlayLichess={onPlayLichess}
         onModeSelected={(mode) => track(
           ANALYTICS_EVENTS.PWC_UNIFIED_MODE_SELECTED,
           { experience_version: "unified_v1", game_mode: mode }
@@ -4689,7 +4667,7 @@ const CoachPlay = ({ user }) => {
         experienceConfig={experienceConfig}
         upgradeInfo={upgradeInfo}
         timeControl={timeControl}
-        onPlayVsHuman={() => setPlayVsHuman(true)}
+        onPlayVsHuman={onPlayLichess}
         onUnifiedModeSelected={(mode) => track(
           ANALYTICS_EVENTS.PWC_UNIFIED_MODE_SELECTED,
           { experience_version: "unified_v1", game_mode: mode }
