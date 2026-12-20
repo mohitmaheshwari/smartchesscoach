@@ -1,0 +1,6242 @@
+{
+ "generated_by": "backend/scripts/build_probe_judgements.py",
+ "engine": "Stockfish 17.1, depth 24, near a cut-off again at depth 28",
+ "items": {
+  "p1506-03ysU": {
+   "fen": "3q1k1r/5p2/4p2p/p2pP2Q/5R2/P1r5/6PP/5RK1 b - - 0 32",
+   "best": "d8b6",
+   "stored": "d8b6",
+   "against": {
+    "uci": "h8h7",
+    "text": "Rh7 instead lets you force checkmate, starting with Rxf7+."
+   },
+   "moves": {
+    "d8b6": {
+     "san": "Qb6+",
+     "judgement": "best",
+     "why": "Qb6+ gives check, so you have to answer it first.",
+     "pv": "d8b6 g1h1 f7f5 h5g6 f8e7 g6g7 e7d8 g7h8 d8c7 f4g4 c7c6 h8c8 b6c7 c8e6 c6c5 e6f5",
+     "show": 4,
+     "points": 0.0
+    },
+    "f7f6": {
+     "san": "f6",
+     "judgement": "playable",
+     "why": "",
+     "pv": "f7f6 f4f6 d8f6 e5f6 h8h7 h5e5 c3c4 e5d6 f8e8 d6e6 e8d8 e6g8 d8c7 g8h7 c7c6 f6f7",
+     "show": 4,
+     "points": 8.9
+    },
+    "f7f5": {
+     "san": "f5",
+     "judgement": "playable",
+     "why": "After f5 your best answer is Rxf5+. They end up a pawn worse off than after Qb6+.",
+     "pv": "f7f5 f4f5 e6f5 f1f5 d8f6 f5f6 f8e7 h5f7 e7d8 f6d6 d8c8 f7d7 c8b8 d6b6 b8a8 d7b7",
+     "show": 7,
+     "points": 12.3
+    },
+    "d8e7": {
+     "san": "Qe7",
+     "judgement": "blunder",
+     "why": "Qe7 lets you play Rxf7+, a fork. They end up a piece worse off than after Qb6+.",
+     "pv": "d8e7 f4f7 f8e8 f7e7 e8e7 h5f7 e7d8 f7f6 d8c7 f6h8 c7b6 h8b8 b6c5 b8c7 c5d4 f1f4",
+     "show": 10,
+     "points": 10.0,
+     "pulled_down_by": "piece"
+    },
+    "a5a4": {
+     "san": "a4",
+     "judgement": "blunder",
+     "why": "a4 lets you play Qxf7#, checkmate.",
+     "pv": "a5a4 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3a3": {
+     "san": "Rxa3",
+     "judgement": "blunder",
+     "why": "Rxa3 lets you play Qxf7#, checkmate.",
+     "pv": "c3a3 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3b3": {
+     "san": "Rb3",
+     "judgement": "blunder",
+     "why": "Rb3 lets you play Qxf7#, checkmate.",
+     "pv": "c3b3 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3c1": {
+     "san": "Rc1",
+     "judgement": "blunder",
+     "why": "Rc1 lets you play Qxf7#, checkmate.",
+     "pv": "c3c1 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3c2": {
+     "san": "Rc2",
+     "judgement": "blunder",
+     "why": "Rc2 lets you play Qxf7#, checkmate.",
+     "pv": "c3c2 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3c4": {
+     "san": "Rc4",
+     "judgement": "blunder",
+     "why": "Rc4 lets you play Qxf7#, checkmate.",
+     "pv": "c3c4 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3c5": {
+     "san": "Rc5",
+     "judgement": "blunder",
+     "why": "Rc5 lets you play Qxf7#, checkmate.",
+     "pv": "c3c5 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3c6": {
+     "san": "Rc6",
+     "judgement": "blunder",
+     "why": "Rc6 lets you play Qxf7#, checkmate.",
+     "pv": "c3c6 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3c7": {
+     "san": "Rc7",
+     "judgement": "blunder",
+     "why": "Rc7 lets you force checkmate, starting with Rxf7+.",
+     "pv": "c3c7 f4f7 f8g8 h5g6",
+     "show": 4,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3c8": {
+     "san": "Rc8",
+     "judgement": "blunder",
+     "why": "Rc8 lets you play Qxf7#, checkmate.",
+     "pv": "c3c8 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3d3": {
+     "san": "Rd3",
+     "judgement": "blunder",
+     "why": "Rd3 lets you play Qxf7#, checkmate.",
+     "pv": "c3d3 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3e3": {
+     "san": "Re3",
+     "judgement": "blunder",
+     "why": "Re3 lets you play Qxf7#, checkmate.",
+     "pv": "c3e3 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3f3": {
+     "san": "Rf3",
+     "judgement": "blunder",
+     "why": "Rf3 lets you play Qxf7#, checkmate.",
+     "pv": "c3f3 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3g3": {
+     "san": "Rg3",
+     "judgement": "blunder",
+     "why": "Rg3 lets you play Qxf7#, checkmate.",
+     "pv": "c3g3 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "c3h3": {
+     "san": "Rh3",
+     "judgement": "blunder",
+     "why": "Rh3 lets you play Qxf7#, checkmate.",
+     "pv": "c3h3 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d5d4": {
+     "san": "d4",
+     "judgement": "blunder",
+     "why": "d4 lets you play Qxf7#, checkmate.",
+     "pv": "d5d4 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d8a8": {
+     "san": "Qa8",
+     "judgement": "blunder",
+     "why": "Qa8 lets you play Qxf7#, checkmate.",
+     "pv": "d8a8 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d8b8": {
+     "san": "Qb8",
+     "judgement": "blunder",
+     "why": "Qb8 lets you play Qxf7#, checkmate.",
+     "pv": "d8b8 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d8c7": {
+     "san": "Qc7",
+     "judgement": "blunder",
+     "why": "Qc7 lets you force checkmate, starting with Rxf7+.",
+     "pv": "d8c7 f4f7 f8e8 f7f8 e8d7 h5e8",
+     "show": 6,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d8c8": {
+     "san": "Qc8",
+     "judgement": "blunder",
+     "why": "Qc8 lets you play Qxf7#, checkmate.",
+     "pv": "d8c8 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d8d6": {
+     "san": "Qd6",
+     "judgement": "blunder",
+     "why": "Qd6 lets you play Qxf7#, checkmate.",
+     "pv": "d8d6 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d8d7": {
+     "san": "Qd7",
+     "judgement": "blunder",
+     "why": "Qd7 lets you force checkmate, starting with Rxf7+.",
+     "pv": "d8d7 f4f7 f8e8 f7f8 e8e7 h5f7",
+     "show": 6,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d8e8": {
+     "san": "Qe8",
+     "judgement": "blunder",
+     "why": "Qe8 lets you force checkmate, starting with Rxf7+.",
+     "pv": "d8e8 f4f7 f8g8 h5g6",
+     "show": 4,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d8f6": {
+     "san": "Qf6",
+     "judgement": "blunder",
+     "why": "Qf6 lets you force checkmate, starting with Rxf6.",
+     "pv": "d8f6 f4f6 f8e8 h5f7 e8d8 f7e6 c3c2 f6f7 c2g2 g1h1 g2g1 f1g1 h8e8 e6d7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d8g5": {
+     "san": "Qg5",
+     "judgement": "blunder",
+     "why": "Qg5 lets you play Qxf7#, checkmate.",
+     "pv": "d8g5 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "d8h4": {
+     "san": "Qh4",
+     "judgement": "blunder",
+     "why": "Qh4 lets you play Qxf7#, checkmate.",
+     "pv": "d8h4 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "f8e7": {
+     "san": "Ke7",
+     "judgement": "blunder",
+     "why": "Ke7 lets you play Qxf7#, checkmate.",
+     "pv": "f8e7 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "f8e8": {
+     "san": "Ke8",
+     "judgement": "blunder",
+     "why": "Ke8 lets you play Qxf7#, checkmate.",
+     "pv": "f8e8 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "f8g7": {
+     "san": "Kg7",
+     "judgement": "blunder",
+     "why": "Kg7 lets you play Qxf7#, checkmate.",
+     "pv": "f8g7 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "f8g8": {
+     "san": "Kg8",
+     "judgement": "blunder",
+     "why": "Kg8 lets you play Qxf7#, checkmate.",
+     "pv": "f8g8 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "h8g8": {
+     "san": "Rg8",
+     "judgement": "blunder",
+     "why": "Rg8 lets you play Qxf7#, checkmate.",
+     "pv": "h8g8 h5f7",
+     "show": 2,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    },
+    "h8h7": {
+     "san": "Rh7",
+     "judgement": "blunder",
+     "why": "Rh7 lets you force checkmate, starting with Rxf7+.",
+     "pv": "h8h7 f4f7 f8g8 h5g6 g8h8 g6h7",
+     "show": 6,
+     "points": 12.3,
+     "pulled_down_by": "mate"
+    }
+   }
+  },
+  "p1506-07ZAn": {
+   "fen": "8/8/p5P1/P2kn3/3p1K2/8/8/8 w - - 0 62",
+   "best": "g6g7",
+   "stored": "g6g7",
+   "retired": "every reply is equally good",
+   "moves": {
+    "f4g5": {
+     "san": "Kg5",
+     "judgement": "best",
+     "why": "Kg5 protects their pawn on g6.",
+     "pv": "f4g5 e5g6 g5g4 d4d3 g4f3 d5d4 f3f2 d3d2 f2e2 d4c3 e2d1 g6e7 d1e2 c3c2 e2f3 d2d1q",
+     "show": 4,
+     "points": 0.0
+    },
+    "f4g3": {
+     "san": "Kg3",
+     "judgement": "best",
+     "why": "",
+     "pv": "f4g3 e5g6 g3f3 d5c4 f3e2 d4d3 e2e3 g6e7 e3d2 e7g8 d2d1 c4c3 d1c1 g8e7 c1d1 d3d2",
+     "show": 4,
+     "points": 0.1
+    },
+    "g6g7": {
+     "san": "g7",
+     "judgement": "best",
+     "why": "g7 moves their pawn out of attack.",
+     "pv": "g6g7 e5g6 f4f5 g6e7 f5f6 d5d6 g7g8q e7g8 f6f5 g8f6 f5f4 d6d5 f4f3 d4d3 f3f2 f6g8",
+     "show": 4,
+     "points": 0.1
+    },
+    "f4f5": {
+     "san": "Kf5",
+     "judgement": "best",
+     "why": "Kf5 protects their pawn on g6.",
+     "pv": "f4f5 e5g6 f5g4 d4d3 g4f3 d5d4 f3f2 d3d2 f2e2 d4c3 e2d1 g6e7 d1e2 c3c2 e2f3 d2d1q",
+     "show": 4,
+     "points": 0.5
+    }
+   }
+  },
+  "p1506-00IF1": {
+   "fen": "1k6/p1p5/P2p4/3P4/1PK2P1p/8/8/4B3 b - - 0 58",
+   "best": "h4h3",
+   "stored": "h4h3",
+   "moves": {
+    "h4h3": {
+     "san": "h3",
+     "judgement": "best",
+     "why": "h3 moves their pawn out of attack.",
+     "pv": "h4h3 e1g3 b8c8 g3h2 c8d7 c4d4 d7e7 d4e4 e7f6 e4f3 f6f5 b4b5 f5f6 f3g4 f6g6 h2g1",
+     "show": 4,
+     "points": 0.0
+    },
+    "b8a8": {
+     "san": "Ka8",
+     "judgement": "best",
+     "why": "",
+     "pv": "b8a8 e1h4 a8b8 f4f5 c7c6 d5c6 b8c8 f5f6 c8c7 f6f7 c7b6 f7f8q d6d5 c4d5 b6b5 c6c7",
+     "show": 4,
+     "points": 1.3
+    },
+    "b8c8": {
+     "san": "Kc8",
+     "judgement": "best",
+     "why": "",
+     "pv": "b8c8 e1h4 c8d7 b4b5 d7e8 f4f5 e8f7 h4f2 f7f6 f2a7 f6g5 a7d4 g5f5 a6a7 f5g5 a7a8q",
+     "show": 4,
+     "points": 1.3
+    },
+    "c7c5": {
+     "san": "c5",
+     "judgement": "best",
+     "why": "",
+     "pv": "c7c5 d5c6 b8c7 b4b5 h4h3 e1g3 c7d8 f4f5 d8e7 g3h2 e7e8 c4d5 e8e7 c6c7 e7d7 c7c8q",
+     "show": 4,
+     "points": 1.3
+    },
+    "c7c6": {
+     "san": "c6",
+     "judgement": "best",
+     "why": "",
+     "pv": "c7c6 d5c6 b8c7 b4b5 h4h3 e1g3 c7d8 f4f5 d8e7 g3h2 e7e8 c4d5 e8e7 c6c7 e7d7 c7c8q",
+     "show": 4,
+     "points": 1.3
+    }
+   }
+  },
+  "p1506-08mKy": {
+   "fen": "8/8/8/6pp/7k/5K2/6PP/8 b - - 9 49",
+   "best": "g5g4",
+   "stored": "g5g4",
+   "retired": "one legal move",
+   "moves": {
+    "g5g4": {
+     "san": "g4+",
+     "judgement": "best",
+     "why": "g4+ gives check, so you have to answer it first.",
+     "pv": "g5g4 f3f4 g4g3 h2g3",
+     "show": 4,
+     "points": 0.0
+    }
+   }
+  },
+  "p1506-0819z": {
+   "fen": "1q5k/6p1/1pQ2n1p/1Pp5/2Bp4/3NpP2/4P2b/2N3K1 w - - 0 34",
+   "best": "g1h1",
+   "stored": "g1h1",
+   "against": {
+    "uci": "g1g2",
+    "text": "Kg2 instead lets you force checkmate, starting with Qg3+."
+   },
+   "moves": {
+    "g1h1": {
+     "san": "Kh1",
+     "judgement": "best",
+     "why": "",
+     "pv": "g1h1 b8g3 c6c8 h8h7 c4g8 f6g8 c8g4 g3g4 f3g4 h2c7 h1g2 g8f6 g2f3 h7g8 c1b3 c5c4",
+     "show": 4,
+     "points": 0.0
+    },
+    "g1f1": {
+     "san": "Kf1",
+     "judgement": "best",
+     "why": "",
+     "pv": "g1f1 b8g3 c6c8 h8h7 c4g8 f6g8 c8g4 g3g4 f3g4 g8f6 c1b3 c5c4 b3d4 c4d3 e2d3 f6d5",
+     "show": 4,
+     "points": 0.2
+    },
+    "g1g2": {
+     "san": "Kg2",
+     "judgement": "blunder",
+     "why": "Kg2 lets you force checkmate, starting with Qg3+.",
+     "pv": "g1g2 b8g3 g2h1 g3g1",
+     "show": 4,
+     "points": 19.5
+    }
+   }
+  },
+  "p1506-08wiN": {
+   "fen": "8/8/3p1k2/6p1/1pKP2P1/7P/8/8 b - - 1 40",
+   "best": "f6e6",
+   "stored": "f6e6",
+   "moves": {
+    "f6e6": {
+     "san": "Ke6",
+     "judgement": "best",
+     "why": "Every other move costs them much more.",
+     "pv": "f6e6 c4b4 e6d5 b4c3 d5c6 c3d2 c6d5 d2d3 d5e6 d3e4 e6f6 d4d5 f6g6 e4d3 g6f6 d3d4",
+     "show": 4,
+     "points": 0.0
+    },
+    "b4b3": {
+     "san": "b3",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "b4b3 c4b3 f6e7 b3b4 e7e6 b4c4 e6d7 c4d5 d7e7 d5e4 e7f6 d4d5 f6g6 e4d3 g6f6 d3d4",
+     "show": 4,
+     "points": 20.0
+    },
+    "d6d5": {
+     "san": "d5+",
+     "judgement": "blunder",
+     "why": "After d5+ your best answer is Kxb4. They end up a pawn worse off than after Ke6.",
+     "pv": "d6d5 c4b4 f6e6 b4c5 e6e7 c5d5 e7d7 d5e5 d7e7 d4d5 e7d7 d5d6 d7d8 e5e6 d8e8 e6f6",
+     "show": 6,
+     "points": 20.0
+    },
+    "f6e7": {
+     "san": "Ke7",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "f6e7 c4b4 e7e6 b4c4 e6d7 c4d5 d7e7 d5e4 e7f6 d4d5 f6g6 e4d3 g6f6 d3d4 f6e7 d4c4",
+     "show": 4,
+     "points": 20.0
+    },
+    "f6f7": {
+     "san": "Kf7",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "f6f7 c4b4 f7e6 b4c4 e6d7 c4d5 d7e7 d5e4 e7f6 d4d5 f6g6 e4d3 g6f6 d3d4 f6e7 d4c4",
+     "show": 4,
+     "points": 20.0
+    },
+    "f6g6": {
+     "san": "Kg6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "f6g6 c4b4 g6f7 d4d5 f7g8 b4b5 g8h7 b5c4 h7h6 c4b4 h6h7 b4b5 h7g6 b5c6 g6g7 c6c7",
+     "show": 4,
+     "points": 20.0
+    },
+    "f6g7": {
+     "san": "Kg7",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "f6g7 c4b4 g7f6 b4b5 d6d5 b5b6 f6f7 b6c5 f7e6 c5c6 e6e7 c6d5 e7d7 d5e5 d7e7 e5f5",
+     "show": 4,
+     "points": 20.0
+    }
+   }
+  },
+  "p1506-052ra": {
+   "fen": "8/4Qr1k/p6p/4B1pq/8/1Pr2PKN/6PP/7R w - - 4 29",
+   "best": "e7f7",
+   "stored": "e7f7",
+   "against": {
+    "uci": "e7e6",
+    "text": "Qe6 instead lets you play Qh4#, checkmate."
+   },
+   "moves": {
+    "e7f7": {
+     "san": "Qxf7+",
+     "judgement": "best",
+     "why": "Qxf7+ takes your rook on f7. It stops Qh4, which would be checkmate.",
+     "pv": "e7f7 h5f7 e5c3 f7c7 g3f2 c7c3 h1d1 c3b3 d1d7 h7g8 d7d8 g8f7 d8d7 f7f8 d7d8 f8e7",
+     "show": 4,
+     "points": 0.0
+    },
+    "h3g5": {
+     "san": "Nxg5+",
+     "judgement": "best",
+     "why": "Nxg5+ takes your pawn on g5.",
+     "pv": "h3g5 h6g5 e7f7 h5f7 h2h4 g5g4 e5c3 f7c7 g3g4 c7c3 h1d1 c3b3 d1d7 h7h8 d7d8 h8g7",
+     "show": 4,
+     "points": 0.5
+    },
+    "g3f2": {
+     "san": "Kf2",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "g3f2 c3c2 f2e3 f7e7 h3f2 e7e5 f2e4 h5f7 h1d1 f7b3 d1d3 b3b6 d3d4 e5e4 f3e4 c2c3",
+     "show": 4,
+     "points": 19.2
+    },
+    "b3b4": {
+     "san": "b4",
+     "judgement": "blunder",
+     "why": "b4 lets you play Qh4#, checkmate.",
+     "pv": "b3b4 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e5b8": {
+     "san": "Bb8",
+     "judgement": "blunder",
+     "why": "Bb8 lets you play Qh4#, checkmate.",
+     "pv": "e5b8 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e5c3": {
+     "san": "Bxc3",
+     "judgement": "blunder",
+     "why": "Bxc3 lets you play Qh4#, checkmate.",
+     "pv": "e5c3 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e5c7": {
+     "san": "Bc7",
+     "judgement": "blunder",
+     "why": "Bc7 lets you play Qh4#, checkmate.",
+     "pv": "e5c7 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e5d4": {
+     "san": "Bd4",
+     "judgement": "blunder",
+     "why": "Bd4 lets you play Qh4#, checkmate.",
+     "pv": "e5d4 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e5d6": {
+     "san": "Bd6",
+     "judgement": "blunder",
+     "why": "Bd6 lets you play Qh4#, checkmate.",
+     "pv": "e5d6 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e5f4": {
+     "san": "Bf4",
+     "judgement": "blunder",
+     "why": "Bf4 lets you play Qh4#, checkmate.",
+     "pv": "e5f4 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e5f6": {
+     "san": "Bf6",
+     "judgement": "blunder",
+     "why": "Bf6 lets you play Qh4#, checkmate.",
+     "pv": "e5f6 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e5g7": {
+     "san": "Bg7",
+     "judgement": "blunder",
+     "why": "Bg7 lets you play Qh4#, checkmate.",
+     "pv": "e5g7 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e5h8": {
+     "san": "Bh8",
+     "judgement": "blunder",
+     "why": "Bh8 lets you play Qh4#, checkmate.",
+     "pv": "e5h8 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7a3": {
+     "san": "Qa3",
+     "judgement": "blunder",
+     "why": "Qa3 lets you play Qh4#, checkmate.",
+     "pv": "e7a3 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7a7": {
+     "san": "Qa7",
+     "judgement": "blunder",
+     "why": "Qa7 lets you play Qh4#, checkmate.",
+     "pv": "e7a7 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7b4": {
+     "san": "Qb4",
+     "judgement": "blunder",
+     "why": "Qb4 lets you force checkmate, starting with Rcxf3+.",
+     "pv": "e7b4 c3f3 g2f3 h5f3",
+     "show": 4,
+     "points": 26.8
+    },
+    "e7b7": {
+     "san": "Qb7",
+     "judgement": "blunder",
+     "why": "Qb7 lets you play Qh4#, checkmate.",
+     "pv": "e7b7 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7c5": {
+     "san": "Qc5",
+     "judgement": "blunder",
+     "why": "Qc5 lets you play Qh4#, checkmate.",
+     "pv": "e7c5 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7c7": {
+     "san": "Qc7",
+     "judgement": "blunder",
+     "why": "Qc7 lets you play Qh4#, checkmate.",
+     "pv": "e7c7 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7d6": {
+     "san": "Qd6",
+     "judgement": "blunder",
+     "why": "Qd6 lets you play Qh4#, checkmate.",
+     "pv": "e7d6 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7d7": {
+     "san": "Qd7",
+     "judgement": "blunder",
+     "why": "Qd7 lets you play Qh4#, checkmate.",
+     "pv": "e7d7 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7d8": {
+     "san": "Qd8",
+     "judgement": "blunder",
+     "why": "Qd8 lets you play Qh4#, checkmate.",
+     "pv": "e7d8 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7e6": {
+     "san": "Qe6",
+     "judgement": "blunder",
+     "why": "Qe6 lets you play Qh4#, checkmate.",
+     "pv": "e7e6 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7e8": {
+     "san": "Qe8",
+     "judgement": "blunder",
+     "why": "Qe8 lets you play Qh4#, checkmate.",
+     "pv": "e7e8 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7f6": {
+     "san": "Qf6",
+     "judgement": "blunder",
+     "why": "Qf6 lets you play Qh4#, checkmate.",
+     "pv": "e7f6 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7f8": {
+     "san": "Qf8",
+     "judgement": "blunder",
+     "why": "Qf8 lets you play Qh4#, checkmate.",
+     "pv": "e7f8 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "e7g5": {
+     "san": "Qxg5",
+     "judgement": "blunder",
+     "why": "Qxg5 lets you force checkmate, starting with Rfxf3+.",
+     "pv": "e7g5 f7f3 g2f3 h5f3 g3h4 f3h3",
+     "show": 6,
+     "points": 26.8
+    },
+    "h1a1": {
+     "san": "Ra1",
+     "judgement": "blunder",
+     "why": "Ra1 lets you play Qh4#, checkmate.",
+     "pv": "h1a1 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "h1b1": {
+     "san": "Rb1",
+     "judgement": "blunder",
+     "why": "Rb1 lets you play Qh4#, checkmate.",
+     "pv": "h1b1 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "h1c1": {
+     "san": "Rc1",
+     "judgement": "blunder",
+     "why": "Rc1 lets you play Qh4#, checkmate.",
+     "pv": "h1c1 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "h1d1": {
+     "san": "Rd1",
+     "judgement": "blunder",
+     "why": "Rd1 lets you play Qh4#, checkmate.",
+     "pv": "h1d1 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "h1e1": {
+     "san": "Re1",
+     "judgement": "blunder",
+     "why": "Re1 lets you play Qh4#, checkmate.",
+     "pv": "h1e1 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "h1f1": {
+     "san": "Rf1",
+     "judgement": "blunder",
+     "why": "Rf1 lets you play Qh4#, checkmate.",
+     "pv": "h1f1 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "h1g1": {
+     "san": "Rg1",
+     "judgement": "blunder",
+     "why": "Rg1 lets you play Qh4#, checkmate.",
+     "pv": "h1g1 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "h3f2": {
+     "san": "Nf2",
+     "judgement": "blunder",
+     "why": "Nf2 lets you play Qh4#, checkmate.",
+     "pv": "h3f2 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "h3f4": {
+     "san": "Nf4",
+     "judgement": "blunder",
+     "why": "Nf4 lets you play Qh4#, checkmate.",
+     "pv": "h3f4 h5h4",
+     "show": 2,
+     "points": 26.8
+    },
+    "h3g1": {
+     "san": "Ng1",
+     "judgement": "blunder",
+     "why": "Ng1 lets you play Qh4#, checkmate.",
+     "pv": "h3g1 h5h4",
+     "show": 2,
+     "points": 26.8
+    }
+   }
+  },
+  "p1506-06cxs": {
+   "fen": "5rk1/1N4pp/p1nQ4/8/8/8/qP4PP/3Rb2K w - - 0 27",
+   "best": "d1e1",
+   "stored": "d1e1",
+   "moves": {
+    "d1e1": {
+     "san": "Rxe1",
+     "judgement": "best",
+     "why": "Rxe1 takes your bishop on e1. It stops Rf1, which would be checkmate.",
+     "pv": "d1e1 a2f7 h2h4 f7b7 d6d5 g8h8 e1c1 c6d8 d5b7 d8b7 c1c7 b7d8 g2g4 h7h6 c7c8 h8h7",
+     "show": 4,
+     "points": 0.0
+    },
+    "g2g3": {
+     "san": "g3",
+     "judgement": "also_good",
+     "why": "g3 stops Rf1, which would be checkmate.",
+     "pv": "g2g3 a2f7 d6d5 f7d5 d1d5 e1b4 b7c5 a6a5 c5a6 b4e7 d5b5 g8f7 h1g2 f8d8 b5b7 d8d2",
+     "show": 4,
+     "points": 4.1
+    },
+    "h2h3": {
+     "san": "h3",
+     "judgement": "also_good",
+     "why": "h3 stops Rf1, which would be checkmate.",
+     "pv": "h2h3 f8f1 h1h2 e1b4 d6d5 a2d5 d1d5 a6a5 g2g4 f1e1 h2g3 e1e5 d5d1 e5b5 b7d6 b5b8",
+     "show": 4,
+     "points": 4.4
+    },
+    "d6d3": {
+     "san": "Qd3",
+     "judgement": "also_good",
+     "why": "Qd3 stops Rf1, which would be checkmate.",
+     "pv": "d6d3 c6e5 d3e2 e1b4 e2e5 a2f7 h2h4 f7b7 h4h5 h7h6 e5d5 b7d5 d1d5 a6a5 d5d7 f8f5",
+     "show": 4,
+     "points": 4.8
+    },
+    "h1g1": {
+     "san": "Kg1",
+     "judgement": "playable",
+     "why": "",
+     "pv": "h1g1 a2f7 d6d5 e1f2 g1h1 f2b6 g2g4 f7d5 d1d5 f8f1 h1g2 f1f2 g2g3 f2f7 b7c5 c6b4",
+     "show": 4,
+     "points": 5.7
+    },
+    "d6f8": {
+     "san": "Qxf8+",
+     "judgement": "playable",
+     "why": "Qxf8+ lets you take their queen on f8. They end up two pawns worse off than after Rxe1.",
+     "pv": "d6f8 g8f8 d1e1 a2b2 b7d6 g7g5 h2h3 a6a5 e1f1 f8e7 d6f5 e7e6 h3h4 b2e5 f1c1 e6f5",
+     "show": 6,
+     "points": 6.7
+    },
+    "h2h4": {
+     "san": "h4",
+     "judgement": "playable",
+     "why": "",
+     "pv": "h2h4 a2c4 d6d5 c4d5 d1d5 e1g3 d5d1 f8f4 b7c5 c6d4 c5d3 f4f5 d3c1 a6a5 h1g1 f5e5",
+     "show": 4,
+     "points": 7.0
+    },
+    "d6c5": {
+     "san": "Qc5",
+     "judgement": "blunder",
+     "why": "Qc5 leaves your bishop on e1 alone. They end up a rook worse off than after Rxe1.",
+     "pv": "d6c5 f8f1 c5g1 f1g1 h1g1 a2b2 d1e1 b2b6 g1f1 b6b7 e1e3 b7b5 f1f2 b5c5 f2e2 g8f7",
+     "show": 10,
+     "points": 13.5,
+     "pulled_down_by": "piece"
+    },
+    "d6f6": {
+     "san": "Qf6",
+     "judgement": "blunder",
+     "why": "Qf6 lets you take their queen on f6. They end up a queen worse off than after Rxe1.",
+     "pv": "d6f6 g7f6 b7c5 e1h4 d1g1 f8b8 c5e4 c6d4 e4c5 b8e8 h2h3 a2a5 c5d7 e8d8 b2b4 a5c7",
+     "show": 6,
+     "points": 15.1
+    },
+    "d6b8": {
+     "san": "Qb8",
+     "judgement": "blunder",
+     "why": "Qb8 lets you take their queen on b8. They end up a queen worse off than after Rxe1.",
+     "pv": "d6b8 f8b8 b7d6 b8d8 g2g4 e1h4 h2h3 a2b3 d1f1 b3d5 h1g1 d5d6 b2b3 d6d4 g1h2 d4d2",
+     "show": 6,
+     "points": 19.8
+    },
+    "d6f4": {
+     "san": "Qf4",
+     "judgement": "blunder",
+     "why": "Qf4 lets you take their queen on f4. They end up a queen worse off than after Rxe1.",
+     "pv": "d6f4 f8f4 d1e1 h7h5 b7c5 a2a5 e1g1 a5c5 h2h3 c5b5 h1h2 b5b2 g1e1 f4f8 e1e6 f8d8",
+     "show": 12,
+     "points": 20.9
+    },
+    "d6d5": {
+     "san": "Qd5+",
+     "judgement": "blunder",
+     "why": "Qd5+ lets you take their queen on d5. They end up a queen worse off than after Rxe1.",
+     "pv": "d6d5 a2d5 d1e1 d5b5 h2h3 b5b7 e1b1 b7b5 h1g1 b5e2 b1a1 e2f2 g1h2 f8d8 a1a4 f2b2",
+     "show": 6,
+     "points": 21.5
+    },
+    "d6d8": {
+     "san": "Qd8",
+     "judgement": "blunder",
+     "why": "Qd8 lets you take their queen on d8. They end up a queen worse off than after Rxe1.",
+     "pv": "d6d8 c6d8 d1e1 d8b7 h2h3 b7d6 h1h2 a2b2 h3h4 h7h5 e1e6 b2f2 h2h1 f2f1 h1h2 f1f4",
+     "show": 8,
+     "points": 22.1
+    },
+    "b2b3": {
+     "san": "b3",
+     "judgement": "blunder",
+     "why": "b3 lets you play Rf1#, checkmate.",
+     "pv": "b2b3 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "b2b4": {
+     "san": "b4",
+     "judgement": "blunder",
+     "why": "b4 lets you play Rf1#, checkmate.",
+     "pv": "b2b4 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "b7a5": {
+     "san": "Na5",
+     "judgement": "blunder",
+     "why": "Na5 lets you play Rf1#, checkmate.",
+     "pv": "b7a5 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "b7c5": {
+     "san": "Nc5",
+     "judgement": "blunder",
+     "why": "Nc5 lets you play Rf1#, checkmate.",
+     "pv": "b7c5 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "b7d8": {
+     "san": "Nd8",
+     "judgement": "blunder",
+     "why": "Nd8 lets you play Rf1#, checkmate.",
+     "pv": "b7d8 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d1a1": {
+     "san": "Ra1",
+     "judgement": "blunder",
+     "why": "Ra1 lets you play Rf1#, checkmate.",
+     "pv": "d1a1 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d1b1": {
+     "san": "Rb1",
+     "judgement": "blunder",
+     "why": "Rb1 lets you play Rf1#, checkmate.",
+     "pv": "d1b1 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d1c1": {
+     "san": "Rc1",
+     "judgement": "blunder",
+     "why": "Rc1 lets you play Rf1#, checkmate.",
+     "pv": "d1c1 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d1d2": {
+     "san": "Rd2",
+     "judgement": "blunder",
+     "why": "Rd2 lets you play Rf1#, checkmate.",
+     "pv": "d1d2 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d1d3": {
+     "san": "Rd3",
+     "judgement": "blunder",
+     "why": "Rd3 lets you play Rf1#, checkmate.",
+     "pv": "d1d3 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d1d4": {
+     "san": "Rd4",
+     "judgement": "blunder",
+     "why": "Rd4 lets you play Rf1#, checkmate.",
+     "pv": "d1d4 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d1d5": {
+     "san": "Rd5",
+     "judgement": "blunder",
+     "why": "Rd5 lets you play Rf1#, checkmate.",
+     "pv": "d1d5 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6a3": {
+     "san": "Qa3",
+     "judgement": "blunder",
+     "why": "Qa3 lets you play Rf1#, checkmate.",
+     "pv": "d6a3 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6b4": {
+     "san": "Qb4",
+     "judgement": "blunder",
+     "why": "Qb4 lets you play Rf1#, checkmate.",
+     "pv": "d6b4 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6c6": {
+     "san": "Qxc6",
+     "judgement": "blunder",
+     "why": "Qxc6 lets you play Rf1#, checkmate.",
+     "pv": "d6c6 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6c7": {
+     "san": "Qc7",
+     "judgement": "blunder",
+     "why": "Qc7 lets you play Rf1#, checkmate.",
+     "pv": "d6c7 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6d2": {
+     "san": "Qd2",
+     "judgement": "blunder",
+     "why": "Qd2 lets you play Rf1#, checkmate.",
+     "pv": "d6d2 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6d4": {
+     "san": "Qd4",
+     "judgement": "blunder",
+     "why": "Qd4 lets you take their queen on d4. They end up a rook worse off than after Rxe1.",
+     "pv": "d6d4 c6d4 d1e1 d4c2 e1g1 c2e3 b7c5 a2d5 c5e6 f8f1 e6f4 f1f4 h2h3 f4f1 h1h2 d5e5",
+     "show": 6,
+     "points": 26.7
+    },
+    "d6d7": {
+     "san": "Qd7",
+     "judgement": "blunder",
+     "why": "Qd7 lets you play Rf1#, checkmate.",
+     "pv": "d6d7 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6e5": {
+     "san": "Qe5",
+     "judgement": "blunder",
+     "why": "Qe5 lets you play Rf1#, checkmate.",
+     "pv": "d6e5 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6e6": {
+     "san": "Qe6+",
+     "judgement": "blunder",
+     "why": "Qe6+ lets you force checkmate, starting with Qxe6.",
+     "pv": "d6e6 a2e6 d1d8 c6d8 h2h4 e1g3 b7d8 e6e1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6e7": {
+     "san": "Qe7",
+     "judgement": "blunder",
+     "why": "Qe7 lets you play Rf1#, checkmate.",
+     "pv": "d6e7 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6g3": {
+     "san": "Qg3",
+     "judgement": "blunder",
+     "why": "Qg3 lets you play Rf1#, checkmate.",
+     "pv": "d6g3 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6g6": {
+     "san": "Qg6",
+     "judgement": "blunder",
+     "why": "Qg6 lets you play Rf1#, checkmate.",
+     "pv": "d6g6 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "d6h6": {
+     "san": "Qh6",
+     "judgement": "blunder",
+     "why": "Qh6 lets you play Rf1#, checkmate.",
+     "pv": "d6h6 f8f1",
+     "show": 2,
+     "points": 26.7
+    },
+    "g2g4": {
+     "san": "g4",
+     "judgement": "blunder",
+     "why": "g4 leaves your bishop on e1 alone. They end up a rook worse off than after Rxe1.",
+     "pv": "g2g4 f8f1 h1g2 a2b2 d1d2 f1f2 g2h3 b2d2 d6d2 e1d2 h3g3 d2e1 g3h3 e1b4 h3g3 f2b2",
+     "show": 10,
+     "points": 26.7,
+     "pulled_down_by": "piece"
+    }
+   }
+  },
+  "p1506-02Tnf": {
+   "fen": "6k1/5p1p/R2P2p1/2p3q1/Q2bP3/8/1r4PP/4R2K w - - 1 36",
+   "best": "a6a8",
+   "stored": "a6a8",
+   "against": {
+    "uci": "e1g1",
+    "text": "Rg1 instead lets you force checkmate, starting with Qxg2+."
+   },
+   "moves": {
+    "a6a8": {
+     "san": "Ra8+",
+     "judgement": "best",
+     "why": "Ra8+ gives check, so you have to answer it first.",
+     "pv": "a6a8 g8g7 a4d4 c5d4 e1g1 b2b7 a8a1 g5e5 a1d1 e5d6 g1f1 d4d3 h2h3 b7d7 e4e5 d6e5",
+     "show": 4,
+     "points": 0.0
+    },
+    "a4e8": {
+     "san": "Qe8+",
+     "judgement": "playable",
+     "why": "",
+     "pv": "a4e8 g8g7 e8f7 g7f7 e1f1 f7g7 a6a7 g7h6 g2g4 g5g4 a7h7 h6h7 f1f7 h7g8 f7f2 g4e4",
+     "show": 4,
+     "points": 14.1
+    },
+    "g2g3": {
+     "san": "g3",
+     "judgement": "playable",
+     "why": "",
+     "pv": "g2g3 g5d2 a4e8 g8g7 e8f7 g7f7 e1f1 f7g7 f1f7 g7f7 a6a7 f7f6 e4e5 d4e5 a7f7 f6f7",
+     "show": 4,
+     "points": 14.1
+    },
+    "a4a1": {
+     "san": "Qa1",
+     "judgement": "blunder",
+     "why": "Qa1 lets you play Qxg2#, checkmate.",
+     "pv": "a4a1 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4a2": {
+     "san": "Qa2",
+     "judgement": "blunder",
+     "why": "Qa2 lets you play Qxg2#, checkmate.",
+     "pv": "a4a2 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4a3": {
+     "san": "Qa3",
+     "judgement": "blunder",
+     "why": "Qa3 lets you play Qxg2#, checkmate.",
+     "pv": "a4a3 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4a5": {
+     "san": "Qa5",
+     "judgement": "blunder",
+     "why": "Qa5 lets you play Qxg2#, checkmate.",
+     "pv": "a4a5 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4b3": {
+     "san": "Qb3",
+     "judgement": "blunder",
+     "why": "Qb3 lets you play Qxg2#, checkmate.",
+     "pv": "a4b3 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4b4": {
+     "san": "Qb4",
+     "judgement": "blunder",
+     "why": "Qb4 lets you play Qxg2#, checkmate.",
+     "pv": "a4b4 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4b5": {
+     "san": "Qb5",
+     "judgement": "blunder",
+     "why": "Qb5 lets you play Qxg2#, checkmate.",
+     "pv": "a4b5 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4c2": {
+     "san": "Qc2",
+     "judgement": "blunder",
+     "why": "Qc2 lets you force checkmate, starting with Rxc2.",
+     "pv": "a4c2 b2c2 a6a8 g8g7 a8g8 g7g8 g2g3 g5d2 e1e2 d2e2 h2h3 e2e4",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4c4": {
+     "san": "Qc4",
+     "judgement": "blunder",
+     "why": "Qc4 lets you play Qxg2#, checkmate.",
+     "pv": "a4c4 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4c6": {
+     "san": "Qc6",
+     "judgement": "blunder",
+     "why": "Qc6 lets you play Qxg2#, checkmate.",
+     "pv": "a4c6 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4d1": {
+     "san": "Qd1",
+     "judgement": "blunder",
+     "why": "Qd1 lets you play Qxg2#, checkmate.",
+     "pv": "a4d1 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4d4": {
+     "san": "Qxd4",
+     "judgement": "blunder",
+     "why": "Qxd4 lets you play Qxg2#, checkmate.",
+     "pv": "a4d4 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a4d7": {
+     "san": "Qd7",
+     "judgement": "blunder",
+     "why": "Qd7 lets you play Qxg2#, checkmate.",
+     "pv": "a4d7 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a6a5": {
+     "san": "Ra5",
+     "judgement": "blunder",
+     "why": "Ra5 lets you play Qxg2#, checkmate.",
+     "pv": "a6a5 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a6a7": {
+     "san": "Ra7",
+     "judgement": "blunder",
+     "why": "Ra7 lets you play Qxg2#, checkmate.",
+     "pv": "a6a7 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a6b6": {
+     "san": "Rb6",
+     "judgement": "blunder",
+     "why": "Rb6 lets you play Qxg2#, checkmate.",
+     "pv": "a6b6 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "a6c6": {
+     "san": "Rc6",
+     "judgement": "blunder",
+     "why": "Rc6 lets you play Qxg2#, checkmate.",
+     "pv": "a6c6 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "d6d7": {
+     "san": "d7",
+     "judgement": "blunder",
+     "why": "d7 lets you play Qxg2#, checkmate.",
+     "pv": "d6d7 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "e1a1": {
+     "san": "Ra1",
+     "judgement": "blunder",
+     "why": "Ra1 lets you play Qxg2#, checkmate.",
+     "pv": "e1a1 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "e1b1": {
+     "san": "Rb1",
+     "judgement": "blunder",
+     "why": "Rb1 lets you play Qxg2#, checkmate.",
+     "pv": "e1b1 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "e1c1": {
+     "san": "Rc1",
+     "judgement": "blunder",
+     "why": "Rc1 lets you play Qxg2#, checkmate.",
+     "pv": "e1c1 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "e1d1": {
+     "san": "Rd1",
+     "judgement": "blunder",
+     "why": "Rd1 lets you play Qxg2#, checkmate.",
+     "pv": "e1d1 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "e1e2": {
+     "san": "Re2",
+     "judgement": "blunder",
+     "why": "Re2 lets you force checkmate, starting with Rb1+.",
+     "pv": "e1e2 b2b1 a4d1 b1d1 e2e1 d1e1",
+     "show": 6,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "e1e3": {
+     "san": "Re3",
+     "judgement": "blunder",
+     "why": "Re3 lets you play Qxg2#, checkmate.",
+     "pv": "e1e3 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "e1f1": {
+     "san": "Rf1",
+     "judgement": "blunder",
+     "why": "Rf1 lets you play Qxg2#, checkmate.",
+     "pv": "e1f1 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "e1g1": {
+     "san": "Rg1",
+     "judgement": "blunder",
+     "why": "Rg1 lets you force checkmate, starting with Qxg2+.",
+     "pv": "e1g1 g5g2 g1g2 b2b1 a4d1 b1d1 g2g1 d1g1",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "e4e5": {
+     "san": "e5",
+     "judgement": "blunder",
+     "why": "e5 lets you play Qxg2#, checkmate.",
+     "pv": "e4e5 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "g2g4": {
+     "san": "g4",
+     "judgement": "blunder",
+     "why": "g4 lets you force checkmate, starting with Qf4.",
+     "pv": "g2g4 g5f4 a4e8 g8g7 e8f7 g7f7 a6a7 f7e6 a7e7 e6d6 e7d7 d6d7 e1e2 f4f1",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "h2h3": {
+     "san": "h3",
+     "judgement": "blunder",
+     "why": "h3 lets you play Qxg2#, checkmate.",
+     "pv": "h2h3 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    },
+    "h2h4": {
+     "san": "h4",
+     "judgement": "blunder",
+     "why": "h4 lets you play Qxg2#, checkmate.",
+     "pv": "h2h4 g5g2",
+     "show": 2,
+     "points": 14.1,
+     "pulled_down_by": "mate"
+    }
+   }
+  },
+  "p1506-02yan": {
+   "fen": "2r1k3/ppBb3p/7q/8/Q2PP3/P4nP1/P6P/2R2R1K w - - 5 25",
+   "best": "a4c2",
+   "stored": "a4c2",
+   "against": {
+    "uci": "a4a7",
+    "text": "Qxa7 instead lets you play Qxh2#, checkmate."
+   },
+   "moves": {
+    "a4c2": {
+     "san": "Qc2",
+     "judgement": "best",
+     "why": "Qc2 moves their queen out of attack. It stops Qxh2, which would be checkmate.",
+     "pv": "a4c2 c8c7 c2b2 c7c1 f1c1 f3h2 c1b1 h2f3 h1g2 f3d2 b2b7 d2b1 b7b1 h6d2 g2f3 d2c3",
+     "show": 4,
+     "points": 0.0
+    },
+    "a4d7": {
+     "san": "Qxd7+",
+     "judgement": "playable",
+     "why": "Qxd7+ lets you take their queen on d7. They end up two pawns worse off than after Qc2.",
+     "pv": "a4d7 e8d7 h1g2 h6e3 c7f4 e3e2 f1f2 f3e1 g2g1 e2e4 c1c8 d7c8 f4e5 e1f3 g1f1 b7b5",
+     "show": 12,
+     "points": 11.5
+    },
+    "h1g2": {
+     "san": "Kg2",
+     "judgement": "playable",
+     "why": "Kg2 lets you take their queen on a4. They end up two pawns worse off than after Qc2.",
+     "pv": "h1g2 d7a4 c7f4 h6h2 g2f3 c8c2 c1c2 h2c2 f1c1 c2d3 f4e3 a4d1 f3f4 d3e2 f4e5 e2e3",
+     "show": 8,
+     "points": 11.8
+    },
+    "h2h4": {
+     "san": "h4",
+     "judgement": "playable",
+     "why": "",
+     "pv": "h2h4 d7a4 c1c5 h6e3 c7f4 e3e4 c5c8 e8d7 c8c7 d7d8 f1f2 f3e5 h1g1 d8c7 f4e5 c7b6",
+     "show": 4,
+     "points": 13.6
+    },
+    "g3g4": {
+     "san": "g4",
+     "judgement": "blunder",
+     "why": "g4 lets you take their queen on a4. They end up a rook worse off than after Qc2.",
+     "pv": "g3g4 d7a4 c1c3 c8c7 c3f3 c7c2 h2h3 h6d2 f3f8 e8d7 f8f7 d7d8 f1f2 d2f2 f7f2 c2f2",
+     "show": 6,
+     "points": 19.3
+    },
+    "c1c2": {
+     "san": "Rc2",
+     "judgement": "blunder",
+     "why": "Rc2 lets you take their queen on a4. They end up a rook worse off than after Qc2.",
+     "pv": "c1c2 d7a4 c2f2 a4b5 f2f3 b5f1 f3f1 c8c7 h1g2 c7c2 f1f2 h6e3 f2c2 e3e4 g2f2 e4c2",
+     "show": 8,
+     "points": 20.9
+    },
+    "f1f3": {
+     "san": "Rxf3",
+     "judgement": "blunder",
+     "why": "Rxf3 lets you take their rook on c1. They end up a rook worse off than after Qc2.",
+     "pv": "f1f3 h6c1 h1g2 d7a4 c7f4 c8c2 f3f2 c1e1 f2c2 e1e4 g2g1 e4c2 d4d5 a4b5 h2h4 c2d1",
+     "show": 12,
+     "points": 21.1
+    },
+    "f1f2": {
+     "san": "Rf2",
+     "judgement": "blunder",
+     "why": "Rf2 lets you take their rook on c1. They end up a queen worse off than after Qc2.",
+     "pv": "f1f2 h6c1 h1g2 c1g1 g2f3 d7a4 c7d6 a4d1 f3f4 g1f2 f4e5 c8c4 d6c5 b7b6 e5d6 b6c5",
+     "show": 11,
+     "points": 27.1
+    },
+    "a4a5": {
+     "san": "Qa5",
+     "judgement": "blunder",
+     "why": "Qa5 lets you play Qxh2#, checkmate.",
+     "pv": "a4a5 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "a4a6": {
+     "san": "Qa6",
+     "judgement": "blunder",
+     "why": "Qa6 lets you play Qxh2#, checkmate.",
+     "pv": "a4a6 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "a4a7": {
+     "san": "Qxa7",
+     "judgement": "blunder",
+     "why": "Qxa7 lets you play Qxh2#, checkmate.",
+     "pv": "a4a7 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "a4b3": {
+     "san": "Qb3",
+     "judgement": "blunder",
+     "why": "Qb3 lets you play Qxh2#, checkmate.",
+     "pv": "a4b3 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "a4b4": {
+     "san": "Qb4",
+     "judgement": "blunder",
+     "why": "Qb4 lets you play Qxh2#, checkmate.",
+     "pv": "a4b4 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "a4b5": {
+     "san": "Qb5",
+     "judgement": "blunder",
+     "why": "Qb5 lets you play Qxh2#, checkmate.",
+     "pv": "a4b5 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "a4c4": {
+     "san": "Qc4",
+     "judgement": "blunder",
+     "why": "Qc4 lets you play Qxh2#, checkmate.",
+     "pv": "a4c4 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "a4c6": {
+     "san": "Qc6",
+     "judgement": "blunder",
+     "why": "Qc6 lets you play Qxh2#, checkmate.",
+     "pv": "a4c6 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "a4d1": {
+     "san": "Qd1",
+     "judgement": "blunder",
+     "why": "Qd1 lets you play Qxh2#, checkmate.",
+     "pv": "a4d1 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c1a1": {
+     "san": "Ra1",
+     "judgement": "blunder",
+     "why": "Ra1 lets you play Qxh2#, checkmate.",
+     "pv": "c1a1 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c1b1": {
+     "san": "Rb1",
+     "judgement": "blunder",
+     "why": "Rb1 lets you play Qxh2#, checkmate.",
+     "pv": "c1b1 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c1c3": {
+     "san": "Rc3",
+     "judgement": "blunder",
+     "why": "Rc3 lets you play Qxh2#, checkmate.",
+     "pv": "c1c3 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c1c4": {
+     "san": "Rc4",
+     "judgement": "blunder",
+     "why": "Rc4 lets you play Qxh2#, checkmate.",
+     "pv": "c1c4 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c1c5": {
+     "san": "Rc5",
+     "judgement": "blunder",
+     "why": "Rc5 lets you play Qxh2#, checkmate.",
+     "pv": "c1c5 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c1c6": {
+     "san": "Rc6",
+     "judgement": "blunder",
+     "why": "Rc6 lets you play Qxh2#, checkmate.",
+     "pv": "c1c6 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c1d1": {
+     "san": "Rcd1",
+     "judgement": "blunder",
+     "why": "Rcd1 lets you play Qxh2#, checkmate.",
+     "pv": "c1d1 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c1e1": {
+     "san": "Rce1",
+     "judgement": "blunder",
+     "why": "Rce1 lets you play Qxh2#, checkmate.",
+     "pv": "c1e1 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c7a5": {
+     "san": "Ba5",
+     "judgement": "blunder",
+     "why": "Ba5 lets you play Qxh2#, checkmate.",
+     "pv": "c7a5 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c7b6": {
+     "san": "Bb6",
+     "judgement": "blunder",
+     "why": "Bb6 lets you play Qxh2#, checkmate.",
+     "pv": "c7b6 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c7b8": {
+     "san": "Bb8",
+     "judgement": "blunder",
+     "why": "Bb8 lets you play Qxh2#, checkmate.",
+     "pv": "c7b8 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c7d6": {
+     "san": "Bd6",
+     "judgement": "blunder",
+     "why": "Bd6 lets you play Qxh2#, checkmate.",
+     "pv": "c7d6 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c7d8": {
+     "san": "Bd8",
+     "judgement": "blunder",
+     "why": "Bd8 lets you play Qxh2#, checkmate.",
+     "pv": "c7d8 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c7e5": {
+     "san": "Be5",
+     "judgement": "blunder",
+     "why": "Be5 lets you play Qxh2#, checkmate.",
+     "pv": "c7e5 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "c7f4": {
+     "san": "Bf4",
+     "judgement": "blunder",
+     "why": "Bf4 lets you play Qxh2#, checkmate.",
+     "pv": "c7f4 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "d4d5": {
+     "san": "d5",
+     "judgement": "blunder",
+     "why": "d5 lets you play Qxh2#, checkmate.",
+     "pv": "d4d5 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "e4e5": {
+     "san": "e5",
+     "judgement": "blunder",
+     "why": "e5 lets you play Qxh2#, checkmate.",
+     "pv": "e4e5 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "f1d1": {
+     "san": "Rfd1",
+     "judgement": "blunder",
+     "why": "Rfd1 lets you play Qxh2#, checkmate.",
+     "pv": "f1d1 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "f1e1": {
+     "san": "Rfe1",
+     "judgement": "blunder",
+     "why": "Rfe1 lets you play Qxh2#, checkmate.",
+     "pv": "f1e1 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "f1g1": {
+     "san": "Rg1",
+     "judgement": "blunder",
+     "why": "Rg1 lets you play Qxh2#, checkmate.",
+     "pv": "f1g1 h6h2",
+     "show": 2,
+     "points": 31.9
+    },
+    "h2h3": {
+     "san": "h3",
+     "judgement": "blunder",
+     "why": "h3 lets you play Qxh3#, checkmate.",
+     "pv": "h2h3 h6h3",
+     "show": 2,
+     "points": 31.9
+    }
+   }
+  },
+  "p1506-089jo": {
+   "fen": "8/8/8/1n6/1P6/3NK1kp/8/8 w - - 0 62",
+   "best": "d3f2",
+   "stored": "d3f2",
+   "against": {
+    "uci": "d3f4",
+    "text": "Nf4 instead lets your pawn through to make a new queen."
+   },
+   "moves": {
+    "d3c5": {
+     "san": "Nc5",
+     "judgement": "best",
+     "why": "",
+     "pv": "d3c5 h3h2 c5e4 g3g2 e4f2 b5a3 e3e2 a3c2 b4b5 c2d4 e2d3 d4b5 d3e2 b5c3 e2e3 c3d5",
+     "show": 4,
+     "points": 0.0
+    },
+    "e3e2": {
+     "san": "Ke2",
+     "judgement": "best",
+     "why": "",
+     "pv": "e3e2 h3h2 d3f2 g3g2 e2e3 b5a3 e3e2 a3c2 b4b5 c2d4 e2d3 d4b5 d3e2 b5c3 e2e3 c3d5",
+     "show": 4,
+     "points": 0.3
+    },
+    "d3f2": {
+     "san": "Nf2",
+     "judgement": "best",
+     "why": "",
+     "pv": "d3f2 h3h2 e3e2 g3g2 e2e3 b5a3 e3e2 a3c2 b4b5 c2d4 e2d3 d4b5 d3e2 b5c3 e2e3 c3d5",
+     "show": 4,
+     "points": 0.5
+    },
+    "d3f4": {
+     "san": "Nf4",
+     "judgement": "blunder",
+     "why": "Nf4 lets your pawn through to make a new queen.",
+     "pv": "d3f4 h3h2 f4e2 g3g4 e2d4 b5d6 d4e2 h2h1q e2c3 h1f1 e3d2 f1f4 d2c2 f4c4 c2d2 g4f3",
+     "show": 8,
+     "points": 3.8,
+     "pulled_down_by": "piece"
+    },
+    "e3e4": {
+     "san": "Ke4",
+     "judgement": "blunder",
+     "why": "Ke4 lets your pawn through to make a new queen.",
+     "pv": "e3e4 h3h2 e4d5 h2h1q d5c5 b5c3 c5d4 h1c6 d3c5 c3b5 d4e5 c6d6 e5f5 d6f4 f5e6 f4b4",
+     "show": 6,
+     "points": 4.6,
+     "pulled_down_by": "piece"
+    },
+    "d3b2": {
+     "san": "Nb2",
+     "judgement": "blunder",
+     "why": "Nb2 lets your pawn through to make a new queen.",
+     "pv": "d3b2 h3h2 b2d3 h2h1q d3c5 h1f3 e3d2 f3c3 d2d1 c3c4 d1d2 c4b4 d2e2 b4c5 e2d3 g3f3",
+     "show": 7,
+     "points": 14.9,
+     "pulled_down_by": "piece"
+    },
+    "d3c1": {
+     "san": "Nc1",
+     "judgement": "blunder",
+     "why": "Nc1 lets your pawn through to make a new queen.",
+     "pv": "d3c1 h3h2 c1e2 g3g4 e2d4 b5d6 d4e2 h2h1q e2c3 h1f1 e3d2 f1f4 d2c2 f4c4 c2d2 g4f3",
+     "show": 8,
+     "points": 14.9,
+     "pulled_down_by": "piece"
+    },
+    "d3e1": {
+     "san": "Ne1",
+     "judgement": "blunder",
+     "why": "Ne1 lets your pawn through to make a new queen.",
+     "pv": "d3e1 h3h2 e1d3 h2h1q d3c5 h1f3 e3d2 f3c3 d2d1 c3c4 d1d2 c4b4 d2e2 b4c5 e2d3 g3f3",
+     "show": 7,
+     "points": 14.9,
+     "pulled_down_by": "piece"
+    },
+    "d3e5": {
+     "san": "Ne5",
+     "judgement": "blunder",
+     "why": "Ne5 lets your pawn through to make a new queen.",
+     "pv": "d3e5 h3h2 e3d3 h2h1q d3c4 b5c7 e5d3 h1e4 c4c3 c7d5 c3d2 e4e3 d2c2 e3e2 c2c1 e2d3",
+     "show": 6,
+     "points": 14.9,
+     "pulled_down_by": "piece"
+    },
+    "e3d2": {
+     "san": "Kd2",
+     "judgement": "blunder",
+     "why": "Kd2 lets your pawn through to make a new queen.",
+     "pv": "e3d2 h3h2 d3c5 h2h1q d2c2 h1f3 c2b1 f3e3 b1c2 e3c3 c2d1 c3c4 d1d2 c4b4 d2d3 b4c5",
+     "show": 6,
+     "points": 14.9,
+     "pulled_down_by": "piece"
+    }
+   }
+  },
+  "p1506-01pet": {
+   "fen": "8/8/2Nk2pp/8/3K4/7P/6P1/8 b - - 0 43",
+   "best": "d6c6",
+   "stored": "d6c6",
+   "moves": {
+    "d6c6": {
+     "san": "Kxc6",
+     "judgement": "best",
+     "why": "Kxc6 takes your knight on c6.",
+     "pv": "d6c6 d4e5 g6g5 g2g4 c6c5 e5f5 c5d4 f5g6 d4e5 g6h6 e5f6 h6h5 f6e6 h5g5 e6d6 g5h5",
+     "show": 4,
+     "points": 0.0
+    },
+    "d6c7": {
+     "san": "Kc7",
+     "judgement": "best",
+     "why": "",
+     "pv": "d6c7 d4d5 g6g5 c6d4 h6h5 g2g3 c7b6 d5e5 g5g4 h3h4 b6c5 d4f5 c5c6 f5e3 c6c5 e5f6",
+     "show": 4,
+     "points": 0.5
+    },
+    "d6e6": {
+     "san": "Ke6",
+     "judgement": "best",
+     "why": "",
+     "pv": "d6e6 d4e4 e6f6 c6d4 f6g5 g2g3 g5f6 e4f4 g6g5 f4e4 h6h5 d4f5 f6e6 f5e3 e6f6 e4d5",
+     "show": 4,
+     "points": 0.5
+    },
+    "d6d7": {
+     "san": "Kd7",
+     "judgement": "playable",
+     "why": "Kd7 leaves your knight on c6 alone. They end up a pawn worse off than after Kxc6.",
+     "pv": "d6d7 d4e5 g6g5 e5f5 d7d6 g2g4 d6d5 c6e7 d5d6 f5g6 d6e7 g6h6 e7f6 h6h5 f6e6 h5g5",
+     "show": 6,
+     "points": 9.7
+    },
+    "g6g5": {
+     "san": "g5",
+     "judgement": "playable",
+     "why": "g5 leaves your knight on c6 alone. They end up a pawn worse off than after Kxc6.",
+     "pv": "g6g5 c6e5 d6e7 g2g3 e7e6 d4e4 h6h5 e5c4 e6f6 e4d5 f6f5 c4e3 f5f6 d5d6 f6g7 d6e6",
+     "show": 6,
+     "points": 9.7
+    },
+    "h6h5": {
+     "san": "h5",
+     "judgement": "playable",
+     "why": "h5 leaves your knight on c6 alone. They end up a pawn worse off than after Kxc6.",
+     "pv": "h6h5 c6e5 d6e6 d4e4 g6g5 g2g3 e6f6 e5c4 f6e6 c4e3 e6f6 e4d5 f6g7 d5e6 g7g6 e3f5",
+     "show": 6,
+     "points": 9.7
+    }
+   }
+  },
+  "p1506-07eNj": {
+   "fen": "8/1Q6/4pp2/3p1p1p/2kP3P/pqP1P1P1/5P2/6K1 w - - 8 53",
+   "best": "b7a6",
+   "stored": "b7c8",
+   "moves": {
+    "b7a6": {
+     "san": "Qa6+",
+     "judgement": "best",
+     "why": "Qa6+ moves their queen out of attack.",
+     "pv": "b7a6 c4c3 a6a5 c3c2 a5c5 c2d3 g1g2 a3a2 c5c1 b3b1 c1a3 d3c2 a3a4 c2c1 a4a3 b1b2",
+     "show": 4,
+     "points": 0.0
+    },
+    "b7c6": {
+     "san": "Qc6+",
+     "judgement": "also_good",
+     "why": "Qc6+ moves their queen out of attack.",
+     "pv": "b7c6 c4d3 g3g4 f5g4 c6e6 a3a2 e6f6 b3d1 g1h2 a2a1q h2g3 d1g1 g3f4 g1f2 f4g5 f2f6",
+     "show": 4,
+     "points": 3.7
+    },
+    "b7d7": {
+     "san": "Qd7",
+     "judgement": "playable",
+     "why": "",
+     "pv": "b7d7 a3a2 d7c8 c4d3 c8a6 d3d2 f2f3 b3d1 g1f2 d1e1 f2g2 a2a1q a6a1 e1a1 g2f2 a1e1",
+     "show": 4,
+     "points": 7.6
+    },
+    "b7e7": {
+     "san": "Qe7",
+     "judgement": "playable",
+     "why": "",
+     "pv": "b7e7 a3a2 g3g4 b3b1 g1g2 a2a1q e7b4 c4d3 b4b1 a1b1 g4f5 d3e2 f5e6 b1f1 g2g3 f1f2",
+     "show": 4,
+     "points": 7.6
+    },
+    "b7c7": {
+     "san": "Qc7+",
+     "judgement": "playable",
+     "why": "",
+     "pv": "b7c7 c4d3 c7f4 a3a2 f4f3 b3b1 g1h2 a2a1q e3e4 d3c2 f3e2 c2c3 e2f3 c3c4 f3g2 f5e4",
+     "show": 4,
+     "points": 10.2
+    },
+    "b7a8": {
+     "san": "Qa8",
+     "judgement": "playable",
+     "why": "",
+     "pv": "b7a8 c4d3 g1h2 a3a2 g3g4 b3b1 a8a6 d3d2 g4g5 f6g5 h4g5 a2a1q a6a1 b1a1 g5g6 a1f1",
+     "show": 4,
+     "points": 11.4
+    },
+    "b7a7": {
+     "san": "Qa7",
+     "judgement": "playable",
+     "why": "",
+     "pv": "b7a7 c4d3 g1h2 a3a2 a7a6 d3d2 g3g4 b3b1 g4g5 f6g5 h4g5 a2a1q a6a1 b1a1 g5g6 a1f1",
+     "show": 4,
+     "points": 11.5
+    },
+    "b7c8": {
+     "san": "Qc8+",
+     "judgement": "blunder",
+     "why": "Qc8+ lets your pawn through to make a new queen.",
+     "pv": "b7c8 c4d3 g3g4 f5g4 c8d8 a3a2 d8f6 a2a1q g1g2 b3d1 g2g3 d1g1 g3f4 g1f2 f4g5 f2f6",
+     "show": 9,
+     "points": 4.5,
+     "pulled_down_by": "piece"
+    },
+    "b7b4": {
+     "san": "Qb4+",
+     "judgement": "blunder",
+     "why": "Qb4+ lets your pawn through to make a new queen.",
+     "pv": "b7b4 b3b4 c3b4 c4d3 g1f1 a3a2 f2f3 a2a1q f1f2 a1b2 f2g1 d3e2 g1g2 b2b1 g3g4 b1f1",
+     "show": 9,
+     "points": 7.6,
+     "pulled_down_by": "piece"
+    },
+    "b7b5": {
+     "san": "Qb5+",
+     "judgement": "blunder",
+     "why": "Qb5+ lets you force checkmate, starting with Qxb5.",
+     "pv": "b7b5 b3b5 g1g2 a3a2 e3e4 a2a1q g3g4 b5b1 g2f3 b1e4 f3g3 a1g1 g3h3 e4g4",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "b7b6": {
+     "san": "Qb6",
+     "judgement": "blunder",
+     "why": "Qb6 lets you force checkmate, starting with Qxb6.",
+     "pv": "b7b6 b3b6 g1f1 b6b1 f1g2 a3a2 g3g4 a2a1q g2f3 h5g4 f3g3 b1g1 g3f4 g1f2",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "b7b8": {
+     "san": "Qb8",
+     "judgement": "blunder",
+     "why": "Qb8 lets you force checkmate, starting with Qxb8.",
+     "pv": "b7b8 b3b8 g1f1 a3a2 f1g2 b8b1 g3g4 a2a1q g2f3 h5g4 f3g3 b1g1 g3f4 g1f2",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "b7d5": {
+     "san": "Qxd5+",
+     "judgement": "blunder",
+     "why": "Qxd5+ lets you force checkmate, starting with exd5.",
+     "pv": "b7d5 e6d5 g1g2 a3a2 g3g4 a2a1q g4f5 b3d1 e3e4 d1g4 g2h2 a1g1",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "b7f7": {
+     "san": "Qf7",
+     "judgement": "blunder",
+     "why": "Qf7 lets your pawn through to make a new queen.",
+     "pv": "b7f7 a3a2 f7e6 a2a1q g1h2 b3b1 e6c8 c4d3 c8f5 d3d2 f5b1 a1b1 c3c4 d2e2 f2f3 b1f1",
+     "show": 12,
+     "points": 7.6,
+     "pulled_down_by": "piece"
+    },
+    "b7g7": {
+     "san": "Qg7",
+     "judgement": "blunder",
+     "why": "After Qg7 your best answer is a2. They end up a rook worse off than after Qa6+.",
+     "pv": "b7g7 a3a2 g7a7 b3b1 g1g2 a2a1r a7a1 b1a1 f2f3 c4d3 g2f2 a1b2 f2g1 d3e3 f3f4 b2f2",
+     "show": 8,
+     "points": 7.6,
+     "pulled_down_by": "piece"
+    },
+    "b7h7": {
+     "san": "Qh7",
+     "judgement": "blunder",
+     "why": "After Qh7 your best answer is a2. They end up a rook worse off than after Qa6+.",
+     "pv": "b7h7 a3a2 h7a7 b3b1 g1g2 a2a1r a7a1 b1a1 f2f3 c4d3 g2f2 a1b2 f2g1 d3e3 f3f4 b2f2",
+     "show": 8,
+     "points": 7.6,
+     "pulled_down_by": "piece"
+    },
+    "e3e4": {
+     "san": "e4",
+     "judgement": "blunder",
+     "why": "e4 lets you force checkmate, starting with Qxb7.",
+     "pv": "e3e4 b3b7 g3g4 a3a2 g4g5 a2a1q g1g2 b7b2 g5f6 a1e1 f6f7 b2f2 g2h3 e1c3",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "f2f3": {
+     "san": "f3",
+     "judgement": "blunder",
+     "why": "f3 lets you force checkmate, starting with Qxb7.",
+     "pv": "f2f3 b3b7 g1g2 b7b2 g2h3 a3a2 e3e4 a2a1r g3g4 a1h1 h3g3 b2h2",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "f2f4": {
+     "san": "f4",
+     "judgement": "blunder",
+     "why": "f4 lets you force checkmate, starting with Qxb7.",
+     "pv": "f2f4 b3b7 g1f2 b7b2 f2f3 a3a2 g3g4 a2a1q g4h5 a1h1 f3g3 b2g2",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "g1f1": {
+     "san": "Kf1",
+     "judgement": "blunder",
+     "why": "Kf1 lets you force checkmate, starting with Qxb7.",
+     "pv": "g1f1 b3b7 g3g4 b7b1 f1g2 a3a2 g4h5 a2a1q g2f3 b1d1 f3g3 d1g1 g3h3 a1f1",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "g1g2": {
+     "san": "Kg2",
+     "judgement": "blunder",
+     "why": "Kg2 lets you force checkmate, starting with Qxb7.",
+     "pv": "g1g2 b3b7 e3e4 a3a2 g3g4 a2a1q g4g5 b7b2 g5f6 a1e1 f6f7 b2f2 g2h3 e1c3",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "g1h1": {
+     "san": "Kh1",
+     "judgement": "blunder",
+     "why": "Kh1 lets you force checkmate, starting with Qxb7.",
+     "pv": "g1h1 b3b7 g3g4 a3a2 h1g2 b7b1 g4h5 a2a1q g2f3 b1d1 f3g3 d1g1 g3h3 a1f1",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "g1h2": {
+     "san": "Kh2",
+     "judgement": "blunder",
+     "why": "Kh2 lets you force checkmate, starting with Qxb7.",
+     "pv": "g1h2 b3b7 e3e4 a3a2 e4e5 a2a1q g3g4 b7b1 h2g3 b1g1 g3f3 g1g4 f3e3 a1c3",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "g3g4": {
+     "san": "g4",
+     "judgement": "blunder",
+     "why": "g4 lets you force checkmate, starting with Qxb7.",
+     "pv": "g3g4 b3b7 e3e4 a3a2 g4g5 a2a1q g1g2 b7b2 g5f6 a1e1 f6f7 b2f2 g2h3 e1c3",
+     "show": 2,
+     "points": 7.6,
+     "pulled_down_by": "mate"
+    },
+    "b7b3": {
+     "san": "Qxb3+",
+     "judgement": "blunder",
+     "why": "Qxb3+ lets you take their queen on b3. They end up a queen worse off than after Qa6+.",
+     "pv": "b7b3 c4b3 f2f3 a3a2 g1h2 a2a1q e3e4 b3c3 e4e5 f6e5 g3g4 a1b2 h2g1 e5e4 f3e4 f5e4",
+     "show": 10,
+     "points": 9.0,
+     "pulled_down_by": "piece"
+    }
+   }
+  },
+  "p1506-0039T": {
+   "fen": "7r/p3kp2/4p2p/4P3/R4Pp1/6P1/P1P4P/1r2K2R w K - 3 26",
+   "best": "e1f2",
+   "stored": "e1f2",
+   "retired": "every reply is equally good",
+   "moves": {
+    "e1f2": {
+     "san": "Kf2",
+     "judgement": "best",
+     "why": "More than one move is good for them here.",
+     "pv": "e1f2 b1h1 h2h3 h1h2 f2e3 h2h3 a4a7 e7f8 f4f5 e6f5 e3f4 f8g7 f4f5 h8e8 f5g4 h3h2",
+     "show": 4,
+     "points": 0.0
+    },
+    "e1d2": {
+     "san": "Kd2",
+     "judgement": "best",
+     "why": "",
+     "pv": "e1d2 h8d8 d2c3 d8c8 c3d3 b1h1 c2c4 c8d8 d3c3 e7e8 c3b3 d8b8 b3c3 a7a5 c3d4 h1c1",
+     "show": 4,
+     "points": 0.1
+    },
+    "e1e2": {
+     "san": "Ke2",
+     "judgement": "best",
+     "why": "",
+     "pv": "e1e2 b1h1 a4a7 e7f8 h2h4 f8g7 e2d3 h8d8 d3c4 d8c8 c4d3 h1d1 d3e3 d1d8 c2c4 c8c4",
+     "show": 4,
+     "points": 0.6
+    }
+   }
+  },
+  "p1506-03Lsq": {
+   "fen": "2R5/7k/6pp/4N2q/3p1PB1/3P1KP1/7r/8 b - - 4 50",
+   "best": "h2f2",
+   "stored": "h2f2",
+   "against": {
+    "uci": "h5g4",
+    "text": "Qxg4+ instead lets you take their queen on g4."
+   },
+   "moves": {
+    "h2f2": {
+     "san": "Rf2+",
+     "judgement": "best",
+     "why": "Rf2+ gives check, so you have to answer it first.",
+     "pv": "h2f2 f3f2 h5h2 f2f3 h2h1 f3e2 h1g2 e2d1 g2h1 d1c2 h1g2 c2b3 g2d5 b3b4 d5d6 b4c4",
+     "show": 4,
+     "points": 0.0
+    },
+    "h2c2": {
+     "san": "Rc2",
+     "judgement": "best",
+     "why": "",
+     "pv": "h2c2 g4h5 c2c8 h5g6 h7g7 f3e4 g7f6 g6h5 c8c1 e4d4 f6e6 e5f3 c1h1 g3g4 h1d1 d4e4",
+     "show": 4,
+     "points": 1.0
+    },
+    "h5e5": {
+     "san": "Qxe5",
+     "judgement": "also_good",
+     "why": "Qxe5 takes your knight on e5.",
+     "pv": "h5e5 f4e5 h6h5 g4e6 h5h4 g3h4 h2h4 c8a8 h7g7 f3g3 h4h5 g3f4 h5h1 f4e4 h1h4 e4d5",
+     "show": 4,
+     "points": 3.1
+    },
+    "h5f5": {
+     "san": "Qf5",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "h5f5 c8c7 h7h8 g4f5 g6f5 c7f7 h6h5 f7f5 h8g7 f3e4 h2e2 e4d5 h5h4 g3h4 g7h6 d5e6",
+     "show": 4,
+     "points": 4.8
+    },
+    "h5g4": {
+     "san": "Qxg4+",
+     "judgement": "playable",
+     "why": "Qxg4+ lets you take their queen on g4. They end up two pawns worse off than after Rf2+.",
+     "pv": "h5g4 f3g4 h7g7 c8c6 g7f8 e5g6 f8g7 g6e5 h2a2 g4f5 a2a7 f5e6 h6h5 e6f5 h5h4 g3h4",
+     "show": 7,
+     "points": 8.1
+    },
+    "h2h1": {
+     "san": "Rh1",
+     "judgement": "playable",
+     "why": "Rh1 lets you take their queen on h5. They end up two pawns worse off than after Rf2+.",
+     "pv": "h2h1 g4h5 h1h5 c8c7 h7g8 e5g6 h5a5 f3g4 a5a3 g6e5 a3c3 c7b7 g8f8 g4h5 c3c1 h5h6",
+     "show": 6,
+     "points": 11.7
+    },
+    "h2h3": {
+     "san": "Rh3",
+     "judgement": "playable",
+     "why": "Rh3 lets you take their queen on h5. They end up two pawns worse off than after Rf2+.",
+     "pv": "h2h3 g4h5 h3h5 c8c7 h7g8 e5g6 h5a5 f3g4 a5a3 g6e5 a3c3 c7b7 g8f8 g4h5 c3c1 h5h6",
+     "show": 6,
+     "points": 11.7
+    },
+    "h2a2": {
+     "san": "Ra2",
+     "judgement": "playable",
+     "why": "Ra2 lets you take their queen on h5. They end up a pawn worse off than after Rf2+.",
+     "pv": "h2a2 g4h5 g6h5 f4f5 a2a1 f3e4 h7g7 c8c7 g7f6 c7c6 f6e7 f5f6 e7d8 e4f5 a1f1 f5e6",
+     "show": 6,
+     "points": 14.3
+    },
+    "h2e2": {
+     "san": "Re2",
+     "judgement": "playable",
+     "why": "",
+     "pv": "h2e2 c8c7 h7h8 g4h5 e2e3 f3g4 g6h5 g4f5 e3g3 f5f6 h8g8 e5g6 g3g6 f6g6 g8f8 f4f5",
+     "show": 4,
+     "points": 14.9
+    },
+    "g6g5": {
+     "san": "g5",
+     "judgement": "playable",
+     "why": "g5 lets you take their queen on h5. They end up a pawn worse off than after Rf2+.",
+     "pv": "g6g5 g4h5 h2h5 c8c7 h7h8 f3g4 h5h2 g4f5 h2a2 f5g6 a2a6 e5c6 a6a8 c7h7 h8g8 f4f5",
+     "show": 6,
+     "points": 15.4
+    },
+    "h7g7": {
+     "san": "Kg7",
+     "judgement": "blunder",
+     "why": "After Kg7 your best answer is Rc7+. They end up a piece worse off than after Rf2+.",
+     "pv": "h7g7 c8c7 g7f8 g4h5 h2h5 f3g4 h5h1 e5g6 f8e8 c7h7 h6h5 h7h5 h1a1 g6e5 e8f8 h5h6",
+     "show": 12,
+     "points": 10.2,
+     "pulled_down_by": "piece"
+    },
+    "h5h3": {
+     "san": "Qh3",
+     "judgement": "blunder",
+     "why": "Qh3 lets you take their queen on h3. They end up a piece worse off than after Rf2+.",
+     "pv": "h5h3 g4h3 h6h5 c8c7 h7h6 e5f7 h6g7 f7g5 g7f8 f3e4 h2e2 e4d4 f8e8 h3e6 e8d8 c7c6",
+     "show": 7,
+     "points": 10.7,
+     "pulled_down_by": "piece"
+    },
+    "h2b2": {
+     "san": "Rb2",
+     "judgement": "blunder",
+     "why": "Rb2 lets you take their queen on h5. They end up a rook worse off than after Rf2+.",
+     "pv": "h2b2 g4h5 h7g7 h5g6 h6h5 g6h5 b2b3 f3g4 b3c3 c8a8 g7f6 a8a6 f6e7 f4f5 c3c8 f5f6",
+     "show": 6,
+     "points": 13.4,
+     "pulled_down_by": "piece"
+    },
+    "h2d2": {
+     "san": "Rd2",
+     "judgement": "blunder",
+     "why": "Rd2 lets you take their queen on h5. They end up a rook worse off than after Rf2+.",
+     "pv": "h2d2 g4h5 h7g7 h5g6 h6h5 g6h5 d2a2 f3g4 g7f6 c8c6 f6e7 f4f5 e7d8 g4f3 a2a7 f3f4",
+     "show": 6,
+     "points": 13.4,
+     "pulled_down_by": "piece"
+    },
+    "h2g2": {
+     "san": "Rg2",
+     "judgement": "blunder",
+     "why": "After Rg2 your best answer is Rc7+. They end up a rook worse off than after Rf2+.",
+     "pv": "h2g2 c8c7 h7g8 g4h5 g6h5 f3g2 g8f8 g2f3 f8e8 f3e4 e8d8 c7c6 d8e8 f4f5 e8e7 f5f6",
+     "show": 6,
+     "points": 19.1
+    },
+    "h2h4": {
+     "san": "Rh4",
+     "judgement": "blunder",
+     "why": "Rh4 lets you take their rook on h4. They end up a rook worse off than after Rf2+.",
+     "pv": "h2h4 g3h4 h5e5 f4e5 h7g7 c8c7 g7g8 f3e4 g8f8 g4e6 f8e8 e6h3 e8d8 c7a7 d8e8 h4h5",
+     "show": 7,
+     "points": 23.2
+    },
+    "h5g5": {
+     "san": "Qg5",
+     "judgement": "blunder",
+     "why": "Qg5 lets you force checkmate, starting with Rc7+.",
+     "pv": "h5g5 c8c7 h7g8 f4g5 g8f8 e5g6 f8e8 g4e6 h2c2 c7c2 h6g5 c2c8",
+     "show": 2,
+     "points": 23.2
+    },
+    "h5h4": {
+     "san": "Qh4",
+     "judgement": "blunder",
+     "why": "Qh4 lets you force checkmate, starting with Rc7+.",
+     "pv": "h5h4 c8c7 h7g8 g3h4 g8f8 e5g6 f8e8 g4e6 h2h3 e6h3 h6h5 f3g2 e8d8 c7c8",
+     "show": 2,
+     "points": 23.2
+    }
+   }
+  },
+  "p1506-06lS0": {
+   "fen": "8/6p1/7p/8/6P1/8/1kr1R2P/5K2 b - - 0 64",
+   "best": "g7g6",
+   "stored": "b2c3",
+   "retired": "the engine cannot settle it",
+   "moves": {
+    "g7g6": {
+     "san": "g6",
+     "judgement": "best",
+     "why": "More than one move is good for them here.",
+     "pv": "g7g6 e2c2 b2c2 f1e2 h6h5 h2h3 c2c1 g4g5 h5h4 e2e3 c1d1 e3f4 d1e2 f4e5 e2f3 e5f6",
+     "show": 4,
+     "points": 0.0
+    },
+    "b2c3": {
+     "san": "Kc3",
+     "judgement": "best",
+     "why": "",
+     "pv": "b2c3 e2c2 c3c2 f1e2 c2c3 e2e3 c3b4 e3d4 b4b5 d4d5 g7g6 d5e6 b5c5 e6f6 h6h5 g4g5",
+     "show": 4,
+     "points": 15.4
+    },
+    "b2a1": {
+     "san": "Ka1",
+     "judgement": "blunder",
+     "why": "Ka1 lets you take their rook on c2. They end up a rook worse off than after g6.",
+     "pv": "b2a1 e2c2 a1b1 c2c7 g7g5 c7c6 b1a2 c6h6 a2b3 h6g6 b3c4 g6g5 c4d3 g5g6 d3e3 h2h4",
+     "show": 12,
+     "points": 15.4
+    },
+    "b2a2": {
+     "san": "Ka2",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "b2a2 e2c2 a2b3 c2c7 g7g5 c7c6 b3b4 f1e2 b4b3 c6h6 b3c4 h6g6 c4d5 g6g5 d5e6 h2h4",
+     "show": 4,
+     "points": 15.4
+    },
+    "b2a3": {
+     "san": "Ka3",
+     "judgement": "blunder",
+     "why": "Ka3 lets you take their rook on c2. They end up a rook worse off than after g6.",
+     "pv": "b2a3 e2c2 a3b3 c2c7 g7g5 c7c6 b3b4 c6f6 b4c4 f6h6 c4c5 h6f6 c5d5 f6g6 d5e5 g6g5",
+     "show": 10,
+     "points": 15.4
+    },
+    "b2b1": {
+     "san": "Kb1",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "b2b1 e2c2 b1c2 f1e2 c2c3 e2e3 c3b4 e3d4 b4b5 d4d5 b5b4 d5e6 b4c3 e6f7 c3d2 h2h3",
+     "show": 4,
+     "points": 15.4
+    },
+    "b2b3": {
+     "san": "Kb3",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "b2b3 e2c2 b3c2 f1e2 c2c3 e2e3 c3b4 e3d4 b4b3 h2h4 b3c2 d4e3 c2c1 e3e4 c1d1 g4g5",
+     "show": 4,
+     "points": 15.4
+    },
+    "b2c1": {
+     "san": "Kc1",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "b2c1 e2c2 c1c2 f1e2 g7g6 h2h4 c2c3 e2e3 c3c4 e3e4 c4c5 e4e5 g6g5 h4g5 h6g5 e5f6",
+     "show": 4,
+     "points": 15.4
+    },
+    "c2d2": {
+     "san": "Rd2",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "c2d2 e2d2 b2c3 d2d6 g7g5 d6c6 c3d4 c6h6 d4e5 h6g6 e5f4 g6g5 f4g5 h2h3 g5g6 f1g1",
+     "show": 4,
+     "points": 15.4
+    },
+    "c2e2": {
+     "san": "Rxe2",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "c2e2 f1e2 b2c3 e2e3 c3b4 e3d4 b4b5 d4d5 g7g6 d5e5 h6h5 h2h3 h5h4 e5f6 b5c4 f6g6",
+     "show": 4,
+     "points": 15.4
+    },
+    "g7g5": {
+     "san": "g5",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "g7g5 e2c2 b2c2 f1e2 c2c1 h2h3 c1c2 e2e3 c2d1 e3e4 d1d2 e4f5 d2e2 f5g6 e2f3 g6h6",
+     "show": 4,
+     "points": 15.4
+    },
+    "h6h5": {
+     "san": "h5",
+     "judgement": "blunder",
+     "why": "h5 lets you take their pawn on h5. They end up a pawn worse off than after g6.",
+     "pv": "h6h5 g4h5 b2c3 e2c2 c3c2 f1e2 c2c1 h2h3 c1c2 e2e3 c2c3 e3e4 g7g6 h5g6 c3c2 e4e3",
+     "show": 6,
+     "points": 15.4
+    }
+   }
+  },
+  "p1506-06dhQ": {
+   "fen": "3rk2r/ppp1q3/4n2n/1Q4p1/7p/7P/Pb2BPPB/RN2K2R b KQk - 1 19",
+   "best": "e8f7",
+   "stored": "e8f7",
+   "moves": {
+    "e8f8": {
+     "san": "Kf8",
+     "judgement": "best",
+     "why": "",
+     "pv": "e8f8 b5b2 e6d4 b1c3 g5g4 e1c1 h6f7 h2f4 h8h5 f4e3 c7c5 h3g4 h5e5 h1e1 d8d6 e2c4",
+     "show": 4,
+     "points": 0.0
+    },
+    "e8f7": {
+     "san": "Kf7",
+     "judgement": "best",
+     "why": "More than one move is good for them here.",
+     "pv": "e8f7 b5b2 e6d4 b1c3 h8e8 e1c1 f7f8 e2b5 c7c6 b5d3 h6f7 c3e4 c6c5 f2f3 f7e5 h1e1",
+     "show": 4,
+     "points": 1.2
+    },
+    "c7c6": {
+     "san": "c6",
+     "judgement": "also_good",
+     "why": "c6 attacks your queen on b5.",
+     "pv": "c7c6 b5b2 e8g8 e1g1 g5g4 h3g4 e6d4 b1c3 d4e2 b2e2 e7e2 c3e2 h6g4 h2f4 d8e8 a1e1",
+     "show": 4,
+     "points": 2.6
+    },
+    "d8d7": {
+     "san": "Rd7",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d8d7 b5b2 h8g8 e1g1 g5g4 h3g4 h6g4 e2g4 g8g4 b2h8 e8f7 h8h5 g4g6 b1c3 e7c5 h5c5",
+     "show": 4,
+     "points": 3.2
+    },
+    "e7d7": {
+     "san": "Qd7",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "e7d7 b5b2 e6d4 b1c3 e8g8 e1g1 d7c6 b2c1 f8f5 f1e1 g5g4 h3g4 d4e2 c3e2 f5c5 c1e3",
+     "show": 4,
+     "points": 3.9
+    }
+   }
+  },
+  "p1506-08uvO": {
+   "fen": "6k1/1q3p2/p3p1np/1p2r1p1/5n2/1P2QNPP/P4P1K/1B1R4 w - - 0 33",
+   "best": "d1d8",
+   "stored": "d1d8",
+   "against": {
+    "uci": "f3e5",
+    "text": "Nxe5 instead lets you play Qg2#, checkmate."
+   },
+   "moves": {
+    "d1d7": {
+     "san": "Rd7",
+     "judgement": "best",
+     "why": "",
+     "pv": "d1d7 e5e3 d7b7 e3f3 g3f4 g6f4 h3h4 f3f2 h2g3 f2b2 h4g5 h6g5 b1e4 g8g7 e4c6 g7f6",
+     "show": 4,
+     "points": 0.0
+    },
+    "d1d8": {
+     "san": "Rd8+",
+     "judgement": "best",
+     "why": "Rd8+ gives check, so you have to answer it first.",
+     "pv": "d1d8 g8g7 e3d4 b7f3 g3f4 f3f4 d4f4 g6f4 d8d2 f7f5 h3h4 g7f6 h4g5 h6g5 a2a3 e5e1",
+     "show": 4,
+     "points": 0.5
+    },
+    "e3c3": {
+     "san": "Qc3",
+     "judgement": "best",
+     "why": "Qc3 moves their queen out of attack.",
+     "pv": "e3c3 b5b4 d1d8 g8g7 c3d4 b7f3 g3f4 f3f4 d4f4 g6f4 d8d1 e5d5 d1e1 d5d2 h2g3 f7f5",
+     "show": 4,
+     "points": 0.6
+    },
+    "b1e4": {
+     "san": "Be4",
+     "judgement": "best",
+     "why": "Be4 attacks your queen on b7.",
+     "pv": "b1e4 e5e4 e3c3 b5b4 d1d8 g8h7 c3c8 b7c8 d8c8 f4d5 c8c2 g6e5 f3e5 e4e5 a2a3 b4a3",
+     "show": 4,
+     "points": 1.1
+    },
+    "d1e1": {
+     "san": "Re1",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d1e1 e5e3 e1e3 b7c7 b1g6 f4g6 a2a4 b5a4 b3a4 g8g7 a4a5 c7a5 h3h4 g5h4 g3h4 a5f5",
+     "show": 4,
+     "points": 3.9
+    },
+    "f3e1": {
+     "san": "Ne1",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "f3e1 e5e3 f2e3 f4h3 b1g6 h3f2 d1d8 g8g7 h2g1 b7c7 g1f2 c7d8 g6d3 d8f6 f2e2 f6b2",
+     "show": 4,
+     "points": 5.9
+    },
+    "d1f1": {
+     "san": "Rf1",
+     "judgement": "playable",
+     "why": "",
+     "pv": "d1f1 e5e3 f2e3 g6e5 e3e4 b7d7 g3f4 e5f3 f1f3 d7d2 h2g1 d2e1 g1h2 e1e2 h2g3 e2d1",
+     "show": 4,
+     "points": 5.3
+    },
+    "e3f4": {
+     "san": "Qxf4",
+     "judgement": "playable",
+     "why": "",
+     "pv": "e3f4 g6f4 d1d8 g8g7 g3f4 b7f3 f4e5 f3f2 h2h1 f2f1 h1h2 f1b1 a2a4 b1b2 h2h1 b2e5",
+     "show": 4,
+     "points": 8.2
+    },
+    "g3f4": {
+     "san": "gxf4",
+     "judgement": "playable",
+     "why": "",
+     "pv": "g3f4 e5e3 f3g5 h6g5 f2e3 g6h4 d1g1 h4f3 h2g2 f3g1 g2g1 b7f3 f4g5 f3e3 g1f1 e3c1",
+     "show": 4,
+     "points": 8.2
+    },
+    "e3e1": {
+     "san": "Qe1",
+     "judgement": "playable",
+     "why": "",
+     "pv": "e3e1 b7f3 e1g1 e5e2 d1f1 f4d5 g1h1 g6e5 h1f3 e5f3 h2g2 f3e1 f1e1 e2e1 b1d3 d5b4",
+     "show": 4,
+     "points": 8.9
+    },
+    "e3b6": {
+     "san": "Qb6",
+     "judgement": "playable",
+     "why": "",
+     "pv": "e3b6 b7b6 f3d4 g8f8 a2a4 e5d5 b1g6 f4g6 a4b5 d5d4 d1d4 b6d4 h2g2 a6b5 h3h4 g5g4",
+     "show": 4,
+     "points": 10.8
+    },
+    "b1c2": {
+     "san": "Bc2",
+     "judgement": "playable",
+     "why": "",
+     "pv": "b1c2 e5e3 f2e3 b7f3 e3f4 g5f4 d1g1 f3f2 h2h1 f4g3 g1g3 f2g3 c2g6 g3g6 h1h2 g6d3",
+     "show": 4,
+     "points": 12.2
+    },
+    "e3a7": {
+     "san": "Qa7",
+     "judgement": "playable",
+     "why": "",
+     "pv": "e3a7 b7a7 f3d4 e5d5 d1f1 d5d4 h2g1 g8g7 b1g6 f4g6 a2a4 b5a4 b3a4 g6e5 h3h4 d4d2",
+     "show": 4,
+     "points": 12.2
+    },
+    "b1d3": {
+     "san": "Bd3",
+     "judgement": "playable",
+     "why": "",
+     "pv": "b1d3 e5e3 f2e3 b7f3 g3f4 g6h4 d1d2 f3e3 d2g2 e3f4 h2g1 f4e3 g1h2 e3d3 a2a3 g8g7",
+     "show": 4,
+     "points": 14.3
+    },
+    "e3e4": {
+     "san": "Qe4",
+     "judgement": "playable",
+     "why": "",
+     "pv": "e3e4 e5e4 f3d2 e4e2 d2e4 e2f2 h2h1 g8g7 h3h4 g6e5 g3f4 f2f4 d1d4 f4h4 h1g2 b7b6",
+     "show": 4,
+     "points": 15.1
+    },
+    "h3h4": {
+     "san": "h4",
+     "judgement": "playable",
+     "why": "",
+     "pv": "h3h4 e5e3 f2e3 b7f3 g3f4 f3e2 h2g1 e2e3 g1f1 g6f4 b1d3 f4d3 d1d3 e3d3 f1f2 g5h4",
+     "show": 4,
+     "points": 20.2
+    },
+    "d1d3": {
+     "san": "Rd3",
+     "judgement": "blunder",
+     "why": "Rd3 lets you take their queen on e3. They end up a piece worse off than after Rd8+.",
+     "pv": "d1d3 e5e3 d3e3 b7c7 b1g6 f4g6 a2a4 b5a4 b3a4 g8g7 h2g1 c7c1 e3e1 c1c3 g1g2 c3c6",
+     "show": 9,
+     "points": 4.0,
+     "pulled_down_by": "piece"
+    },
+    "d1g1": {
+     "san": "Rg1",
+     "judgement": "blunder",
+     "why": "Rg1 lets you take their queen on e3. They end up a piece worse off than after Rd8+.",
+     "pv": "d1g1 e5e3 f2e3 f4e2 g1g2 b7f3 b1d3 e2d4 d3g6 f3e3 g6h5 e3e1 g2g1 e1d2 g1g2 d2e3",
+     "show": 10,
+     "points": 7.4,
+     "pulled_down_by": "piece"
+    },
+    "b1g6": {
+     "san": "Bxg6",
+     "judgement": "blunder",
+     "why": "Bxg6 lets you take their queen on e3. They end up a piece worse off than after Rd8+.",
+     "pv": "b1g6 e5e3 g6f7 g8g7 f2e3 b7f3 g3f4 f3d1 f7e8 d1e2 h2h1 e2f3 h1h2 g5f4 e3f4 g7f6",
+     "show": 8,
+     "points": 8.9,
+     "pulled_down_by": "piece"
+    },
+    "e3e5": {
+     "san": "Qxe5",
+     "judgement": "blunder",
+     "why": "Qxe5 lets you take their queen on e5. They end up a piece worse off than after Rd8+.",
+     "pv": "e3e5 g6e5 g3f4 e5f3 h2g2 f3h4 g2f1 b7h1 f1e2 h1f3 e2d2 f3f4 d2e1 g8g7 b1c2 h4g2",
+     "show": 7,
+     "points": 9.3,
+     "pulled_down_by": "piece"
+    },
+    "e3d3": {
+     "san": "Qd3",
+     "judgement": "blunder",
+     "why": "Qd3 lets you take their queen on d3. They end up a rook worse off than after Rd8+.",
+     "pv": "e3d3 f4d3 f3e5 g6e5 d1d3 e5d3 b1d3 b7f3 d3f1 f3f2 f1g2 g8g7 a2a3 a6a5 g3g4 f2b2",
+     "show": 11,
+     "points": 9.7,
+     "pulled_down_by": "piece"
+    },
+    "f3h4": {
+     "san": "Nh4",
+     "judgement": "blunder",
+     "why": "Nh4 lets you take their queen on e3. They end up a rook worse off than after Rd8+.",
+     "pv": "f3h4 e5e3 b1g6 g5h4 g6f7 g8f7 g3f4 e3e2 h2g1 b7f3 d1f1 f3f4 a2a4 b5b4 a4a5 f4d2",
+     "show": 7,
+     "points": 10.8,
+     "pulled_down_by": "piece"
+    },
+    "d1d2": {
+     "san": "Rd2",
+     "judgement": "blunder",
+     "why": "Rd2 lets you take their queen on e3. They end up a piece worse off than after Rd8+.",
+     "pv": "d1d2 e5e3 f2e3 b7f3 e3f4 g5f4 d2g2 f3f1 b1e4 g8g7 e4c6 f4f3 c6f3 f1f3 h2g1 f3d1",
+     "show": 6,
+     "points": 11.2,
+     "pulled_down_by": "piece"
+    },
+    "d1d6": {
+     "san": "Rd6",
+     "judgement": "blunder",
+     "why": "Rd6 lets you take their queen on e3. They end up a piece worse off than after Rd8+.",
+     "pv": "d1d6 e5e3 f2e3 b7f3 g3f4 f3e2 h2h1 e2e1 h1h2 e1f2 h2h1 g6h4 b1e4 f2e3 d6e6 e3e1",
+     "show": 7,
+     "points": 11.6,
+     "pulled_down_by": "piece"
+    },
+    "e3d2": {
+     "san": "Qd2",
+     "judgement": "blunder",
+     "why": "Qd2 lets you take their knight on f3. They end up a rook worse off than after Rd8+.",
+     "pv": "e3d2 b7f3 g3f4 g6f4 d2f4 f3f4 h2g2 e5e2 d1f1 g8g7 a2a3 e2d2 b1d3 d2d3 f2f3 g7g6",
+     "show": 7,
+     "points": 13.2,
+     "pulled_down_by": "piece"
+    },
+    "a2a3": {
+     "san": "a3",
+     "judgement": "blunder",
+     "why": "a3 lets you take their queen on e3. They end up a rook worse off than after Rd8+.",
+     "pv": "a2a3 e5e3 f2e3 b7f3 d1d8 g8g7 g3f4 g6h4 d8d2 f3e3 d2c2 g5f4 c2b2 e3g3 h2h1 g3e1",
+     "show": 12,
+     "points": 13.4,
+     "pulled_down_by": "piece"
+    },
+    "d1d4": {
+     "san": "Rd4",
+     "judgement": "blunder",
+     "why": "Rd4 lets you take their queen on e3. They end up a rook worse off than after Rd8+.",
+     "pv": "d1d4 e5e3 f2e3 b7f3 e3f4 f3f2 h2h1 f2d4 b1c2 d4d2 c2g6 d2d1 h1h2 d1e2 h2h1 g5f4",
+     "show": 11,
+     "points": 14.1,
+     "pulled_down_by": "piece"
+    },
+    "d1d5": {
+     "san": "Rd5",
+     "judgement": "blunder",
+     "why": "Rd5 lets you take their queen on e3. They end up a rook worse off than after Rd8+.",
+     "pv": "d1d5 e5e3 f2e3 b7d5 g3f4 d5f3 b1g6 g5f4 g6h5 f3f2 h2h1 f4f3 h5f3 f2f3 h1h2 f3e3",
+     "show": 8,
+     "points": 14.4,
+     "pulled_down_by": "piece"
+    },
+    "h2g1": {
+     "san": "Kg1",
+     "judgement": "blunder",
+     "why": "Kg1 lets you take their queen on e3. They end up a rook worse off than after Rd8+.",
+     "pv": "h2g1 e5e3 f2e3 b7f3 d1d8 g8g7 e3f4 f3g3 g1f1 g6f4 d8d2 g3f3 f1e1 f3h1 e1f2 h1h2",
+     "show": 10,
+     "points": 14.4,
+     "pulled_down_by": "piece"
+    },
+    "b3b4": {
+     "san": "b4",
+     "judgement": "blunder",
+     "why": "b4 lets you take their queen on e3. They end up a queen worse off than after Rd8+.",
+     "pv": "b3b4 e5e3 b1e4 e3e4 g3f4 e4f4 f3e1 g8h7 h2g1 f4f5 d1d3 g6h4 a2a4 b5a4 f2f3 b7b6",
+     "show": 6,
+     "points": 14.7,
+     "pulled_down_by": "piece"
+    },
+    "d1c1": {
+     "san": "Rc1",
+     "judgement": "blunder",
+     "why": "Rc1 lets you take their queen on e3. They end up a piece worse off than after Rd8+.",
+     "pv": "d1c1 e5e3 f2e3 b7f3 g3f4 f3f2 h2h1 g6h4 c1c2 f2f1 h1h2 f1b1 c2f2 b1e1 f2c2 g8g7",
+     "show": 7,
+     "points": 15.1,
+     "pulled_down_by": "piece"
+    },
+    "a2a4": {
+     "san": "a4",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "a2a4 e5e3 f2e3 b7f3 d1d8 g8g7 g3f4 g6h4 d8d2 g5f4 h2g1 f3e3 g1f1 e3d2 b1e4 d2c1",
+     "show": 4,
+     "points": 15.3
+    },
+    "e3c1": {
+     "san": "Qc1",
+     "judgement": "blunder",
+     "why": "Qc1 lets you take their knight on f3. They end up a rook worse off than after Rd8+.",
+     "pv": "e3c1 b7f3 g3f4 g6f4 c1f4 f3f4 h2g2 e5e2 d1f1 g8g7 a2a3 e2d2 b1d3 d2d3 f2f3 g7g6",
+     "show": 7,
+     "points": 15.9,
+     "pulled_down_by": "piece"
+    },
+    "e3d4": {
+     "san": "Qd4",
+     "judgement": "blunder",
+     "why": "Qd4 lets you take their knight on f3. They end up a rook worse off than after Rd8+.",
+     "pv": "e3d4 b7f3 g3f4 g6f4 d4f4 f3f4 h2g2 e5e2 d1f1 g8g7 a2a3 e2d2 b1d3 d2d3 f2f3 g7g6",
+     "show": 7,
+     "points": 16.4
+    },
+    "e3c5": {
+     "san": "Qc5",
+     "judgement": "blunder",
+     "why": "Qc5 lets you take their knight on f3. They end up a rook worse off than after Rd8+.",
+     "pv": "e3c5 b7f3 b1e4 f3e4 c5c8 g8g7 d1g1 e4f3 c8c2 e5e2 c2c5 e2f2 c5f2 f3f2 h2h1 f4e2",
+     "show": 6,
+     "points": 16.5
+    },
+    "b1f5": {
+     "san": "Bf5",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "b1f5 e5e3 f2e3 b7f3 e3f4 f3e2 h2g1 e2d1 g1f2 g5f4 f5g4 f4g3 f2e3 d1c1 e3f3 c1c3",
+     "show": 4,
+     "points": 20.2
+    },
+    "d1h1": {
+     "san": "Rh1",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "d1h1 e5e3 f2e3 b7f3 h1g1 f3f2 h2h1 g6h4 e3f4 h4f3 b1h7 g8h7 g1g2 f2f1 g2g1 f1g1",
+     "show": 4,
+     "points": 20.2
+    },
+    "g3g4": {
+     "san": "g4",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "g3g4 e5e3 f2e3 b7f3 d1d8 g8g7 e3f4 f3e2 h2g1 g6f4 d8g8 g7g8 b1e4 e2e1 g1h2 e1e4",
+     "show": 4,
+     "points": 20.2
+    },
+    "e3e2": {
+     "san": "Qe2",
+     "judgement": "blunder",
+     "why": "Qe2 lets you force checkmate, starting with Rxe2.",
+     "pv": "e3e2 e5e2 d1d8 g8g7 b1e4 b7e4 g3f4 e2f2 h2g1 e4f3 d8g8 g7g8 b3b4 f3g2",
+     "show": 2,
+     "points": 21.1
+    },
+    "f3d2": {
+     "san": "Nd2",
+     "judgement": "blunder",
+     "why": "Nd2 lets you play Qg2#, checkmate.",
+     "pv": "f3d2 b7g2",
+     "show": 2,
+     "points": 21.1
+    },
+    "f3d4": {
+     "san": "Nd4",
+     "judgement": "blunder",
+     "why": "Nd4 lets you play Qg2#, checkmate.",
+     "pv": "f3d4 b7g2",
+     "show": 2,
+     "points": 21.1
+    },
+    "f3e5": {
+     "san": "Nxe5",
+     "judgement": "blunder",
+     "why": "Nxe5 lets you play Qg2#, checkmate.",
+     "pv": "f3e5 b7g2",
+     "show": 2,
+     "points": 21.1
+    },
+    "f3g1": {
+     "san": "Ng1",
+     "judgement": "blunder",
+     "why": "Ng1 lets you play Qg2#, checkmate.",
+     "pv": "f3g1 b7g2",
+     "show": 2,
+     "points": 21.1
+    },
+    "f3g5": {
+     "san": "Nxg5",
+     "judgement": "blunder",
+     "why": "Nxg5 lets you play Qg2#, checkmate.",
+     "pv": "f3g5 b7g2",
+     "show": 2,
+     "points": 21.1
+    },
+    "h2h1": {
+     "san": "Kh1",
+     "judgement": "blunder",
+     "why": "Kh1 lets you force checkmate, starting with Rxe3.",
+     "pv": "h2h1 e5e3 h1g1 b7f3 g3f4 f3d1 g1h2 e3f3 b1e4 f3f2 e4g2 g6f4 a2a3 f2g2",
+     "show": 2,
+     "points": 21.1
+    }
+   }
+  },
+  "p1506-00Cqg": {
+   "fen": "3r2k1/pp4bp/4Ppp1/4p3/8/4Q2P/4B1P1/2rR3K b - - 0 27",
+   "best": "d8d1",
+   "stored": "d8d1",
+   "moves": {
+    "d8d1": {
+     "san": "Rdxd1+",
+     "judgement": "best",
+     "why": "Rdxd1+ trades rooks.",
+     "pv": "d8d1 e2d1 c1d1 h1h2 d1d6 e3b3 g8f8 b3b4 f8e7 b4b7 e7e6 b7g7 d6d7 g7g8 d7f7 g8c8",
+     "show": 4,
+     "points": 0.0
+    },
+    "c1d1": {
+     "san": "Rcxd1+",
+     "judgement": "also_good",
+     "why": "Rcxd1+ takes your rook on d1.",
+     "pv": "c1d1 h1h2 d1d4 e6e7 d8e8 e3b3 g8h8 b3f7 d4d8 e7d8q e8d8 f7e7 d8f8 h3h4 f6f5 h4h5",
+     "show": 4,
+     "points": 5.1
+    },
+    "c1a1": {
+     "san": "Ra1",
+     "judgement": "blunder",
+     "why": "Ra1 lets you take their rook on a1. They end up a rook worse off than after Rdxd1+.",
+     "pv": "c1a1 d1a1 d8e8 e3a7 h7h6 a7b7 g8h7 a1a7 e8g8 b7f7 f6f5 a7d7 f5f4 h3h4 e5e4 e6e7",
+     "show": 6,
+     "points": 19.7
+    },
+    "c1b1": {
+     "san": "Rb1",
+     "judgement": "blunder",
+     "why": "Rb1 lets you take their rook on b1. They end up a rook worse off than after Rdxd1+.",
+     "pv": "c1b1 d1b1 g7f8 e3b3 d8e8 e6e7 g8g7 e7f8n e8f8 b3b7 f8f7 b7c8 f6f5 e2c4 h7h5 c4f7",
+     "show": 11,
+     "points": 22.2
+    },
+    "d8c8": {
+     "san": "Rdc8",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "d8c8 d1c1 c8e8 e6e7 g7h8 e3b3 g8g7 b3e6 b7b5 e2b5 e8b8 e7e8q b8e8 e6e8 g7h6 e8h8",
+     "show": 4,
+     "points": 24.0
+    },
+    "h7h5": {
+     "san": "h5",
+     "judgement": "blunder",
+     "why": "h5 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "h7h5 e3c1 d8e8 c1c7 g8h7 c7d7 e8a8 e6e7 h5h4 e7e8n a8e8 d7e8 h7h6 e8f7 e5e4 d1d7",
+     "show": 12,
+     "points": 27.6
+    },
+    "g7f8": {
+     "san": "Bf8",
+     "judgement": "blunder",
+     "why": "Bf8 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "g7f8 e3c1 d8e8 c1c7 f8e7 e2b5 g8g7 b5e8 g7h6 c7e7 h6g5 e8b5 b7b6 e7f8 e5e4 e6e7",
+     "show": 10,
+     "points": 29.6
+    },
+    "a7a5": {
+     "san": "a5",
+     "judgement": "blunder",
+     "why": "a5 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "a7a5 e3c1 d8e8 c1c7 h7h5 c7f7 g8h7 f7e8 h7h6 e6e7 h6g5 e8f7 a5a4 e7e8b e5e4 f7g6",
+     "show": 8,
+     "points": 33.2
+    },
+    "a7a6": {
+     "san": "a6",
+     "judgement": "blunder",
+     "why": "a6 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "a7a6 e3c1 d8e8 c1c7 h7h5 c7f7 g8h7 f7e8 h7h6 e6e7 h6g5 e8f7 b7b6 f7g7 g5f5 e7e8q",
+     "show": 8,
+     "points": 33.2
+    },
+    "b7b5": {
+     "san": "b5",
+     "judgement": "blunder",
+     "why": "b5 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "b7b5 e3c1 d8a8 c1c6 a8b8 c6c7 h7h5 c7b8 g8h7 e6e7 h7h6 b8e8 h6g5 e8f7 g5f4 f7g7",
+     "show": 9,
+     "points": 33.2
+    },
+    "b7b6": {
+     "san": "b6",
+     "judgement": "blunder",
+     "why": "b6 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "b7b6 e3c1 d8e8 c1c7 h7h5 c7f7 g8h7 f7e8 h7h6 e6e7 h6g5 e8f7 h5h4 f7g7 e5e4 h1g1",
+     "show": 8,
+     "points": 33.2
+    },
+    "c1c2": {
+     "san": "Rc2",
+     "judgement": "blunder",
+     "why": "Rc2 lets you force checkmate, starting with Rxd8+.",
+     "pv": "c1c2 d1d8 g7f8 e6e7 c2c1 e3c1 h7h5 e7f8q g8h7 f8f7",
+     "show": 2,
+     "points": 33.2
+    },
+    "c1c3": {
+     "san": "Rc3",
+     "judgement": "blunder",
+     "why": "Rc3 lets you force checkmate, starting with Rxd8+.",
+     "pv": "c1c3 d1d8 g7f8 e3h6 c3c1 h1h2 c1h1 h2h1 e5e4 h6f8",
+     "show": 2,
+     "points": 33.2
+    },
+    "c1c4": {
+     "san": "Rc4",
+     "judgement": "blunder",
+     "why": "Rc4 lets you force checkmate, starting with Rxd8+.",
+     "pv": "c1c4 d1d8 g7f8 e6e7 c4c1 e3c1 h7h5 e7f8q g8h7 f8f7",
+     "show": 2,
+     "points": 33.2
+    },
+    "c1c5": {
+     "san": "Rc5",
+     "judgement": "blunder",
+     "why": "Rc5 lets you force checkmate, starting with Rxd8+.",
+     "pv": "c1c5 d1d8 g7f8 e3c5 h7h6 c5f8 g8h7 d8d7",
+     "show": 2,
+     "points": 33.2
+    },
+    "c1c6": {
+     "san": "Rc6",
+     "judgement": "blunder",
+     "why": "Rc6 lets you force checkmate, starting with Rxd8+.",
+     "pv": "c1c6 d1d8 g7f8 e6e7 c6c1 e3c1 h7h5 e7f8q g8h7 f8f7",
+     "show": 2,
+     "points": 33.2
+    },
+    "c1c7": {
+     "san": "Rc7",
+     "judgement": "blunder",
+     "why": "Rc7 lets you force checkmate, starting with Rxd8+.",
+     "pv": "c1c7 d1d8 g7f8 e3h6 c7c1 h1h2 c1h1 h2h1 e5e4 h6f8",
+     "show": 2,
+     "points": 33.2
+    },
+    "c1c8": {
+     "san": "Rcc8",
+     "judgement": "blunder",
+     "why": "Rcc8 leaves your rook on d1 alone. They end up two pawns worse off than after Rdxd1+.",
+     "pv": "c1c8 d1d8 c8d8 e6e7 d8e8 e2c4 g8h8 e3d3 g7f8 e7f8r e8f8 d3d6 h8g7 d6e7 g7h6 e7f8",
+     "show": 11,
+     "points": 33.2
+    },
+    "d8a8": {
+     "san": "Ra8",
+     "judgement": "blunder",
+     "why": "Ra8 lets you take their rook on c1. They end up a rook worse off than after Rdxd1+.",
+     "pv": "d8a8 e3c1 f6f5 c1c7 h7h5 c7f7 g8h7 d1d7 a8g8 e6e7 g8e8 f7e8 h7h6 e8g8 h6g5 g8g7",
+     "show": 7,
+     "points": 33.2
+    },
+    "d8b8": {
+     "san": "Rb8",
+     "judgement": "blunder",
+     "why": "Rb8 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "d8b8 e3c1 h7h5 e6e7 g8h7 d1d8 g7h6 e7e8q b8d8 c1c7 h6g7 c7d8 e5e4 e8g8 h7h6 d8d7",
+     "show": 12,
+     "points": 33.2
+    },
+    "d8d2": {
+     "san": "Rd2",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "d8d2 e3d2 h7h5 d2c1 g8h7 e6e7 a7a5 d1d8 f6f5 e7e8q f5f4 e2d3 e5e4 d3e4 g7f8 e8g6",
+     "show": 4,
+     "points": 33.2
+    },
+    "d8d3": {
+     "san": "Rd3",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "d8d3 e3c1 d3h3 g2h3 h7h5 d1d8 g8h7 e6e7 e5e4 e7e8q e4e3 e8g8 h7h6 c1e3 g6g5 e3e7",
+     "show": 4,
+     "points": 33.2
+    },
+    "d8d4": {
+     "san": "Rd4",
+     "judgement": "blunder",
+     "why": "Rd4 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "d8d4 e3c1 h7h6 c1c8 g8h7 e6e7 h6h5 e7e8q d4h4 e8g8 h7h6 c8d7 h6g5 d7g7 h4h3 g2h3",
+     "show": 8,
+     "points": 33.2
+    },
+    "d8d5": {
+     "san": "Rd5",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "d8d5 e3c1 h7h5 d1d5 g8h7 e6e7 e5e4 d5d8 e4e3 e7e8q f6f5 c1e3 f5f4 e3f4 g6g5 f4f5",
+     "show": 4,
+     "points": 33.2
+    },
+    "d8d6": {
+     "san": "Rd6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "d8d6 e3c1 h7h5 d1d6 g8h7 e6e7 e5e4 d6d8 e4e3 e7e8q f6f5 c1e3 f5f4 e3f4 g6g5 f4f5",
+     "show": 4,
+     "points": 33.2
+    },
+    "d8d7": {
+     "san": "Rd7",
+     "judgement": "blunder",
+     "why": "Rd7 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "d8d7 e3c1 d7d1 c1d1 h7h5 e6e7 g8h7 e7e8q f6f5 d1d8 h7h6 h3h4 g7f8 e8f8 h6h7 f8h8",
+     "show": 8,
+     "points": 33.2
+    },
+    "d8e8": {
+     "san": "Re8",
+     "judgement": "blunder",
+     "why": "Re8 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "d8e8 e3c1 h7h5 c1c7 g8h7 c7d7 e8a8 e6e7 h5h4 e7e8q a8e8 d7e8 h7h6 e8f7 a7a6 d1d7",
+     "show": 12,
+     "points": 33.2
+    },
+    "d8f8": {
+     "san": "Rf8",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "d8f8 e3c1 h7h5 e6e7 a7a6 c1c4 g8h7 e7f8q g7f8 c4f7 h7h6 f7f8 h6g5 h3h4 g5f5 f8c8",
+     "show": 4,
+     "points": 33.2
+    },
+    "e5e4": {
+     "san": "e4",
+     "judgement": "blunder",
+     "why": "e4 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "e5e4 e3c1 d8e8 c1c7 h7h5 c7f7 g8h7 f7e8 f6f5 e6e7 f5f4 e8f7 f4f3 g2f3 b7b5 f3e4",
+     "show": 8,
+     "points": 33.2
+    },
+    "f6f5": {
+     "san": "f5",
+     "judgement": "blunder",
+     "why": "f5 lets you take their rook on c1. They end up a rook worse off than after Rdxd1+.",
+     "pv": "f6f5 e3c1 d8a8 c1c7 h7h5 c7f7 g8h7 d1d7 a8g8 e6e7 g8e8 f7e8 h7h6 e8g8 h6g5 g8g7",
+     "show": 7,
+     "points": 33.2
+    },
+    "g6g5": {
+     "san": "g5",
+     "judgement": "blunder",
+     "why": "g5 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "g6g5 e3c1 d8f8 e6e7 h7h5 e7f8q g7f8 c1c7 f8g7 d1d8 g8h7 c7f7 e5e4 d8d7 h7h6 f7g7",
+     "show": 7,
+     "points": 33.2
+    },
+    "g7h6": {
+     "san": "Bh6",
+     "judgement": "blunder",
+     "why": "Bh6 lets your pawn through to make a new queen.",
+     "pv": "g7h6 e3c1 h6c1 d1d8 g8g7 e6e7 g7h6 e7e8q h6g5 g2g3 c1a3 h3h4 g5h6 d8d7 a3b4 e8h8",
+     "show": 8,
+     "points": 33.2
+    },
+    "g7h8": {
+     "san": "Bh8",
+     "judgement": "blunder",
+     "why": "Bh8 lets you take their rook on c1. They end up a rook worse off than after Rdxd1+.",
+     "pv": "g7h8 e3c1 d8f8 c1c7 h7h5 e6e7 f8e8 c7d7 g8f7 e2c4 f7g7 d7e8 g7h7 e8g8 h7h6 g8h8",
+     "show": 6,
+     "points": 33.2
+    },
+    "g8f8": {
+     "san": "Kf8",
+     "judgement": "blunder",
+     "why": "Kf8 lets you force checkmate, starting with Qxc1.",
+     "pv": "g8f8 e3c1 d8a8 c1c7 f8g8 d1d8 a8d8 c7d8 g7f8 e6e7 h7h6 e7f8q g8h7 f8h8",
+     "show": 2,
+     "points": 33.2
+    },
+    "g8h8": {
+     "san": "Kh8",
+     "judgement": "blunder",
+     "why": "Kh8 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "g8h8 e3c1 d8g8 e6e7 h7h5 d1d8 f6f5 d8g8 h8g8 e7e8q g8h7 c1d1 h7h6 h3h4 g7f6 e8f8",
+     "show": 11,
+     "points": 33.2
+    },
+    "h7h6": {
+     "san": "h6",
+     "judgement": "blunder",
+     "why": "h6 lets you take their rook on c1. They end up a queen worse off than after Rdxd1+.",
+     "pv": "h7h6 e3c1 d8e8 c1c7 g8h7 c7d7 e8g8 e6e7 h6h5 e7e8q g8e8 d7e8 h5h4 d1d7 h7h6 e8g8",
+     "show": 12,
+     "points": 33.2
+    }
+   }
+  },
+  "p1506-07tZM": {
+   "fen": "7k/p6p/5bp1/3b4/8/P2p4/1P3RPP/7K w - - 0 31",
+   "best": "f2f6",
+   "stored": "f2f6",
+   "moves": {
+    "f2f6": {
+     "san": "Rxf6",
+     "judgement": "best",
+     "why": "Rxf6 takes your bishop on f6.",
+     "pv": "f2f6 d3d2 f6f1 d5b3 h1g1 d2d1r f1d1 b3d1 b2b4 h8g7 g1f2 g7f6 f2e3 f6e5 e3d3 e5d5",
+     "show": 4,
+     "points": 0.0
+    },
+    "f2f1": {
+     "san": "Rf1",
+     "judgement": "playable",
+     "why": "",
+     "pv": "f2f1 d3d2 h2h4 f6d4 h4h5 g6h5 h1h2 d5c4 f1d1 d4e3 d1d2 e3d2 h2g3 c4e2 g3f2 e2g4",
+     "show": 4,
+     "points": 6.4
+    },
+    "h2h4": {
+     "san": "h4",
+     "judgement": "playable",
+     "why": "",
+     "pv": "h2h4 f6d4 f2f4 d4e3 f4f8 h8g7 f8d8 d5e4 h1h2 g7f7 h2g3 d3d2 b2b3 f7e7 d8d2 e3d2",
+     "show": 4,
+     "points": 6.6
+    },
+    "f2d2": {
+     "san": "Rd2",
+     "judgement": "playable",
+     "why": "",
+     "pv": "f2d2 d5c4 d2f2 f6g5 b2b3 c4b3 h2h4 g5e3 f2f3 d3d2 f3e3 d2d1q h1h2 b3d5 h2g3 h8g7",
+     "show": 4,
+     "points": 7.2
+    },
+    "h1g1": {
+     "san": "Kg1",
+     "judgement": "blunder",
+     "why": "Kg1 leaves your bishop on f6 alone. They end up a piece worse off than after Rxf6.",
+     "pv": "h1g1 f6g5 g1f1 d3d2 f2d2 g5d2 f1e2 d2c1 g2g4 h8g7 g4g5 g7f7 h2h4 f7e6 b2b3 e6f5",
+     "show": 6,
+     "points": 6.3,
+     "pulled_down_by": "piece"
+    },
+    "h2h3": {
+     "san": "h3",
+     "judgement": "blunder",
+     "why": "h3 lets your pawn through to make a new queen.",
+     "pv": "h2h3 f6g5 h3h4 d3d2 h4g5 d2d1q h1h2 h8g7 b2b3 d1h5 h2g1 h5g5 f2e2 g7h6 g1f2 g5f4",
+     "show": 7,
+     "points": 7.4,
+     "pulled_down_by": "piece"
+    },
+    "a3a4": {
+     "san": "a4",
+     "judgement": "blunder",
+     "why": "a4 lets your pawn through to make a new queen.",
+     "pv": "a3a4 f6g5 h2h4 d3d2 h4g5 d2d1q h1h2 h8g7 b2b3 d1h5 h2g1 h5g5 f2e2 g7h6 g1f2 g5g2",
+     "show": 7,
+     "points": 7.8,
+     "pulled_down_by": "piece"
+    },
+    "b2b4": {
+     "san": "b4",
+     "judgement": "blunder",
+     "why": "b4 leaves your bishop on f6 alone. They end up a piece worse off than after Rxf6.",
+     "pv": "b2b4 f6g5 f2f8 d5g8 f8f2 d3d2 f2d2 g5d2 h1g1 h8g7 g2g3 g8c4 g1f2 g7f6 f2f3 c4d3",
+     "show": 8,
+     "points": 8.5,
+     "pulled_down_by": "piece"
+    },
+    "b2b3": {
+     "san": "b3",
+     "judgement": "blunder",
+     "why": "b3 leaves your bishop on f6 alone. They end up a piece worse off than after Rxf6.",
+     "pv": "b2b3 f6d4 f2d2 d5e4 b3b4 d4e3 d2a2 d3d2 a2d2 e3d2 h1g1 h8g7 g1f2 e4d3 f2f3 g7f6",
+     "show": 10,
+     "points": 8.8,
+     "pulled_down_by": "piece"
+    },
+    "f2f4": {
+     "san": "Rf4",
+     "judgement": "blunder",
+     "why": "Rf4 leaves your bishop on f6 alone. They end up a piece worse off than after Rxf6.",
+     "pv": "f2f4 d3d2 f4f1 d5b3 a3a4 f6b2 a4a5 d2d1r f1d1 b3d1 h1g1 b2c1 g1f2 c1d2 a5a6 h8g7",
+     "show": 10,
+     "points": 10.0,
+     "pulled_down_by": "piece"
+    },
+    "f2f3": {
+     "san": "Rf3",
+     "judgement": "blunder",
+     "why": "Rf3 lets your pawn through to make a new queen.",
+     "pv": "f2f3 d5f3 g2f3 d3d2 h1g2 d2d1q g2g3 h8g7 a3a4 f6b2 h2h4 g7f6 f3f4 d1e2 h4h5 g6h5",
+     "show": 10,
+     "points": 19.8
+    },
+    "f2c2": {
+     "san": "Rc2",
+     "judgement": "blunder",
+     "why": "Rc2 lets you force checkmate, starting with dxc2.",
+     "pv": "f2c2 d3c2 h2h4 c2c1q h1h2 f6e5 h2h3 c1h1 h3g4 h1g2",
+     "show": 2,
+     "points": 20.3
+    },
+    "f2e2": {
+     "san": "Re2",
+     "judgement": "blunder",
+     "why": "Re2 lets you force checkmate, starting with dxe2.",
+     "pv": "f2e2 d3e2 h2h4 f6e5 h4h5 e2e1q",
+     "show": 6,
+     "points": 20.3
+    },
+    "f2f5": {
+     "san": "Rf5",
+     "judgement": "blunder",
+     "why": "Rf5 lets you force checkmate, starting with gxf5.",
+     "pv": "f2f5 g6f5 h1g1 d3d2 g1f2 d2d1q h2h3 d1d2 f2g3 f6e5 g3h4 d2h6",
+     "show": 2,
+     "points": 20.3
+    }
+   }
+  },
+  "p1506-077DX": {
+   "fen": "2k2r2/ppp3pp/8/4p2Q/1P2P3/P7/1BnP1qPP/R3R1K1 w - - 0 18",
+   "best": "g1h1",
+   "stored": "g1h1",
+   "retired": "one legal move",
+   "moves": {
+    "g1h1": {
+     "san": "Kh1",
+     "judgement": "best",
+     "why": "",
+     "pv": "g1h1 c2e1 h5g4 c8b8 h2h3 f2d2 a1d1 f8f1 h1h2 e1f3 g4f3 d2d1 f3d1 f1d1 b2e5 g7g6",
+     "show": 4,
+     "points": 0.0
+    }
+   }
+  },
+  "p1506-038pq": {
+   "fen": "8/8/2n5/ppkP4/4K3/P7/8/8 w - - 0 48",
+   "best": "d5c6",
+   "stored": "d5c6",
+   "moves": {
+    "d5c6": {
+     "san": "dxc6",
+     "judgement": "best",
+     "why": "dxc6 takes your knight on c6. Every other move costs them much more.",
+     "pv": "d5c6 c5c6 e4d4 c6d6 d4e4 d6c5 e4d3 c5d5 d3c3 d5e4 c3b2 e4d3 b2b3 d3d2 a3a4 b5b4",
+     "show": 4,
+     "points": 0.0
+    },
+    "a3a4": {
+     "san": "a4",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "a3a4 b5b4 d5c6 c5c6 e4d4 c6d6 d4c4 d6e5 c4b3 e5d5 b3a2 d5d4 a2b3 d4d3 b3b2 d3c4",
+     "show": 4,
+     "points": 15.0
+    },
+    "d5d6": {
+     "san": "d6",
+     "judgement": "blunder",
+     "why": "d6 leaves your knight on c6 alone. They end up a piece worse off than after dxc6.",
+     "pv": "d5d6 c5d6 e4e3 d6d5 e3d3 d5c5 d3c3 c6e5 c3b3 e5c4 a3a4 b5b4 b3c2 c5d4 c2d1 c4e5",
+     "show": 6,
+     "points": 16.2
+    },
+    "e4f5": {
+     "san": "Kf5",
+     "judgement": "blunder",
+     "why": "Kf5 leaves your knight on c6 alone. They end up a piece worse off than after dxc6.",
+     "pv": "e4f5 c5d5 f5g4 d5d4 g4h5 d4c4 h5g5 c4b3 g5f5 b3a3 f5e4 b5b4 e4d3 b4b3 d3c3 b3b2",
+     "show": 10,
+     "points": 16.3
+    },
+    "e4e3": {
+     "san": "Ke3",
+     "judgement": "blunder",
+     "why": "Ke3 leaves your knight on c6 alone. They end up a piece worse off than after dxc6.",
+     "pv": "e4e3 c5d5 e3d3 d5c5 d3c3 c6e5 c3b3 e5c4 a3a4 b5b4 b3c2 c5d4 c2d1 c4e5 d1e2 e5c6",
+     "show": 6,
+     "points": 16.7
+    },
+    "e4d3": {
+     "san": "Kd3",
+     "judgement": "blunder",
+     "why": "Kd3 leaves your knight on c6 alone. They end up a piece worse off than after dxc6.",
+     "pv": "e4d3 c5d5 d3c3 c6e5 c3b2 d5d4 b2b3 e5c4 b3c2 a5a4 c2d1 c4a3 d1e2 b5b4 e2f3 b4b3",
+     "show": 6,
+     "points": 16.8
+    },
+    "e4f3": {
+     "san": "Kf3",
+     "judgement": "blunder",
+     "why": "Kf3 leaves your knight on c6 alone. They end up a piece worse off than after dxc6.",
+     "pv": "e4f3 c5d5 f3e3 d5c4 e3d2 c4b3 a3a4 b3a4 d2d3 a4a3 d3e3 b5b4 e3d3 b4b3 d3c3 b3b2",
+     "show": 8,
+     "points": 16.8
+    },
+    "e4f4": {
+     "san": "Kf4",
+     "judgement": "blunder",
+     "why": "Kf4 leaves your knight on c6 alone. They end up a piece worse off than after dxc6.",
+     "pv": "e4f4 c5d5 f4e3 d5c4 e3d2 c4b3 a3a4 b3a4 d2d3 a4a3 d3e3 b5b4 e3d3 b4b3 d3c3 b3b2",
+     "show": 8,
+     "points": 16.9
+    }
+   }
+  },
+  "p1506-05U8y": {
+   "fen": "6bk/p1R5/1p5p/8/P4Q2/1r6/5PPK/q7 b - - 5 43",
+   "best": "a1g7",
+   "stored": "a1g7",
+   "moves": {
+    "a1g7": {
+     "san": "Qg7",
+     "judgement": "best",
+     "why": "Qg7 protects their pawn on h6. Every other move costs them much more.",
+     "pv": "a1g7 c7g7 h8g7 f4d4 g7f8 d4d6 f8g7 d6e5 g7g6 e5b8 g8e6 b8a7 g6f6 a7b8 f6e7 b8c7",
+     "show": 4,
+     "points": 0.0
+    },
+    "b3h3": {
+     "san": "Rh3+",
+     "judgement": "blunder",
+     "why": "Rh3+ lets you take their rook on h3. They end up a rook worse off than after Qg7.",
+     "pv": "b3h3 g2h3 a1g7 c7g7 h8g7 h2g3 a7a6 f4c7 g7g6 c7d6 g6f5 d6f8 f5e4 f8g8 b6b5 a4a5",
+     "show": 6,
+     "points": 15.8,
+     "pulled_down_by": "piece"
+    },
+    "a1a2": {
+     "san": "Qa2",
+     "judgement": "blunder",
+     "why": "Qa2 lets you play Qd4#, checkmate.",
+     "pv": "a1a2 f4d4",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1a3": {
+     "san": "Qa3",
+     "judgement": "blunder",
+     "why": "Qa3 lets you play Qd4#, checkmate.",
+     "pv": "a1a3 f4d4",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1a4": {
+     "san": "Qxa4",
+     "judgement": "blunder",
+     "why": "Qxa4 lets you play Qe5#, checkmate.",
+     "pv": "a1a4 f4e5",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1b1": {
+     "san": "Qb1",
+     "judgement": "blunder",
+     "why": "Qb1 lets you play Qd4#, checkmate.",
+     "pv": "a1b1 f4d4",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1b2": {
+     "san": "Qb2",
+     "judgement": "blunder",
+     "why": "Qb2 lets you force checkmate, starting with Qxh6+.",
+     "pv": "a1b2 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "a1c1": {
+     "san": "Qc1",
+     "judgement": "blunder",
+     "why": "Qc1 lets you play Qd4#, checkmate.",
+     "pv": "a1c1 f4d4",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1c3": {
+     "san": "Qc3",
+     "judgement": "blunder",
+     "why": "Qc3 lets you force checkmate, starting with Qxh6+.",
+     "pv": "a1c3 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "a1d1": {
+     "san": "Qd1",
+     "judgement": "blunder",
+     "why": "Qd1 lets you play Qe5#, checkmate.",
+     "pv": "a1d1 f4e5",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1d4": {
+     "san": "Qd4",
+     "judgement": "blunder",
+     "why": "Qd4 lets you play Qxd4#, checkmate.",
+     "pv": "a1d4 f4d4",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1e1": {
+     "san": "Qe1",
+     "judgement": "blunder",
+     "why": "Qe1 lets you play Qf6#, checkmate.",
+     "pv": "a1e1 f4f6",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1e5": {
+     "san": "Qe5",
+     "judgement": "blunder",
+     "why": "Qe5 lets you play Qxe5#, checkmate.",
+     "pv": "a1e5 f4e5",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1f1": {
+     "san": "Qf1",
+     "judgement": "blunder",
+     "why": "Qf1 lets you play Qd4#, checkmate.",
+     "pv": "a1f1 f4d4",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1f6": {
+     "san": "Qf6",
+     "judgement": "blunder",
+     "why": "Qf6 lets you play Qxf6#, checkmate.",
+     "pv": "a1f6 f4f6",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1g1": {
+     "san": "Qg1+",
+     "judgement": "blunder",
+     "why": "Qg1+ lets you force checkmate, starting with Kxg1.",
+     "pv": "a1g1 h2g1 b3b1 g1h2 b1h1 h2h1 g8f7 f4f7 a7a5 f7f8",
+     "show": 2,
+     "points": 23.4
+    },
+    "a1h1": {
+     "san": "Qh1+",
+     "judgement": "blunder",
+     "why": "Qh1+ lets you force checkmate, starting with Kxh1.",
+     "pv": "a1h1 h2h1 b3h3 g2h3 g8d5 h1h2 d5f7 f4f7 b6b5 f7f8",
+     "show": 2,
+     "points": 23.4
+    },
+    "a7a5": {
+     "san": "a5",
+     "judgement": "blunder",
+     "why": "a5 lets you force checkmate, starting with Qxh6+.",
+     "pv": "a7a5 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "a7a6": {
+     "san": "a6",
+     "judgement": "blunder",
+     "why": "a6 lets you force checkmate, starting with Qxh6+.",
+     "pv": "a7a6 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "b3a3": {
+     "san": "Ra3",
+     "judgement": "blunder",
+     "why": "Ra3 lets you force checkmate, starting with Qxh6+.",
+     "pv": "b3a3 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "b3b1": {
+     "san": "Rb1",
+     "judgement": "blunder",
+     "why": "Rb1 lets you force checkmate, starting with Qxh6+.",
+     "pv": "b3b1 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "b3b2": {
+     "san": "Rb2",
+     "judgement": "blunder",
+     "why": "Rb2 lets you play Qd4#, checkmate.",
+     "pv": "b3b2 f4d4",
+     "show": 2,
+     "points": 23.4
+    },
+    "b3b4": {
+     "san": "Rb4",
+     "judgement": "blunder",
+     "why": "Rb4 lets you force checkmate, starting with Qxh6+.",
+     "pv": "b3b4 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "b3b5": {
+     "san": "Rb5",
+     "judgement": "blunder",
+     "why": "Rb5 lets you force checkmate, starting with Qxh6+.",
+     "pv": "b3b5 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "b3c3": {
+     "san": "Rc3",
+     "judgement": "blunder",
+     "why": "Rc3 lets you play Qd4#, checkmate.",
+     "pv": "b3c3 f4d4",
+     "show": 2,
+     "points": 23.4
+    },
+    "b3d3": {
+     "san": "Rd3",
+     "judgement": "blunder",
+     "why": "Rd3 lets you force checkmate, starting with Qxh6+.",
+     "pv": "b3d3 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "b3e3": {
+     "san": "Re3",
+     "judgement": "blunder",
+     "why": "Re3 lets you force checkmate, starting with Qxh6+.",
+     "pv": "b3e3 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "b3f3": {
+     "san": "Rf3",
+     "judgement": "blunder",
+     "why": "Rf3 lets you force checkmate, starting with Qxh6+.",
+     "pv": "b3f3 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "b3g3": {
+     "san": "Rg3",
+     "judgement": "blunder",
+     "why": "Rg3 lets you force checkmate, starting with Qxh6+.",
+     "pv": "b3g3 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "b6b5": {
+     "san": "b5",
+     "judgement": "blunder",
+     "why": "b5 lets you force checkmate, starting with Qxh6+.",
+     "pv": "b6b5 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    },
+    "g8c4": {
+     "san": "Bc4",
+     "judgement": "blunder",
+     "why": "Bc4 lets you force checkmate, starting with Qf8+.",
+     "pv": "g8c4 f4f8 c4g8 f8h6 g8h7 h6h7",
+     "show": 6,
+     "points": 23.4
+    },
+    "g8d5": {
+     "san": "Bd5",
+     "judgement": "blunder",
+     "why": "Bd5 lets you force checkmate, starting with Qf8+.",
+     "pv": "g8d5 f4f8 d5g8 f8h6 g8h7 h6h7",
+     "show": 6,
+     "points": 23.4
+    },
+    "g8e6": {
+     "san": "Be6",
+     "judgement": "blunder",
+     "why": "Be6 lets you force checkmate, starting with Qf8+.",
+     "pv": "g8e6 f4f8 e6g8 f8h6 g8h7 h6h7",
+     "show": 6,
+     "points": 23.4
+    },
+    "g8f7": {
+     "san": "Bf7",
+     "judgement": "blunder",
+     "why": "Bf7 lets you force checkmate, starting with Qxh6+.",
+     "pv": "g8f7 f4h6 h8g8 c7c8 f7e8 h6g6 g8f8 c8e8",
+     "show": 2,
+     "points": 23.4
+    },
+    "g8h7": {
+     "san": "Bh7",
+     "judgement": "blunder",
+     "why": "Bh7 lets you force checkmate, starting with Qf8+.",
+     "pv": "g8h7 f4f8 h7g8 f8h6 g8h7 h6h7",
+     "show": 6,
+     "points": 23.4
+    },
+    "h6h5": {
+     "san": "h5",
+     "judgement": "blunder",
+     "why": "h5 lets you force checkmate, starting with Qh6+.",
+     "pv": "h6h5 f4h6 g8h7 h6h7",
+     "show": 4,
+     "points": 23.4
+    }
+   }
+  },
+  "p1506-03TpT": {
+   "fen": "8/8/2R5/8/3k1PK1/r7/1p6/8 w - - 0 59",
+   "best": "c6d6",
+   "stored": "c6b6",
+   "retired": "the engine cannot settle it",
+   "moves": {
+    "c6d6": {
+     "san": "Rd6+",
+     "judgement": "best",
+     "why": "Rd6+ gives check, so you have to answer it first.",
+     "pv": "c6d6 d4c5 d6d1 a3a1 d1d8 b2b1q d8c8 c5d4 c8d8 d4e3 d8e8 e3f2 e8e6 a1a5 e6e5 a5a3",
+     "show": 4,
+     "points": 0.0
+    },
+    "c6b6": {
+     "san": "Rb6",
+     "judgement": "best",
+     "why": "Rb6 attacks your pawn on b2.",
+     "pv": "c6b6 d4c3 b6c6 c3d2 c6b6 d2c2 b6b2 c2b2 g4f5 b2c3 f5e5 c3c4 e5e4 a3a5 f4f5 a5a1",
+     "show": 4,
+     "points": 8.7
+    },
+    "c6c7": {
+     "san": "Rc7",
+     "judgement": "playable",
+     "why": "",
+     "pv": "c6c7 b2b1q c7d7 d4e3 d7e7 e3f2 g4g5 a3g3 g5f6 b1g6 f6e5 g3e3 e5d5 e3e7 d5c5 e7b7",
+     "show": 4,
+     "points": 8.7
+    },
+    "c6c8": {
+     "san": "Rc8",
+     "judgement": "playable",
+     "why": "",
+     "pv": "c6c8 b2b1q c8c6 b1e4 c6b6 e4f3 g4g5 a3a5 g5g6 f3g4 g6h7 g4f5 h7h6 f5f4 h6g7 f4c7",
+     "show": 4,
+     "points": 8.7
+    },
+    "f4f5": {
+     "san": "f5",
+     "judgement": "playable",
+     "why": "After f5 your best answer is b1=Q. They end up a pawn worse off than after Rd6+.",
+     "pv": "f4f5 b2b1q c6g6 b1e4 g4g5 e4e5 g5h4 e5f5 g6g3 a3g3 h4g3 d4c3 g3g2 c3d2 g2g1 d2e2",
+     "show": 11,
+     "points": 8.7
+    },
+    "g4g5": {
+     "san": "Kg5",
+     "judgement": "playable",
+     "why": "",
+     "pv": "g4g5 b2b1q c6d6 d4c5 d6e6 b1h7 g5f6 h7h6 f6f5 h6f8 e6f6 f8g7 f6c6 c5c6 f5e4 g7g6",
+     "show": 4,
+     "points": 8.7
+    },
+    "g4h5": {
+     "san": "Kh5",
+     "judgement": "playable",
+     "why": "",
+     "pv": "g4h5 b2b1q h5g4 b1e4 c6b6 e4f3 g4g5 a3a5 g5g6 f3g4 g6h7 g4f5 h7h6 f5f4 h6g7 f4c7",
+     "show": 4,
+     "points": 8.7
+    },
+    "c6a6": {
+     "san": "Ra6",
+     "judgement": "blunder",
+     "why": "Ra6 lets you force checkmate, starting with Rxa6.",
+     "pv": "c6a6 a3a6 f4f5 b2b1q f5f6 a6f6 g4g5 f6g6 g5h5 b1f5 h5h4 f5g4",
+     "show": 2,
+     "points": 22.0
+    },
+    "c6c1": {
+     "san": "Rc1",
+     "judgement": "blunder",
+     "why": "Rc1 lets you force checkmate, starting with bxc1=Q.",
+     "pv": "c6c1 b2c1q g4g5 c1g1 g5f6 a3a7 f6f5 a7g7 f5f6 g1g6",
+     "show": 2,
+     "points": 22.0
+    },
+    "c6c2": {
+     "san": "Rc2",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "c6c2 b2b1q c2d2 d4e3 d2d5 b1g1 g4f5 a3a6 d5e5 e3f3 e5e6 g1g4 f5e5 g4e6 e5d4 e6d6",
+     "show": 4,
+     "points": 22.0
+    },
+    "c6c3": {
+     "san": "Rc3",
+     "judgement": "blunder",
+     "why": "Rc3 lets you force checkmate, starting with Rxc3.",
+     "pv": "c6c3 a3c3 f4f5 b2b1q g4f4 b1e4 f4g5 c3g3 g5f6 e4e5 f6f7 g3g7 f7f8 e5e7",
+     "show": 2,
+     "points": 22.0
+    },
+    "c6c4": {
+     "san": "Rc4+",
+     "judgement": "blunder",
+     "why": "Rc4+ lets you take their rook on c4. They end up a rook worse off than after Rd6+.",
+     "pv": "c6c4 d4c4 f4f5 b2b1q g4g5 b1e4 g5g6 c4d4 g6g5 e4g2 g5f6 a3a6 f6f7 g2b7 f7f8 a6a8",
+     "show": 6,
+     "points": 22.0
+    },
+    "c6c5": {
+     "san": "Rc5",
+     "judgement": "blunder",
+     "why": "Rc5 lets you force checkmate, starting with Kxc5.",
+     "pv": "c6c5 d4c5 f4f5 b2b1q g4f4 b1b8 f4g5 b8g3 g5f6 a3a6 f6f7 g3c7 f7e8 a6a8",
+     "show": 2,
+     "points": 22.0
+    },
+    "c6e6": {
+     "san": "Re6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "c6e6 b2b1q e6d6 d4c5 d6e6 b1h7 e6e5 c5d4 e5h5 h7e4 h5e5 e4h1 g4f5 h1h7 f5f6 a3a6",
+     "show": 4,
+     "points": 22.0
+    },
+    "c6f6": {
+     "san": "Rf6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "c6f6 b2b1q f6d6 d4c5 d6e6 b1h7 e6e5 c5d4 e5h5 h7e4 h5e5 e4h1 g4f5 h1h7 f5f6 a3a6",
+     "show": 4,
+     "points": 22.0
+    },
+    "c6g6": {
+     "san": "Rg6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "c6g6 b2b1q g6d6 d4c5 d6e6 b1h7 e6e5 c5d4 e5h5 h7e4 h5e5 e4h1 g4f5 h1h7 f5f6 a3a6",
+     "show": 4,
+     "points": 22.0
+    },
+    "c6h6": {
+     "san": "Rh6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "c6h6 b2b1q h6d6 d4c5 d6e6 b1h7 e6e5 c5d4 e5h5 h7e4 h5e5 e4h1 g4f5 h1h7 f5f6 a3a6",
+     "show": 4,
+     "points": 22.0
+    },
+    "g4f5": {
+     "san": "Kf5",
+     "judgement": "blunder",
+     "why": "After Kf5 your best answer is b1=Q+. They end up a pawn worse off than after Rd6+.",
+     "pv": "g4f5 b2b1q f5f6 b1e4 c6d6 d4c5 d6e6 e4f4 f6g7 f4g5 g7f8 g5f5 f8e8 f5e6 e8d8 e6e4",
+     "show": 9,
+     "points": 22.0
+    },
+    "g4h4": {
+     "san": "Kh4",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "g4h4 b2b1q c6d6 d4c5 d6d7 b1h1 h4g5 a3g3 g5f6 h1c6 f6e5 c6d7 e5f6 d7d6 f6f7 d6g6",
+     "show": 4,
+     "points": 22.0
+    }
+   }
+  },
+  "p1506-035Fa": {
+   "fen": "8/2P5/5k2/p7/P3K3/8/5rp1/8 w - - 0 39",
+   "best": "c7c8q",
+   "stored": "c7c8q",
+   "moves": {
+    "c7c8q": {
+     "san": "c8=Q",
+     "judgement": "best",
+     "why": "c8=Q makes a new queen. Every other move costs them much more.",
+     "pv": "c7c8q g2g1q c8f8 f6e6 f8e8 e6d6 e8d8 d6c5 d8d4 c5c6 d4d5 c6c7 d5a5 c7d7 a5b5 d7e7",
+     "show": 4,
+     "points": 0.0
+    },
+    "c7c8r": {
+     "san": "c8=R",
+     "judgement": "blunder",
+     "why": "After c8=R your best answer is g1=Q. They end up a piece worse off than after c8=Q.",
+     "pv": "c7c8r g2g1q c8c6 f6g5 c6c5 g5h4 e4d3 g1b1 d3e3 b1e1 e3d3 e1d2 d3c4 d2b4 c4d3 b4c5",
+     "show": 6,
+     "points": 23.4
+    },
+    "c7c8b": {
+     "san": "c8=B",
+     "judgement": "blunder",
+     "why": "After c8=B your best answer is g1=Q. They end up a queen worse off than after c8=Q.",
+     "pv": "c7c8b g2g1q c8b7 g1g4 e4d3 g4d7 d3c3 d7b7 c3d4 b7c8 d4e3 c8c2 e3d4 f2d2 d4e3 d2d3",
+     "show": 8,
+     "points": 23.6
+    },
+    "c7c8n": {
+     "san": "c8=N",
+     "judgement": "blunder",
+     "why": "After c8=N your best answer is g1=Q. They end up a queen worse off than after c8=Q.",
+     "pv": "c7c8n g2g1q c8d6 f2e2 e4d3 g1d1 d3c4 d1d6 c4c3 d6b4 c3d3 e2d2 d3e3 b4c3 e3f4 d2d4",
+     "show": 8,
+     "points": 23.6
+    },
+    "e4d3": {
+     "san": "Kd3",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "e4d3 g2g1q c7c8q g1b1 d3e3 b1e1 e3d4 e1d2 d4c4 d2c1 c4b5 f2b2 b5a5 c1d2 a5a6 d2d6",
+     "show": 4,
+     "points": 23.6
+    },
+    "e4d4": {
+     "san": "Kd4",
+     "judgement": "blunder",
+     "why": "Kd4 lets you force checkmate, starting with g1=Q.",
+     "pv": "e4d4 g2g1q c7c8q f2c2 d4d3 c2c8 d3d2 g1g2 d2e3 c8c3 e3d4 g2c2 d4d5 c2d3",
+     "show": 2,
+     "points": 23.6
+    },
+    "e4d5": {
+     "san": "Kd5",
+     "judgement": "blunder",
+     "why": "Kd5 lets you force checkmate, starting with Rc2.",
+     "pv": "e4d5 f2c2 c7c8q c2c8 d5e4 g2g1q e4f3 c8e8 f3f4 g1e3 f4g4 e8g8 g4h4 e3h6",
+     "show": 2,
+     "points": 23.6
+    },
+    "e4e3": {
+     "san": "Ke3",
+     "judgement": "blunder",
+     "why": "Ke3 lets you force checkmate, starting with g1=Q.",
+     "pv": "e4e3 g2g1q c7c8n f2c2 e3e4 c2c8 e4f3 c8e8 f3f4 g1e3 f4g4 e8g8 g4h4 e3h6",
+     "show": 2,
+     "points": 23.6
+    }
+   }
+  },
+  "p1506-07JLL": {
+   "fen": "rn2k2r/pp3pp1/3qbb1p/4p3/4P3/3B4/PPP2PPP/RN1QK2R w KQkq - 0 11",
+   "best": "d3b5",
+   "stored": "d3b5",
+   "moves": {
+    "d3b5": {
+     "san": "Bb5+",
+     "judgement": "best",
+     "why": "Bb5+ gives check, so you have to answer it first.",
+     "pv": "d3b5 e8e7 d1d6 e7d6 b1c3 d6e7 e1c1 h8c8 c3d5 e7f8 d5f6 g7f6 d1d6 f8e7 h1d1 h6h5",
+     "show": 4,
+     "points": 0.0
+    },
+    "e1g1": {
+     "san": "O-O",
+     "judgement": "best",
+     "why": "O-O gets their king out of the middle.",
+     "pv": "e1g1 b8c6 b1c3 a8d8 d1e2 c6d4 e2e3 e8g8 a1d1 f6g5 e3e1 f8e8 g1h1 d6c5 g2g3 c5c7",
+     "show": 4,
+     "points": 1.4
+    },
+    "d1f3": {
+     "san": "Qf3",
+     "judgement": "best",
+     "why": "",
+     "pv": "d1f3 b8c6 e1g1 a8d8 b1c3 e8g8 a1d1 f6g5 f3e2 c6d4 e2e1 d6c6 c3d5 d4c2 e1c3 c6c3",
+     "show": 4,
+     "points": 1.6
+    },
+    "b1a3": {
+     "san": "Na3",
+     "judgement": "best",
+     "why": "",
+     "pv": "b1a3 e8g8 d1e2 f6e7 d3c4 b8d7 a1d1 d6b4 c2c3 b4b6 c4e6 b6e6 a3c2 d7f6 e1g1 f8c8",
+     "show": 4,
+     "points": 1.7
+    },
+    "c2c4": {
+     "san": "c4",
+     "judgement": "best",
+     "why": "",
+     "pv": "c2c4 f6d8 e1g1 d8a5 d1c2 e8g8 c4c5 d6d8 d3c4 b8c6 c4e6 f7e6 c2c4 d8d4 c4e6 g8h8",
+     "show": 4,
+     "points": 1.7
+    },
+    "b1c3": {
+     "san": "Nc3",
+     "judgement": "best",
+     "why": "",
+     "pv": "b1c3 b8c6 e1g1 a8d8 d1e2 e8g8 a1d1 g8h8 g1h1 c6b4 d3c4 d6c5 c4e6 f7e6 d1d8 f8d8",
+     "show": 4,
+     "points": 1.8
+    },
+    "d1e2": {
+     "san": "Qe2",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d1e2 b8c6 c2c3 e8c8 d3c2 c6a5 b2b4 a5c4 e1g1 c8b8 a2a4 d8d7 a4a5 h8d8 c2a4 d6d3",
+     "show": 4,
+     "points": 2.0
+    },
+    "a2a3": {
+     "san": "a3",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "a2a3 e8g8 b1c3 f8d8 e1g1 b8c6 d1e1 c6e7 e1e3 f6g5 e3e2 a8c8 f1d1 d6b8 a3a4 a7a6",
+     "show": 4,
+     "points": 2.1
+    },
+    "a2a4": {
+     "san": "a4",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "a2a4 b8c6 e1g1 e8g8 b1c3 a8d8 a4a5 c6b4 d1f3 b4d3 f1d1 d6a6 d1d3 d8d3 f3d3 a6d3",
+     "show": 4,
+     "points": 2.4
+    },
+    "d1d2": {
+     "san": "Qd2",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d1d2 b8c6 e1g1 e8g8 b1c3 f6g5 d2e2 c6d4 e2e1 a8c8 a1d1 d6b8 g1h1 b7b5 f2f4 e5f4",
+     "show": 4,
+     "points": 2.5
+    },
+    "g2g3": {
+     "san": "g3",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "g2g3 b8c6 b1c3 e8c8 e1g1 c8b8 a2a4 c6b4 d1e2 h6h5 a4a5 a7a6 f1b1 h5h4 d3a6 d6a6",
+     "show": 4,
+     "points": 2.5
+    },
+    "h2h4": {
+     "san": "h4",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "h2h4 b8c6 b1c3 e8c8 d1e2 c8b8 e1c1 d6c5 c1b1 c6d4 e2e3 a7a5 c3a4 c5c6 a4c3 d8d7",
+     "show": 4,
+     "points": 2.5
+    },
+    "c2c3": {
+     "san": "c3",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "c2c3 e8g8 d3c2 d6c6 d1e2 f8d8 c2b3 e6b3 a2b3 b8a6 e1g1 a6c5 b3b4 c6e4 e2e4 c5e4",
+     "show": 4,
+     "points": 3.0
+    },
+    "d1c1": {
+     "san": "Qc1",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d1c1 e8g8 e1g1 f6e7 b1c3 b8d7 c1e3 d6c7 f1d1 d7f6 d3e2 a8c8 d1d3 c7b8 a1d1 b7b6",
+     "show": 4,
+     "points": 3.1
+    },
+    "b1d2": {
+     "san": "Nd2",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "b1d2 b8c6 e1g1 a8d8 d1e2 c6d4 e2d1 e8g8 d2c4 d6c5 c4e3 f6g5 f1e1 d4c6 e3d5 c6b4",
+     "show": 4,
+     "points": 3.3
+    },
+    "d1h5": {
+     "san": "Qh5",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d1h5 d6b4 b1d2 b8c6 a1d1 f6g5 h2h4 g5f4 g2g3 f4d2 d1d2 b4b2 e1g1 e8c8 d2d1 d8d7",
+     "show": 4,
+     "points": 3.3
+    },
+    "h2h3": {
+     "san": "h3",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "h2h3 d6b4 b1d2 e8g8 e1g1 f8d8 d1e2 b8c6 f1d1 a8c8 d2f3 c6d4 f3d4 b4d4 c2c3 d4b6",
+     "show": 4,
+     "points": 3.3
+    },
+    "d3e2": {
+     "san": "Be2",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d3e2 d6d1 e2d1 b8d7 b1c3 e8c8 d1e2 d7c5 f2f3 c8b8 e1f2 d8d2 a1c1 h8c8 h1d1 f6g5",
+     "show": 4,
+     "points": 3.4
+    },
+    "b2b3": {
+     "san": "b3",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "b2b3 b8c6 e1g1 d6c5 a2a3 a8c8 b3b4 c5d4 c2c3 d4d7 d3b5 d7d1 f1d1 e8g8 b1d2 c6b8",
+     "show": 4,
+     "points": 3.8
+    },
+    "e1e2": {
+     "san": "Ke2",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "e1e2 b8c6 h1e1 a8d8 b1c3 e8g8 e2f1 c6b4 e1e3 f6g5 e3g3 b4d3 g3d3 d6a6 f1g1 d8d3",
+     "show": 4,
+     "points": 3.9
+    },
+    "e1f1": {
+     "san": "Kf1",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "e1f1 b8c6 b1c3 e8c8 c3d5 e6d5 e4d5 d6d5 h2h4 c8b8 d1g4 e5e4 g4e4 d5a5 e4f5 a5f5",
+     "show": 4,
+     "points": 4.1
+    },
+    "g2g4": {
+     "san": "g4",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "g2g4 b8c6 b1c3 e8c8 c3d5 h6h5 g4h5 c8b8 e1g1 f6g5 c2c3 c6e7 c3c4 e7d5 c4d5 e6d7",
+     "show": 4,
+     "points": 4.3
+    },
+    "d3f1": {
+     "san": "Bf1",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d3f1 d6d1 e1d1 b8c6 c2c3 e8c8 d1c2 d8d7 b1d2 h8d8 d2b3 c6a5 f1b5 e6b3 a2b3 d7d2",
+     "show": 4,
+     "points": 4.5
+    },
+    "f2f4": {
+     "san": "f4",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "f2f4 e5f4 d3b5 e8e7 d1d6 e7d6 b1d2 d6c7 e1c1 h8d8 h1f1 a7a6 b5a4 b8c6 f1f4 c6e5",
+     "show": 4,
+     "points": 4.5
+    },
+    "f2f3": {
+     "san": "f3",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "f2f3 d6b6 b1c3 b6b2 c3b5 b2b4 d1d2 b4c5 d2c3 c5e3 e1d1 e8g8 b5c7 b8d7 a1b1 a8b8",
+     "show": 4,
+     "points": 4.9
+    },
+    "b2b4": {
+     "san": "b4",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "b2b4 d6b4 b1d2 f6g5 f2f4 g5f4 g2g3 f4d2 d1d2 b4c5 a1b1 b8d7 b1b5 c5e7 e1g1 a7a6",
+     "show": 4,
+     "points": 5.0
+    },
+    "h1g1": {
+     "san": "Rg1",
+     "judgement": "playable",
+     "why": "",
+     "pv": "h1g1 b8c6 b1c3 e8c8 c3d5 c8b8 d5f6 g7f6 d1e2 h6h5 h2h4 c6d4 e2d2 e6g4 f2f3 g4f3",
+     "show": 4,
+     "points": 5.5
+    },
+    "h1f1": {
+     "san": "Rf1",
+     "judgement": "playable",
+     "why": "",
+     "pv": "h1f1 b8c6 b1c3 e8c8 f1h1 c8b8 h2h4 c6b4 a2a3 b4d3 d1d3 d6c6 d3b5 c6c7 a1d1 d8d4",
+     "show": 4,
+     "points": 5.6
+    },
+    "e1d2": {
+     "san": "Kd2",
+     "judgement": "playable",
+     "why": "",
+     "pv": "e1d2 b8c6 b1c3 e8c8 h2h4 c8b8 d2e1 h6h5 e1f1 c6b4 d1e2 b4d3 a1d1 d6b6 c2d3 b8a8",
+     "show": 4,
+     "points": 7.1
+    },
+    "d3a6": {
+     "san": "Ba6",
+     "judgement": "blunder",
+     "why": "After Ba6 your best answer is Qxd1+. They end up a piece worse off than after Bb5+.",
+     "pv": "d3a6 d6d1 e1d1 b8a6 b1c3 e8c8 d1e2 a6b4 h1d1 b4c2 a1c1 c2d4 e2f1 c8b8 f2f3 d8c8",
+     "show": 10,
+     "points": 11.1,
+     "pulled_down_by": "piece"
+    },
+    "d3c4": {
+     "san": "Bc4",
+     "judgement": "blunder",
+     "why": "After Bc4 your best answer is Qxd1+. They end up a piece worse off than after Bb5+.",
+     "pv": "d3c4 d6d1 e1d1 e6c4 b1a3 c4a6 b2b4 f6e7 a1b1 b7b5 c2c4 b5c4 d1d2 e8g8 d2c3 b8d7",
+     "show": 6,
+     "points": 11.5,
+     "pulled_down_by": "piece"
+    },
+    "d1g4": {
+     "san": "Qg4",
+     "judgement": "blunder",
+     "why": "Qg4 lets you take their queen on g4. They end up a queen worse off than after Bb5+.",
+     "pv": "d1g4 e6g4 b1c3 a7a6 c3d5 b8d7 d3c4 a8c8 c4b3 d7c5 f2f3 g4e6 d5f6 g7f6 a1d1 d6b8",
+     "show": 6,
+     "points": 13.3,
+     "pulled_down_by": "piece"
+    }
+   }
+  },
+  "p1506-02FEH": {
+   "fen": "6k1/5pp1/7p/3pP3/3P4/8/1prbN1PP/1R1K4 b - - 7 39",
+   "best": "c2c1",
+   "stored": "c2c1",
+   "moves": {
+    "c2c1": {
+     "san": "Rc1+",
+     "judgement": "best",
+     "why": "Rc1+ gives check, so you have to answer it first.",
+     "pv": "c2c1 e2c1 b2c1r b1c1 d2e3 c1c5 e3d4 c5d5 d4a1 d5a5 a1d4 d1e2 g8f8 e2d3 d4g1 h2h3",
+     "show": 4,
+     "points": 0.0
+    },
+    "c2c6": {
+     "san": "Rc6",
+     "judgement": "playable",
+     "why": "",
+     "pv": "c2c6 d1d2 f7f6 e5f6 c6f6 d2e3 f6e6 e3d3 e6f6 b1b2 f6f2 d3c3 f2g2 e2f4 g2g5 c3b4",
+     "show": 4,
+     "points": 7.4
+    },
+    "c2c7": {
+     "san": "Rc7",
+     "judgement": "playable",
+     "why": "",
+     "pv": "c2c7 d1d2 c7b7 d2c3 b7c7 c3d3 c7b7 d3c2 f7f6 e5f6 b7f7 b1b2 f7f6 e2c3 f6f2 c2b3",
+     "show": 4,
+     "points": 8.1
+    },
+    "c2c8": {
+     "san": "Rc8",
+     "judgement": "playable",
+     "why": "Rc8 lets you take their bishop on d2. They end up a pawn worse off than after Rc1+.",
+     "pv": "c2c8 d1d2 c8b8 d2c2 f7f6 e5f6 b8b6 b1b2 b6f6 e2c3 f6f2 c2b3 f2f4 b2d2 f4h4 c3d5",
+     "show": 9,
+     "points": 8.8
+    },
+    "c2c3": {
+     "san": "Rc3",
+     "judgement": "playable",
+     "why": "Rc3 lets you take their bishop on d2. They end up two pawns worse off than after Rc1+.",
+     "pv": "c2c3 d1d2 c3a3 b1b2 h6h5 e2c3 h5h4 d2c2 a3a1 c3d5 g7g5 c2d3 g5g4 d5e3 g4g3 h2g3",
+     "show": 10,
+     "points": 9.2
+    },
+    "c2c4": {
+     "san": "Rc4",
+     "judgement": "playable",
+     "why": "Rc4 lets you take their bishop on d2. They end up a pawn worse off than after Rc1+.",
+     "pv": "c2c4 d1d2 c4a4 b1b2 g8h7 d2d3 a4a3 e2c3 h7g6 d3d2 g6f5 c3d5 h6h5 d5c3 h5h4 d2d3",
+     "show": 6,
+     "points": 9.4
+    },
+    "c2c5": {
+     "san": "Rc5",
+     "judgement": "blunder",
+     "why": "Rc5 lets you take their rook on c5. They end up a piece worse off than after Rc1+.",
+     "pv": "c2c5 d4c5 d2a5 b1b2 a5c7 b2b7 c7e5 c5c6 d5d4 c6c7 e5c7 b7c7 h6h5 d1d2 h5h4 d2d3",
+     "show": 12,
+     "points": 15.4,
+     "pulled_down_by": "piece"
+    },
+    "f7f6": {
+     "san": "f6",
+     "judgement": "blunder",
+     "why": "f6 lets you take their rook on c2. They end up a rook worse off than after Rc1+.",
+     "pv": "f7f6 d1c2 f6e5 c2d2 e5d4 b1b2 g8h7 b2b6 h6h5 e2d4 h5h4 d4f5 h7g8 d2d3 g8f7 f5e3",
+     "show": 10,
+     "points": 16.5,
+     "pulled_down_by": "piece"
+    },
+    "d2f4": {
+     "san": "Bf4",
+     "judgement": "blunder",
+     "why": "Bf4 lets you take their rook on c2. They end up a rook worse off than after Rc1+.",
+     "pv": "d2f4 d1c2 f4h2 b1h1 f7f6 h1h2 g8f7 e5f6 f7f6 h2h5 b2b1q c2b1 f6e6 b1c2 e6f6 h5e5",
+     "show": 12,
+     "points": 17.0,
+     "pulled_down_by": "piece"
+    },
+    "h6h5": {
+     "san": "h5",
+     "judgement": "blunder",
+     "why": "h5 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "h6h5 d1c2 d2h6 b1b2 g7g5 e2c3 g5g4 c3d5 h6g5 c2d3 g8g7 b2b7 g4g3 h2g3 g7g6 b7b8",
+     "show": 8,
+     "points": 17.5
+    },
+    "d2b4": {
+     "san": "Bb4",
+     "judgement": "blunder",
+     "why": "Bb4 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "d2b4 d1c2 b4a3 c2b3 a3e7 b1b2 g7g5 b3c2 h6h5 e2c3 g5g4 c3d5 e7h4 c2d3 g8g7 b2b7",
+     "show": 6,
+     "points": 17.8
+    },
+    "g8f8": {
+     "san": "Kf8",
+     "judgement": "blunder",
+     "why": "Kf8 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "g8f8 d1c2 d2g5 b1b2 f8e7 b2b6 e7d7 b6d6 d7e8 c2d3 g7g6 e2c3 g5f4 g2g3 f4g5 c3d5",
+     "show": 6,
+     "points": 17.8
+    },
+    "d2g5": {
+     "san": "Bg5",
+     "judgement": "blunder",
+     "why": "Bg5 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "d2g5 d1c2 g8f8 b1b2 f8e7 b2b6 e7d7 b6d6 d7e8 c2d3 g7g6 e2c3 g5f4 g2g3 f4g5 c3d5",
+     "show": 6,
+     "points": 18.0
+    },
+    "d2a5": {
+     "san": "Ba5",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "d2a5 d1c2 h6h5 b1b2 h5h4 e2f4 g7g5 f4d5 g5g4 d5f6 g8f8 f6g4 f8e7 b2a2 h4h3 g2h3",
+     "show": 4,
+     "points": 18.4
+    },
+    "d2e3": {
+     "san": "Be3",
+     "judgement": "blunder",
+     "why": "Be3 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "d2e3 d1c2 g8f8 c2d3 e3g5 b1b2 f8e7 e2c3 e7e6 b2b6 e6d7 c3d5 d7c8 b6b2 c8d7 b2b7",
+     "show": 6,
+     "points": 18.4
+    },
+    "g8h7": {
+     "san": "Kh7",
+     "judgement": "blunder",
+     "why": "Kh7 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "g8h7 d1c2 d2a5 b1b2 g7g5 b2b5 a5e1 b5b1 e1a5 b1a1 a5b4 e2c3 h6h5 c3d5 b4f8 a1a7",
+     "show": 6,
+     "points": 18.4
+    },
+    "g7g5": {
+     "san": "g5",
+     "judgement": "blunder",
+     "why": "g5 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "g7g5 d1c2 d2a5 b1b2 g8f8 b2b5 a5d8 b5b8 f8e7 e2c3 g5g4 c3d5 e7d7 c2d3 g4g3 h2g3",
+     "show": 6,
+     "points": 18.5
+    },
+    "d2c3": {
+     "san": "Bc3",
+     "judgement": "blunder",
+     "why": "Bc3 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "d2c3 d1c2 c3b4 b1b2 b4f8 e2c3 h6h5 c2d3 f8a3 b2b3 a3f8 c3d5 h5h4 b3b8 h4h3 g2h3",
+     "show": 6,
+     "points": 18.6
+    },
+    "d2e1": {
+     "san": "Be1",
+     "judgement": "blunder",
+     "why": "Be1 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "d2e1 d1c2 e1f2 b1b2 g8f8 c2d3 h6h5 e2c3 f2g1 c3d5 g7g5 h2h3 g1h2 d5f6 g5g4 h3h4",
+     "show": 10,
+     "points": 18.6
+    },
+    "g7g6": {
+     "san": "g6",
+     "judgement": "blunder",
+     "why": "g6 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "g7g6 d1c2 d2b4 b1b2 b4f8 c2d3 h6h5 e2c3 h5h4 c3d5 f8a3 b2b7 h4h3 b7b8 g8g7 g2h3",
+     "show": 10,
+     "points": 18.6
+    },
+    "d2c1": {
+     "san": "Bc1",
+     "judgement": "blunder",
+     "why": "Bc1 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "d2c1 d1c2 c1e3 b1b2 g8f8 c2d3 e3g5 b2b7 f8g8 b7b8 g8h7 b8b6 h6h5 b6b7 h7g8 e2c3",
+     "show": 6,
+     "points": 18.7
+    },
+    "g8h8": {
+     "san": "Kh8",
+     "judgement": "blunder",
+     "why": "Kh8 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "g8h8 d1c2 d2g5 b1b2 h6h5 b2b7 h8g8 c2d3 g7g6 e2c3 g5f4 h2h3 g8f8 c3d5 f4g5 b7a7",
+     "show": 6,
+     "points": 18.8
+    },
+    "f7f5": {
+     "san": "f5",
+     "judgement": "blunder",
+     "why": "f5 lets you take their rook on c2. They end up a piece worse off than after Rc1+.",
+     "pv": "f7f5 d1c2 d2g5 b1b2 h6h5 c2d3 g8h7 e2c3 g5c1 b2b6 f5f4 c3d5 g7g5 e5e6 c1a3 e6e7",
+     "show": 6,
+     "points": 19.1
+    }
+   }
+  },
+  "p1506-06QQN": {
+   "fen": "2r1n2R/p3bpk1/p3p3/PbNpN1p1/1P1P2P1/2P2PB1/5K2/R7 b - - 0 28",
+   "best": "g7h8",
+   "stored": "g7h8",
+   "moves": {
+    "g7h8": {
+     "san": "Kxh8",
+     "judgement": "best",
+     "why": "Kxh8 takes your rook on h8.",
+     "pv": "g7h8 e5f7 h8g8 f7e5 e8f6 a1h1 b5e8 f2e3 f6h7 e3d2 h7f8 c5a6 e7d6 a6c5 c8c7 d2e2",
+     "show": 4,
+     "points": 0.0
+    },
+    "e7c5": {
+     "san": "Bxc5",
+     "judgement": "playable",
+     "why": "Bxc5 lets you take their bishop on c5. They end up a pawn worse off than after Kxh8.",
+     "pv": "e7c5 b4c5 g7h8 e5f7 h8g8 f7g5 e8f6 g3e5 f6d7 a1e1 c8e8 e5d6 d7f6 f2g3 b5a4 e1h1",
+     "show": 6,
+     "points": 8.6
+    },
+    "e8d6": {
+     "san": "Nd6",
+     "judgement": "playable",
+     "why": "Nd6 leaves your rook on h8 alone. They end up two pawns worse off than after Kxh8.",
+     "pv": "e8d6 h8c8 d6c8 a1h1 c8d6 e5f7 d6f7 c5e6 g7g6 e6c7 f7d8 h1e1 g6f7 c7d5 d8c6 d5e7",
+     "show": 9,
+     "points": 9.2
+    },
+    "e7f8": {
+     "san": "Bf8",
+     "judgement": "playable",
+     "why": "",
+     "pv": "e7f8 h8h5 g7f6 h5h7 f8g7 f3f4 f6e7 f4g5 e7f8 a1h1 f8g8 h7g7 e8g7 g3f4 g7e8 e5f3",
+     "show": 4,
+     "points": 11.4
+    },
+    "e7d8": {
+     "san": "Bd8",
+     "judgement": "playable",
+     "why": "Bd8 leaves your rook on h8 alone. They end up two pawns worse off than after Kxh8.",
+     "pv": "e7d8 e5f7 g7f7 h8h7 f7g8 a1h1 d8f6 g3e5 b5d3 h7a7 f6e5 d4e5 e8c7 h1h5 c7b5 a7d7",
+     "show": 12,
+     "points": 11.5
+    },
+    "c8d8": {
+     "san": "Rd8",
+     "judgement": "blunder",
+     "why": "Rd8 leaves your rook on h8 alone. They end up a piece worse off than after Kxh8.",
+     "pv": "c8d8 a1h1 e8f6 h8d8 e7d8 c5a6 b5a6 e5c6 d8a5 b4a5 f6d7 g3c7 f7f5 c7d8 f5g4 f3g4",
+     "show": 10,
+     "points": 12.0,
+     "pulled_down_by": "piece"
+    },
+    "b5a4": {
+     "san": "Ba4",
+     "judgement": "blunder",
+     "why": "Ba4 leaves your rook on h8 alone. They end up a piece worse off than after Kxh8.",
+     "pv": "b5a4 a1h1 a4c2 e5c6 e7c5 b4c5 f7f6 c6a7 c8a8 a7c6 g7f7 c6b4 c2g6 h1e1 f6f5 g3e5",
+     "show": 8,
+     "points": 12.6,
+     "pulled_down_by": "piece"
+    },
+    "b5d3": {
+     "san": "Bd3",
+     "judgement": "blunder",
+     "why": "Bd3 leaves your rook on h8 alone. They end up a rook worse off than after Kxh8.",
+     "pv": "b5d3 h8e8 c8e8 e5d3 e8h8 a1e1 h8c8 e1h1 g7g8 f2e2 g8g7 e2d2 c8c6 g3e5 f7f6 e5g3",
+     "show": 6,
+     "points": 13.7,
+     "pulled_down_by": "piece"
+    },
+    "b5f1": {
+     "san": "Bf1",
+     "judgement": "blunder",
+     "why": "Bf1 leaves your rook on h8 alone. They end up a piece worse off than after Kxh8.",
+     "pv": "b5f1 h8e8 c8e8 a1f1 e8h8 f3f4 g7g8 f4g5 e7g5 e5f3 g5h6 g4g5 h6g7 f2g2 h8h7 g3f4",
+     "show": 9,
+     "points": 13.7,
+     "pulled_down_by": "piece"
+    },
+    "b5d7": {
+     "san": "Bd7",
+     "judgement": "blunder",
+     "why": "Bd7 leaves your rook on h8 alone. They end up a piece worse off than after Kxh8.",
+     "pv": "b5d7 a1h1 e8f6 h8c8 d7c8 e5c6 e7c5 b4c5 c8d7 c6a7 g7g6 c5c6 d7e8 h1e1 f6g8 c6c7",
+     "show": 10,
+     "points": 15.5
+    },
+    "c8c5": {
+     "san": "Rxc5",
+     "judgement": "blunder",
+     "why": "After Rxc5 your best answer is Rah1. They end up a rook worse off than after Kxh8.",
+     "pv": "c8c5 a1h1 e8f6 b4c5 b5a4 h8a8 a4e8 a8a7 e7d8 a7a6 f6d7 a6a7 d7b8 f2e3 b8d7 c5c6",
+     "show": 10,
+     "points": 16.5
+    },
+    "c8c7": {
+     "san": "Rc7",
+     "judgement": "blunder",
+     "why": "Rc7 leaves your rook on h8 alone. They end up a piece worse off than after Kxh8.",
+     "pv": "c8c7 a1h1 e8f6 e5g6 c7c5 b4c5 f7g6 g3e5 g7f7 h8c8 b5e8 c8c7 f6g8 c7a7 e8c6 h1h8",
+     "show": 7,
+     "points": 17.1
+    },
+    "f7f6": {
+     "san": "f6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "f7f6 a1h1 f6e5 g3e5 e8f6 h8c8 g7g6 c8a8 b5e8 e5f6 g6f6 a8e8 f6f7 e8e7 f7e7 h1e1",
+     "show": 4,
+     "points": 18.8
+    },
+    "e7d6": {
+     "san": "Bd6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "e7d6 a1h1 g7f6 h1h6 f6e7 e5g6 e7d8 g3d6 c8c5 d4c5 f7g6 h6h7 e6e5 d6e5 b5d7 h7g7",
+     "show": 4,
+     "points": 19.2
+    },
+    "e8c7": {
+     "san": "Nc7",
+     "judgement": "blunder",
+     "why": "Nc7 lets you take their rook on c8. They end up a queen worse off than after Kxh8.",
+     "pv": "e8c7 h8c8 c7e8 c8a8 e7f6 a8a7 e8d6 c5e6 g7g8 a7a8 d6e8 e6c7 g8f8 c7e8 b5e8 a8a7",
+     "show": 9,
+     "points": 19.3
+    },
+    "e8f6": {
+     "san": "Nf6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "e8f6 h8c8 b5e8 a1h1 e7f8 c8a8 g7g8 a8a7 f6h7 f2e1 f8d6 a7a6 d6c5 b4c5 h7f6 c5c6",
+     "show": 4,
+     "points": 19.5
+    },
+    "c8c6": {
+     "san": "Rc6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "c8c6 a1h1 e8f6 e5c6 b5c6 g3e5 c6e8 h8e8 e7c5 b4c5 g7g6 e5f6 g6f6 c5c6 f6g7 c6c7",
+     "show": 4,
+     "points": 19.6
+    },
+    "b5c4": {
+     "san": "Bc4",
+     "judgement": "blunder",
+     "why": "Bc4 leaves your rook on h8 alone. They end up a queen worse off than after Kxh8.",
+     "pv": "b5c4 a1h1 e8f6 h8c8 e7d6 c8a8 d6e7 a8a7 f6g8 e5c6 e7c5 b4c5 c4d3 c6e5 d3g6 c5c6",
+     "show": 12,
+     "points": 19.9
+    },
+    "b5e2": {
+     "san": "Be2",
+     "judgement": "blunder",
+     "why": "Be2 leaves your rook on h8 alone. They end up a queen worse off than after Kxh8.",
+     "pv": "b5e2 a1h1 e8f6 h8c8 e2b5 c8c7 f6g8 c7a7 b5e8 f2e2 e8b5 e2e1 b5e8 a7b7 e8b5 g3f2",
+     "show": 8,
+     "points": 20.0
+    },
+    "c8b8": {
+     "san": "Rb8",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "c8b8 a1h1 e8f6 h8b8 e7d6 b8a8 b5e8 a8a7 g7g8 e5d3 d6g3 f2g3 e6e5 d3e5 g8f8 g3f2",
+     "show": 4,
+     "points": 20.0
+    },
+    "c8a8": {
+     "san": "Ra8",
+     "judgement": "blunder",
+     "why": "Ra8 leaves your rook on h8 alone. They end up a queen worse off than after Kxh8.",
+     "pv": "c8a8 a1h1 e8f6 h8a8 f6g8 a8a7 b5e8 f2e2 e8b5 e2e1 b5e8 a7b7 e8b5 g3f2 b5e8 f2e3",
+     "show": 6,
+     "points": 20.1
+    },
+    "b5c6": {
+     "san": "Bc6",
+     "judgement": "blunder",
+     "why": "Bc6 leaves your rook on h8 alone. They end up a queen worse off than after Kxh8.",
+     "pv": "b5c6 a1h1 e8f6 h8c8 c6b5 c8c7 f6g8 c7a7 b5e8 f2e2 e8b5 e2e1 b5e8 a7b7 e8b5 g3f2",
+     "show": 8,
+     "points": 20.3
+    },
+    "e7f6": {
+     "san": "Bf6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "e7f6 a1h1 b5d3 c5d3 f6e5 h1h7 g7f6 d3e5 c8c7 h8e8 c7b7 e8f8 f6e7 h7f7 e7d6 f8d8",
+     "show": 4,
+     "points": 27.4
+    },
+    "f7f5": {
+     "san": "f5",
+     "judgement": "blunder",
+     "why": "f5 lets you force checkmate, starting with Rah1.",
+     "pv": "f7f5 a1h1 c8c6 h1h7 g7f6 h7f7",
+     "show": 6,
+     "points": 27.4
+    },
+    "g7f6": {
+     "san": "Kf6",
+     "judgement": "blunder",
+     "why": "Kf6 lets you force checkmate, starting with Rh7.",
+     "pv": "g7f6 h8h7 e8d6 e5d7 f6g6 a1h1 e7f8 d7f8 g6f6 g3d6 c8f8 h1h6",
+     "show": 2,
+     "points": 27.4
+    }
+   }
+  },
+  "p1506-02NaQ": {
+   "fen": "rnb1kbnr/pp1pq2p/2p2pp1/4N2Q/3PP3/8/PPP2PPP/RNB1KB1R w KQkq - 0 6",
+   "best": "h5h4",
+   "stored": "h5h4",
+   "moves": {
+    "h5h4": {
+     "san": "Qh4",
+     "judgement": "best",
+     "why": "Qh4 moves their queen out of attack.",
+     "pv": "h5h4 f6e5 c1g5 e7g7 d4e5 d7d6 b1d2 d6e5 e1c1 h7h6 g5e3 f8e7 h4g3 b8d7 d2f3 g8f6",
+     "show": 4,
+     "points": 0.0
+    },
+    "h5e2": {
+     "san": "Qe2",
+     "judgement": "best",
+     "why": "Qe2 moves their queen out of attack.",
+     "pv": "h5e2 f6e5 d4e5 e7e5 b1c3 g8f6 c1e3 d7d5 e1c1 f8g7 e3d4 e5f4 d4e3 f4c7 e4d5 e8g8",
+     "show": 4,
+     "points": 1.1
+    },
+    "h5h3": {
+     "san": "Qh3",
+     "judgement": "best",
+     "why": "Qh3 moves their queen out of attack.",
+     "pv": "h5h3 f6e5 d4e5 e7e5 b1c3 g8f6 f1e2 f8g7 c1h6 e8g8 f2f4 e5e7 h6g7 e7g7 e4e5 f6d5",
+     "show": 4,
+     "points": 1.6
+    },
+    "e5g6": {
+     "san": "Nxg6",
+     "judgement": "best",
+     "why": "Nxg6 takes your pawn on g6.",
+     "pv": "e5g6 e7e4 f1e2 e4g6 d4d5 g8e7 b1c3 g6h5 e2h5 e8d8 e1g1 e7d5 f1e1 f8b4 c3d5 c6d5",
+     "show": 4,
+     "points": 2.0
+    },
+    "h5d1": {
+     "san": "Qd1",
+     "judgement": "also_good",
+     "why": "Qd1 moves their queen out of attack.",
+     "pv": "h5d1 f6e5 d4e5 e7e5 f1e2 g8f6 b1c3 f8g7 f2f4 e5c5 e4e5 f6d5 c1d2 e8g8 c3e4 d5f4",
+     "show": 4,
+     "points": 2.3
+    },
+    "h5g4": {
+     "san": "Qg4",
+     "judgement": "also_good",
+     "why": "Qg4 moves their queen out of attack.",
+     "pv": "h5g4 f6e5 c1g5 e7e6 g4g3 e5d4 b1d2 d7d6 h2h4 g8f6 e1c1 f6h5 g3f3 h7h6 f1c4 e6d7",
+     "show": 4,
+     "points": 2.7
+    },
+    "h5f3": {
+     "san": "Qf3",
+     "judgement": "also_good",
+     "why": "Qf3 moves their queen out of attack.",
+     "pv": "h5f3 f6e5 d4e5 f8g7 f1c4 g7e5 e1g1 d7d6 f3d1 b8d7 b1d2 d7c5 f2f4 e5g7 b2b4 c5a4",
+     "show": 4,
+     "points": 3.0
+    },
+    "e5c6": {
+     "san": "Nxc6",
+     "judgement": "playable",
+     "why": "",
+     "pv": "e5c6 e7e4 h5e2 e4e2 f1e2 d7c6 b1c3 c8e6 e1g1 e8f7 f1e1 b8a6 c1f4 a6b4 e2d1 e6c4",
+     "show": 4,
+     "points": 8.8
+    },
+    "f1e2": {
+     "san": "Be2",
+     "judgement": "playable",
+     "why": "",
+     "pv": "f1e2 g6h5 e2h5 e8d8 e5f7 d8c7 b1c3 d7d6 f7h8 e7g7 c1f4 c8g4 h5g4 g7g4 f4g3 g8h6",
+     "show": 4,
+     "points": 11.4
+    },
+    "e5f7": {
+     "san": "Nf7",
+     "judgement": "blunder",
+     "why": "Nf7 lets you take their queen on h5. They end up a piece worse off than after Qh4.",
+     "pv": "e5f7 g6h5 f7h8 e7g7 f1e2 g7h8 e2h5 e8d8 b1c3 f8h6 e1g1 d7d6 f2f4 f6f5 e4e5 c8e6",
+     "show": 8,
+     "points": 11.7,
+     "pulled_down_by": "piece"
+    },
+    "e5d7": {
+     "san": "Nxd7",
+     "judgement": "blunder",
+     "why": "Nxd7 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "e5d7 g6h5 d7f8 e7e4 c1e3 e8f8 b1c3 e4c2 f1c4 c2g6 c3e2 g8e7 e2f4 e7d5 c4d5 c6d5",
+     "show": 8,
+     "points": 14.4,
+     "pulled_down_by": "piece"
+    },
+    "e5d3": {
+     "san": "Nd3",
+     "judgement": "blunder",
+     "why": "Nd3 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "e5d3 g6h5 f1e2 f8h6 b1c3 h6c1 a1c1 h5h4 e1g1 e8d8 e2h5 g8h6 e4e5 f6e5 c1e1 h4h3",
+     "show": 7,
+     "points": 15.4
+    },
+    "b1c3": {
+     "san": "Nc3",
+     "judgement": "blunder",
+     "why": "Nc3 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "b1c3 g6h5 e5d3 d7d6 d3f4 f8h6 c1e3 f6f5 e4e5 d6d5 f1e2 h5h4 c3d5 c6d5 f4d5 e7g7",
+     "show": 6,
+     "points": 15.9
+    },
+    "f1d3": {
+     "san": "Bd3",
+     "judgement": "blunder",
+     "why": "Bd3 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "f1d3 g6h5 e5f3 d7d6 e1g1 b8a6 e4e5 f6e5 d4e5 d6d5 d3a6 b7a6 f1e1 c8g4 c1g5 e7b7",
+     "show": 12,
+     "points": 18.2
+    },
+    "d4d5": {
+     "san": "d5",
+     "judgement": "blunder",
+     "why": "d5 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "d4d5 g6h5 e5d3 f8h6 c1h6 g8h6 f1e2 d7d6 b1c3 b8d7 e2h5 e8d8 e1c1 a7a5 d3f4 d7c5",
+     "show": 6,
+     "points": 18.4
+    },
+    "e5f3": {
+     "san": "Nf3",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "e5f3 g6h5 f1d3 d7d6 e1g1 b8a6 c1d2 f8h6 f1e1 h6d2 b1d2 a6b4 e4e5 b4d3 c2d3 f6e5",
+     "show": 4,
+     "points": 18.4
+    },
+    "c1e3": {
+     "san": "Be3",
+     "judgement": "blunder",
+     "why": "Be3 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "c1e3 g6h5 e5d3 f8h6 f1e2 h6e3 f2e3 g8h6 e2h5 e8d8 e1g1 d7d6 d3f4 b8d7 b1d2 a7a5",
+     "show": 10,
+     "points": 18.5
+    },
+    "e5c4": {
+     "san": "Nc4",
+     "judgement": "blunder",
+     "why": "Nc4 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "e5c4 g6h5 c4e3 f6f5 b1c3 f5e4 f1e2 g8f6 e1g1 d7d5 f2f3 f8g7 f3e4 e8g8 e4d5 e7e8",
+     "show": 6,
+     "points": 18.5
+    },
+    "c2c4": {
+     "san": "c4",
+     "judgement": "blunder",
+     "why": "c4 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "c2c4 g6h5 e5d3 d7d6 b1c3 g8h6 d3f4 b8a6 c1d2 c8e6 e1c1 e6f7 c4c5 d6c5 f1a6 b7a6",
+     "show": 6,
+     "points": 18.7
+    },
+    "e5g4": {
+     "san": "Ng4",
+     "judgement": "blunder",
+     "why": "Ng4 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "e5g4 g6h5 g4e3 f6f5 b1c3 f5e4 f1e2 g8f6 e1g1 d7d5 f2f3 f8g7 f3e4 e8g8 e3d5 c6d5",
+     "show": 6,
+     "points": 18.7
+    },
+    "h5g5": {
+     "san": "Qg5",
+     "judgement": "blunder",
+     "why": "Qg5 lets you take their queen on g5. They end up a rook worse off than after Qh4.",
+     "pv": "h5g5 f6g5 b1c3 d7d6 e5c4 e7d8 h2h4 g5h4 c1f4 b7b5 c4e3 g8h6 e3d5 f8g7 c3b5 c6b5",
+     "show": 8,
+     "points": 18.7
+    },
+    "c1d2": {
+     "san": "Bd2",
+     "judgement": "blunder",
+     "why": "Bd2 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "c1d2 g6h5 e5d3 e7e4 d2e3 d7d5 b1c3 e4e7 f1e2 c8g4 h2h3 g4e2 c3e2 e8f7 e1g1 b8a6",
+     "show": 6,
+     "points": 19.1
+    },
+    "b1d2": {
+     "san": "Nd2",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "b1d2 g6h5 e5d3 d7d5 f1e2 d5e4 d3c5 c8g4 e2g4 h5g4 e1g1 f6f5 d2e4 f5e4 f1e1 e7c5",
+     "show": 4,
+     "points": 19.2
+    },
+    "h2h3": {
+     "san": "h3",
+     "judgement": "blunder",
+     "why": "h3 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "h2h3 g6h5 e5d3 f8h6 c1h6 g8h6 b1c3 e8d8 d3f4 e7d6 f4h5 d6d4 f1e2 b8a6 e1g1 d4e5",
+     "show": 6,
+     "points": 19.3
+    },
+    "h5g6": {
+     "san": "Qxg6+",
+     "judgement": "blunder",
+     "why": "Qxg6+ lets you take their queen on g6. They end up a rook worse off than after Qh4.",
+     "pv": "h5g6 h7g6 e5d3 e7e4 c1e3 e4e7 b1d2 d7d5 h2h4 f8h6 e1c1 h6e3 f2e3 e7f8 e3e4 g8e7",
+     "show": 6,
+     "points": 19.3
+    },
+    "h5h7": {
+     "san": "Qxh7",
+     "judgement": "blunder",
+     "why": "Qxh7 lets you take their queen on h7. They end up a rook worse off than after Qh4.",
+     "pv": "h5h7 h8h7 e5d3 d7d5 b1c3 b8a6 c1e3 d5e4 d3f4 a6b4 e1c1 e7f7 d4d5 g6g5 d5c6 b7c6",
+     "show": 8,
+     "points": 19.3
+    },
+    "a2a3": {
+     "san": "a3",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "a2a3 g6h5 e5d3 e7e4 c1e3 f8h6 b1c3 e4e7 f1e2 h6e3 e2h5 e8d8 f2e3 f6f5 e1g1 d7d5",
+     "show": 4,
+     "points": 19.4
+    },
+    "f2f3": {
+     "san": "f3",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "f2f3 g6h5 e5d3 f8h6 c1h6 g8h6 b1c3 h6f5 e1c1 f5d4 d3f4 d4e6 f4h5 e6g7 h5f4 e8d8",
+     "show": 4,
+     "points": 19.4
+    },
+    "h2h4": {
+     "san": "h4",
+     "judgement": "blunder",
+     "why": "h4 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "h2h4 g6h5 e5d3 d7d5 d3f4 d5e4 b1c3 c8g4 f1c4 b8d7 c1e3 f8h6 c4b3 d7b6 d4d5 h6f4",
+     "show": 6,
+     "points": 19.4
+    },
+    "c1f4": {
+     "san": "Bf4",
+     "judgement": "blunder",
+     "why": "Bf4 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "c1f4 g6h5 e5d3 e7e4 f4e3 d7d5 b1c3 e4e7 f1e2 c8g4 e2g4 h5g4 e1g1 e8f7 a1e1 b8a6",
+     "show": 6,
+     "points": 19.7
+    },
+    "h1g1": {
+     "san": "Rg1",
+     "judgement": "blunder",
+     "why": "Rg1 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "h1g1 g6h5 e5d3 d7d5 b1c3 b8a6 c1e3 f8h6 d3f4 a6b4 e1c1 c8g4 e4d5 g4d1 c1d1 e8c8",
+     "show": 6,
+     "points": 19.7
+    },
+    "e1d1": {
+     "san": "Kd1",
+     "judgement": "blunder",
+     "why": "Kd1 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "e1d1 g6h5 e5d3 d7d6 d3f4 c8g4 f2f3 g4e6 f4e6 e7e6 b1d2 g8h6 f1d3 e6c8 e4e5 f6e5",
+     "show": 10,
+     "points": 19.8
+    },
+    "a2a4": {
+     "san": "a4",
+     "judgement": "blunder",
+     "why": "a4 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "a2a4 g6h5 e5d3 f8h6 f1e2 h6c1 d3c1 h5h4 b1c3 d7d6 c1d3 g8h6 e1c1 c8g4 f2f3 g4d7",
+     "show": 7,
+     "points": 20.0
+    },
+    "f2f4": {
+     "san": "f4",
+     "judgement": "blunder",
+     "why": "f4 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "f2f4 g6h5 b1c3 f6e5 d4e5 b7b6 g2g3 f8g7 f1h3 c8a6 c1d2 g8h6 e1c1 e8g8 f4f5 e7e5",
+     "show": 6,
+     "points": 20.3
+    },
+    "g2g3": {
+     "san": "g3",
+     "judgement": "blunder",
+     "why": "g3 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "g2g3 g6h5 e5f3 f8h6 c1h6 g8h6 b1c3 d7d6 d4d5 e8g8 f3h4 g8h8 c3e2 c8g4 e1c1 g4e2",
+     "show": 6,
+     "points": 20.4
+    },
+    "b1a3": {
+     "san": "Na3",
+     "judgement": "blunder",
+     "why": "Na3 lets you take their queen on h5. They end up a queen worse off than after Qh4.",
+     "pv": "b1a3 g6h5 a3c4 b7b5 f1e2 f6e5 c1d2 c8a6 d2a5 e7h4 d4e5 b5c4 e1c1 h4g5 f2f4 g5h6",
+     "show": 6,
+     "points": 20.7
+    },
+    "b2b3": {
+     "san": "b3",
+     "judgement": "blunder",
+     "why": "b3 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "b2b3 g6h5 e5d3 d7d5 b1c3 d5e4 d3f4 f8h6 g2g3 c8g4 f1g2 g4f3 g2f3 e4f3 e1d1 h6f4",
+     "show": 6,
+     "points": 20.8
+    },
+    "c1h6": {
+     "san": "Bh6",
+     "judgement": "blunder",
+     "why": "Bh6 lets you take their queen on h5. They end up a queen worse off than after Qh4.",
+     "pv": "c1h6 g6h5 h6f8 e8f8 e5f3 d7d5 b1c3 d5e4 e1c1 e4f3 g2f3 c8f5 f1c4 b8d7 h1e1 d7b6",
+     "show": 11,
+     "points": 20.8
+    },
+    "c2c3": {
+     "san": "c3",
+     "judgement": "blunder",
+     "why": "c3 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "c2c3 g6h5 e5d3 d7d5 b1a3 f8h6 c1h6 g8h6 e1c1 d5e4 d3f4 c8g4 d1e1 b8d7 f2f3 g4f5",
+     "show": 10,
+     "points": 20.8
+    },
+    "f1c4": {
+     "san": "Bc4",
+     "judgement": "blunder",
+     "why": "Bc4 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "f1c4 g6h5 e5d3 d7d5 c4b3 e7e4 e1f1 e4e7 b1c3 e8d8 c1f4 e7f7 h2h4 g8h6 a1e1 c8f5",
+     "show": 7,
+     "points": 20.8
+    },
+    "h5f5": {
+     "san": "Qf5",
+     "judgement": "blunder",
+     "why": "Qf5 lets you take their queen on f5. They end up a rook worse off than after Qh4.",
+     "pv": "h5f5 g6f5 e5d3 f5e4 d3f4 b8a6 f1e2 f6f5 d4d5 g8f6 f4h5 e8d8 h5f6 e7f6 c1f4 h8g8",
+     "show": 6,
+     "points": 20.8
+    },
+    "b2b4": {
+     "san": "b4",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "b2b4 g6h5 e5d3 f8h6 b1d2 d7d5 f1e2 d5e4 d3c5 b7b6 d2e4 f6f5 c1b2 f5e4 c5e4 g8f6",
+     "show": 4,
+     "points": 20.9
+    },
+    "e1d2": {
+     "san": "Kd2",
+     "judgement": "blunder",
+     "why": "Kd2 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "e1d2 g6h5 e5d3 f8h6 d2d1 h6c1 d1c1 g8h6 a2a4 e8d8 b1c3 b8a6 f1e2 h8g8 c1b1 a6b4",
+     "show": 7,
+     "points": 20.9
+    },
+    "c1g5": {
+     "san": "Bg5",
+     "judgement": "blunder",
+     "why": "Bg5 lets you take their queen on h5. They end up a queen worse off than after Qh4.",
+     "pv": "c1g5 g6h5 g5h4 e7b4 b1d2 f6e5 e1c1 f8e7 h4g3 b4d4 f1e2 g8f6 d2c4 d4c5 g3e5 h8f8",
+     "show": 10,
+     "points": 21.1
+    },
+    "f1b5": {
+     "san": "Bb5",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "f1b5 g6h5 e5d3 c6b5 e1g1 b5b4 a2a3 b8c6 a3b4 c6d4 b1c3 d4c2 c3d5 c2a1 c1f4 a1c2",
+     "show": 4,
+     "points": 22.0
+    },
+    "e1e2": {
+     "san": "Ke2",
+     "judgement": "blunder",
+     "why": "Ke2 lets you take their queen on h5. They end up a rook worse off than after Qh4.",
+     "pv": "e1e2 g6h5 e5d3 d7d5 b1c3 d5e4 d3f4 b8a6 c1e3 g8h6 e2d2 h6g4 f1e2 f8h6 f4h5 g4e3",
+     "show": 6,
+     "points": 22.3
+    },
+    "g2g4": {
+     "san": "g4",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "g2g4 g6h5 h1g1 f6e5 d4e5 e7e5 b1c3 d7d5 c1e3 c8g4 f1e2 d5d4 e1c1 d4e3 f2f3 g4e6",
+     "show": 4,
+     "points": 22.3
+    },
+    "f1a6": {
+     "san": "Ba6",
+     "judgement": "blunder",
+     "why": "Ba6 lets you take their queen on h5. They end up a queen worse off than after Qh4.",
+     "pv": "f1a6 g6h5 a6e2 f6e5 d4e5 e7e5 b1d2 e8d8 d2f3 e5e4 e1g1 e4e2 c1g5 f8e7 f1e1 e2e6",
+     "show": 12,
+     "points": 22.4
+    },
+    "h5h6": {
+     "san": "Qh6",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "h5h6 f8h6 c1h6 g8h6 e5c4 d7d5 c4e3 f6f5 b1c3 f5e4 c3d5 c6d5 e3d5 e7d6 f1c4 b8c6",
+     "show": 4,
+     "points": 23.0
+    }
+   }
+  },
+  "p1506-01ew5": {
+   "fen": "8/5p2/4p1p1/2p1PpP1/p2k1P2/1P4P1/3K4/8 w - - 0 37",
+   "best": "b3a4",
+   "stored": "b3a4",
+   "moves": {
+    "b3a4": {
+     "san": "bxa4",
+     "judgement": "best",
+     "why": "bxa4 takes your pawn on a4.",
+     "pv": "b3a4 d4c4 d2c2 c4b4 c2d3 c5c4 d3d2 b4a4 d2c3 a4b5 c3d2 b5c6 d2c2 c6d5 c2c3 d5c5",
+     "show": 4,
+     "points": 0.0
+    },
+    "b3b4": {
+     "san": "b4",
+     "judgement": "best",
+     "why": "",
+     "pv": "b3b4 c5b4 d2c2 b4b3 c2b2 d4c4 b2a3 c4c3 a3a4 b3b2 a4b5 b2b1q b5c5 b1b7 c5d6 c3d4",
+     "show": 4,
+     "points": 0.0
+    },
+    "d2c1": {
+     "san": "Kc1",
+     "judgement": "best",
+     "why": "",
+     "pv": "d2c1 a4b3 c1b2 c5c4 b2a3 d4d3 a3b2 c4c3 b2b3 c3c2 b3b2 d3d2 b2b3 c2c1q b3b4 d2d3",
+     "show": 4,
+     "points": 2.2
+    },
+    "d2c2": {
+     "san": "Kc2",
+     "judgement": "best",
+     "why": "Kc2 protects their pawn on b3.",
+     "pv": "d2c2 a4b3 c2b2 c5c4 b2a3 d4d3 a3b2 c4c3 b2b3 c3c2 b3b2 d3d2 b2b3 c2c1q b3b4 d2d3",
+     "show": 4,
+     "points": 2.2
+    },
+    "d2d1": {
+     "san": "Kd1",
+     "judgement": "best",
+     "why": "",
+     "pv": "d2d1 a4b3 g3g4 d4d3 d1c1 d3c3 c1d1 b3b2 d1e2 c3d4 e2f3 b2b1q g4f5 e6f5 e5e6 f7e6",
+     "show": 4,
+     "points": 2.2
+    },
+    "d2e1": {
+     "san": "Ke1",
+     "judgement": "best",
+     "why": "",
+     "pv": "d2e1 a4b3 e1d2 c5c4 d2c1 c4c3 c1d1 b3b2 d1c2 d4c4 g3g4 b2b1q c2b1 f5g4 f4f5 g4g3",
+     "show": 4,
+     "points": 2.2
+    },
+    "d2e2": {
+     "san": "Ke2",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d2e2 a4b3 e2d2 c5c4 d2c1 c4c3 c1d1 b3b2 d1c2 d4c4 g3g4 b2b1q c2b1 f5g4 f4f5 g4g3",
+     "show": 4,
+     "points": 2.2
+    },
+    "g3g4": {
+     "san": "g4",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "g3g4 a4b3 d2d1 d4d3 d1c1 d3c3 c1d1 b3b2 d1e2 c3d4 e2f3 b2b1q g4f5 e6f5 e5e6 f7e6",
+     "show": 4,
+     "points": 2.2
+    }
+   }
+  },
+  "p1506-07jnu": {
+   "fen": "8/8/R1p1r3/P2p4/5kp1/2P5/1P4PK/8 w - - 1 45",
+   "best": "g2g3",
+   "stored": "g2g3",
+   "against": {
+    "uci": "a6b6",
+    "text": "Rb6 instead lets you force checkmate, starting with g3+."
+   },
+   "moves": {
+    "g2g3": {
+     "san": "g3+",
+     "judgement": "best",
+     "why": "g3+ gives check, so you have to answer it first. Every other move costs them much more.",
+     "pv": "g2g3 f4f3 a6a8 e6e2 h2g1 e2b2 a5a6 b2g2 g1f1 g2a2 f1e1 f3e3 e1f1 e3d3 a6a7 d3c3",
+     "show": 4,
+     "points": 0.0
+    },
+    "a6a7": {
+     "san": "Ra7",
+     "judgement": "blunder",
+     "why": "Ra7 lets you force checkmate, starting with g3+.",
+     "pv": "a6a7 g4g3 h2h3 e6h6",
+     "show": 4,
+     "points": 30.8
+    },
+    "a6a8": {
+     "san": "Ra8",
+     "judgement": "blunder",
+     "why": "Ra8 lets you force checkmate, starting with g3+.",
+     "pv": "a6a8 g4g3 h2h3 e6h6",
+     "show": 4,
+     "points": 30.8
+    },
+    "a6b6": {
+     "san": "Rb6",
+     "judgement": "blunder",
+     "why": "Rb6 lets you force checkmate, starting with g3+.",
+     "pv": "a6b6 g4g3 h2h3 e6h6",
+     "show": 4,
+     "points": 30.8
+    },
+    "a6c6": {
+     "san": "Rxc6",
+     "judgement": "blunder",
+     "why": "Rxc6 lets you force checkmate, starting with g3+.",
+     "pv": "a6c6 g4g3 h2h3 e6c6 b2b4 c6h6",
+     "show": 6,
+     "points": 30.8
+    },
+    "b2b3": {
+     "san": "b3",
+     "judgement": "blunder",
+     "why": "b3 lets you force checkmate, starting with g3+.",
+     "pv": "b2b3 g4g3 h2h1 e6e1",
+     "show": 4,
+     "points": 30.8
+    },
+    "b2b4": {
+     "san": "b4",
+     "judgement": "blunder",
+     "why": "b4 lets you force checkmate, starting with g3+.",
+     "pv": "b2b4 g4g3 h2h1 e6e1",
+     "show": 4,
+     "points": 30.8
+    },
+    "c3c4": {
+     "san": "c4",
+     "judgement": "blunder",
+     "why": "c4 lets you force checkmate, starting with g3+.",
+     "pv": "c3c4 g4g3 h2h1 e6e1",
+     "show": 4,
+     "points": 30.8
+    },
+    "h2g1": {
+     "san": "Kg1",
+     "judgement": "blunder",
+     "why": "Kg1 lets you force checkmate, starting with g3.",
+     "pv": "h2g1 g4g3 g1f1 f4e3 a6c6 e6c6 f1g1 e3d2 b2b3 c6e6 g1f1 e6e1",
+     "show": 2,
+     "points": 30.8
+    },
+    "h2h1": {
+     "san": "Kh1",
+     "judgement": "blunder",
+     "why": "Kh1 lets you force checkmate, starting with g3.",
+     "pv": "h2h1 g4g3 a6c6 e6e1",
+     "show": 4,
+     "points": 30.8
+    }
+   }
+  },
+  "p1506-00G81": {
+   "fen": "2r5/5k2/p4Pp1/2K3Pp/2R5/P7/8/8 w - - 1 52",
+   "best": "c5d4",
+   "stored": "c5d4",
+   "moves": {
+    "c5b4": {
+     "san": "Kb4",
+     "judgement": "best",
+     "why": "",
+     "pv": "c5b4 c8c4 b4c4 h5h4 c4b4 h4h3 b4a5 h3h2 a5a6 h2h1q a6b5 h1d5 b5b4 d5g5 a3a4 g5d2",
+     "show": 4,
+     "points": 0.0
+    },
+    "c5d4": {
+     "san": "Kd4",
+     "judgement": "best",
+     "why": "More than one move is good for them here.",
+     "pv": "c5d4 c8c4 d4c4 h5h4 c4b4 h4h3 b4a5 h3h2 a5a6 h2h1q a6b5 h1c1 b5b4 c1g5 a3a4 g5d2",
+     "show": 4,
+     "points": 4.1
+    },
+    "c5d5": {
+     "san": "Kd5",
+     "judgement": "best",
+     "why": "",
+     "pv": "c5d5 c8c4 d5c4 h5h4 c4b4 h4h3 b4a5 h3h2 a5a6 h2h1q a6b5 h1d5 b5b4 d5g5 a3a4 f7f6",
+     "show": 4,
+     "points": 4.1
+    },
+    "c5d6": {
+     "san": "Kd6",
+     "judgement": "best",
+     "why": "",
+     "pv": "c5d6 c8c4 d6e5 c4g4 e5d5 g4g5 d5c6 h5h4 c6b6 h4h3 b6a7 h3h2 a7b6 h2h1q b6c7 h1d5",
+     "show": 4,
+     "points": 4.1
+    },
+    "c5b6": {
+     "san": "Kb6",
+     "judgement": "also_good",
+     "why": "Kb6 attacks your pawn on a6.",
+     "pv": "c5b6 c8c4 a3a4 h5h4 b6a6 h4h3 a6b5 c4c1 b5b4 h3h2 b4a3 h2h1q a3b2 c1c6 a4a5 h1c1",
+     "show": 4,
+     "points": 4.1
+    }
+   }
+  },
+  "p1506-08tsJ": {
+   "fen": "6QK/8/1kp4R/p1p5/8/p1PP4/2P5/6r1 b - - 0 38",
+   "best": "g1g8",
+   "stored": "g1g8",
+   "moves": {
+    "g1g8": {
+     "san": "Rxg8+",
+     "judgement": "best",
+     "why": "Rxg8+ takes your queen on g8. Every other move costs them much more.",
+     "pv": "g1g8 h8g8 a3a2 h6h1 c5c4 d3d4 c6c5 d4c5 b6c5 h1a1 c5d5 a1a2 a5a4 a2a4 d5e4 a4a5",
+     "show": 4,
+     "points": 0.0
+    },
+    "a3a2": {
+     "san": "a2",
+     "judgement": "blunder",
+     "why": "a2 lets you force checkmate, starting with Qb8+.",
+     "pv": "a3a2 g8b8 b6a6 h6c6",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "a5a4": {
+     "san": "a4",
+     "judgement": "blunder",
+     "why": "a4 lets you force checkmate, starting with Qb8+.",
+     "pv": "a5a4 g8b8 b6a5 b8c7 a5a6 h6c6 a6b5 c7b6",
+     "show": 2,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "b6a6": {
+     "san": "Ka6",
+     "judgement": "blunder",
+     "why": "Ka6 lets you force checkmate, starting with Qa8+.",
+     "pv": "b6a6 g8a8 a6b6 a8b8 b6a6 h6c6",
+     "show": 6,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "b6a7": {
+     "san": "Ka7",
+     "judgement": "blunder",
+     "why": "Ka7 lets you force checkmate, starting with Rh7+.",
+     "pv": "b6a7 h6h7 a7a6 g8a8 a6b5 a8b7 b5a4 b7c6",
+     "show": 2,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "b6b5": {
+     "san": "Kb5",
+     "judgement": "blunder",
+     "why": "Kb5 lets you force checkmate, starting with Qb8+.",
+     "pv": "b6b5 g8b8 b5a4 b8b3",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "b6b7": {
+     "san": "Kb7",
+     "judgement": "blunder",
+     "why": "Kb7 lets you force checkmate, starting with Rh7+.",
+     "pv": "b6b7 h6h7 b7a6 g8a8 a6b5 a8b7 b5a4 b7c6",
+     "show": 2,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "b6c7": {
+     "san": "Kc7",
+     "judgement": "blunder",
+     "why": "Kc7 lets you force checkmate, starting with Rh7+.",
+     "pv": "b6c7 h6h7 c7d6 g8f8 d6e6 h7e7 e6d6 f8d8",
+     "show": 2,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "c5c4": {
+     "san": "c4",
+     "judgement": "blunder",
+     "why": "c4 lets you force checkmate, starting with Qb8+.",
+     "pv": "c5c4 g8b8 b6c5 d3d4 c5d5 b8e5",
+     "show": 6,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1a1": {
+     "san": "Ra1",
+     "judgement": "blunder",
+     "why": "Ra1 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1a1 g8b8 b6a6 h6c6",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1b1": {
+     "san": "Rb1",
+     "judgement": "blunder",
+     "why": "Rb1 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1b1 g8b8 b6a6 h6c6 b1b6 c6b6",
+     "show": 6,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1c1": {
+     "san": "Rc1",
+     "judgement": "blunder",
+     "why": "Rc1 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1c1 g8b8 b6a6 h6c6",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1d1": {
+     "san": "Rd1",
+     "judgement": "blunder",
+     "why": "Rd1 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1d1 g8b8 b6a6 h6c6",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1e1": {
+     "san": "Re1",
+     "judgement": "blunder",
+     "why": "Re1 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1e1 g8b8 b6a6 h6c6",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1f1": {
+     "san": "Rf1",
+     "judgement": "blunder",
+     "why": "Rf1 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1f1 g8b8 b6a6 h6c6",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1g2": {
+     "san": "Rg2",
+     "judgement": "blunder",
+     "why": "Rg2 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1g2 g8b8 b6a6 h6c6",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1g3": {
+     "san": "Rg3",
+     "judgement": "blunder",
+     "why": "Rg3 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1g3 g8b8 b6a6 h6c6",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1g4": {
+     "san": "Rg4",
+     "judgement": "blunder",
+     "why": "Rg4 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1g4 g8b8 b6a6 h6c6",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1g5": {
+     "san": "Rg5",
+     "judgement": "blunder",
+     "why": "Rg5 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1g5 g8b8 b6a6 h6c6",
+     "show": 4,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1g6": {
+     "san": "Rg6",
+     "judgement": "blunder",
+     "why": "Rg6 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1g6 g8b8 b6a6 h6g6 a5a4 g6c6 a6a5 b8b6",
+     "show": 2,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1g7": {
+     "san": "Rg7",
+     "judgement": "blunder",
+     "why": "Rg7 lets you force checkmate, starting with Kxg7.",
+     "pv": "g1g7 h8g7 b6b7 h6h7 c5c4 g7h8 b7a6 g8b8 c4d3 b8b7",
+     "show": 2,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    },
+    "g1h1": {
+     "san": "Rh1",
+     "judgement": "blunder",
+     "why": "Rh1 lets you force checkmate, starting with Qb8+.",
+     "pv": "g1h1 g8b8 b6a6 h6h1 a3a2 h1h7 a2a1q b8b7",
+     "show": 2,
+     "points": 12.5,
+     "pulled_down_by": "mate"
+    }
+   }
+  },
+  "p1506-03KJd": {
+   "fen": "8/4k3/5R2/3pPK2/p1pP4/2P5/5r2/8 w - - 1 41",
+   "best": "f5g6",
+   "stored": "f5g6",
+   "moves": {
+    "f5g6": {
+     "san": "Kg6",
+     "judgement": "best",
+     "why": "More than one move is good for them here.",
+     "pv": "f5g6 f2f6 e5f6 e7f8 g6f5 a4a3 f5e5 a3a2 e5d5 a2a1q d5c5 a1c3 d4d5 c3d3 c5b4 d3d5",
+     "show": 4,
+     "points": 0.0
+    },
+    "f5g5": {
+     "san": "Kg5",
+     "judgement": "best",
+     "why": "",
+     "pv": "f5g5 f2f6 e5f6 e7f8 g5g6 a4a3 f6f7 a3a2 g6f6 a2a1q f6e6 a1c3 e6d5 f8f7 d5e4 f7f6",
+     "show": 4,
+     "points": 0.2
+    },
+    "f5g4": {
+     "san": "Kg4",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "f5g4 f2f6 e5f6 e7f6 g4f4 a4a3 f4e3 a3a2 e3e2 a2a1q e2d2 f6f5 d2e2 a1c3 e2d1 f5e4",
+     "show": 4,
+     "points": 4.0
+    }
+   }
+  },
+  "p1506-01Btz": {
+   "fen": "2r1k2r/1p2bppp/3p4/p2Pp1P1/P4n1P/1q3P2/1PPQ4/2KR1B1R w k - 0 18",
+   "best": "f1b5",
+   "stored": "f1b5",
+   "moves": {
+    "f1b5": {
+     "san": "Bb5+",
+     "judgement": "best",
+     "why": "Bb5+ gives check, so you have to answer it first.",
+     "pv": "f1b5 e8f8 c1b1 b3b4 d2h2 b4c5 h1e1 h7h6 g5g6 f4g6 e1e4 h6h5 e4c4 c5c4 b5c4 c8c4",
+     "show": 4,
+     "points": 0.0
+    },
+    "c1b1": {
+     "san": "Kb1",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "c1b1 b3a4 f1d3 f4d5 c2c3 a4b3 b1a1 d5f4 d3c2 b3e6 d1g1 e6d5 d2e1 d5f3 c2f5 c8d8",
+     "show": 4,
+     "points": 2.2
+    },
+    "h1g1": {
+     "san": "Rg1",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "h1g1 e8g8 c1b1 b3b4 d2h2 b4a4 h4h5 a4b4 f1d3 a5a4 g5g6 a4a3 c2c4 f4d3 h5h6 h7g6",
+     "show": 4,
+     "points": 3.2
+    },
+    "d2f2": {
+     "san": "Qf2",
+     "judgement": "also_good",
+     "why": "Qf2 protects their pawn on f3.",
+     "pv": "d2f2 b3a4 c1b1 a4b4 f1h3 b4c5 f2d2 e8g8 h3c8 f8c8 h1e1 b7b5 e1e4 g7g6 d1c1 a5a4",
+     "show": 4,
+     "points": 4.3
+    },
+    "h1h2": {
+     "san": "Rh2",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "h1h2 e8g8 c1b1 b3a4 f1d3 a4d4 d2e1 d4b4 c2c3 f4d3 d1d3 b4f4 e1e2 b7b5 d3e3 f4c4",
+     "show": 4,
+     "points": 4.3
+    },
+    "c2c4": {
+     "san": "c4",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "c2c4 e8g8 c1b1 b3a4 d1c1 a4b4 c1c3 a5a4 d2c2 a4a3 c2b3 b4b3 c3b3 a3b2 b3b2 c8a8",
+     "show": 4,
+     "points": 4.4
+    },
+    "d1e1": {
+     "san": "Re1",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d1e1 b3a4 c1b1 a4b4 c2c3 b4b3 c3c4 e8g8 e1e3 b3b4 d2b4 a5b4 e3b3 c8b8 b3b4 g8h8",
+     "show": 4,
+     "points": 4.5
+    },
+    "f1e2": {
+     "san": "Be2",
+     "judgement": "also_good",
+     "why": "Be2 protects their pawn on f3.",
+     "pv": "f1e2 b3c2 d2c2 f4e2 c1b1 c8c2 b1c2 e8d7 d1b1 h8c8 c2d1 e2f4 b2b4 f4d5 b4a5 d5c3",
+     "show": 4,
+     "points": 4.8
+    },
+    "f1d3": {
+     "san": "Bd3",
+     "judgement": "also_good",
+     "why": "Bd3 blocks the attack on their pawn on f3.",
+     "pv": "f1d3 f4d3 d2d3 b3d3 d1d3 h7h6 d3b3 h6g5 h4h5 g5g4 f3g4 e7g5 c1b1 e8g8 h1e1 c8c4",
+     "show": 4,
+     "points": 5.0
+    },
+    "f1h3": {
+     "san": "Bh3",
+     "judgement": "also_good",
+     "why": "Bh3 attacks your rook on c8.",
+     "pv": "f1h3 b3a2 d2f4 e5f4 h3c8 e8g8 c8f5 g7g6 f5d7 f8d8 d7b5 a2a1 c1d2 a1b2 d1e1 g8f8",
+     "show": 4,
+     "points": 6.6
+    },
+    "d2h2": {
+     "san": "Qh2",
+     "judgement": "playable",
+     "why": "",
+     "pv": "d2h2 b3a4 c1b1 a4b4 f1h3 e8g8 h3c8 f8c8 h2f2 a5a4 f2e3 g7g6 e3d2 b4d2 d1d2 f7f6",
+     "show": 4,
+     "points": 5.0
+    },
+    "c2c3": {
+     "san": "c3",
+     "judgement": "playable",
+     "why": "c3 lets you take their pawn on a4. They end up a pawn worse off than after Bb5+.",
+     "pv": "c2c3 b3a4 f1d3 b7b5 d2c2 f4d3 c2d3 e8g8 c1d2 a4a2 d1b1 a5a4 d2e3 f7f5 f3f4 a4a3",
+     "show": 7,
+     "points": 5.5
+    },
+    "h4h5": {
+     "san": "h5",
+     "judgement": "playable",
+     "why": "After h5 your best answer is Qxa4. They end up two pawns worse off than after Bb5+.",
+     "pv": "h4h5 b3a4 c1b1 e7g5 f1d3 g5h6 h1g1 e8g8 d3f5 g8h8 d2e1 a4b4 c2c3 b4b6 f5c8 f8c8",
+     "show": 6,
+     "points": 5.5
+    },
+    "h1h3": {
+     "san": "Rh3",
+     "judgement": "playable",
+     "why": "",
+     "pv": "h1h3 b3a2 c2c3 e8g8 h3h1 c8c5 d2c2 f8c8 f1b5 g7g6 h1e1 g8f8 b5d7 c8d8 d7b5 c5d5",
+     "show": 4,
+     "points": 7.3
+    },
+    "d2c3": {
+     "san": "Qc3",
+     "judgement": "playable",
+     "why": "",
+     "pv": "d2c3 c8c3 b2c3 b3a3 c1b1 e8g8 f1c4 a3a4 c4d3 g8h8 b1b2 f4d3 c2d3 a4b5 b2c2 b5d5",
+     "show": 4,
+     "points": 13.8
+    },
+    "g5g6": {
+     "san": "g6",
+     "judgement": "blunder",
+     "why": "After g6 your best answer is hxg6. They end up a piece worse off than after Bb5+.",
+     "pv": "g5g6 h7g6 f1b5 e8f8 c1b1 b3f3 h1f1 f3e4 d2a5 h8h4 d1c1 e4d5 a5a7 f4e6 b5d7 c8d8",
+     "show": 12,
+     "points": 5.5,
+     "pulled_down_by": "piece"
+    },
+    "f1g2": {
+     "san": "Bg2",
+     "judgement": "blunder",
+     "why": "After Bg2 your best answer is Qa2. They end up a rook worse off than after Bb5+.",
+     "pv": "f1g2 b3a2 d2f4 e5f4 c2c3 e8g8 g2h3 c8e8 h3d7 e7d8 d7b5 e8e5 c1c2 g8h8 d1d4 d8b6",
+     "show": 6,
+     "points": 11.2,
+     "pulled_down_by": "piece"
+    },
+    "d2d3": {
+     "san": "Qd3",
+     "judgement": "blunder",
+     "why": "Qd3 lets you take their queen on d3. They end up a rook worse off than after Bb5+.",
+     "pv": "d2d3 f4d3 f1d3 b3a4 c1b1 e8d8 d3f5 d8c7 d1d3 c7b8 d3a3 a4b5 h1d1 a5a4 b1a2 c8c4",
+     "show": 6,
+     "points": 11.4,
+     "pulled_down_by": "piece"
+    },
+    "f1a6": {
+     "san": "Ba6",
+     "judgement": "blunder",
+     "why": "Ba6 lets you take their bishop on a6. They end up a piece worse off than after Bb5+.",
+     "pv": "f1a6 b7a6 c1b1 b3b4 c2c3 b4a4 h1g1 c8b8 h4h5 e8f8 d2f2 g7g6 h5g6 h7g6 g1h1 h8h5",
+     "show": 6,
+     "points": 11.7,
+     "pulled_down_by": "piece"
+    },
+    "f1c4": {
+     "san": "Bc4",
+     "judgement": "blunder",
+     "why": "Bc4 lets you take their bishop on c4. They end up a piece worse off than after Bb5+.",
+     "pv": "f1c4 b3c4 c1b1 c4b4 c2c3 b4a4 h1g1 a4d7 g1g4 f4h5 b2b3 e8g8 b1b2 b7b5 d1c1 d7c7",
+     "show": 6,
+     "points": 11.7,
+     "pulled_down_by": "piece"
+    },
+    "d2g2": {
+     "san": "Qg2",
+     "judgement": "blunder",
+     "why": "Qg2 lets you take their queen on g2. They end up a queen worse off than after Bb5+.",
+     "pv": "d2g2 f4g2 f1b5 e8f8 b5d3 b3a2 d1g1 g2f4 d3f5 c8c5 f5e4 a2a1 c1d2 a1b2 g1b1 b2d4",
+     "show": 6,
+     "points": 17.3
+    },
+    "d2a5": {
+     "san": "Qxa5",
+     "judgement": "blunder",
+     "why": "Qxa5 lets you play Qxc2#, checkmate.",
+     "pv": "d2a5 b3c2",
+     "show": 2,
+     "points": 27.6
+    },
+    "d2b4": {
+     "san": "Qb4",
+     "judgement": "blunder",
+     "why": "Qb4 lets you play Qxc2#, checkmate.",
+     "pv": "d2b4 b3c2",
+     "show": 2,
+     "points": 27.6
+    },
+    "d2d4": {
+     "san": "Qd4",
+     "judgement": "blunder",
+     "why": "Qd4 lets you play Qxc2#, checkmate.",
+     "pv": "d2d4 b3c2",
+     "show": 2,
+     "points": 27.6
+    },
+    "d2e1": {
+     "san": "Qe1",
+     "judgement": "blunder",
+     "why": "Qe1 lets you play Qxc2#, checkmate.",
+     "pv": "d2e1 b3c2",
+     "show": 2,
+     "points": 27.6
+    },
+    "d2e2": {
+     "san": "Qe2",
+     "judgement": "blunder",
+     "why": "Qe2 lets you force checkmate, starting with Nxe2+.",
+     "pv": "d2e2 f4e2 c1d2 c8c2 d2e1 b3e3 d1d2 c2c1 d2d1 e2g3 f1e2 e3e2",
+     "show": 2,
+     "points": 27.6
+    },
+    "d2e3": {
+     "san": "Qe3",
+     "judgement": "blunder",
+     "why": "Qe3 lets you play Qxc2#, checkmate.",
+     "pv": "d2e3 b3c2",
+     "show": 2,
+     "points": 27.6
+    },
+    "d2f4": {
+     "san": "Qxf4",
+     "judgement": "blunder",
+     "why": "Qxf4 lets you play Qxc2#, checkmate.",
+     "pv": "d2f4 b3c2",
+     "show": 2,
+     "points": 27.6
+    }
+   }
+  },
+  "p1506-03170": {
+   "fen": "8/8/p2k2pp/1p1p1P2/PP1K4/1P3P2/7P/8 b - - 0 37",
+   "best": "g6f5",
+   "stored": "g6f5",
+   "moves": {
+    "g6f5": {
+     "san": "gxf5",
+     "judgement": "best",
+     "why": "gxf5 takes your pawn on f5.",
+     "pv": "g6f5 f3f4 d6c6 d4e5 a6a5 b4a5 c6c5 a5a6 d5d4 a6a7 d4d3 a7a8q c5b4 a8d5 b4c3 a4b5",
+     "show": 4,
+     "points": 0.0
+    },
+    "d6d7": {
+     "san": "Kd7",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "d6d7 f5g6 d7e6 a4b5 a6b5 f3f4 e6f5 g6g7 f5g4 d4d5 g4f4 g7g8q f4e3 g8f8 h6h5 d5e6",
+     "show": 4,
+     "points": 4.5
+    },
+    "b5a4": {
+     "san": "bxa4",
+     "judgement": "also_good",
+     "why": "bxa4 takes your pawn on a4.",
+     "pv": "b5a4 b3a4 g6f5 f3f4 d6c6 d4e5 d5d4 e5d4 h6h5 h2h4 c6d6 b4b5 a6a5 d4c4 d6c7 c4d5",
+     "show": 4,
+     "points": 5.5
+    },
+    "g6g5": {
+     "san": "g5",
+     "judgement": "also_good",
+     "why": "g5 moves their pawn out of attack.",
+     "pv": "g6g5 f5f6 d6e6 f6f7 e6f7 a4b5 a6b5 d4d5 f7e7 d5c6 e7e6 c6c5 e6e5 c5b5 e5d5 b5b6",
+     "show": 4,
+     "points": 8.2
+    },
+    "h6h5": {
+     "san": "h5",
+     "judgement": "playable",
+     "why": "",
+     "pv": "h6h5 f5g6 d6e7 d4d5 a6a5 b4a5 e7f6 a4b5 f6g5 g6g7 g5f4 a5a6 h5h4 a6a7 f4e3 g7g8q",
+     "show": 4,
+     "points": 6.6
+    },
+    "d6c6": {
+     "san": "Kc6",
+     "judgement": "playable",
+     "why": "",
+     "pv": "d6c6 f5g6 a6a5 b4a5 b5a4 b3a4 c6b7 g6g7 b7a6 g7g8q a6a5 g8d5 a5b4 f3f4 h6h5 f4f5",
+     "show": 4,
+     "points": 8.0
+    },
+    "a6a5": {
+     "san": "a5",
+     "judgement": "playable",
+     "why": "",
+     "pv": "a6a5 a4b5 g6f5 b4a5 d6c7 f3f4 c7d6 a5a6 d6c7 d4d5 c7b6 b3b4 b6b5 a6a7 b5a4 b4b5",
+     "show": 4,
+     "points": 8.2
+    },
+    "d6c7": {
+     "san": "Kc7",
+     "judgement": "playable",
+     "why": "",
+     "pv": "d6c7 f5g6 a6a5 b4a5 b5a4 b3a4 c7b7 g6g7 b7a6 g7g8q a6a5 g8d5 a5b4 a4a5 h6h5 a5a6",
+     "show": 4,
+     "points": 8.2
+    },
+    "d6e7": {
+     "san": "Ke7",
+     "judgement": "playable",
+     "why": "",
+     "pv": "d6e7 f5g6 e7f6 a4b5 f6g6 b5a6 g6g5 a6a7 g5h4 a7a8q h4h3 a8b8 h3g2 d4d5 g2f3 b8g3",
+     "show": 4,
+     "points": 8.2
+    }
+   }
+  },
+  "p1506-04U6R": {
+   "fen": "8/2p3k1/1p1p2pp/p2P4/P1Pqb3/1P3N1P/6P1/7K w - - 0 34",
+   "best": "f3d4",
+   "stored": "f3d4",
+   "moves": {
+    "f3d4": {
+     "san": "Nxd4",
+     "judgement": "best",
+     "why": "Nxd4 takes your queen on d4. Every other move costs them much more.",
+     "pv": "f3d4 g7f6 h1h2 f6e5 d4c6 e5f4 b3b4 a5b4 c6b4 f4e3 b4c6 e4d3 c6e7 d3c4 g2g4 g6g5",
+     "show": 4,
+     "points": 0.0
+    },
+    "b3b4": {
+     "san": "b4",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "b3b4 d4f2 c4c5 g7f6 h3h4 e4f3 g2f3 f2f3 h1h2 f6e5 b4a5 b6a5 c5d6 c7d6 h4h5 f3e2",
+     "show": 4,
+     "points": 26.6
+    },
+    "c4c5": {
+     "san": "c5",
+     "judgement": "blunder",
+     "why": "c5 leaves your queen on d4 alone. They end up a queen worse off than after Nxd4.",
+     "pv": "c4c5 d4f2 b3b4 g7f6 h3h4 e4f3 g2f3 f2f3 h1g1 f6e5 h4h5 g6h5 g1h2 f3f2 h2h1 e5e4",
+     "show": 12,
+     "points": 26.6
+    },
+    "f3d2": {
+     "san": "Nd2",
+     "judgement": "blunder",
+     "why": "Nd2 lets you force checkmate, starting with Qxd2.",
+     "pv": "f3d2 d4d2 h1g1 d2g2",
+     "show": 4,
+     "points": 26.6
+    },
+    "f3e1": {
+     "san": "Ne1",
+     "judgement": "blunder",
+     "why": "Ne1 lets you force checkmate, starting with Qa1.",
+     "pv": "f3e1 d4a1 h1h2 a1e1 b3b4 e1f2 b4a5 f2g2",
+     "show": 2,
+     "points": 26.6
+    },
+    "f3e5": {
+     "san": "Ne5",
+     "judgement": "blunder",
+     "why": "Ne5 lets you force checkmate, starting with dxe5.",
+     "pv": "f3e5 d6e5 h1h2 d4f2 d5d6 f2g2",
+     "show": 6,
+     "points": 26.6
+    },
+    "f3g1": {
+     "san": "Ng1",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "f3g1 g7f6 g1f3 d4f2 c4c5 e4f3 g2f3 f6e5 b3b4 f2f3 h1g1 e5e4 b4a5 b6a5 c5d6 c7d6",
+     "show": 4,
+     "points": 26.6
+    },
+    "f3g5": {
+     "san": "Ng5",
+     "judgement": "blunder",
+     "why": "Ng5 lets you force checkmate, starting with hxg5.",
+     "pv": "f3g5 h6g5 b3b4 d4b2 b4a5 b2g2",
+     "show": 6,
+     "points": 26.6
+    },
+    "f3h2": {
+     "san": "Nh2",
+     "judgement": "blunder",
+     "why": "Nh2 lets you force checkmate, starting with Qa1+.",
+     "pv": "f3h2 d4a1 h2f1 a1f1 h1h2 f1g2",
+     "show": 6,
+     "points": 26.6
+    },
+    "f3h4": {
+     "san": "Nh4",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "f3h4 d4f2 h4f3 g7f6 c4c5 e4f3 g2f3 f6e5 b3b4 f2f3 h1g1 e5e4 b4a5 b6a5 c5d6 c7d6",
+     "show": 4,
+     "points": 26.6
+    },
+    "g2g3": {
+     "san": "g3",
+     "judgement": "blunder",
+     "why": "g3 lets you force checkmate, starting with Bxf3+.",
+     "pv": "g2g3 e4f3 h1h2 d4f2",
+     "show": 4,
+     "points": 26.6
+    },
+    "g2g4": {
+     "san": "g4",
+     "judgement": "blunder",
+     "why": "g4 lets you force checkmate, starting with Bxf3+.",
+     "pv": "g2g4 e4f3 h1h2 d4f2",
+     "show": 4,
+     "points": 26.6
+    },
+    "h1h2": {
+     "san": "Kh2",
+     "judgement": "blunder",
+     "why": "",
+     "pv": "h1h2 d4f2 h2h1 g7f6 c4c5 e4f3 g2f3 f6e5 b3b4 f2f3 h1g1 e5e4 b4a5 b6a5 c5d6 c7d6",
+     "show": 4,
+     "points": 26.6
+    },
+    "h3h4": {
+     "san": "h4",
+     "judgement": "blunder",
+     "why": "h4 leaves your queen on d4 alone. They end up a queen worse off than after Nxd4.",
+     "pv": "h3h4 d4f2 h4h5 g6h5 b3b4 e4f3 g2f3 f2f3 h1g1 g7f6 c4c5 f6e5 g1h2 f3f2 h2h1 e5e4",
+     "show": 9,
+     "points": 26.6
+    }
+   }
+  },
+  "p1506-00CMj": {
+   "fen": "7R/8/8/6p1/2p3k1/2Pbp2p/P4K2/8 w - - 0 72",
+   "best": "f2e3",
+   "stored": "f2e3",
+   "moves": {
+    "f2e3": {
+     "san": "Kxe3",
+     "judgement": "best",
+     "why": "Kxe3 takes your pawn on e3.",
+     "pv": "f2e3 g4g3 a2a4 h3h2 e3d4 d3f1 a4a5 f1g2 d4c4 g2h3 h8h6 h2h1q h6d6 h1b1 d6d3 g3h4",
+     "show": 4,
+     "points": 0.0
+    },
+    "f2e1": {
+     "san": "Ke1",
+     "judgement": "also_good",
+     "why": "",
+     "pv": "f2e1 g4g3 a2a4 d3e4 e1e2 h3h2 h8h3 g3h3 e2e3 h2h1q e3d4 g5g4 d4c4 g4g3 c4d4 g3g2",
+     "show": 4,
+     "points": 8.6
+    },
+    "f2g1": {
+     "san": "Kg1",
+     "judgement": "playable",
+     "why": "",
+     "pv": "f2g1 g4g3 h8e8 h3h2 g1h1 e3e2 e8e7 g5g4 e7e8 g3f2 h1h2 g4g3 h2h3 d3f5 h3h4 g3g2",
+     "show": 4,
+     "points": 9.1
+    }
+   }
+  },
+  "p1506-06BMo": {
+   "fen": "8/p7/1p5P/5Q2/2P1q3/3k4/P3p1P1/7K w - - 2 42",
+   "best": "f5d5",
+   "stored": "f5e4",
+   "retired": "every reply is equally good",
+   "moves": {
+    "f5d5": {
+     "san": "Qd5+",
+     "judgement": "best",
+     "why": "Qd5+ moves their queen out of attack.",
+     "pv": "f5d5 e4d5 c4d5 e2e1q h1h2 e1h4 h2g1 h4h6 a2a4 a7a5 g1f2 h6e3 f2f1 e3d4 d5d6 d3e3",
+     "show": 4,
+     "points": 0.0
+    },
+    "f5d7": {
+     "san": "Qd7+",
+     "judgement": "best",
+     "why": "Qd7+ moves their queen out of attack.",
+     "pv": "f5d7 d3e3 d7h3 e3d2 h3g3 e2e1q h1h2 e4h4 g3h4 e1h4 h2g1 d2e3 h6h7 h4h7 a2a3 h7h5",
+     "show": 4,
+     "points": 1.1
+    },
+    "f5e4": {
+     "san": "Qxe4+",
+     "judgement": "best",
+     "why": "Qxe4+ trades queens.",
+     "pv": "f5e4 d3e4 h1h2 e2e1q h2h3 e4f4 h3h2 e1h4 h2g1 f4e3 h6h7 h4h7 a2a3 h7h5 a3a4 a7a5",
+     "show": 4,
+     "points": 10.1
+    },
+    "f5f2": {
+     "san": "Qf2",
+     "judgement": "playable",
+     "why": "",
+     "pv": "f5f2 e2e1q f2e1 e4e1 h1h2 e1h4 h2g1 d3e3 h6h7 h4h7 a2a3 h7h6 a3a4 a7a5 c4c5 b6c5",
+     "show": 4,
+     "points": 10.1
+    },
+    "f5f6": {
+     "san": "Qf6",
+     "judgement": "playable",
+     "why": "",
+     "pv": "f5f6 e2e1q h1h2 e1h4 f6h4 e4h4 h2g1 d3e3 h6h7 h4h7 a2a3 h7h5 a3a4 a7a5 c4c5 b6c5",
+     "show": 4,
+     "points": 10.1
+    },
+    "f5g5": {
+     "san": "Qg5",
+     "judgement": "playable",
+     "why": "",
+     "pv": "f5g5 e2e1q h1h2 e1h4 g5h4 e4h4 h2g1 d3e3 h6h7 h4h7 a2a3 h7h6 a3a4 a7a5 c4c5 b6c5",
+     "show": 4,
+     "points": 10.1
+    },
+    "f5h3": {
+     "san": "Qh3+",
+     "judgement": "playable",
+     "why": "",
+     "pv": "f5h3 d3d2 h3g3 e2e1q h1h2 e4h4 g3h4 e1h4 h2g1 d2e3 h6h7 h4h7 a2a3 h7h5 a3a4 a7a5",
+     "show": 4,
+     "points": 10.1
+    },
+    "f5f3": {
+     "san": "Qf3+",
+     "judgement": "blunder",
+     "why": "Qf3+ lets you force checkmate, starting with Qxf3.",
+     "pv": "f5f3 e4f3 g2f3 e2e1q h1g2 d3e3 c4c5 e1f2 g2h1 e3f3 c5b6 f2g2",
+     "show": 2,
+     "points": 0.5,
+     "pulled_down_by": "mate"
+    },
+    "a2a3": {
+     "san": "a3",
+     "judgement": "blunder",
+     "why": "a3 lets you force checkmate, starting with Qxf5.",
+     "pv": "a2a3 e4f5 h1h2 f5h5 h2g3 e2e1q g3f4 e1e5",
+     "show": 2,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "a2a4": {
+     "san": "a4",
+     "judgement": "blunder",
+     "why": "a4 lets you force checkmate, starting with Qxf5.",
+     "pv": "a2a4 e4f5 h1h2 f5h5 h2g3 e2e1q g3f4 e1e5",
+     "show": 2,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "c4c5": {
+     "san": "c5",
+     "judgement": "blunder",
+     "why": "c5 lets you force checkmate, starting with Qxf5.",
+     "pv": "c4c5 e4f5 h1h2 f5h5 h2g3 e2e1q g3f4 e1f2",
+     "show": 2,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5a5": {
+     "san": "Qa5",
+     "judgement": "blunder",
+     "why": "Qa5 lets you force checkmate, starting with bxa5.",
+     "pv": "f5a5 b6a5 h1h2 e4h4 h2g1 e2e1q",
+     "show": 6,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5b5": {
+     "san": "Qb5",
+     "judgement": "blunder",
+     "why": "Qb5 lets you force checkmate, starting with Qh4+.",
+     "pv": "f5b5 e4h4 h1g1 e2e1q",
+     "show": 4,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5c5": {
+     "san": "Qc5",
+     "judgement": "blunder",
+     "why": "Qc5 lets you force checkmate, starting with e1=Q+.",
+     "pv": "f5c5 e2e1q h1h2 e4h4",
+     "show": 4,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5c8": {
+     "san": "Qc8",
+     "judgement": "blunder",
+     "why": "Qc8 lets you force checkmate, starting with e1=Q+.",
+     "pv": "f5c8 e2e1q h1h2 e4f4 h2h3 e1g3",
+     "show": 6,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5e5": {
+     "san": "Qe5",
+     "judgement": "blunder",
+     "why": "Qe5 lets you force checkmate, starting with e1=Q+.",
+     "pv": "f5e5 e2e1q h1h2 e4h4",
+     "show": 4,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5e6": {
+     "san": "Qe6",
+     "judgement": "blunder",
+     "why": "Qe6 lets you force checkmate, starting with e1=Q+.",
+     "pv": "f5e6 e2e1q h1h2 e4f4 h2h3 e1g3",
+     "show": 6,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5f1": {
+     "san": "Qf1",
+     "judgement": "blunder",
+     "why": "Qf1 lets you force checkmate, starting with exf1=Q+.",
+     "pv": "f5f1 e2f1q h1h2 f1g2",
+     "show": 4,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5f4": {
+     "san": "Qf4",
+     "judgement": "blunder",
+     "why": "Qf4 lets you force checkmate, starting with Qxf4.",
+     "pv": "f5f4 e4f4 g2g4 e2e1q h1g2 f4g3",
+     "show": 6,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5f7": {
+     "san": "Qf7",
+     "judgement": "blunder",
+     "why": "Qf7 lets you force checkmate, starting with e1=Q+.",
+     "pv": "f5f7 e2e1q f7f1 e1f1 h1h2 f1g2",
+     "show": 6,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5f8": {
+     "san": "Qf8",
+     "judgement": "blunder",
+     "why": "Qf8 lets you force checkmate, starting with e1=Q+.",
+     "pv": "f5f8 e2e1q f8f1 e1f1 h1h2 f1g2",
+     "show": 6,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5g4": {
+     "san": "Qg4",
+     "judgement": "blunder",
+     "why": "Qg4 lets you force checkmate, starting with Qxg4.",
+     "pv": "f5g4 e4g4 h1g1 e2e1q g1h2 g4h5",
+     "show": 6,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5g6": {
+     "san": "Qg6",
+     "judgement": "blunder",
+     "why": "Qg6 lets you force checkmate, starting with Qxg6.",
+     "pv": "f5g6 e4g6 g2g4 g6e4 h1h2 e2e1q g4g5 e4h1",
+     "show": 2,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5h5": {
+     "san": "Qh5",
+     "judgement": "blunder",
+     "why": "Qh5 lets you force checkmate, starting with e1=Q+.",
+     "pv": "f5h5 e2e1q h1h2 e4f4 h2h3 e1g3",
+     "show": 6,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "f5h7": {
+     "san": "Qh7",
+     "judgement": "blunder",
+     "why": "Qh7 lets you force checkmate, starting with e1=Q+.",
+     "pv": "f5h7 e2e1q h1h2 e4h7 h2h3 h7e4 h3h2 e4h4",
+     "show": 2,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "h1g1": {
+     "san": "Kg1",
+     "judgement": "blunder",
+     "why": "Kg1 lets you force checkmate, starting with Qxf5.",
+     "pv": "h1g1 e4f5 g1h2 f5h5 h2g3 e2e1q g3f4 e1e5",
+     "show": 2,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "h1h2": {
+     "san": "Kh2",
+     "judgement": "blunder",
+     "why": "Kh2 lets you force checkmate, starting with Qxf5.",
+     "pv": "h1h2 e4f5 g2g3 e2e1q h2g2 f5f2 g2h3 f2g3",
+     "show": 2,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    },
+    "h6h7": {
+     "san": "h7",
+     "judgement": "blunder",
+     "why": "h7 lets you force checkmate, starting with e1=Q+.",
+     "pv": "h6h7 e2e1q h1h2 e4f5 h7h8q f5f4 h2h3 e1g3",
+     "show": 2,
+     "points": 10.1,
+     "pulled_down_by": "mate"
+    }
+   }
+  },
+  "p1506-02DwR": {
+   "fen": "k7/P7/K7/1N6/2n5/4p1p1/8/8 b - - 3 60",
+   "best": "e3e2",
+   "stored": "e3e2",
+   "retired": "every reply allows mate in one",
+   "moves": {
+    "c4a3": {
+     "san": "Na3",
+     "judgement": "best",
+     "why": "",
+     "pv": "c4a3 b5c7",
+     "show": 2,
+     "points": 0.0
+    },
+    "c4a5": {
+     "san": "Na5",
+     "judgement": "best",
+     "why": "",
+     "pv": "c4a5 b5c7",
+     "show": 2,
+     "points": 0.0
+    },
+    "c4b2": {
+     "san": "Nb2",
+     "judgement": "best",
+     "why": "",
+     "pv": "c4b2 b5c7",
+     "show": 2,
+     "points": 0.0
+    },
+    "c4b6": {
+     "san": "Nb6",
+     "judgement": "best",
+     "why": "",
+     "pv": "c4b6 b5c7",
+     "show": 2,
+     "points": 0.0
+    },
+    "c4d2": {
+     "san": "Nd2",
+     "judgement": "best",
+     "why": "",
+     "pv": "c4d2 b5c7",
+     "show": 2,
+     "points": 0.0
+    },
+    "c4d6": {
+     "san": "Nd6",
+     "judgement": "best",
+     "why": "",
+     "pv": "c4d6 b5c7",
+     "show": 2,
+     "points": 0.0
+    },
+    "c4e5": {
+     "san": "Ne5",
+     "judgement": "best",
+     "why": "",
+     "pv": "c4e5 b5c7",
+     "show": 2,
+     "points": 0.0
+    },
+    "e3e2": {
+     "san": "e2",
+     "judgement": "best",
+     "why": "More than one move is good for them here.",
+     "pv": "e3e2 b5c7",
+     "show": 2,
+     "points": 0.0
+    },
+    "g3g2": {
+     "san": "g2",
+     "judgement": "best",
+     "why": "",
+     "pv": "g3g2 b5c7",
+     "show": 2,
+     "points": 0.0
+    }
+   }
+  }
+ }
+}

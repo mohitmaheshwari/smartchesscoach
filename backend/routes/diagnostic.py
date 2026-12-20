@@ -1200,6 +1200,7 @@ async def next_probe_item(
     # exclusion costs a one-answer session nothing.
     seen_positions = {bank[k].position_key() for k in done if k in bank}
     remaining = [i for k, i in sorted(bank.items()) if k not in done
+                 and not i.retired
                  and i.position_key() not in seen_positions
                  and (row_id is None or row_id in i.row_ids)]
     if not remaining:
@@ -1330,14 +1331,24 @@ async def answer_probe_item(
 
     doc["verdict"] = outcome.verdict
     doc["counts_toward_numerator"] = outcome.counts_toward_numerator
+    # How good the reply he named is, and why: read from a table scored
+    # offline, never from an engine here. Empty for every other task.
+    judged: Dict[str, Any] = {}
+    if item.task == "opponent_reply":
+        from services.probe_judgement import judge_reply
+        judged = judge_reply(item.item_id, item.fen, request.answer,
+                             bool(request.answered_none))
+        if outcome.verdict in ("correct", "incorrect") and judged["judgement"]:
+            doc["judgement"] = judged["judgement"]
     await db[PROBE_ATTEMPTS].insert_one(dict(doc))
     # The answer reaches the coach's memory (Milestone 1 Step 3, part M). Never raises.
     from services.answer_memory import probe_answered
 
     await probe_answered(db, user.user_id, doc)
 
-    remaining = len([k for k in bank
-                     if k not in await _answered_item_ids(user.user_id)])
+    answered = await _answered_item_ids(user.user_id)
+    remaining = len([k for k, i in bank.items()
+                     if k not in answered and not i.retired])
     out = {
         "verdict": outcome.verdict,
         "counted": outcome.counts_toward_numerator,
@@ -1350,6 +1361,7 @@ async def answer_probe_item(
         # accepted move to show.
         "answer_was_none": bool(item.answer_is_none),
         "remaining": remaining,
+        **judged,
     }
     from services.onboarding_moments import CONTEXT, load_moments
     if request.context == CONTEXT and item.item_id in load_moments():
