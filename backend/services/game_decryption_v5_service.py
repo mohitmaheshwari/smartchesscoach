@@ -5088,9 +5088,12 @@ async def generate_game_decryption_v5(
                                 # Drop the v247 answer line; the tactic says it better.
                                 _old = _old.split(" Your best answer is ")[0].strip()
                                 _last = _old.rsplit(". ", 1)[-1] if _old else ""
+                                # The old lesson was written for the old words: a piece
+                                # that was paid for keeps the lesson about counting.
                                 _lesson = lesson_for(_tg, _tg_sentence)
                                 if (_old and _ends_with_lesson(_old)
-                                        and (_lesson or _tg.get("motif") != "free_piece")):
+                                        and (_tg.get("motif") != "free_piece"
+                                             or "free piece" in _tg_sentence)):
                                     _lesson = _last
                                 caption_payload["caption"] = (
                                     _tg_sentence + (" " + _lesson if _lesson else "")).strip()
@@ -5304,6 +5307,18 @@ async def generate_game_decryption_v5(
                     caption_payload["caption"], caption_payload["arrows"] = _theirs
                     caption_payload["rule_name"] = (
                         (caption_payload.get("rule_name") or "") + "→THEY_MISSED_MATE")
+
+            # One grade on a card: the words never say "mistake" over a "good".
+            if is_user and severity == "good" and _caption_source is None:
+                from services.card_reason import no_mistake_on_a_good_move
+                _as_graded = no_mistake_on_a_good_move(
+                    caption_payload.get("caption"), move_san, best_move)
+                if _as_graded:
+                    caption_payload["caption"] = _as_graded
+                    caption_llm_polished = None
+                    caption_payload["rule_name"] = (
+                        (caption_payload.get("rule_name") or "") + "→AS_GRADED")
+                _caption_severity_word = None            # the badge follows the grade
 
             move_output = {
                 "move_number": full_move_number,

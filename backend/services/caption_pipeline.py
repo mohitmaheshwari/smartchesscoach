@@ -4148,10 +4148,12 @@ def _extract_caption_severity_word(caption_text: str) -> Optional[str]:
 
 
 def best_move_is_no_mistake(caption: Optional[str], played_san: str) -> Optional[str]:
-    """"Kc8 was a small mistake." about the best move there says what it was."""
+    """"Kc8 was a small mistake." about the best move there says what it was, and
+    stops: what follows was written to explain a mistake."""
     import re
-    return re.sub(rf"^{re.escape(played_san)} was an? (?:\w+ )?mistake\.",
-                  f"{played_san} was the best move here.", caption or "") or caption
+    if re.match(rf"{re.escape(played_san)} was an? (?:\w+ )?mistake\.", caption or ""):
+        return f"{played_san} was the best move here."
+    return caption
 
 
 def classify_caption_tier(
@@ -5061,6 +5063,7 @@ def inject_curriculum_deviation_facts(
                         "opening": _g.get("position_name") or _ok,
                     }
                     break
+                caption_facts["curriculum_note_left_out"] = True
         if _best_dev:
             caption_facts["curriculum_deviation_clause"] = _best_dev["wrong"]
             caption_facts["curriculum_expected_move"] = _best_dev["expected"]
@@ -10718,6 +10721,12 @@ def build_move_teaching_decision(
     if inputs.best_move_san and inputs.played_san == inputs.best_move_san:
         caption_payload["caption"] = best_move_is_no_mistake(
             caption_payload.get("caption"), inputs.played_san)
+    # The note was the card's only words, and it was about another move.
+    if (caption_facts.get("curriculum_note_left_out") and inputs.mover_is_user
+            and inputs.best_move_san and inputs.best_move_san != inputs.played_san
+            and not (caption_payload.get("caption") or "").strip()):
+        caption_payload["caption"] = (
+            f"You played {inputs.played_san}; {inputs.best_move_san} was stronger.")
     _final_caption = caption_payload.get("caption") or ""
     if _final_caption:
         try:

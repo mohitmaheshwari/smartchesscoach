@@ -14,9 +14,9 @@ _BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BACKEND_ROOT not in sys.path:
     sys.path.insert(0, _BACKEND_ROOT)
 
-from services.caption_facts import _confirm_own_alignment  # noqa: E402
+from services.caption_facts import _confirm_own_alignment, _recommended_move_why  # noqa: E402
 from services.caption_pipeline import best_move_is_no_mistake, inject_curriculum_deviation_facts  # noqa: E402
-from services.card_reason import _settle_sacrifice, reword, still_mates_but_missed_one  # noqa: E402
+from services.card_reason import _settle_sacrifice, no_mistake_on_a_good_move, reword, still_mates_but_missed_one  # noqa: E402
 from services.opening_note import note_for_this_card  # noqa: E402
 from services.tactic_caption import describe, just_taken_by, lesson_for, say_took_back  # noqa: E402
 
@@ -247,6 +247,50 @@ class TestASacrificeIsGivenAndNotWonBack:
 
 def test_the_best_move_is_never_called_a_mistake():
     assert best_move_is_no_mistake("Kc8 was a small mistake. Look at f7.", "Kc8") == (
-        "Kc8 was the best move here. Look at f7.")
+        "Kc8 was the best move here.")
     assert best_move_is_no_mistake("Kd8 was a small mistake.", "Kc8") == "Kd8 was a small mistake."
     assert best_move_is_no_mistake(None, "Kc8") is None
+
+
+class TestAGoodGradeNeverSaysMistake:
+    @pytest.mark.parametrize("before,after", [
+        ("a5 was a small mistake. b4 was better \u2014 it drives the bishop back to a7.",
+         "You played a5; b4 was stronger \u2014 it drives the bishop back to a7."),
+        ("a5 was a mistake \u2014 you moved the pawn that was guarding your knight, and Bxb4 wins "
+         "it. b4 was better.",
+         "You moved the pawn that was guarding your knight, and Bxb4 wins it. b4 was better."),
+        ("a5 is an inaccuracy \u2014 it drops the pawn after Bxa5. b4 was better.",
+         "a5 drops the pawn after Bxa5. b4 was better."),
+        ("a5 was a small mistake. It loses to Bxa5. After c3, Bb6 goes home.",
+         "a5 loses to Bxa5. After c3, Bb6 goes home."),
+        ("Your rook was better on a1. a5 was a small mistake. b4 was better.",
+         "Your rook was better on a1. You played a5; b4 was stronger."),
+        ("a5 was a small mistake. It lets Bxa5 take your pawn on a5. b4 was better.",
+         "a5 lets Bxa5 take your pawn on a5. b4 was better."),
+        ("a5 was a small mistake. You still have 2 pieces waiting at home.",
+         "You still have 2 pieces waiting at home."),
+        ("a5 was a small mistake.", "You played a5; b4 was stronger."),
+    ])
+    def test_the_words_follow_the_grade(self, before, after):
+        assert no_mistake_on_a_good_move(before, "a5", "b4") == after
+
+    def test_other_words_are_left_alone(self):
+        assert no_mistake_on_a_good_move("You played a5; b4 was stronger.", "a5", "b4") is None
+        assert no_mistake_on_a_good_move("Ra5 was a mistake. b4 was better.", "a5", "b4") is None
+
+
+def test_an_opening_card_that_lost_its_note_is_not_silent():
+    facts = {}
+    inject_curriculum_deviation_facts(
+        facts, move_history_san_excl_current=["d4"], move_san="b6", user_color="black",
+        is_user=True, cp_loss=74, full_move_number=1, fen_before=D4, best_move="d5")
+    assert facts == {"curriculum_note_left_out": True}
+
+
+def test_taking_back_says_who_takes_what():
+    # Bxd8 is the only way to take back, and then the other bishop takes on d8.
+    fen = "3r2k1/4bppp/8/6B1/8/8/3Q1PPP/6K1 w - - 0 1"
+    board = chess.Board(fen)
+    said = _recommended_move_why(board, board.parse_san("Qxd8+"), mover_is_user=True)
+    assert said == ("takes their rook on d8, and if their bishop takes back, you can "
+                    "take it too")

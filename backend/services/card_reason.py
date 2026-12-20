@@ -1771,6 +1771,40 @@ def still_mates_but_missed_one(*, fen_before: str, played_san: str, best_san: Op
             [_arrow(best, "blue")])
 
 
+_CALLED_A_MISTAKE = r"(?:was|is) an? (?:\w+ )?(?:mistake|blunder|inaccuracy)"
+
+
+def no_mistake_on_a_good_move(caption: Optional[str], played_san: str,
+                              better_san: Optional[str]) -> Optional[str]:
+    """The words of a card whose grade is good, without calling the move a mistake.
+
+    The grade is softened for the student's level; the words kept the engine's
+    own, so 317 cards showed "good" over "was a small mistake" (R152). None when
+    nothing changes."""
+    text = (caption or "").strip()
+    mine = re.escape(played_san)
+    said = re.search(rf"(?<!\S){mine} {_CALLED_A_MISTAKE}(?P<why> — [^.]*)?\.(?: |$)", text)
+    if not said:
+        return None
+    lead, rest, why = text[:said.start()], text[said.end():], said["why"]
+    if why and why.startswith(" — you "):
+        out = f"{lead}You {why[7:]}. {rest}"             # "You moved the knight that ..."
+    elif why and why.startswith(" — it "):
+        out = f"{lead}{played_san} {why[6:]}. {rest}"    # "e5 drops the pawn after dxe5."
+    elif better_san and rest.startswith(f"{better_san} was better"):
+        out = (f"{lead}You played {played_san}; {better_san} was stronger"
+               f"{rest[len(better_san) + len(' was better'):]}")
+    elif rest.startswith("It "):                         # "It loses to Rd8."
+        out = f"{lead}{played_san} {rest[3:]}"
+    elif (lead + rest).strip():
+        out = lead + rest
+    elif better_san:
+        out = f"You played {played_san}; {better_san} was stronger."
+    else:
+        return None
+    return out.strip()
+
+
 _SAYS_IT_ALREADY = re.compile(
     r"\b(winning|losing|this won|being mated|changed little|change much|draw|stalemate)\b", re.I)
 _SAYS_WHICH_WAS_BETTER = re.compile(r"\b(was better(?! on [a-h][1-8]\.)|was stronger|stronger move)\b")
