@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, List, Optional
 import chess.engine
 
 from services.watch_session.opening import note_of, opening_name, opening_slot, trap_to_know
+from services.watch_session.selection import select_stops, selection_on
 from services.watch_session.picker import (MIN_GAP, NaturalMoves, count_silent, game_moves, pick_stops,
                                           screen_game)
 from services.watch_session.writer import Ask, write_stop
@@ -63,7 +64,17 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
     moves = game_moves(game.get("pgn") or "")
     rows = screen_game(moves, viewer_elo, user_color == "white", natural, eng, pool=pool)
     slot_job = pool.submit(lambda e: opening_slot(moves, user_color, e)) if pool else None
-    stops, dropped = pick_stops(rows, moves, eng, pool=pool, memory=memory)
+    selection = None
+    if selection_on():
+        # Phase 1 (docs/intelligent_watch_scope.md): every proved stop goes to select_stops,
+        # which may choose, order and drop them but can return nothing it was not given.
+        proved, dropped = pick_stops(rows, moves, eng, pool=pool, memory=memory, teach=False)
+        stops, not_shown, selection = select_stops(proved, ask, game=moves, memory=memory, student=student)
+        dropped += [{"ply": s["ply"], "move_number": s["move_number"], "kind": s["kinds"][0],
+                     "is_user": s["is_user"], "topic": s.get("topic"), "why": "not chosen for this student"}
+                    for s in not_shown]
+    else:
+        stops, dropped = pick_stops(rows, moves, eng, pool=pool, memory=memory)
     # Section 8: one opening-slot stop on top of the game stops. A bigger game stop
     # close to it wins, so it never pushes out a middlegame moment.
     slot = slot_job.result() if slot_job else opening_slot(moves, user_color, eng)
@@ -93,6 +104,7 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
         "opening_note": note,
         "trap_to_know": trap_to_know(moves, user_color, skip_keys=passed_traps),
         "dropped": dropped,
+        **({"selection": selection} if selection is not None else {}),
     }
     done: List[Optional[Dict[str, Any]]] = [None] * len(stops)
     told = -1
@@ -119,7 +131,7 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
         "memory": memory or {},
         "counts": {"positions": len(rows), "silent": count_silent(rows), "stops": len(written),
                    "shown": len(shown), "held": len(written) - len(shown)},
-        "cost_usd": round(sum(s["cost_usd"] for s in written), 4),
+        "cost_usd": round(sum(s["cost_usd"] for s in written) + float((selection or {}).get("cost_usd") or 0), 4),
         "seconds": {"engine": round(t1 - t0, 1), "writer": round(time.time() - t1, 1)},
         "created_at": datetime.now(timezone.utc).isoformat(),
     }

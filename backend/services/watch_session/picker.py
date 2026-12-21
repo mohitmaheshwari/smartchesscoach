@@ -353,10 +353,13 @@ def their_move(game: Sequence[chess.Move], ply: int) -> Optional[Dict[str, Any]]
 
 
 def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Optional[chess.engine.SimpleEngine],
-               pool=None, memory: Optional[Dict[str, str]] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+               pool=None, memory: Optional[Dict[str, str]] = None, teach: bool = True
+               ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Pass 2: every candidate whose verdict survives at line depth becomes a stop.
 
-    Candidates are judged independently, so with a pool they run on all engines at once."""
+    Candidates are judged independently, so with a pool they run on all engines at once.
+    teach=False returns every proved stop before teach_once chooses among them, for
+    selection.select_stops (intelligent_watch_scope.md, phase 1)."""
     # Where each game move captured: a stop right after a capture shows a take-back
     # as a trade, never as a piece won.
     took: Dict[int, int] = {}
@@ -374,6 +377,8 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Opti
     for k, x in judged:                      # candidates come in priority order: first stop per ply wins
         if k == "stop" and all(s["ply"] != x["ply"] for s in stops):
             stops.append(x)
+    if not teach:
+        return stops, dropped
     stops, over = teach_once(stops, memory)
     dropped += [{"ply": s["ply"], "move_number": s["move_number"], "kind": s["kinds"][0], "is_user": s["is_user"],
                  "topic": s["topic"], "why": s["over_why"]}

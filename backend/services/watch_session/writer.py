@@ -477,6 +477,13 @@ def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) ->
         p["your opponent's last move"] = (
             f"your opponent moved their {tm['piece']} to {tm['to']}{took}. That move cost them: it gave you a "
             f"chance, and you took it. Name it only as their {tm['piece']} and the square {tm['to']}")
+    elif stop.get("asked_their_move") and stop.get("question") == "their_last_move":
+        at = stop["asked_their_move"]
+        p["the opening question is about your opponent's last move"] = (
+            f"your opponent had just moved their {at['piece']} to {at['to']}, and the stop opens by asking what "
+            f"that piece is aiming at (a fixed question). In the line of the move played, that same piece is the "
+            f"one that answers it. In the next beat, show that line and what that piece does in it, only as the "
+            f"facts say. Name it only as their {at['piece']} and the square {at['to']}")
     elif tm and "their_gift" in (stop.get("kinds") or []):
         took = f", taking your {tm['took']}" if tm.get("took") else ""
         p["your opponent's last move"] = (
@@ -707,6 +714,8 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     landed |= _why_squares(stop)
     if stop.get("their_move"):
         landed.add(stop["their_move"]["to"])
+    if stop.get("asked_their_move"):
+        landed.add(stop["asked_their_move"]["to"])
     beats = ans.get("beats", [])
     unplayable = board_problem(stop, beats)
     if unplayable:
@@ -1395,6 +1404,18 @@ def gift_question(stop: Dict[str, Any]) -> Optional[str]:
     return f"Your opponent {did}. Is there something here for you?"
 
 
+def chosen_question(stop: Dict[str, Any]) -> Optional[str]:
+    """The fixed first question chosen for this stop by selection.py (intelligent_watch_scope.md,
+    phase 1), from the board: only "their_last_move" today, allowed only where the piece the
+    opponent just moved is the one that answers the move played (selection.allowed_questions)."""
+    tm = stop.get("asked_their_move")
+    if stop.get("question") != "their_last_move" or not tm:
+        return None
+    if tm.get("took"):
+        return f"Your opponent just took your {tm['took']} on {tm['to']} with their {tm['piece']}. What is it aiming at now?"
+    return f"Your opponent just moved their {tm['piece']} to {tm['to']}. What is it aiming at?"
+
+
 def finish_script(ans: Dict[str, Any], stop: Dict[str, Any]) -> Dict[str, Any]:
     """No Remember line when no habit is proved here (habit.habit_to_teach is None). Re-rate 18 Dec:
     the commonest fault left was a Remember line that only said which move was stronger. The same
@@ -1423,7 +1444,7 @@ def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = 
         nonlocal cost
         ans, c = ask(writer_system(model), prompt, SCHEMA, model)
         ans = _settle(ans)
-        q = gift_question(stop)
+        q = gift_question(stop) or chosen_question(stop)
         if q and ans.get("beats"):
             ans["beats"][0] = {**ans["beats"][0], "say": q, "board": "position", "upto": 0}
         ans = finish_script(ans, stop)
