@@ -158,8 +158,14 @@ describe("a live game", () => {
 
     server["/live/state"] = live();
     await settle(2000);
-    // Our turn: a move again, and nothing left to premove.
-    expect(mockBoard.premoveColor).toBeNull();
+    // Still "white" on our own turn, and that is the fix for a real bug:
+    // flipping this prop with the turn made LichessBoard destroy and rebuild
+    // its chessground the instant the opponent moved, taking the queued
+    // premove with it. Chessground refuses to QUEUE one on our turn anyway
+    // (isPremovable needs turnColor !== piece.color), so leaving it on costs
+    // nothing. LichessRoom.premove.test.jsx holds that proof, with the real
+    // board component.
+    expect(mockBoard.premoveColor).toBe("white");
     page.done();
   });
 

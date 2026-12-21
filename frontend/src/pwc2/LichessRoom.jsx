@@ -245,12 +245,22 @@ const Game = ({ live, onExit }) => {
   const view = boardView(game, ply, setPly);
   const { sans, livePly, shownPly, shownFen, seek, atLive, ourTurn } = view;
   const canMove = playing && ourTurn && atLive;
-  // Premove: on the opponent's clock, at the live position, your own pieces.
-  // movableColor stays OUR colour the whole time rather than only on our
-  // turn -- that is what tells chessground these are our pieces -- and it
-  // cannot let a move be made out of turn, because chessground requires
-  // turnColor === piece.color for a real move (dist/board.js:216-221).
-  const canPremove = playing && atLive && !finished && !ourTurn;
+  // Premove. Every prop here is held STEADY across a turn change on purpose.
+  // LichessBoard re-creates its chessground whenever these change, so a prop
+  // that flips with the turn destroyed the board the instant the opponent
+  // moved -- taking the queued premove with it, and rebuilding the board on
+  // every single move. React runs child effects before parent ones, so the
+  // room's own playPremove then ran on a board that had never heard of it and
+  // the premove was silently dropped, every time. Caught in review and
+  // reproduced: 2 boards on mount, 3 after one opponent move.
+  //
+  // Leaving premove switched on during OUR turn costs nothing: chessground
+  // refuses to queue one there anyway, because isPremovable needs
+  // turnColor !== piece.color (chessground 9.2.1 dist/board.js:235-241). And
+  // holding movableColor at our colour throughout cannot let a move be made
+  // out of turn, because a real move needs turnColor === piece.color
+  // (dist/board.js:216-221).
+  const liveBoard = playing && atLive && !finished;
   const [queued, setQueued] = useState(null);
   const boardRef = useRef(null);
   const uci = (game.moves || "").split(" ").filter(Boolean)[shownPly - 1];
@@ -311,10 +321,10 @@ const Game = ({ live, onExit }) => {
                     orientation={ourColor}
                     lastMove={uci ? [uci.slice(0, 2), uci.slice(2, 4)] : null}
                     onMove={onBoardMove}
-                    interactive={canMove || canPremove}
-                    viewOnly={!(canMove || canPremove)}
-                    movableColor={canMove || canPremove ? ourColor : null}
-                    premoveColor={canPremove ? ourColor : null}
+                    interactive={canMove || liveBoard}
+                    viewOnly={!(canMove || liveBoard)}
+                    movableColor={canMove || liveBoard ? ourColor : null}
+                    premoveColor={liveBoard ? ourColor : null}
                     onPremoveSet={(orig, dest) => setQueued(`${orig}${dest}`)}
                     onPremoveUnset={() => setQueued(null)}
                     arrows={[]} circles={[]} highlights={[]}
