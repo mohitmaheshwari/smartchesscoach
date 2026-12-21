@@ -11,10 +11,17 @@
     "front_is_king": "true when the front piece is the king (skewer — king must move, exposing rear)",
     "front_lower": "true when front piece value < rear piece value (relative pin)",
     "front_higher": "true when front piece value > rear piece value (relative skewer — the more valuable front piece must move, exposing the less valuable rear). Mohit 2026-05-28 (game 2d7ade57 m13 Bg4): bishop attacking Q with R behind — Q must flee, then Bxrook wins.",
-    "front_can_move_along_line": "true when the front piece's movement pattern includes the pin axis — i.e. the pin actually restricts mobility. A bishop pinned along a rank can't move on ranks anyway, so the pin is geometric-only. When false AND rear isn't king, the renderer falls through to xray_default (geometric alignment without claiming restriction). Mohit 2026-05-28 (game 65650b2b m21 Rb8)."
+    "front_can_move_along_line": "true when the front piece's movement pattern includes the pin axis — i.e. the pin actually restricts mobility. A bishop pinned along a rank can't move on ranks anyway, so the pin is geometric-only. When false AND rear isn't king, the renderer falls through to xray_default (geometric alignment without claiming restriction). Mohit 2026-05-28 (game 65650b2b m21 Rb8).",
+    "trade": "Set only when no pin, skewer or line-up from this move holds on the board (the side to move can take the piece that makes it without losing material) AND the move was a capture by that piece: same = like for like, even / up / down = what the mover ends with after one capture each, up_again = the mover takes back again and ends the taken piece ahead, takes_again = the same with uneven swaps in between. Empty otherwise. G-S01-26 m10: Qxd8 'pinned' the rook on e8, which takes the queen back."
   },
   "requires": ["played_san", "front_piece_type", "rear_piece_type", "front_square", "rear_square"],
   "select_variant": [
+    {"when": {"trade": "same"}, "variant": "trade_same"},
+    {"when": {"trade": "even"}, "variant": "trade_even"},
+    {"when": {"trade": "up"}, "variant": "trade_up"},
+    {"when": {"trade": "down"}, "variant": "trade_down"},
+    {"when": {"trade": "up_again"}, "variant": "trade_up_again"},
+    {"when": {"trade": "takes_again"}, "variant": "trade_takes_again"},
     {"when": {"rear_is_king": true}, "variant": "pin_to_king"},
     {"when": {"front_is_king": true}, "variant": "skewer_king"},
     {"when": {"front_higher": true}, "variant": "skewer_default"},
@@ -22,6 +29,12 @@
     {"variant": "xray_default"}
   ],
   "variants": {
+    "trade_same": "{played_san} trades {moved_plural}: {take_back_san} takes back.",
+    "trade_even": "{played_san} trades the {moved_piece} for the {taken_piece}: {take_back_san} takes back.",
+    "trade_up": "{played_san} wins the {taken_piece} for the {moved_piece}: {take_back_san} takes back.",
+    "trade_down": "{played_san} takes the {taken_piece}, but {take_back_san} takes the {moved_piece}.",
+    "trade_up_again": "{played_san} wins a {taken_piece}: {take_back_san} takes back, and {retake_san} takes again.",
+    "trade_takes_again": "{played_san} takes a {taken_piece}: {take_back_san} takes back, and {retake_san} takes again.",
     "pin_to_king": "{played_san}. Pins the {front_piece_type} on {front_square} to the king.",
     "skewer_king": "{played_san}. Skewers the king on {front_square} — when it moves, the {rear_piece_type} on {rear_square} is exposed.",
     "skewer_default": "{played_san}. Skewers the {front_piece_type} on {front_square} — when it moves, the {rear_piece_type} on {rear_square} is exposed.",

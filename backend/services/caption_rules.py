@@ -237,13 +237,172 @@ def _r03_shape_is_worth_captioning(s):
     return True
 
 
+_SWAP_VALUE = {"pawn": 1, "knight": 3, "bishop": 3, "rook": 5, "queen": 9, "king": 100}
+_PLURAL = {"pawn": "pawns", "knight": "knights", "bishop": "bishops", "rook": "rooks", "queen": "queens"}
+
+
+def _gain(board, move) -> int:
+    """What `move` takes, plus what a pawn becomes when it reaches the end."""
+    import chess as _chess
+    got = board.piece_at(move.to_square)
+    v = _SWAP_VALUE[_chess.piece_name(got.piece_type)] if got else 0
+    if move.promotion:
+        v += _SWAP_VALUE[_chess.piece_name(move.promotion)] - _SWAP_VALUE["pawn"]
+    return v
+
+
+def _take_while_it_pays(board, sq, plies) -> int:
+    """The side to move takes back on `sq` with its cheapest piece (a pawn
+    that reaches the end becomes a queen), or stops when that loses."""
+    import chess as _chess
+    takes = [m for m in board.legal_moves if m.to_square == sq]
+    if not takes or plies > 32:
+        return 0
+    m = min(takes, key=lambda m: (_SWAP_VALUE[_chess.piece_name(board.piece_at(m.from_square).piece_type)],
+                                  -(m.promotion or 0), m.uci()))
+    v = _gain(board, m)
+    board.push(m)
+    try:
+        return max(0, v - _take_while_it_pays(board, sq, plies + 1))
+    finally:
+        board.pop()
+
+
+def swap_for_taker(board, move) -> int:
+    """What `move`, a capture, nets its side once both sides have taken
+    back on that square for as long as it suits them.
+
+    Played with real legal moves, so a piece that is pinned may take only
+    along its pin and the king may take only where nothing guards. The two
+    swap counts already in the code (caption_facts.static_exchange_eval,
+    pattern_confidence.see) leave the king out and do not ask whether a
+    capture is legal, and both of those decide this rule: the pinned piece
+    taking its pinner is the whole question, and often the king is the
+    piece that takes. A pawn that takes back on the last rank counts as the
+    queen it becomes (G-S07-23 26.Rd8: ...Qxd8 cxd8=Q Rxd8 loses Black
+    material).
+    """
+    b = board.copy(stack=False)
+    v = _gain(b, move)
+    b.push(move)
+    return v - _take_while_it_pays(b, move.to_square, 1)
+
+
+def _r03_take_back(f, shape):
+    """The capture of the pinning piece that does best for the side that
+    takes, as (move, swap). None when nothing can take it, or when the
+    board cannot be read (then the line is judged as it always was).
+
+    G-S01-26 move 10: Qxd8 "pins the rook on e8 to the king", but that
+    rook takes the queen and nothing takes back -- a queen trade told as
+    a pin. A pin, skewer or line-up means something only while taking the
+    piece that makes it costs the taker material.
+    """
+    import chess as _chess
+    try:
+        board = _chess.Board(f["fen_after"])
+        sq = _chess.parse_square(shape["attacker_square"])
+    except Exception:
+        return None
+    pinner = board.piece_at(sq)
+    if pinner is None or pinner.color == board.turn:
+        return None
+    best = None
+    for m in board.legal_moves:
+        if m.to_square != sq:
+            continue
+        v = swap_for_taker(board, m)
+        if best is None or v > best[1]:
+            best = (m, v)
+    return best
+
+
+def _r03_holds(f, shape) -> bool:
+    took = _r03_take_back(f, shape)
+    return took is None or took[1] < 0
+
+
+def _r03_trade(f, shapes):
+    """When the move that made the line was itself a capture by the piece
+    that now makes it, and that piece is taken back evenly or better, the
+    move is a trade: the facts for saying so, else None."""
+    import chess as _chess
+    try:
+        before = _chess.Board(f["fen_before"])
+        move = before.parse_san(_played(f))
+    except Exception:
+        return None
+    taken = before.piece_at(move.to_square)
+    if taken is None or before.is_en_passant(move):
+        return None
+    mover = before.piece_at(move.from_square)
+    for shape in shapes:
+        if shape.get("attacker_square") != _chess.square_name(move.to_square):
+            continue
+        took = _r03_take_back(f, shape)
+        if took is None or took[1] < 0:
+            continue
+        after = _chess.Board(f["fen_after"])
+        moved_name = _chess.piece_name(after.piece_at(move.to_square).piece_type)
+        taken_name = _chess.piece_name(taken.piece_type)
+        net = _SWAP_VALUE[taken_name] - took[1]
+        # Does the mover take back again? Only then is the line longer than
+        # one capture each, and "trades" or "wins X for Y" would misread it:
+        # Bxd6 Bxd6 Qxd6 wins a pawn, it does not give a bishop for one.
+        retake = None
+        if took[1] < _gain(after, took[0]):
+            b2 = after.copy(stack=False)
+            b2.push(took[0])
+            takes = [m for m in b2.legal_moves if m.to_square == move.to_square]
+            m2 = min(takes, key=lambda m: (_SWAP_VALUE[_chess.piece_name(b2.piece_at(m.from_square).piece_type)],
+                                           -(m.promotion or 0), m.uci()))
+            retake = b2.san(m2)
+        if net < 0:
+            kind = "down"
+        elif retake is None:
+            kind = ("same" if net == 0 and moved_name == taken_name and mover.piece_type == taken.piece_type
+                    else "even" if net == 0 else "up")
+        elif net > 0:
+            # "wins a rook" only when the swaps after it are even. Qxa1 Rxa1
+            # Bxa1 gives the queen for two rooks: it takes a rook, no more.
+            kind = "up_again" if net == _SWAP_VALUE[taken_name] else "takes_again"
+        else:
+            return None
+        return shape, {
+            "trade": kind,
+            "moved_piece": moved_name,
+            "taken_piece": taken_name,
+            "moved_plural": _PLURAL.get(moved_name, moved_name),
+            "take_back_san": after.san(took[0]),
+            "retake_san": retake or "",
+        }
+    return None
+
+
+def _r03_shapes(f):
+    return [s for s in (f.get("aligned_pieces_evidence") or []) if _r03_shape_is_worth_captioning(s)]
+
+
 def _r03_trigger(f):
-    shapes = f.get("aligned_pieces_evidence") or []
-    return any(_r03_shape_is_worth_captioning(s) for s in shapes)
+    shapes = _r03_shapes(f)
+    if not shapes:
+        return False
+    if not f.get("fen_after"):
+        return True
+    return any(_r03_holds(f, s) for s in shapes) or _r03_trade(f, shapes) is not None
 
 
 def _r03_render(f):
-    shapes = [s for s in f["aligned_pieces_evidence"] if _r03_shape_is_worth_captioning(s)]
+    shapes = _r03_shapes(f)
+    trade = None
+    if f.get("fen_after"):
+        held = [s for s in shapes if _r03_holds(f, s)]
+        if not held:
+            trade = _r03_trade(f, shapes)
+            if trade is None:
+                return _empty_caption("R03_aligned_pieces")
+            held = [trade[0]]
+        shapes = held
     shape = max(shapes, key=lambda s: s["rear_piece_value_cp"])
     facts = {
         "played_san": _played(f),
@@ -269,7 +428,17 @@ def _r03_render(f):
         # through to the milder xray_default phrasing instead of claiming
         # a meaningful pin.
         "front_can_move_along_line": bool(shape.get("front_can_move_along_line", False)),
+        "trade": "",
     }
+    if trade is not None:
+        facts.update(trade[1])
+        cap = render_rule("R03_aligned_pieces", facts) or ""
+        return CaptionOutput(
+            cap,
+            highlight_squares=[shape["attacker_square"]],
+            arrows=[],
+            rule_name="R03_aligned_pieces",
+        )
     cap = render_rule("R03_aligned_pieces", facts) or ""
     return CaptionOutput(
         cap,
