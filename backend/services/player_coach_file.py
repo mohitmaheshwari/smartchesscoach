@@ -289,6 +289,36 @@ def instance_kind(fen: str, san: str, best: str) -> Optional[str]:
     return "choice"
 
 
+def _mate_is_forced(board: chess.Board) -> bool:
+    """He has just given check. Is it mate, or mate they cannot stop?
+
+    Board facts, two plies deep and no further: mate now, or every legal
+    answer leaves him mating at once. Deeper than that is an engine's job and
+    this module does not have one. Written here rather than borrowed because
+    student_evidence.king_under_attack answers the other side's question (is
+    something aimed at the king of the player to move), and bending it to this
+    one would make both harder to read.
+    """
+    if board.is_checkmate():
+        return True
+    replies = list(board.legal_moves)
+    if not replies:
+        return False                  # stalemate: not a shot
+    for reply in replies:
+        board.push(reply)
+        mates = False
+        for finish in board.legal_moves:
+            board.push(finish)
+            mates = board.is_checkmate()
+            board.pop()
+            if mates:
+                break
+        board.pop()
+        if not mates:
+            return False
+    return True
+
+
 def did_well_on(fen: str, san: str, want: str) -> bool:
     """Is this move him DOING the thing he is working on, rather than failing it?
 
@@ -323,8 +353,13 @@ def did_well_on(fen: str, san: str, want: str) -> bool:
               The test is student_evidence.king_under_attack -- in check, or
               his opponent mates in one if he passes -- true before, false
               after. That is the existing primitive, not a second one.
-      shot    his move was itself a capture or a check -- he took the thing
-              that was there. The caller checks it was also the best move.
+      shot    his move WON something: a capture that still nets material once
+              both sides have taken back, or a check that is mate or forces
+              it. "A capture or a check" was the first version and it counted
+              an even trade as taking the thing that was there -- 225 of 659
+              picks over 466 local games (Game Review, 21 Dec), plus 8 that
+              lost on the swap and 18 that were checks alone. The caller also
+              checks it was the best move.
 
     Board facts only, using the same `is_hanging` the rest of this module
     uses. No detector, no engine.
@@ -338,7 +373,22 @@ def did_well_on(fen: str, san: str, want: str) -> bool:
         return False
 
     if want == "shot":
-        return bool(board.is_capture(move) or board.gives_check(move))
+        if board.is_capture(move):
+            from services.caption_rules import swap_for_taker
+
+            # Taking is not winning. Game Review counted the picks under this
+            # kind over 466 local games: 225 of the 659 were EVEN trades and 8
+            # lost material on the swap. swap_for_taker plays the whole swap
+            # with legal moves, so a pinned taker and a king that takes are
+            # counted properly.
+            return swap_for_taker(board, move) > 0
+        if not board.gives_check(move):
+            return False
+        after_board = board.copy(stack=False)
+        after_board.push(move)
+        # A check that wins nothing is not a shot either -- 18 of those 659
+        # were checks alone. Mate, or mate they cannot stop, is.
+        return _mate_is_forced(after_board)
 
     if want == "moved_piece_safe":
         me = board.turn

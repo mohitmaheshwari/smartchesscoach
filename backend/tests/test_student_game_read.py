@@ -921,17 +921,61 @@ def test_the_king_attack_moment_reaches_the_card():
     assert moments("h6", "landing") == []
 
 
-def test_a_shot_is_a_capture_or_a_check():
+def test_a_shot_won_something_a_capture_alone_is_not_one():
+    """Rewritten 21 Dec. The rule was "a capture or a check", and this test
+    said so. Both halves let through moves that win nothing:
+
+      - Over 466 local games, 225 of the 659 picks under this kind were EVEN
+        trades and 8 LOST material on the swap (Game Review; re-counted on
+        this tree, same numbers). An even trade is not taking the thing that
+        was there.
+      - 18 were checks that win nothing.
+
+    The old fixture below is the sharpest case. "Knight e5 takes the pawn on
+    d7" reads like a free pawn, and the black KING on e8 takes it straight
+    back: the move loses a knight for a pawn, and the student was being
+    praised for finding his tactic.
+    """
     from services.player_coach_file import did_well_on
 
-    # A capture: knight e5 takes the pawn on d7.
-    capture = "4k3/3p4/8/4N3/8/8/8/4K3 w - - 0 1"
-    assert did_well_on(capture, "Nxd7", "shot") is True
-    # A check without a capture: knight e4 to f6 hits the king on e8.
+    # The old fixture, kept and now asserted the other way round.
+    lost_a_knight = "4k3/3p4/8/4N3/8/8/8/4K3 w - - 0 1"
+    assert did_well_on(lost_a_knight, "Nxd7", "shot") is False
+
+    # The same capture with their king too far to take back: a real pawn won.
+    free_pawn = "k7/3p4/8/4N3/8/8/8/4K3 w - - 0 1"
+    assert did_well_on(free_pawn, "Nxd7", "shot") is True
+
+    # An even trade: his bishop takes a knight, their pawn takes it back.
+    even = "4k3/6p1/5n2/6B1/8/8/8/4K3 w - - 0 1"
+    assert did_well_on(even, "Bxf6", "shot") is False
+
+    # A check that is mate counts. One that wins nothing does not.
+    assert did_well_on("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "Ra8#", "shot") is True
     check = "4k3/8/8/8/4N3/8/8/4K3 w - - 0 1"
-    assert did_well_on(check, "Nf6+", "shot") is True
-    # Neither.
+    assert did_well_on(check, "Nf6+", "shot") is False
+    # Neither a capture nor a check.
     assert did_well_on(check, "Nc3", "shot") is False
+
+
+def test_a_check_that_forces_mate_next_move_is_a_shot():
+    """"Mate or forces mate" (coordinator, 21 Dec), two plies and no further:
+    this module has no engine and does not pretend to one."""
+    import chess
+
+    from services.player_coach_file import did_well_on
+
+    # Their king in the corner on a1, his king on c1, his queen on d1. Qd4+ is
+    # not mate, and whatever they answer, mate follows at once.
+    forced = "8/8/8/8/8/8/8/k1KQ4 w - - 0 1"
+    board = chess.Board(forced)
+    board.push_san("Qd4+")
+    assert not board.is_checkmate(), "the point is that it is NOT mate yet"
+    assert list(board.legal_moves), "and they do have an answer"
+    assert did_well_on(forced, "Qd4+", "shot") is True
+
+    # A check they simply walk away from is not a shot.
+    assert did_well_on("4k3/8/8/8/4N3/8/8/4K3 w - - 0 1", "Nf6+", "shot") is False
 
 
 def test_an_unreadable_move_is_not_a_success():
