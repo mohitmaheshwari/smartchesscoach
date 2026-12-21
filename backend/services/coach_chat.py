@@ -2893,6 +2893,23 @@ async def answer_student(
                                   reasoning_effort=CHAT_EFFORT)
 
     reveal = subject.kind != "considering"
+    # Anything the chat says passes the same checker, whoever wrote it. The card
+    # is written and verified elsewhere, and that is not enough: two cards found
+    # on 21 Dec disagreed with themselves, and the chat must not repeat a false
+    # card in its own voice. Held means one of two bugs -- a wrong card, or a
+    # check too strict -- so it is logged with everything needed to find it.
+    if did_on_the_card:
+        card_held = violations_in(did_on_the_card, question=question,
+                                  briefing=briefing, facts=facts, read=read,
+                                  pos=pos, reveal=reveal)
+        card_held += voice_violations(did_on_the_card, student=who,
+                                      question=question, in_a_game=pos is not None)
+        if card_held:
+            logger.warning("coach chat: the card and the checker disagree: "
+                           "user=%s move=%s %s sentence=%r checks=%s", user_id,
+                           card_number, subject.san, did_on_the_card,
+                           [v["check"] for v in card_held])
+            did_on_the_card = None
     text, attempts = "", 0
     held: List[Dict[str, str]] = []
     correction = ""

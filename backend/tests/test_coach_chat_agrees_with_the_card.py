@@ -799,6 +799,59 @@ def test_the_good_move_answer_reaches_the_student_not_just_the_helper():
         "Bxe4 was a good move. It takes the knight.")
 
 
+def test_the_cards_own_sentence_passes_the_same_checker_the_model_does():
+    """Whoever wrote it, it is checked before the chat says it.
+
+    The card is written and verified by the caption pipeline, and that is not
+    enough: two cards found on 21 Dec disagreed with themselves. So the kept
+    sentence goes through violations_in and voice_violations, the same way an
+    answer from the model does, and is dropped when they hold it (coordinator,
+    21 Dec). Walked through answer_student, because this gate decides what a
+    student reads, not what a helper returns.
+
+    1. d4 e5 2. dxe5 -- a free pawn: nothing of Black's attacks e5 yet (the
+    test asserts that, so the fixture cannot rot into a trade).
+    """
+    from services.coach_chat import answer_student, position_from_game
+
+    board = chess.Board()
+    board.push_san("d4")
+    board.push_san("e5")
+    fen = board.fen()
+    taken = board.copy()
+    taken.push_san("dxe5")
+    assert not [m for m in taken.legal_moves if m.to_square == chess.E5], (
+        "the fixture has to be a free pawn, not a trade")
+
+    row = {"fen_before": fen, "move": "dxe5", "cp_loss": 0, "evaluation": "good",
+           "best_move": "dxe5", "move_number": 2,
+           "candidates": [{"move_san": "dxe5", "eval_cp": 120}],
+           "pv_after_played": ["Nc6", "Nf3", "Qe7"],
+           "pv_after_best": ["Nc6", "Nf3"]}
+    pos = position_from_game(
+        {"pgn": '[Event "?"]\n[Result "1-0"]\n\n1. d4 e5 2. dxe5 Nc6 3. Nf3 1-0\n',
+         "user_color": "white"}, ply=3)
+    assert pos is not None and pos.moves[-1].san == "dxe5"
+
+    def asked(card):
+        return _asyncio.run(answer_student(
+            None, user_id="u", question="Why does this move work?", session=None,
+            position=pos, reviewed={fen: row}, card=card, card_grade="good",
+            card_number=2, llm=None, student=None))["text"]
+
+    # True of this board, and the engine's own line proves the capture.
+    assert asked("dxe5 \u2014 takes the pawn.") == (
+        "dxe5 was a good move. It takes the pawn.")
+    # False of this board. The chat must not repeat it in its own voice, and
+    # falls back to the words it can stand behind.
+    assert asked("dxe5 \u2014 takes the knight.") == "dxe5 was a good move."
+    # Nobody has worked this out. Same treatment: the card does not get a pass
+    # the model would not get. (A held sentence is logged either way -- it is
+    # a wrong card for Game Review, or a check that is too strict.)
+    assert asked("dxe5 threatens the bishop on f8.") == "dxe5 was a good move."
+    assert asked(None) == "dxe5 was a good move."
+
+
 def test_a_sentence_that_only_says_his_move_won_something_is_not_a_reason():
     """"Rxf5 wins a bishop" is true and is not why the move was worse."""
     assert _card("Rxf5 wins a bishop on f5.") is None
