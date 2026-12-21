@@ -10341,7 +10341,19 @@ def build_move_teaching_decision(
             _already_decided = False
         if _already_decided and caption_payload.get("caption"):
             _best = inputs.best_move_san
-            if _best and _best in (caption_payload.get("caption") or ""):
+            # When the move played IS the best move the cut below blanks
+            # the card, and on purpose: those are the self-contradicting
+            # rows this gate was built for, where the grade can call the
+            # best move "a small mistake" (R159 count: 539 such cards).
+            # The one sentence spared is the trade offer -- "Qc8 offers a
+            # queen trade: if Qxc8+, Kxc8 takes back." is board fact, true
+            # whatever the grade says, and it was never an instruction.
+            _trade_offer_of_best = (
+                _best == inputs.played_san
+                and (caption_payload.get("rule_name") or "").startswith(
+                    "R_TIER3_trade_offer"))
+            if (_best and not _trade_offer_of_best
+                    and _best in (caption_payload.get("caption") or "")):
                 _stripped = _drop_the_better_move_clause(
                     caption_payload["caption"], _best)
                 # Empty is a legitimate outcome, not a failure to strip. On
