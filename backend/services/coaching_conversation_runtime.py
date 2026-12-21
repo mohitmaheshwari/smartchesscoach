@@ -429,7 +429,13 @@ _OBJECTIVE_INSTANCE = {
     # PAWN (Mohit, 21 Dec). On that position "safety" counts 6 of the 29
     # legal moves; this counts 0.
     "landing": "moved_piece_safe",
-    "king_attack": "safety",     # not answering something aimed at him
+    # "Not answering something aimed at him." Mapped to "safety" until 21 Dec,
+    # which asks about MATERIAL: a student working on this was praised for
+    # guarding a loose pawn with nothing at all near his king. Game Review's
+    # sweep over 466 games does not measure this one -- their 303-of-568
+    # figure is the landing fault -- so how often it fired wrongly is not
+    # known, only that the question asked was the wrong question.
+    "king_attack": "king_threat_answered",
     "missed_tactic": "shot",     # the win was a capture or a check
 }
 # Above "a choice worth discussing" (40) and below "found it under pressure"

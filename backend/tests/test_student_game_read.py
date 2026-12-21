@@ -853,6 +853,74 @@ def test_the_card_that_praised_nc6_is_not_offered_any_more():
                           objective_kind="landing") == []
 
 
+# Black's king on g8 behind f7-g7-h7, White's rook on a1: if he passes, Ra8
+# is mate. The clearest shape of "something aimed at his king".
+BACK_RANK = "6k1/5ppp/8/8/8/8/8/R5K1 b - - 0 1"
+
+
+def test_king_attack_is_about_his_king_not_about_material():
+    """The second half of the same fault. "king_attack" is "not answering
+    something aimed at him", and it also used to be answered by `safety`,
+    which asks about MATERIAL -- so a student working on this was praised for
+    guarding a loose pawn with nothing at all near his king.
+
+    Game Review's sweep over 466 games does NOT measure this one (their
+    303-of-568 is the landing fault), so how often it fired wrongly is not
+    known. What is known is that the question asked was the wrong question.
+    """
+    from services.coaching_conversation_runtime import _OBJECTIVE_INSTANCE
+    from services.player_coach_file import did_well_on
+
+    assert _OBJECTIVE_INSTANCE["king_attack"] == "king_threat_answered"
+    # The flagged position: a pawn is loose, nothing is near his king. Not an
+    # instance of this habit, whatever else it is.
+    assert did_well_on(AFTER_2_NF3, "Nc6", "king_threat_answered") is False
+    assert did_well_on(AFTER_2_NF3, "d6", "king_threat_answered") is False
+
+
+def test_answering_a_threat_to_his_king_counts_and_ignoring_it_does_not():
+    import chess
+
+    from services.player_coach_file import did_well_on
+
+    # Mate is one move away if he does nothing, so he has to see it.
+    board = chess.Board(BACK_RANK)
+    passed = board.copy()
+    passed.push(chess.Move.null())
+    assert passed.san(passed.parse_san("Ra8")) == "Ra8#", "the threat is mate"
+
+    assert did_well_on(BACK_RANK, "h6", "king_threat_answered") is True
+    # Moving the king to the corner leaves the mate on.
+    assert did_well_on(BACK_RANK, "Kh8", "king_threat_answered") is False
+
+    # In check, and he steps off the file.
+    check = "4k3/8/8/8/8/8/4R3/4K3 b - - 0 1"
+    assert chess.Board(check).is_check()
+    assert did_well_on(check, "Kd8", "king_threat_answered") is True
+
+
+def test_the_king_attack_moment_reaches_the_card():
+    """Through select_moments, for the same reason as the landing one."""
+    from services.coaching_conversation_runtime import (
+        DID_HIS_OBJECTIVE, select_moments)
+
+    def moments(move, objective):
+        analysis = {"game_id": "g", "stockfish_analysis": {"move_evaluations": [
+            {"move": move, "move_number": 20, "is_opponent_move": False,
+             "fen_before": BACK_RANK, "cp_loss": 0, "is_best": True,
+             "best_move": move},
+        ]}}
+        return select_moments(analysis, user_is_white=False,
+                              objective_kind=objective)
+
+    seen = moments("h6", "king_attack")
+    assert [m["reason"] for m in seen] == ["did_the_thing_he_works_on"]
+    assert seen[0]["interest"] == DID_HIS_OBJECTIVE
+    # The same move is not an instance of the OTHER habit: he moved a pawn
+    # that was never takeable.
+    assert moments("h6", "landing") == []
+
+
 def test_a_shot_is_a_capture_or_a_check():
     from services.player_coach_file import did_well_on
 

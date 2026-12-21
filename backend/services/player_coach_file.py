@@ -314,6 +314,15 @@ def did_well_on(fen: str, san: str, want: str) -> bool:
               position: `safety` counts 6 of the 29 legal moves, this counts
               0 of them, and on a real rescue (his knight on e5 under a d4
               pawn) this still counts every move that steps it to safety.
+      king_threat_answered
+              something was aimed at his KING before he moved and is not
+              after. Also not `safety`, and mismapped for a different reason
+              than landing was: `safety` asks about MATERIAL, so a student
+              working on "not answering something aimed at him" was being
+              praised for guarding a loose pawn with nothing near his king.
+              The test is student_evidence.king_under_attack -- in check, or
+              his opponent mates in one if he passes -- true before, false
+              after. That is the existing primitive, not a second one.
       shot    his move was itself a capture or a check -- he took the thing
               that was there. The caller checks it was also the best move.
 
@@ -340,6 +349,27 @@ def did_well_on(fen: str, san: str, want: str) -> bool:
         landed = after_board.piece_at(move.to_square)
         return bool(landed and landed.color == me
                     and not is_hanging(after_board, move.to_square))
+
+    if want == "king_threat_answered":
+        from services.student_evidence import king_under_attack
+
+        me = board.turn
+        if not king_under_attack(board):
+            return False        # nothing was aimed at his king
+        after_board = board.copy(stack=False)
+        after_board.push(move)
+        if after_board.is_check():
+            # He answered it by giving check: they have to deal with that
+            # before anything else. The caller only ever asks about a move the
+            # engine called best or near it, so a "best" check that walks into
+            # mate next move is not a case this has to carry.
+            return True
+        # king_under_attack reads "his king" as the side to move's. After his
+        # own move it is their turn, so the move is handed back before asking
+        # -- the same step is_hanging takes for "if it were their move".
+        after_board.turn = me
+        after_board.ep_square = None
+        return not king_under_attack(after_board)
 
     if want == "safety":
         me = board.turn
