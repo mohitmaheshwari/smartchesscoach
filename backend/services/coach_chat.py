@@ -841,6 +841,95 @@ _TRADE_RX = re.compile(
 _PUSH_RX = re.compile(r"\b(?:play|push|try|consider|go)\s+[a-h][1-8]\b", re.I)
 
 
+# ------------------------------------- a claim belongs to the move it is about
+#
+# Both false claims in the 21 Dec run on real games were the same fault, and it
+# is not "names a move from the middle of the line": a claim that is TRUE
+# somewhere was re-attached to a move or a moment where it is not true. The
+# checks above ask "is this true?" and never "true of the move this sentence is
+# about?" -- #3 offered Rb3+, right at ply 5, as the reply to the move he had
+# just played; #102 took "they take the knight on h7 with Qxh7", true after the
+# move he played, and glued it to the better move, after which that knight is
+# White's own and Qxh7 is not legal at all.
+_OPP_WORD = r"(?:they|your opponent|the opponent|black|white)"
+_OPP_REPLY_RX = re.compile(
+    rf"\b{_OPP_WORD}\b"
+    r"(?:\s+(?:can|could|will|would|may|might|then|simply|just|still|now|also))*"
+    r"\s+(?:plays?|played|answers?\s+with|replies?\s+with|responds?\s+with)\s+"
+    rf"(?P<san>{_SAN_RX.pattern})", re.I)
+# A move named as the one he did NOT play is not what the sentence is about.
+_INSTEAD_RX = re.compile(
+    r"\b(?:instead of|rather than|better than|in place of|not|you played|"
+    r"he played|you chose)\s+$", re.I)
+
+
+def _sentence_subject(sentence: str, facts: MomentFacts) -> Optional[MoveOption]:
+    """The move this sentence is about: the first one of ours it names."""
+    by_san = {o.san.rstrip("+#"): o for o in facts.options}
+    for found in _SAN_RX.finditer(sentence):
+        option = by_san.get(found.group(0).rstrip("+#"))
+        if option is not None and not _INSTEAD_RX.search(sentence[:found.start()]):
+            return option
+    return None
+
+
+def _board_after(facts: MomentFacts, option: MoveOption) -> Optional[chess.Board]:
+    board = chess.Board(facts.fen_before)
+    try:
+        board.push_san(str(option.san))
+    except Exception:                                      # noqa: BLE001
+        return None
+    return board
+
+
+def _claims_belong_to_the_move(text: str, facts: MomentFacts) -> List[Dict[str, str]]:
+    """Every claim checked against the board its own move makes."""
+    out: List[Dict[str, str]] = []
+    if not facts.options:
+        return out
+    subject = facts.played
+    for sentence in _sentences(text):
+        # The move under discussion carries over: "Ng4 was better. Then they
+        # play ..." is two sentences about one move.
+        subject = _sentence_subject(sentence, facts) or subject
+        line = [str(s).rstrip("+#") for s in (subject.line_san or ())]
+        reply = line[1] if len(line) > 1 else None
+        for found in _OPP_REPLY_RX.finditer(sentence):
+            said = found.group("san")
+            if reply and said.rstrip("+#") != reply:
+                out.append(_violation(
+                    "not_the_reply",
+                    f"offers {said} as the answer to {subject.san}. The answer "
+                    f"is {reply}. {said} comes later in the line, if at all, "
+                    "and by then the board is not this one."))
+        named = {m.group("san") for rx in (_TAKES_RX, _TAKES_WITH_RX)
+                 for m in rx.finditer(sentence)}
+        named = {s for s in named if s.rstrip("+#") not in line}
+        if not named:
+            continue
+        board = _board_after(facts, subject)
+        if board is None:
+            continue
+        legal = {board.san(m).rstrip("+#") for m in board.legal_moves}
+        # One ply further down the real line too: "they take back, you recapture
+        # with Nxd5" is a fair two-move claim, and the recapture is not legal
+        # until the taking back has happened.
+        if reply:
+            try:
+                board.push_san(reply)
+                legal |= {board.san(m).rstrip("+#") for m in board.legal_moves}
+            except Exception:                              # noqa: BLE001
+                pass
+        for said in sorted(named):
+            if said.rstrip("+#") not in legal:
+                out.append(_violation(
+                    "claim_on_another_board",
+                    f"says {said} where the sentence is about {subject.san}. "
+                    f"After {subject.san}, {said} cannot be played at all, so "
+                    "that is true of some other move, not this one."))
+    return out
+
+
 def _captured_by(san: str, facts: MomentFacts) -> set:
     """The kinds of piece `san` takes, anywhere in the lines in evidence."""
     out: set = set()
@@ -930,6 +1019,7 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
     if facts is not None:
         out += verify_act_text({"text": text}, facts,
                                moves_played=pos.moves_played() if pos else None)
+        out += _claims_belong_to_the_move(text, facts)
         for m in _TAKES_RX.finditer(text):
             taken = _captured_by(m.group("san"), facts)
             if taken and m.group("piece").lower() not in taken:
