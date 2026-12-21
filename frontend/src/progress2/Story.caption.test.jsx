@@ -39,10 +39,23 @@ const render = async (story) => {
   document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => { root.render(<Story story={story} />); });
+  /* In loaded full runs this test failed now and then with the caption
+     missing, and passed alone (R154, R157). Wait for the story itself to be
+     on the page -- never for the caption -- so a late first paint is told
+     apart from a missing caption. */
+  for (let i = 0; i < 60 && !container.querySelector('[data-testid="progress-two-story"]'); i += 1) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+  }
   return { container, done: () => { act(() => root.unmount()); container.remove(); } };
 };
 
 const times = (text, sentence) => text.split(sentence).length - 1;
+
+/* The count, and the page when the count is wrong, so a failure says why. */
+const said = (container, sentence) => {
+  const n = times(container.textContent, sentence);
+  return n === 1 ? 1 : `${n} times in ${container.innerHTML.slice(0, 3000)}`;
+};
 
 describe("the board's caption", () => {
   beforeEach(() => { global.IS_REACT_ACT_ENVIRONMENT = true; });
@@ -58,7 +71,7 @@ describe("the board's caption", () => {
 
   it("is printed when the paragraph does not say it", async () => {
     const { container, done } = await render(storyWith(". Have a look at this one."));
-    expect(times(container.textContent, "You played Nxe5.")).toBe(1);
+    expect(said(container, "You played Nxe5.")).toBe(1);
     done();
   });
 
