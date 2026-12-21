@@ -346,6 +346,18 @@ def tier23_caption(facts: Dict[str, Any], flagged_mistake: bool = False) -> Tupl
                 + _suf + _eval_suffix(facts), "R_TIER3_king_safety")
 
     if cp < _GOOD_CP:
+        # A quiet move the other side can answer with an even trade is an
+        # offer to trade, not a calm move (R158: 28 cards, e.g. ...Bh6
+        # against a bishop on g7).
+        from services.caption_rules import trade_offer
+        _offer = trade_offer(facts.get("fen_before"), facts.get("played_san"))
+        if _offer:
+            _p, _t = _offer["moved_piece"], _offer["taker_piece"]
+            _what = (f"offers a {_p} trade" if _p == _t
+                     else f"offers to trade the {_p} for the {_t}")
+            return (f"{facts.get('played_san')} {_what}: if {_offer['take_san']}, "
+                    f"{_offer['retake_san']} takes back." + _suf + _eval_suffix(facts),
+                    "R_TIER3_trade_offer")
         return (f"A calm move that keeps {poss} position solid." + _suf + _eval_suffix(facts),
                 "R_TIER3_calm")
 

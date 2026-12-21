@@ -62,8 +62,16 @@ _TOPIC_SUBJECT = {
 }
 
 
+# "Bh6 offers a bishop trade: if Bxh6, Qxh6 takes back." (caption_rules.
+# trade_offer) is an even swap: nothing is won or lost, so its "takes" does
+# not make the card about material, and it unlocks no tactic tag.
+_EVEN_TRADE_OFFER = re.compile(
+    r"\S+ offers (?:a \w+ trade|to trade the \w+ for the \w+): if \S+, \S+ takes back\.")
+
+
 def subjects(text: Optional[str]) -> Set[str]:
-    return {name for name, rx in _SUBJECTS.items() if rx.search(text or "")}
+    text = _EVEN_TRADE_OFFER.sub(" ", text or "")
+    return {name for name, rx in _SUBJECTS.items() if rx.search(text)}
 
 
 def allowed_topics(caption: Optional[str]) -> List[str]:
