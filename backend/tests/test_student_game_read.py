@@ -899,6 +899,33 @@ def test_answering_a_threat_to_his_king_counts_and_ignoring_it_does_not():
     assert did_well_on(check, "Kd8", "king_threat_answered") is True
 
 
+def test_a_spite_check_is_not_answering_the_threat():
+    """Caught in review of 5eb5053c8, where any check his move gave counted as
+    answering. The reason it was written that way is real -- handing the move
+    back while THEIR king is in check builds an illegal position -- but the
+    shortcut praised exactly the move a frightened player makes: check them,
+    they step away or take, and the mate is still standing.
+
+    Same back rank as above, and he has a knight on g5. Nf3+ is check and is
+    not mate; after every answer they have, Ra8 is still mate.
+    """
+    import chess
+
+    from services.player_coach_file import did_well_on
+
+    spite = "6k1/5ppp/8/6n1/8/8/5PPP/R5K1 b - - 0 1"
+    board = chess.Board(spite)
+    checked = board.copy()
+    checked.push_san("Nf3+")
+    assert checked.is_check() and not checked.is_checkmate()
+    assert sorted(checked.san(m) for m in checked.legal_moves) == [
+        "Kf1", "Kh1", "gxf3"], "all three leave the back rank as it was"
+
+    assert did_well_on(spite, "Nf3+", "king_threat_answered") is False
+    # And in the same position, actually dealing with it still counts.
+    assert did_well_on(spite, "h6", "king_threat_answered") is True
+
+
 def test_the_king_attack_moment_reaches_the_card():
     """Through select_moments, for the same reason as the landing one."""
     from services.coaching_conversation_runtime import (

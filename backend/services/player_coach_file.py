@@ -409,10 +409,21 @@ def did_well_on(fen: str, san: str, want: str) -> bool:
         after_board = board.copy(stack=False)
         after_board.push(move)
         if after_board.is_check():
-            # He answered it by giving check: they have to deal with that
-            # before anything else. The caller only ever asks about a move the
-            # engine called best or near it, so a "best" check that walks into
-            # mate next move is not a case this has to carry.
+            if after_board.is_checkmate():
+                return True
+            # Giving check is not answering anything by itself: a spite check
+            # on a weak back rank is blocked or stepped out of, and the mate is
+            # still standing. So every answer of theirs has to leave nothing
+            # aimed at his king. After their answer it is HIS move again, which
+            # is the side king_under_attack reads, so nothing has to be handed
+            # back here. (This arm used to return True for any check, which
+            # praised exactly the spite check it now refuses.)
+            for reply in list(after_board.legal_moves):
+                after_board.push(reply)
+                still_aimed = king_under_attack(after_board)
+                after_board.pop()
+                if still_aimed:
+                    return False
             return True
         # king_under_attack reads "his king" as the side to move's. After his
         # own move it is their turn, so the move is handed back before asking
