@@ -1,6 +1,7 @@
 # Intelligent Watch with Coach — scope
 
-Status: DRAFT, awaiting Mohit's sign-off. No code until signed.
+Status: open questions ANSWERED by Mohit 2026-12-21 (section 6). Code waits for the
+coordinator's lane assignment; pre-code measurement (section 7) may start.
 
 Source: the "ChessGuru — Intelligent Watch with Coach" brief Mohit sent twice on
 2026-12-21 (sections 1–14 of that brief are the requirements; this document does not
@@ -82,7 +83,8 @@ Any move, either student:   [ ⏸ Pause ]  → move any piece, the coach answers
 - Brief §14 items 3–6: whole-combination play, opening and positional (plan) stops,
   endgame practice against the coach, follow-up in later rated games. Each gets its own
   short scope after phase 2.
-- AI adding moments the code did not prove.
+- AI adding moments the code did not prove. (Later phase, decided above: the AI may
+  propose a position, and it becomes a stop only after the board and engine check it.)
 - Plan or pawn-structure words until `structure_plan_database` is checked on real games.
 - Rating-tier experiences: memory state per idea decides depth (rating only when there is
   no evidence).
@@ -97,7 +99,21 @@ Any move, either student:   [ ⏸ Pause ]  → move any piece, the coach answers
   Watch, later stops on the same idea move up a memory state (with how many students it
   rests on).
 
-## 6. Open questions (Claude's challenges to the brief, for Mohit)
+## 6. Decisions and open questions
+
+**Mohit's decisions, 2026-12-21:**
+- "AI may rank, select and drop verified stops, but cannot directly add an unverified
+  stop." Later: "AI should be allowed to propose interesting positions—including quiet
+  strategic moments—and request chess verification before they become eligible stops.
+  Otherwise, our existing detectors will still limit what the coach can teach." (A later
+  phase: the AI proposes a position, code checks it, only then can it be a stop.)
+- Paid measurements: yes. "Measure ranking quality, cost and response time with a small,
+  capped test." Live answer rates are measured "during the actual student pilot,
+  distinguishing real students from test accounts."
+- "AI should have freedom to decide what is worth teaching, but never authority to decide
+  what is true on the chessboard."
+
+**The questions as first asked (kept for the record):**
 
 - **AI selection (brief §3, §11).** Today's 2...Nc6 card shows an AI given a bad moment
   praises it. Proposal above: code proves and ranks, AI reorders / drops / picks the
