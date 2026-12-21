@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from typing import Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -132,7 +133,35 @@ async def live_state(user: User = Depends(get_current_user)):
     # The stream dies with the process. The game does not: it is still live on
     # Lichess, so say so honestly instead of pretending the board is current.
     payload["reconnecting"] = (not payload["stream_alive"]) and not payload["finished"]
+    _log_a_new_ply(user.user_id, game)
     return {"playing": True, "seeking": False, "game": payload}
+
+
+# The last ply this user was actually served, so the line below is written when
+# the board moves and not on every poll. One short int per player in a live
+# game, dropped when the game ends.
+_SERVED_PLY: Dict[str, int] = {}
+
+
+def _log_a_new_ply(user_id: str, game) -> None:
+    """The other half of the pair logged in lichess_board_play._nudge.
+
+    Subtracting the two `mono=` stamps for one (game, ply) gives the time from
+    "Lichess told us" to "the browser was handed it" -- the only thing on this
+    surface that can be called push latency. Written only when the ply changes,
+    so a 1.5s backstop poll does not fill the log.
+    """
+    try:
+        ply = len((getattr(game, "moves", "") or "").split())
+        if _SERVED_PLY.get(user_id) == ply:
+            return
+        _SERVED_PLY[user_id] = ply
+        logger.info("live play: served game=%s ply=%d mono=%.3f",
+                    getattr(game, "game_id", "?"), ply, time.monotonic())
+        if getattr(game, "finished", False):
+            _SERVED_PLY.pop(user_id, None)
+    except Exception:  # noqa: BLE001 - logging must never break the board
+        return
 
 
 @router.get("/events")
