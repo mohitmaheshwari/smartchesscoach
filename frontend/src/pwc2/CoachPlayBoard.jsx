@@ -39,6 +39,14 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
     user,
     /* game state */
     session,
+    // Clock practice: the time the student's clock started. While set, it runs.
+    clockRunningSince = null,
+    clockPractice = false,
+    // Clock practice: the opponent's clock, in seconds. It does not run: it is
+    // the student's move.
+    clockTheirs = null,
+    // Clock practice: the move has its answer, so the position is finished.
+    clockDone = false,
     currentFen,
     boardOrientation,
     lastMove,
@@ -95,6 +103,18 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
   // A game can end without a move (resigning, the clock). The board itself
   // sounds a mate; the two are heard once.
   const wasOver = useRef(Boolean(gameOver));
+  // A running clock for clock practice; otherwise nothing here changes.
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!clockRunningSince) return undefined;
+    const id = setInterval(() => setClockNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [clockRunningSince]);
+  const storedClock = session?.user_time_remaining || 900;
+  const shownClock = clockRunningSince
+    ? Math.max(0, storedClock - (clockNow - clockRunningSince) / 1000)
+    : storedClock;
+  const mmss = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
   useEffect(() => {
     if (gameOver && !wasOver.current) playSound("gameEnd");
     wasOver.current = Boolean(gameOver);
@@ -126,9 +146,31 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
           the board grew taller than the column, and because the column
           centres its content, the overflow clipped the TOP of the board --
           rank 8 and the opponent bar both disappeared. */}
-      <div className="w-full mx-auto max-w-[min(96vw,calc(100dvh-340px))] lg:max-w-[min(calc(100vh-230px),100%)]">
+      {/* Clock practice: both clocks sit above the board, so the board is a
+          little shorter (old page: at 390x664 the sheet covered the bottom
+          rank, and at 1440x900 the bar was cut off the top). */}
+      <div className={`w-full mx-auto ${clockPractice
+        ? "max-w-[min(96vw,calc(100dvh-385px))] lg:max-w-[min(calc(100vh-290px),100%)]"
+        : "max-w-[min(96vw,calc(100dvh-340px))] lg:max-w-[min(calc(100vh-230px),100%)]"}`}>
         {/* Coach info bar */}
-        {unifiedExperience ? (
+        {clockPractice ? (
+          <div className="flex items-center justify-between mb-2 p-2 rounded-lg bg-muted/50 text-sm" data-testid="clock-practice-clocks">
+            <span className="flex items-center gap-2 text-muted-foreground">
+              Them
+              <Badge variant="outline" className="text-xs" data-testid="clock-practice-theirs">
+                <Clock className="w-3 h-3 mr-1" />
+                {clockTheirs == null ? "–" : mmss(clockTheirs)}
+              </Badge>
+            </span>
+            <span className="flex items-center gap-2 font-medium">
+              You
+              <Badge variant="outline" className="text-sm font-semibold border-primary/60" data-testid="clock-practice-mine">
+                <Clock className="w-3.5 h-3.5 mr-1" />
+                {mmss(shownClock)}
+              </Badge>
+            </span>
+          </div>
+        ) : unifiedExperience ? (
           <div className="pwc-room-bar" data-active={!isPlayerTurn && !gameOver}>
             <div className="pwc-room-who">
               <span className="pwc-room-dot" data-color={selectedColor === "white" ? "black" : "white"} />
@@ -447,11 +489,11 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
             untappable. Wrapping costs one line of height when it is needed
             and nothing when it is not. */}
         {unifiedExperience ? (
-          <div className="pwc-room-bar mt-2" data-active={isPlayerTurn && !gameOver}>
+          <div className="pwc-room-bar mt-2" data-active={isPlayerTurn && !gameOver && !clockDone}>
             <div className="pwc-room-who">
               <span className="pwc-room-dot" data-color={selectedColor} />
               You
-              {isPlayerTurn && !gameOver && <span className="pwc-room-turn">Your move</span>}
+              {isPlayerTurn && !gameOver && !clockDone && <span className="pwc-room-turn">Your move</span>}
             </div>
             <div className="pwc-room-tools">
               <button type="button" className="pwc-room-tool pwc-room-sound !px-0" onClick={() => setSoundOff(!soundOff)} title={soundOff ? "Board sound off" : "Board sound on"} aria-label={soundOff ? "Turn board sound on" : "Turn board sound off"} aria-pressed={!soundOff} data-testid="board-sound-toggle">

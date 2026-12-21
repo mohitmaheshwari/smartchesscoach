@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, ChevronsRight, Flag, Handshake, X } from "lucide-react";
 import { toast } from "sonner";
@@ -235,7 +235,7 @@ const Moves = ({ sans, ply, onSeek }) => {
  */
 const Game = ({ live, onExit }) => {
   const {
-    ply, setPly, game, playing, me, busy, error, review, ratingPending,
+    ply, setPly, game, playing, me, busy, acting, error, review, ratingPending,
     resultSeen, setResultSeen, askResign, setAskResign, act, onBoardMove,
   } = live;
   const finished = Boolean(game.finished);
@@ -245,8 +245,45 @@ const Game = ({ live, onExit }) => {
   const view = boardView(game, ply, setPly);
   const { sans, livePly, shownPly, shownFen, seek, atLive, ourTurn } = view;
   const canMove = playing && ourTurn && atLive;
+  // Premove. Every prop here is held STEADY across a turn change on purpose.
+  // LichessBoard re-creates its chessground whenever these change, so a prop
+  // that flips with the turn destroyed the board the instant the opponent
+  // moved -- taking the queued premove with it, and rebuilding the board on
+  // every single move. React runs child effects before parent ones, so the
+  // room's own playPremove then ran on a board that had never heard of it and
+  // the premove was silently dropped, every time. Caught in review and
+  // reproduced: 2 boards on mount, 3 after one opponent move.
+  //
+  // Leaving premove switched on during OUR turn costs nothing: chessground
+  // refuses to queue one there anyway, because isPremovable needs
+  // turnColor !== piece.color (chessground 9.2.1 dist/board.js:235-241). And
+  // holding movableColor at our colour throughout cannot let a move be made
+  // out of turn, because a real move needs turnColor === piece.color
+  // (dist/board.js:216-221).
+  const liveBoard = playing && atLive && !finished;
+  const [queued, setQueued] = useState(null);
+  const boardRef = useRef(null);
   const uci = (game.moves || "").split(" ").filter(Boolean)[shownPly - 1];
   const result = finished ? resultWords(game, ourColor) : null;
+
+  // Their move has landed and it is our turn: play what was queued. The board
+  // refuses it if the opponent's move made it illegal, and clears it either
+  // way, so a premove can never be played into a position it was not meant
+  // for. Nothing is queued across the end of a game.
+  useEffect(() => {
+    if (!ourTurn || !atLive || finished || !queued) return;
+    const played = boardRef.current && boardRef.current.playPremove();
+    setQueued(null);
+    if (!played && boardRef.current) boardRef.current.cancelPremove();
+  }, [ourTurn, atLive, finished, queued]);
+
+  // A premove is for the live position only. Stepping back through the moves,
+  // or the game ending, drops it rather than leaving it to fire later.
+  useEffect(() => {
+    if ((atLive && !finished) || !queued) return;
+    if (boardRef.current) boardRef.current.cancelPremove();
+    setQueued(null);
+  }, [atLive, finished, queued]);
   // Called off before both sides moved: there is no game to look at.
   const calledOff = finished && livePly < 2;
 
@@ -279,13 +316,18 @@ const Game = ({ live, onExit }) => {
                 />
                 <div className="experience-board-stage relative aspect-square overflow-hidden rounded-lg" data-testid="live-board">
                   <LichessBoard
+                    ref={boardRef}
                     fen={shownFen}
                     orientation={ourColor}
                     lastMove={uci ? [uci.slice(0, 2), uci.slice(2, 4)] : null}
                     onMove={onBoardMove}
-                    interactive={canMove}
-                    viewOnly={!canMove}
-                    movableColor={canMove ? ourColor : null}
+                    interactive={canMove || liveBoard}
+                    viewOnly={!(canMove || liveBoard)}
+                    movableColor={canMove || liveBoard ? ourColor : null}
+                    premoveColor={liveBoard ? ourColor : null}
+                    promotionChoice={liveBoard}
+                    onPremoveSet={(orig, dest) => setQueued(`${orig}${dest}`)}
+                    onPremoveUnset={() => setQueued(null)}
                     arrows={[]} circles={[]} highlights={[]}
                     showCoordinates={false}
                     edgeCoordinates
@@ -363,7 +405,7 @@ const Game = ({ live, onExit }) => {
                   {!finished && atLive && (
                     <div className="pwc-room-tools">
                       {livePly < 2 ? (
-                        <button type="button" className="pwc-room-tool" disabled={busy} onClick={() => act("/abort")} data-testid="live-abort">
+                        <button type="button" className="pwc-room-tool" disabled={acting("/abort")} onClick={() => act("/abort")} data-testid="live-abort">
                           <X className="h-4 w-4" aria-hidden="true" />Cancel game
                         </button>
                       ) : (
@@ -371,13 +413,17 @@ const Game = ({ live, onExit }) => {
                           {game.draw_offer_from !== theirColor && (
                             <button
                               type="button" className="pwc-room-tool" onClick={() => act("/draw", { accept: true })}
-                              disabled={busy || game.draw_offer_from === ourColor} data-testid="live-draw"
+                              disabled={acting("/draw") || game.draw_offer_from === ourColor} data-testid="live-draw"
                             >
                               <Handshake className="h-4 w-4" aria-hidden="true" />
                               {game.draw_offer_from === ourColor ? "Draw offered" : "Draw"}
                             </button>
                           )}
-                          <button type="button" className="pwc-room-tool" disabled={busy} onClick={() => setAskResign(true)} data-testid="live-resign">
+                          {/* Never disabled, on purpose. Giving up a game you
+                              are losing is the one thing that must always
+                              work, and it used to go dead while a move was
+                              being sent -- Mohit, a rated game, 21 Dec. */}
+                          <button type="button" className="pwc-room-tool" onClick={() => setAskResign(true)} data-testid="live-resign">
                             <Flag className="h-4 w-4" aria-hidden="true" />Resign
                           </button>
                         </>

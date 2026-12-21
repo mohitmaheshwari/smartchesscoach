@@ -714,6 +714,15 @@ def _good_caption(inp):
     tmpl = TSET.get(gt) or TSET.get("other")
     if not tmpl:
         return None, None
+    # "a calm, safe spot", "a good, safe spot", "back to a safe spot": said of
+    # the square the piece now stands on, so only when nothing can take it
+    # there without losing by it. G-S10-28 7.Bh6 offers the bishop for
+    # Bxh6 Qxh6 and would have read "a calm, safe spot".
+    if is_user and gt in ("other", "centralize", "queen_safety") and not b.is_capture(mv):
+        from services.caption_rules import swap_for_taker
+        if any(swap_for_taker(_after, m) >= 0
+               for m in _after.legal_moves if m.to_square == mv.to_square):
+            return None, None
     try:
         cap = tmpl.format(move=san, piece=piece, to_square=to_sq)
     except Exception:

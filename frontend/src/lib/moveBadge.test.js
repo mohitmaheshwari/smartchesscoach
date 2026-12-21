@@ -12,7 +12,7 @@
  * badged only because their captions contain "is an inaccuracy" and "is a
  * major blunder" for the text parse to catch.
  */
-import { BADGE_TIERS, resolveBadgeTier, tierFromCaption, badgesForCard } from "./moveBadge";
+import { BADGE_TIERS, resolveBadgeTier, tierFromCaption, badgesForCard, moveListTier } from "./moveBadge";
 
 const opp = (over) => ({ is_user_move: false, ...over });
 
@@ -238,5 +238,35 @@ describe("a mate in one that was passed up", () => {
   test("playing the mate is checkmate, and a longer mate is graded as before", () => {
     expect(resolveBadgeTier({ ...passed, move_san: "Ra8#" })).toBe("checkmate");
     expect(resolveBadgeTier({ ...passed, best_move_san: "Ra7" })).toBe("good");
+  });
+});
+
+// Mohit 2026-12-21: a card whose words name a stronger move says "Okay".
+// Hand-built cards; the shape is G-S12-35 29.Qd4 (practical tier good).
+describe("a good move whose card names a stronger one says Okay", () => {
+  const card = (over) => ({
+    is_user_move: true, move_san: "Qd4", best_move_san: "Bxd5", severity: "inaccuracy",
+    severity_practical: "good", caption: "Qd4 lets them play Qe7. Bxd5 was better.", ...over,
+  });
+  it("names the better move: Okay", () => {
+    expect(resolveBadgeTier(card())).toBe("okay");
+  });
+  it("does not name it: still Good", () => {
+    expect(resolveBadgeTier(card({ caption: "Qd4 keeps the centre." }))).toBe("good");
+  });
+  it("the move played was the best one: still Good", () => {
+    expect(resolveBadgeTier(card({ best_move_san: "Qd4+", caption: "Qd4 is the best move." }))).toBe("good");
+  });
+  it("a square is not a move: Bd5 is not named by 'd5'", () => {
+    expect(resolveBadgeTier(card({ best_move_san: "Bd5", caption: "Qd4 hits d5 and Nbd5 follows." }))).toBe("good");
+  });
+  it("a passed-up mate stays a Miss", () => {
+    expect(resolveBadgeTier(card({ best_move_san: "Qh7#", caption: "Qh7 was checkmate at once." }))).toBe("miss");
+  });
+  it("worse grades are untouched", () => {
+    expect(resolveBadgeTier(card({ severity_practical: "inaccuracy" }))).toBe("inaccuracy");
+  });
+  it("the move list has no mark for Okay", () => {
+    expect(moveListTier(card())).toBe(null);
   });
 });

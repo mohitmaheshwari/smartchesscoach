@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
-
+import ClockRunStep from "@/components/coach/ClockRunStep";
 
 const Face = () => (
   <span className="pwc-room-face" aria-hidden="true">♞</span>
@@ -131,11 +131,43 @@ const UnifiedCoachPanel = ({
   goodMove,
   // While an opening is being practised its own card speaks, above this panel.
   openingVoice,
+  // Clock practice: the next position of the run.
+  onClockNext,
 }) => {
   const navigate = useNavigate();
   const primaryFocus = coachingContext?.primary_focus;
   const verdict = summary?.pattern_verdict;
   const visibleMoment = openingVoice?.speaking ? null : activeMoment || stripMoment;
+
+  // Clock practice: a position from one of the student's own games, with a
+  // short clock. It starts as a plain game, so nothing else here speaks: the
+  // question, then the coach's word on the move and the run's next step. The
+  // card stays when the game ends (a mating move), so the run goes on; the
+  // game-over words would put "Play another game" where Next belongs.
+  if (practiceObjective?.clock) {
+    const words = practiceVerdict?.coaching;
+    // Once the move has its answer the position is finished, whatever the
+    // board does next: "Your move" there asked for a move nobody wanted.
+    const turn = words ? "Done"
+      : gameOver ? "Game over"
+        : isCoachThinking ? "I’m thinking…"
+          : isPlayerTurn ? "Your move" : "My move";
+    return (
+      <section className="pwc-room-panel" data-testid="unified-coach-panel" aria-live="polite">
+        <Head now={turn} mine={!words && !gameOver && !isCoachThinking && Boolean(isPlayerTurn)} />
+        {words ? (
+          <Speech words={words} kind={practiceVerdict.verdict}>
+            <ClockRunStep objective={practiceObjective} onNext={onClockNext} />
+          </Speech>
+        ) : (
+          <div data-testid="unified-practice-goal">
+            <p className="pwc-room-small mb-3">{practiceObjective.recall || "From one of your own games."}</p>
+            {practiceObjective.question && <Speech words={practiceObjective.question} />}
+          </div>
+        )}
+      </section>
+    );
+  }
 
   if (gameOver) {
     const unifiedSummary = summary?.unified_summary;

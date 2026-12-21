@@ -20,6 +20,8 @@ import httpx
 from pymongo.errors import DuplicateKeyError
 
 from services.standard_chess import is_standard_name, variant_in_pgn, variant_in_platform_game
+from services.first_game import FIRST_GAME_PRIORITY, express_hold
+from services.live_play_guard import just_finished_game
 
 # Import centralized config
 from config import (
@@ -30,9 +32,14 @@ from config import (
 
 logger = logging.getLogger(__name__)
 
-# The worker's "just finished, the player is waiting" priority. The worker
-# sorts priority DESC, so this outranks routine syncs (5..9) and bulk
-# re-analysis (0 / missing), and stays below a first sync (20..30).
+# The worker's "finished within the last few hours somewhere else" priority.
+# The worker sorts priority DESC, so this outranks routine syncs (5..9) and
+# bulk re-analysis (0 / missing), and stays below a first sync (20..30).
+#
+# A game the student finished on OUR board does NOT stop here: it goes in at
+# FIRST_GAME_PRIORITY (see the queue block below). This number is for a game
+# that finished recently anywhere else -- on lichess.org, in their app, on
+# chess.com -- where nobody is sitting on a page waiting for it.
 LIVE_GAME_PRIORITY = 10
 
 # How recently a synced game must have STARTED to count as live. Measured
@@ -1622,7 +1629,19 @@ async def sync_user_games(db, user_id: str, user_doc: Dict) -> int:
 
     analyzed_count = 0
     imported_count = 0
-    
+
+    # Read ONCE per sync, not once per game: the guard keeps a single row per
+    # user, so this is one find_one however many games came back. It names the
+    # game the student finished on our own board in the last hour, if there is
+    # one, and None the rest of the time -- which is nearly always.
+    _just_finished_here = await just_finished_game(db, user_id)
+    if _just_finished_here:
+        logger.info(
+            "sync: %s just finished lichess game %s on our board; it goes to "
+            "the front of the analysis queue",
+            user_id, _just_finished_here,
+        )
+
     for _queue_index, item in enumerate(games_to_analyze):
         try:
             game_doc = await import_one_game(db, user_id, item["game"], item["platform"], item["username"])
@@ -1685,6 +1704,29 @@ async def sync_user_games(db, user_id: str, user_doc: Dict) -> int:
                     # anything older.
                     if not is_first_sync and is_fresh_game(game_doc.get("played_at_utc")):
                         _priority = max(_priority, LIVE_GAME_PRIORITY)
+                    # THE game he just played on OUR board, and is waiting on
+                    # right now with a panel that says "your review opens the
+                    # moment it ends". Priority 10 did not deliver that: it
+                    # loses to any first-sync row (20..30), and the express
+                    # worker takes nothing under 100
+                    # (ANALYSIS_MIN_PRIORITY=100 on prod), so this game got
+                    # neither the fast worker nor the >=100 speed-ups --
+                    # the early first-moment publish (analysis_worker.py) and
+                    # the wider engine fan-out. It goes in at the same
+                    # priority as a new student's first game.
+                    #
+                    # It is at most ONE game per student by construction: the
+                    # guard upserts its row on user_id, so it names only the
+                    # most recent game. `just_finished_game` additionally
+                    # refuses a game still being played, and one finished
+                    # longer than an hour ago, so a re-sync days later cannot
+                    # promote it again.
+                    _rushed = bool(
+                        _just_finished_here
+                        and game_doc.get("platform_game_id") == _just_finished_here
+                    )
+                    if _rushed:
+                        _priority = max(_priority, FIRST_GAME_PRIORITY)
                     queue_item = {
                         "game_id": game_doc['game_id'],
                         "user_id": user_id,
@@ -1695,6 +1737,11 @@ async def sync_user_games(db, user_id: str, user_doc: Dict) -> int:
                         "queued_at": datetime.now(timezone.utc).isoformat(),
                         "auto_synced": True
                     }
+                    if _rushed:
+                        # The same hold a first game gets, so the express
+                        # worker has its moment to pick this up before a
+                        # 1-CPU worker does (services/first_game.express_hold).
+                        queue_item.update(express_hold())
                     await db.analysis_queue.insert_one(queue_item)
                     logger.info(f"Queued game {game_doc['game_id']} for analysis")
                     analyzed_count += 1

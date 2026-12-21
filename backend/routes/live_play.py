@@ -18,14 +18,17 @@ choose a move. If yes, it does not belong in this file.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 
 from routes.auth import User, get_current_user
 from services import lichess_board_play as play
+from services import live_play_events
 from services.lichess_board_play import LichessPlayError
 
 logger = logging.getLogger(__name__)
@@ -130,6 +133,50 @@ async def live_state(user: User = Depends(get_current_user)):
     # Lichess, so say so honestly instead of pretending the board is current.
     payload["reconnecting"] = (not payload["stream_alive"]) and not payload["finished"]
     return {"playing": True, "seeking": False, "game": payload}
+
+
+@router.get("/events")
+async def live_events(user: User = Depends(get_current_user)):
+    """A nudge when this user's live game changes. Carries no game content.
+
+    The room polled /state every 1.5s, so the board could sit more than a
+    second behind the real game. This says "it moved"; the browser then asks
+    /state for the position, exactly as the poll does. The poll stays behind
+    it as a safety net, so a browser or proxy that cannot hold an open
+    connection loses speed and nothing else.
+
+    One word, never a board, a move, a clock or a name. The rule on this
+    surface is that no engine or coaching content reaches a player during a
+    live game, and a channel with no game content in it cannot break that
+    rule later by accident.
+
+    Nginx must not buffer this route, same as the coach-game stream.
+    """
+
+    async def words():
+        queue = live_play_events.subscribe(user.user_id)
+        try:
+            yield "event: open\ndata: ready\n\n"
+            while True:
+                try:
+                    # A heartbeat every 15s, or intermediaries close this.
+                    kind = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                yield f"data: {kind}\n\n"
+                if kind == live_play_events.GAME_OVER:
+                    return
+        except asyncio.CancelledError:
+            return
+        finally:
+            live_play_events.unsubscribe(user.user_id, queue)
+
+    return StreamingResponse(
+        words(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/time-controls")

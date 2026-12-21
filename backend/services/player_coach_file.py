@@ -289,6 +289,36 @@ def instance_kind(fen: str, san: str, best: str) -> Optional[str]:
     return "choice"
 
 
+def _mate_is_forced(board: chess.Board) -> bool:
+    """He has just given check. Is it mate, or mate they cannot stop?
+
+    Board facts, two plies deep and no further: mate now, or every legal
+    answer leaves him mating at once. Deeper than that is an engine's job and
+    this module does not have one. Written here rather than borrowed because
+    student_evidence.king_under_attack answers the other side's question (is
+    something aimed at the king of the player to move), and bending it to this
+    one would make both harder to read.
+    """
+    if board.is_checkmate():
+        return True
+    replies = list(board.legal_moves)
+    if not replies:
+        return False                  # stalemate: not a shot
+    for reply in replies:
+        board.push(reply)
+        mates = False
+        for finish in board.legal_moves:
+            board.push(finish)
+            mates = board.is_checkmate()
+            board.pop()
+            if mates:
+                break
+        board.pop()
+        if not mates:
+            return False
+    return True
+
+
 def did_well_on(fen: str, san: str, want: str) -> bool:
     """Is this move him DOING the thing he is working on, rather than failing it?
 
@@ -303,8 +333,33 @@ def did_well_on(fen: str, san: str, want: str) -> bool:
 
       safety  something of his WAS takeable before he moved, and after his
               move nothing of his is -- he saw it and dealt with it.
-      shot    his move was itself a capture or a check -- he took the thing
-              that was there. The caller checks it was also the best move.
+      moved_piece_safe
+              the piece he MOVED was takeable where it stood, and is not
+              takeable where it lands. This is the objective "can they take
+              the piece I just moved" in its own words, and it is NOT the
+              same question as `safety`: Mohit flagged a card praising
+              2...Nc6 in 1.e4 e5 2.Nf3 as him keeping a piece safe, because
+              `safety` was answered by the e5 PAWN being guarded while the
+              knight it praised had never been in danger. Measured on that
+              position: `safety` counts 6 of the 29 legal moves, this counts
+              0 of them, and on a real rescue (his knight on e5 under a d4
+              pawn) this still counts every move that steps it to safety.
+      king_threat_answered
+              something was aimed at his KING before he moved and is not
+              after. Also not `safety`, and mismapped for a different reason
+              than landing was: `safety` asks about MATERIAL, so a student
+              working on "not answering something aimed at him" was being
+              praised for guarding a loose pawn with nothing near his king.
+              The test is student_evidence.king_under_attack -- in check, or
+              his opponent mates in one if he passes -- true before, false
+              after. That is the existing primitive, not a second one.
+      shot    his move WON something: a capture that still nets material once
+              both sides have taken back, or a check that is mate or forces
+              it. "A capture or a check" was the first version and it counted
+              an even trade as taking the thing that was there -- 225 of 659
+              picks over 466 local games (Game Review, 21 Dec), plus 8 that
+              lost on the swap and 18 that were checks alone. The caller also
+              checks it was the best move.
 
     Board facts only, using the same `is_hanging` the rest of this module
     uses. No detector, no engine.
@@ -318,7 +373,64 @@ def did_well_on(fen: str, san: str, want: str) -> bool:
         return False
 
     if want == "shot":
-        return bool(board.is_capture(move) or board.gives_check(move))
+        if board.is_capture(move):
+            from services.caption_rules import swap_for_taker
+
+            # Taking is not winning. Game Review counted the picks under this
+            # kind over 466 local games: 225 of the 659 were EVEN trades and 8
+            # lost material on the swap. swap_for_taker plays the whole swap
+            # with legal moves, so a pinned taker and a king that takes are
+            # counted properly.
+            return swap_for_taker(board, move) > 0
+        if not board.gives_check(move):
+            return False
+        after_board = board.copy(stack=False)
+        after_board.push(move)
+        # A check that wins nothing is not a shot either -- 18 of those 659
+        # were checks alone. Mate, or mate they cannot stop, is.
+        return _mate_is_forced(after_board)
+
+    if want == "moved_piece_safe":
+        me = board.turn
+        if not is_hanging(board, move.from_square):
+            return False        # the piece he moved was never in danger
+        after_board = board.copy(stack=False)
+        after_board.push(move)
+        landed = after_board.piece_at(move.to_square)
+        return bool(landed and landed.color == me
+                    and not is_hanging(after_board, move.to_square))
+
+    if want == "king_threat_answered":
+        from services.student_evidence import king_under_attack
+
+        me = board.turn
+        if not king_under_attack(board):
+            return False        # nothing was aimed at his king
+        after_board = board.copy(stack=False)
+        after_board.push(move)
+        if after_board.is_check():
+            if after_board.is_checkmate():
+                return True
+            # Giving check is not answering anything by itself: a spite check
+            # on a weak back rank is blocked or stepped out of, and the mate is
+            # still standing. So every answer of theirs has to leave nothing
+            # aimed at his king. After their answer it is HIS move again, which
+            # is the side king_under_attack reads, so nothing has to be handed
+            # back here. (This arm used to return True for any check, which
+            # praised exactly the spite check it now refuses.)
+            for reply in list(after_board.legal_moves):
+                after_board.push(reply)
+                still_aimed = king_under_attack(after_board)
+                after_board.pop()
+                if still_aimed:
+                    return False
+            return True
+        # king_under_attack reads "his king" as the side to move's. After his
+        # own move it is their turn, so the move is handed back before asking
+        # -- the same step is_hanging takes for "if it were their move".
+        after_board.turn = me
+        after_board.ep_square = None
+        return not king_under_attack(after_board)
 
     if want == "safety":
         me = board.turn

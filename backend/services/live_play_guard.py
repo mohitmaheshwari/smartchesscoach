@@ -51,11 +51,35 @@ game starting and the game ending.
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional, Set
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Optional, Set
 
 logger = logging.getLogger(__name__)
 
 COLLECTION = "lichess_live_play"
+
+# A row says a game is running. Nothing in this process can end one it did not
+# start: the streams that call release_live_game live in memory
+# (lichess_board_play._GAMES), so a restart leaves the row with no way out and
+# the player blocked for good. Measured 21 Dec: one row, a game aborted after
+# three seconds, the account blocked for twelve hours and the owner unable to
+# sign in. So the row is checked, not believed.
+LICHESS = "https://lichess.org"
+# Lichess's own word for a game that is over. Anything else keeps the guard on.
+LICHESS_OVER = frozenset({
+    "mate", "resign", "stalemate", "timeout", "draw", "outoftime", "cheat",
+    "noStart", "unknownFinish", "variantEnd", "aborted"})
+# How often one user's game may be checked against Lichess. The guard runs in
+# front of every request, so this is a ceiling on the traffic we make, not a
+# polling interval.
+RECHECK_SECONDS = 60.0
+# No Board-API game outlasts this. The clock is at most three hours a side
+# plus increment, so a day is far past any real game and still catches a row
+# whose game we can never reach.
+HARD_LIMIT = timedelta(hours=24)
+# user_id -> when we last asked Lichess about their game.
+_LAST_CHECK: Dict[str, float] = {}
 
 # Exactly what playing a game needs, and not one path more. Every entry here is
 # reachable while a live Lichess game is in progress, so each one is reviewed by
@@ -71,6 +95,11 @@ PLAY_ALLOWLIST: frozenset[str] = frozenset(
         "/api/coach/play/live/seek",        # create a public seek
         "/api/coach/play/live/seek/cancel",
         "/api/coach/play/live/state",       # board, clocks, opponent move
+        # Says only that the board moved, never what moved. It is listed HERE
+        # rather than with the no-chess paths on purpose: it is a path a
+        # player reaches mid-game, so it belongs in the list that is capped
+        # and read by hand, not in the one that cannot raise that cap.
+        "/api/coach/play/live/events",      # one word: it moved, or it is over
         "/api/coach/play/live/move",        # relay our player's move to Lichess
         "/api/coach/play/live/resign",
         "/api/coach/play/live/draw",
@@ -92,6 +121,12 @@ PLAY_ALLOWLIST: frozenset[str] = frozenset(
 # could carry engine output; these carry none by construction -- no board, no
 # evaluation, no move, no coaching text -- and growing this list cannot
 # quietly raise that cap.
+# Paths that carry no chess at all -- not a board, not a move, not a name of
+# an opening. /api/page-two answers with a list of PAGE names and whether this
+# account sees them. Blocking it hid the Play with Coach 2 link from a player
+# whose row was stale, which is how the stale row was found (21 Dec).
+NO_CHESS_ALLOWLIST: frozenset[str] = frozenset({"/api/page-two"})
+
 IDENTITY_ALLOWLIST: frozenset[str] = frozenset(
     {
         "/api/auth/login",
@@ -164,7 +199,9 @@ def is_blocked_during_live_game(path: str) -> bool:
     a live game is `user_has_live_lichess_game`; the middleware combines them.
     """
     path = _normalise(path)
-    return path not in PLAY_ALLOWLIST and path not in IDENTITY_ALLOWLIST
+    return (path not in PLAY_ALLOWLIST
+            and path not in IDENTITY_ALLOWLIST
+            and path not in NO_CHESS_ALLOWLIST)
 
 
 async def user_has_live_lichess_game(db: Any, user_id: Optional[str]) -> bool:
@@ -176,13 +213,13 @@ async def user_has_live_lichess_game(db: Any, user_id: Optional[str]) -> bool:
     """
     if not user_id:
         return False
-    if user_id in _LIVE_PLAYERS:
-        return True
     if db is None:
-        return False
+        # Nothing to check against: the set is all there is.
+        return user_id in _LIVE_PLAYERS
     try:
         row = await db[COLLECTION].find_one(
-            {"user_id": user_id, "status": "playing"}, {"_id": 1}
+            {"user_id": user_id, "status": "playing"},
+            {"_id": 0, "lichess_game_id": 1, "started_at": 1},
         )
     except Exception as exc:  # a DB blip must not silently unguard a player
         logger.warning("live play guard: could not read %s: %s", COLLECTION, exc)
@@ -190,10 +227,88 @@ async def user_has_live_lichess_game(db: Any, user_id: Optional[str]) -> bool:
             # The set is not trusted, so "not in the set" proves nothing.
             return True
         return bool(_LIVE_PLAYERS and user_id in _LIVE_PLAYERS)
-    if row:
-        _LIVE_PLAYERS.add(user_id)
+    if not row:
+        # The row is the truth, not the set. A set entry outliving its row --
+        # a release written straight to the database, a row loaded at startup
+        # for a game that is long over -- used to keep the player blocked
+        # until the next restart, because the set answered first.
+        _LIVE_PLAYERS.discard(user_id)
+        _LAST_CHECK.pop(user_id, None)
+        return False
+    _LIVE_PLAYERS.add(user_id)
+    if await _row_is_stale(db, user_id, row):
+        return False
+    return True
+
+
+def _started_at(row: Any) -> Optional[datetime]:
+    try:
+        when = datetime.fromisoformat(str(row.get("started_at") or ""))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+async def _row_is_stale(db: Any, user_id: str, row: Any) -> bool:
+    """Is this "playing" row about a game that is already over?
+
+    Two ways out, because one is not enough. Lichess is asked -- it is the
+    only thing that KNOWS -- but it can be unreachable, and a row whose game
+    we can never reach must still end. So a row older than HARD_LIMIT ends
+    whatever Lichess says.
+    """
+    began = _started_at(row)
+    if began is not None and datetime.now(timezone.utc) - began > HARD_LIMIT:
+        logger.warning(
+            "live play guard: %s's row is older than %s; releasing it",
+            user_id, HARD_LIMIT)
+        await release_live_game(db, user_id)
         return True
-    return False
+
+    game_id = str(row.get("lichess_game_id") or "")
+    if not game_id:
+        return False
+    now = time.monotonic()
+    if now - _LAST_CHECK.get(user_id, 0.0) < RECHECK_SECONDS:
+        return False
+    _LAST_CHECK[user_id] = now
+    over = await _lichess_says_over(game_id)
+    if over is not True:
+        # Unreachable, or still being played: keep the guard on. Being wrong
+        # the other way marks a real person as a cheat.
+        return False
+    logger.info("live play guard: lichess says %s is over; releasing %s",
+                game_id, user_id)
+    await release_live_game(db, user_id)
+    return True
+
+
+async def _lichess_says_over(game_id: str) -> Optional[bool]:
+    """True over, False still running, None we could not find out."""
+    try:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            answer = await client.get(
+                f"{LICHESS}/game/export/{game_id}",
+                params={"moves": "false", "clocks": "false", "evals": "false"},
+                headers={"Accept": "application/json"},
+            )
+        if answer.status_code != 200:
+            # Not even a 404 means over. An id we cannot read, a game we are
+            # not allowed to see, Lichess having a bad minute -- none of them
+            # is evidence that nobody is playing, and being wrong this way
+            # marks a real person as a cheat. The time limit still ends a row
+            # whose game we can never reach.
+            return None
+        status = str((answer.json() or {}).get("status") or "")
+    except Exception as exc:                               # noqa: BLE001
+        logger.info("live play guard: could not ask lichess about %s: %s",
+                    game_id, exc)
+        return None
+    if not status:
+        return None
+    return status in LICHESS_OVER
 
 
 def has_any_live_player() -> bool:
@@ -242,6 +357,60 @@ async def release_live_game(db: Any, user_id: str) -> None:
         },
     )
     logger.info("live play guard: OFF for %s", user_id)
+
+
+JUST_FINISHED_WITHIN = timedelta(hours=1)
+
+
+async def just_finished_game(
+    db: Any, user_id: str, *, within: timedelta = JUST_FINISHED_WITHIN
+) -> Optional[str]:
+    """The Lichess id of a game this user finished on OUR board, just now.
+
+    None when there is no such game, when the row names a game still being
+    played, or when it finished longer ago than `within`.
+
+    This exists so the import can tell one game apart from every other game it
+    stores: the one the student played here and is waiting on. The guard's own
+    row already carries what is needed -- `register_live_game` writes
+    `lichess_game_id` and `release_live_game` only `$set`s the status and the
+    finish time, so the id survives the release -- which is why no new field or
+    collection was added for this.
+
+    The row is upserted on `user_id`, so it holds at most the student's most
+    recent game. That bounds the whole thing by itself: one game per student,
+    never a backlog.
+
+    The `within` window is what stops an old finished row from promoting the
+    same game when it is re-synced days later; the status check is what stops
+    a game being promoted while it is still being played.
+    """
+    if db is None:
+        return None
+    try:
+        row = await db[COLLECTION].find_one(
+            {"user_id": user_id},
+            {"_id": 0, "lichess_game_id": 1, "status": 1, "finished_at": 1},
+        )
+    except Exception as exc:                               # noqa: BLE001
+        # A metric-grade read. It must never stop a sync from storing games.
+        logger.info("live play guard: could not read the finished row: %s", exc)
+        return None
+    if not row or row.get("status") != "finished":
+        return None
+    game_id = str(row.get("lichess_game_id") or "").strip()
+    if not game_id:
+        return None
+    try:
+        finished = datetime.fromisoformat(str(row.get("finished_at")))
+    except (TypeError, ValueError):
+        # A row with no readable finish time is not evidence that it is fresh.
+        return None
+    if finished.tzinfo is None:
+        finished = finished.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - finished > within:
+        return None
+    return game_id
 
 
 async def load_live_players_from_db(db: Any) -> int:

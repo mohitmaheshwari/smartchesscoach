@@ -25,12 +25,35 @@ const POLL_MS = 1500;
 const RATING_POLL_MS = 2000;
 const RATING_TRIES = 8;
 
+// Nothing here waited for an answer that never came. A phone that loses its
+// signal mid-request left the whole room stuck: the request never settled, so
+// the in-flight flag never cleared, and the buttons it disabled stayed dead
+// with no way back (21 Dec). Every call now gives up and says so.
+const CALL_TIMEOUT_MS = 12000;
+
 async function call(path, options = {}) {
-  const response = await fetch(`${API}/coach/play/live${path}`, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), CALL_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch(`${API}/coach/play/live${path}`, {
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      signal: stop.signal,
+      ...options,
+    });
+  } catch (exc) {
+    const error = new Error(
+      stop.signal.aborted
+        ? "That took too long. Check your connection and try again."
+        : "Something went wrong."
+    );
+    error.status = 0;
+    error.timedOut = stop.signal.aborted;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
   let body = null;
   try {
     body = await response.json();
@@ -78,7 +101,14 @@ export default function useLiveLichessGame() {
   const [ply, setPly] = useState(null);
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Two kinds of trouble, kept apart on purpose. The poll's error is about
+  // the link and is right to clear itself the moment the link is back. An
+  // action's error is the answer to something the student ASKED for, and it
+  // used to share this one slot: the 1.5s poll wiped it, so a resign that
+  // failed said nothing at all and the student just saw a dead button
+  // (21 Dec). An action's word stays until the next action.
   const [error, setError] = useState(null);
+  const [actError, setActError] = useState(null);
   const [reconnect, setReconnect] = useState(null);
   const [review, setReview] = useState(null);
   // The result pop-up shows once per game and then stays shut. The same
@@ -139,6 +169,29 @@ export default function useLiveLichessGame() {
       else setError(e.message);
     }
   }, []);
+
+  // A push, so the board does not wait for the next poll. The server says one
+  // word -- it moved, or it is over -- and we fetch the position the same way
+  // the poll does. It carries no board, no move and no clock by design: this
+  // is a live game, where nothing engine-derived may reach the player, and a
+  // channel with no game content in it cannot break that rule by accident.
+  //
+  // The poll below STAYS. A browser or a proxy that cannot hold an open
+  // connection then loses speed and nothing else.
+  useEffect(() => {
+    if (!playing) return undefined;
+    let feed;
+    try {
+      feed = new EventSource(`${API}/coach/play/live/events`, { withCredentials: true });
+    } catch (_) {
+      return undefined;  // no push; the poll still runs
+    }
+    feed.addEventListener("message", () => { poll(); });
+    feed.addEventListener("error", () => {
+      // EventSource reconnects on its own, and the poll covers the gap.
+    });
+    return () => { try { feed.close(); } catch (_) {} };
+  }, [playing, poll]);
 
   // Poll while there is anything to watch, and stop once the game is over, so
   // a finished board does not keep a timer alive for the rest of the session.
@@ -251,16 +304,30 @@ export default function useLiveLichessGame() {
     return () => clearInterval(tick);
   }, [seeking]);
 
+  // One flag used to cover every action, moves included, so from the moment a
+  // piece was released until the move AND the follow-up poll came back, Draw
+  // and Resign were both dead. Mohit hit exactly that in a rated game on
+  // 21 Dec. Each action now waits only on itself, and `busy` keeps its old
+  // meaning for the seek screen, where there is only one button anyway.
+  const [inFlight, setInFlight] = useState({});
+  const acting = (path) => Boolean(inFlight[path]);
+
   const act = async (path, body) => {
+    setInFlight((was) => ({ ...was, [path]: true }));
     setBusy(true);
-    setError(null);
+    setActError(null);
     try {
       await call(path, { method: "POST", body: JSON.stringify(body || {}) });
       await poll();
     } catch (e) {
       if (e.status === 409) setReconnect(e.message);
-      else setError(e.message);
+      else setActError(e.message);
     } finally {
+      setInFlight((was) => {
+        const next = { ...was };
+        delete next[path];
+        return next;
+      });
       setBusy(false);
     }
   };
@@ -268,6 +335,11 @@ export default function useLiveLichessGame() {
   // LichessBoard hands us {from, to, ...}; it already promotes to a queen
   // internally, so a promoting move needs the q suffix in the UCI we relay.
   const onBoardMove = (moveData) => {
+    // `!game.our_turn` matters more since premove than it did when it was
+    // written: the board used to be frozen on the opponent's clock and is now
+    // live, so a stray drag there would otherwise have chessground's own
+    // check (dist/board.js:216-221, turnColor === piece.color) as the only
+    // thing between it and a move sent to Lichess. This is the second lock.
     if (!moveData || !playing || !game.our_turn) return;
     // Nothing may be sent from a position the player has stepped back to.
     // The comment by `shownPly` below used to claim the board itself froze
@@ -276,15 +348,21 @@ export default function useLiveLichessGame() {
     // move 4 of a live rated game would have been relayed as this move.
     if (ply !== null) return;
     const { from, to } = moveData;
-    const promoting =
-      (to[1] === "8" || to[1] === "1") &&
-      String(moveData.piece || "").toLowerCase().includes("p");
-    act("/move", { uci: `${from}${to}${promoting ? "q" : ""}` });
+    // The board says whether the move promotes and what the student picked.
+    // It used to be worked out here from `moveData.piece`, a field the board
+    // has never sent: `promoting` was therefore always false, and a promotion
+    // went to Lichess as "e7e8" with no piece on the end -- which is not a
+    // legal UCI move, so the promotion was refused and the board sat there.
+    const promotion = String(moveData.promotion || "").toLowerCase();
+    act("/move", {
+      uci: `${from}${to}${"qrbn".includes(promotion) ? promotion : ""}`,
+    });
   };
 
   return {
     timeControls, chosen, setChosen, rated, setRated, me, blocker, signedOut,
-    ply, setPly, state, game, seeking, playing, busy, error, reconnect, review,
+    ply, setPly, state, game, seeking, playing, busy, acting, reconnect, review,
+    error: actError || error,
     resultSeen, setResultSeen, askResign, setAskResign, ratingPending, waited,
     act, onBoardMove,
   };

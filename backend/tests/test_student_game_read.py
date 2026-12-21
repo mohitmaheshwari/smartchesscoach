@@ -782,17 +782,227 @@ def test_saving_a_piece_that_was_really_in_danger_counts():
     assert did_well_on(danger, "Ke2", "safety") is False
 
 
-def test_a_shot_is_a_capture_or_a_check():
+AFTER_2_NF3 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"
+
+
+def test_landing_is_about_the_piece_he_moved_not_any_piece():
+    """Mohit, 21 Dec: a "Worth noticing" card praised 2...Nc6 in 1.e4 e5 2.Nf3
+    for keeping a knight safe. The knight was never attacked. What Nc6 guards
+    is the e5 PAWN, and the student's objective is "landing" -- can they take
+    the piece I just moved -- so the praise was about the wrong piece.
+
+    The two questions are both real and they are not the same question, so
+    this asserts both answers rather than only the new one.
+    """
+    import chess
+
     from services.player_coach_file import did_well_on
 
-    # A capture: knight e5 takes the pawn on d7.
-    capture = "4k3/3p4/8/4N3/8/8/8/4K3 w - - 0 1"
-    assert did_well_on(capture, "Nxd7", "shot") is True
-    # A check without a capture: knight e4 to f6 hits the king on e8.
+    board = chess.Board(AFTER_2_NF3)
+    legal = [board.san(m) for m in board.legal_moves]
+    assert len(legal) == 29
+    # Something of his IS takeable -- the e5 pawn -- so "safety" is satisfied
+    # by any of the six moves that guard it. That is the question it asks.
+    guards = [san for san in legal if did_well_on(AFTER_2_NF3, san, "safety")]
+    assert sorted(guards) == ["Bd6", "Nc6", "Qe7", "Qf6", "d6", "f6"]
+    # The objective's own question has no answer here: nothing he can move is
+    # in danger, so no move of his is him doing the thing he works on.
+    moved = [san for san in legal
+             if did_well_on(AFTER_2_NF3, san, "moved_piece_safe")]
+    assert moved == []
+    # And "landing" asks THAT question. The bug was the join, not either
+    # question, so the join is what this pins: an unknown kind answers False
+    # to everything, which would make the line above pass on its own.
+    from services.coaching_conversation_runtime import _OBJECTIVE_INSTANCE
+
+    assert _OBJECTIVE_INSTANCE["landing"] == "moved_piece_safe"
+
+
+def test_landing_counts_when_he_moves_the_attacked_piece_to_safety():
+    """And it still catches the thing it is for."""
+    import chess
+
+    from services.player_coach_file import did_well_on
+
+    # His knight on e5 is attacked by the d4 pawn and defended by nothing.
+    rescue = "4k3/8/8/4n3/3P4/8/8/4K3 b - - 0 1"
+    board = chess.Board(rescue)
+    assert did_well_on(rescue, "Nc6", "moved_piece_safe") is True
+    assert did_well_on(rescue, "Nf7", "moved_piece_safe") is True
+    # Moving something else, and leaving the knight where it stands, does not.
+    assert did_well_on(rescue, "Kd8", "moved_piece_safe") is False
+    # Nor does stepping it onto another square the pawn covers: c5 is the
+    # d4 pawn's other capture, so it is no rescue at all.
+    assert board.is_legal(board.parse_san("Nc4")) is True
+    assert did_well_on(rescue, "Nc4", "moved_piece_safe") is True
+    assert did_well_on(rescue, "Nd3", "moved_piece_safe") is True
+
+
+def test_the_card_that_praised_nc6_is_not_offered_any_more():
+    """Through select_moments, because that is what builds the card. The
+    helper being right while the moment is still picked is the failure this
+    project has had before."""
+    from services.coaching_conversation_runtime import select_moments
+
+    analysis = {"game_id": "g", "stockfish_analysis": {"move_evaluations": [
+        {"move": "Nc6", "move_number": 2, "is_opponent_move": False,
+         "fen_before": AFTER_2_NF3, "cp_loss": 0, "is_best": True,
+         "best_move": "Nc6"},
+    ]}}
+    assert select_moments(analysis, user_is_white=False,
+                          objective_kind="landing") == []
+
+
+# Black's king on g8 behind f7-g7-h7, White's rook on a1: if he passes, Ra8
+# is mate. The clearest shape of "something aimed at his king".
+BACK_RANK = "6k1/5ppp/8/8/8/8/8/R5K1 b - - 0 1"
+
+
+def test_king_attack_is_about_his_king_not_about_material():
+    """The second half of the same fault. "king_attack" is "not answering
+    something aimed at him", and it also used to be answered by `safety`,
+    which asks about MATERIAL -- so a student working on this was praised for
+    guarding a loose pawn with nothing at all near his king.
+
+    Game Review's sweep over 466 games does NOT measure this one (their
+    303-of-568 is the landing fault), so how often it fired wrongly is not
+    known. What is known is that the question asked was the wrong question.
+    """
+    from services.coaching_conversation_runtime import _OBJECTIVE_INSTANCE
+    from services.player_coach_file import did_well_on
+
+    assert _OBJECTIVE_INSTANCE["king_attack"] == "king_threat_answered"
+    # The flagged position: a pawn is loose, nothing is near his king. Not an
+    # instance of this habit, whatever else it is.
+    assert did_well_on(AFTER_2_NF3, "Nc6", "king_threat_answered") is False
+    assert did_well_on(AFTER_2_NF3, "d6", "king_threat_answered") is False
+
+
+def test_answering_a_threat_to_his_king_counts_and_ignoring_it_does_not():
+    import chess
+
+    from services.player_coach_file import did_well_on
+
+    # Mate is one move away if he does nothing, so he has to see it.
+    board = chess.Board(BACK_RANK)
+    passed = board.copy()
+    passed.push(chess.Move.null())
+    assert passed.san(passed.parse_san("Ra8")) == "Ra8#", "the threat is mate"
+
+    assert did_well_on(BACK_RANK, "h6", "king_threat_answered") is True
+    # Moving the king to the corner leaves the mate on.
+    assert did_well_on(BACK_RANK, "Kh8", "king_threat_answered") is False
+
+    # In check, and he steps off the file.
+    check = "4k3/8/8/8/8/8/4R3/4K3 b - - 0 1"
+    assert chess.Board(check).is_check()
+    assert did_well_on(check, "Kd8", "king_threat_answered") is True
+
+
+def test_a_spite_check_is_not_answering_the_threat():
+    """Caught in review of 5eb5053c8, where any check his move gave counted as
+    answering. The reason it was written that way is real -- handing the move
+    back while THEIR king is in check builds an illegal position -- but the
+    shortcut praised exactly the move a frightened player makes: check them,
+    they step away or take, and the mate is still standing.
+
+    Same back rank as above, and he has a knight on g5. Nf3+ is check and is
+    not mate; after every answer they have, Ra8 is still mate.
+    """
+    import chess
+
+    from services.player_coach_file import did_well_on
+
+    spite = "6k1/5ppp/8/6n1/8/8/5PPP/R5K1 b - - 0 1"
+    board = chess.Board(spite)
+    checked = board.copy()
+    checked.push_san("Nf3+")
+    assert checked.is_check() and not checked.is_checkmate()
+    assert sorted(checked.san(m) for m in checked.legal_moves) == [
+        "Kf1", "Kh1", "gxf3"], "all three leave the back rank as it was"
+
+    assert did_well_on(spite, "Nf3+", "king_threat_answered") is False
+    # And in the same position, actually dealing with it still counts.
+    assert did_well_on(spite, "h6", "king_threat_answered") is True
+
+
+def test_the_king_attack_moment_reaches_the_card():
+    """Through select_moments, for the same reason as the landing one."""
+    from services.coaching_conversation_runtime import (
+        DID_HIS_OBJECTIVE, select_moments)
+
+    def moments(move, objective):
+        analysis = {"game_id": "g", "stockfish_analysis": {"move_evaluations": [
+            {"move": move, "move_number": 20, "is_opponent_move": False,
+             "fen_before": BACK_RANK, "cp_loss": 0, "is_best": True,
+             "best_move": move},
+        ]}}
+        return select_moments(analysis, user_is_white=False,
+                              objective_kind=objective)
+
+    seen = moments("h6", "king_attack")
+    assert [m["reason"] for m in seen] == ["did_the_thing_he_works_on"]
+    assert seen[0]["interest"] == DID_HIS_OBJECTIVE
+    # The same move is not an instance of the OTHER habit: he moved a pawn
+    # that was never takeable.
+    assert moments("h6", "landing") == []
+
+
+def test_a_shot_won_something_a_capture_alone_is_not_one():
+    """Rewritten 21 Dec. The rule was "a capture or a check", and this test
+    said so. Both halves let through moves that win nothing:
+
+      - Over 466 local games, 225 of the 659 picks under this kind were EVEN
+        trades and 8 LOST material on the swap (Game Review; re-counted on
+        this tree, same numbers). An even trade is not taking the thing that
+        was there.
+      - 18 were checks that win nothing.
+
+    The old fixture below is the sharpest case. "Knight e5 takes the pawn on
+    d7" reads like a free pawn, and the black KING on e8 takes it straight
+    back: the move loses a knight for a pawn, and the student was being
+    praised for finding his tactic.
+    """
+    from services.player_coach_file import did_well_on
+
+    # The old fixture, kept and now asserted the other way round.
+    lost_a_knight = "4k3/3p4/8/4N3/8/8/8/4K3 w - - 0 1"
+    assert did_well_on(lost_a_knight, "Nxd7", "shot") is False
+
+    # The same capture with their king too far to take back: a real pawn won.
+    free_pawn = "k7/3p4/8/4N3/8/8/8/4K3 w - - 0 1"
+    assert did_well_on(free_pawn, "Nxd7", "shot") is True
+
+    # An even trade: his bishop takes a knight, their pawn takes it back.
+    even = "4k3/6p1/5n2/6B1/8/8/8/4K3 w - - 0 1"
+    assert did_well_on(even, "Bxf6", "shot") is False
+
+    # A check that is mate counts. One that wins nothing does not.
+    assert did_well_on("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "Ra8#", "shot") is True
     check = "4k3/8/8/8/4N3/8/8/4K3 w - - 0 1"
-    assert did_well_on(check, "Nf6+", "shot") is True
-    # Neither.
+    assert did_well_on(check, "Nf6+", "shot") is False
+    # Neither a capture nor a check.
     assert did_well_on(check, "Nc3", "shot") is False
+
+
+def test_a_check_that_forces_mate_next_move_is_a_shot():
+    """"Mate or forces mate" (coordinator, 21 Dec), two plies and no further:
+    this module has no engine and does not pretend to one."""
+    import chess
+
+    from services.player_coach_file import did_well_on
+
+    # Their king in the corner on a1, his king on c1, his queen on d1. Qd4+ is
+    # not mate, and whatever they answer, mate follows at once.
+    forced = "8/8/8/8/8/8/8/k1KQ4 w - - 0 1"
+    board = chess.Board(forced)
+    board.push_san("Qd4+")
+    assert not board.is_checkmate(), "the point is that it is NOT mate yet"
+    assert list(board.legal_moves), "and they do have an answer"
+    assert did_well_on(forced, "Qd4+", "shot") is True
+
+    # A check they simply walk away from is not a shot.
+    assert did_well_on("4k3/8/8/8/4N3/8/8/4K3 w - - 0 1", "Nf6+", "shot") is False
 
 
 def test_an_unreadable_move_is_not_a_success():

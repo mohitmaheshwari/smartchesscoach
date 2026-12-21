@@ -513,6 +513,18 @@ async def lifespan(app: FastAPI):
             _live_play_guard.keep_loading_until_known(lambda: db)
         )
 
+    # The guard above is only half of it. Rebuilding the set of blocked players
+    # without rebuilding the GAMES leaves them locked out of the site AND
+    # unable to move or resign: every one of those routes reads the in-process
+    # `_GAMES`, which the restart emptied. Pick the streams back up so the
+    # board, the moves and Resign all work across a deploy. Never fatal: a
+    # failure here leaves exactly the behaviour we had before.
+    try:
+        from services import lichess_board_play as _live_play
+        asyncio.create_task(_live_play.resume_live_games(db))
+    except Exception as e:
+        logger.error(f"Live play: could not start the resume of live games: {e}")
+
     asyncio.create_task(daily_digest_loop())
     logger.info("Daily digest scheduler started (mode=%s)" % os.environ.get("DIGEST_EMAILS_MODE", "dry"))
 

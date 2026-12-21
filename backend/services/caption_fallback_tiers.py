@@ -312,6 +312,13 @@ def tier23_caption(facts: Dict[str, Any], flagged_mistake: bool = False) -> Tupl
     if _may_commend and facts.get("is_pawn_move"):
         file_ = _tsq[0] if _tsq else ""
         fclause = f"the {file_}-pawn" if file_ else "a pawn"
+        # A pawn that reaches the end becomes a new piece. G-S07-32 40.a8=Q
+        # read "You push the a-pawn, claiming a little space."
+        _promo = str(facts.get("played_san") or "").partition("=")[2][:1]
+        _new = {"Q": "queen", "R": "rook", "B": "bishop", "N": "knight"}.get(_promo)
+        if _new:
+            return (f"{sub} promote{'' if sub=='You' else 's'} {fclause} to a {_new}." + _suf,
+                    "R_TIER2_promotes")
         if _central:
             return (f"{sub} push{'' if sub=='You' else 'es'} {fclause} into the center — "
                     f"controlling the center is a core idea." + _suf, "R_TIER2_center")
