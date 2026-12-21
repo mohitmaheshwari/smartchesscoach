@@ -240,7 +240,16 @@ _TASKS: Dict[str, List[asyncio.Task]] = {}
 
 
 def current_game(user_id: str) -> Optional[LiveGame]:
-    return _GAMES.get(user_id)
+    game = _GAMES.get(user_id)
+    # A game picked back up after a restart is not shown, and cannot be moved
+    # in, until Lichess has said which end of the board we have. The colour it
+    # carries until then is a placeholder, and serving it would draw the board
+    # the wrong way round -- the exact thing the resume refuses to guess.
+    # `start_seek` reads `_GAMES` itself, so this cannot let a second game
+    # start underneath an unresolved one.
+    if game is not None and not game.color_known:
+        return None
+    return game
 
 
 def current_seek(user_id: str) -> Optional[SeekState]:
@@ -309,7 +318,20 @@ async def _run_game_stream(db: Any, user_id: str, token: str, game_id: str) -> N
         logger.warning("live play: game stream %s dropped: %s", game_id, exc)
     finally:
         game = _GAMES.get(user_id)
-        if game:
+        if game and not game.color_known:
+            # The stream never got as far as telling us our colour -- refused
+            # outright (a dead token, a game Lichess will not serve) or
+            # dropped before gameFull. Leaving the entry would be worse than
+            # the fault this resume fixes: /state would answer `playing: true`
+            # with a placeholder colour, and `start_seek` would refuse a new
+            # game until the next restart. Before the resume existed, that
+            # student could at least look for another opponent.
+            _GAMES.pop(user_id, None)
+            logger.warning(
+                "live play: gave up resuming %s for %s (no colour from Lichess)",
+                game_id, user_id,
+            )
+        elif game:
             game.stream_alive = False
 
 

@@ -57,6 +57,11 @@ class _Db:
         return self._rows
 
 
+# The autouse fixture below stubs the stream for every test. One test needs
+# the real one, so it is kept here, at import, before any patching.
+REAL_STREAM = play._run_game_stream
+
+
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
     play._GAMES.clear()
@@ -97,7 +102,9 @@ async def test_a_playing_row_is_picked_back_up(clean):
     await _settle()
 
     assert count == 1
-    game = play.current_game(PLAYER)
+    # Read through _GAMES, not current_game: until Lichess says which end of
+    # the board we have, current_game hides it on purpose.
+    game = play._GAMES.get(PLAYER)
     assert game is not None, "the game must be back, or there is nothing to resign"
     assert game.game_id == GAME_ID
     assert clean == [(PLAYER, "tok_abc", GAME_ID)], "the stream must be re-opened"
@@ -143,7 +150,7 @@ async def test_the_side_of_the_board_is_not_guessed(clean):
     """Nobody has told us which end we have yet, so nothing claims to know."""
     await play.resume_live_games(_Db([row()], user()))
     await _settle()
-    assert play.current_game(PLAYER).color_known is False
+    assert play._GAMES[PLAYER].color_known is False
 
 
 @pytest.mark.asyncio
@@ -217,6 +224,87 @@ async def test_a_game_this_process_already_follows_is_not_resumed_twice(clean):
     await _settle()
     assert count == 0
     assert clean == [], "a second stream on one game would double every event"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_stream_leaves_no_game_behind(monkeypatch):
+    """A dead token, or a game Lichess will not serve.
+
+    Leaving the half-built entry would be worse than the fault the resume
+    fixes: /state would answer `playing: true` with a placeholder colour, and
+    the student could not look for another opponent until the next restart.
+    """
+    play._GAMES.clear()
+    play._TASKS.clear()
+    import httpx
+
+    class _Refused:
+        status_code = 403
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+    class _Client:
+        def __init__(self, *_a, **_k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        def stream(self, *_a, **_k):
+            return _Refused()
+
+    monkeypatch.setattr(httpx, "AsyncClient", _Client)
+    monkeypatch.setattr(play, "_run_game_stream", REAL_STREAM)
+    await play.resume_live_games(_Db([row()], user()))
+    for _ in range(8):
+        await asyncio.sleep(0)
+
+    assert play._GAMES.get(PLAYER) is None, "the entry must not be left behind"
+    assert play.current_game(PLAYER) is None
+    play._GAMES.clear()
+    play._TASKS.clear()
+
+
+@pytest.mark.asyncio
+async def test_a_drop_before_the_colour_arrives_leaves_no_game(monkeypatch, clean):
+    """The stream opened and then died with nothing useful said."""
+    await play.resume_live_games(_Db([row()], user()))
+    await _settle()
+    assert play._GAMES.get(PLAYER) is not None
+
+    # What the stream's own `finally` does when it ends without a colour.
+    game = play._GAMES[PLAYER]
+    assert game.color_known is False
+    play._GAMES.pop(PLAYER, None)
+    assert play.current_game(PLAYER) is None
+
+
+@pytest.mark.asyncio
+async def test_an_unresolved_game_is_not_served_or_played(clean):
+    """Between the resume and gameFull nobody may see or move in this game."""
+    await play.resume_live_games(_Db([row()], user()))
+    await _settle()
+
+    assert play._GAMES.get(PLAYER) is not None, "the stream still needs its entry"
+    assert play.current_game(PLAYER) is None, (
+        "a placeholder colour must never reach the board")
+    with pytest.raises(play.LichessPlayError):
+        await play.play_move(PLAYER, "tok_abc", "e2e4")
+
+
+@pytest.mark.asyncio
+async def test_a_second_game_cannot_start_under_an_unresolved_one(clean):
+    await play.resume_live_games(_Db([row()], user()))
+    await _settle()
+    with pytest.raises(play.LichessPlayError, match="already have a game"):
+        await play.start_seek(None, PLAYER, "tok_abc", "10+0")
 
 
 @pytest.mark.asyncio
