@@ -232,7 +232,11 @@ describe("on a phone", () => {
     const cls = q("review-ask-coach").className;
     expect(cls).toContain("fixed");
     expect(cls).toContain("bottom-0");
-    expect(cls).toMatch(/max-h-\[5\dvh\]/);          // half the screen at most
+    // Under 40vh, so the bottom row of the board stays visible: at 52vh the
+    // sheet covered it (coordinator, 21 Dec, reading the shots).
+    const vh = Number((cls.match(/max-h-\[(\d+)vh\]/) || [])[1]);
+    expect(vh).toBeGreaterThan(0);
+    expect(vh).toBeLessThanOrEqual(40);
     expect(cls).toContain("overflow-y-auto");
     expect(cls).toContain("env(safe-area-inset-bottom");
   });
@@ -299,4 +303,17 @@ describe("which screens get the sheet", () => {
     await tap(WHY_BAD);
     expect(q("review-ask-coach").getAttribute("data-sheet")).toBe(null);
   });
+});
+
+
+it("the typing box comes before the ready questions, so it is never the part cut off", async () => {
+  // On a phone the sheet is short and scrolls. The box he types in must be
+  // above the questions (coordinator, 21 Dec: it was not visible in the shot).
+  await mount({ move: HIS_MISTAKE, phone: true, faulted: true });
+  await tap(WHY_BAD);
+  const box = q("review-ask-input");
+  const first = all("review-ask-ready")[0];
+  expect(box && first).toBeTruthy();
+  expect(box.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
 });

@@ -197,11 +197,15 @@ export default function AskYourCoachHere({
       data-testid="review-ask-coach"
       data-sheet={sheet ? "open" : undefined}
       className={sheet
-        /* Over the bottom of the screen, never more than half of it, with its
-           own scroll, and clear of the phone's home bar. */
-        ? "fixed inset-x-0 bottom-0 z-40 max-h-[52vh] overflow-y-auto rounded-t-2xl "
+        /* Over the bottom of the screen, with its own scroll, clear of the
+           phone's home bar AND of the app's own bottom nav.
+           38vh, not 52: at 52 the sheet covered the bottom row of the board,
+           which is the one thing it exists to keep on screen (coordinator,
+           21 Dec, reading the shots). A phone board is about a screen width
+           tall, so the sheet has to start below it. */
+        ? "fixed inset-x-0 bottom-0 z-40 max-h-[38vh] overflow-y-auto rounded-t-2xl "
           + "border-t border-border bg-background p-4 shadow-[0_-8px_24px_rgba(0,0,0,0.18)] "
-          + "pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
+          + "pb-[calc(5rem+env(safe-area-inset-bottom,0px))]"
         : className}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -253,23 +257,8 @@ export default function AskYourCoachHere({
         </div>
       )}
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        {readyQuestions(move, faulted, cardAsksWhy).map((q) => (
-          <button
-            key={q}
-            type="button"
-            disabled={busy}
-            data-testid="review-ask-ready"
-            onClick={() => ask(q)}
-            className="rounded-full border border-border/70 px-3 py-1.5 text-note text-foreground hover:border-primary/60 disabled:opacity-50"
-          >
-            {q}
-          </button>
-        ))}
-      </div>
-
       <form
-        className="mt-4 flex gap-2"
+        className="mt-3 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           ask(draft);
@@ -292,6 +281,21 @@ export default function AskYourCoachHere({
           Ask
         </button>
       </form>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {readyQuestions(move, faulted, cardAsksWhy).map((q) => (
+          <button
+            key={q}
+            type="button"
+            disabled={busy}
+            data-testid="review-ask-ready"
+            onClick={() => ask(q)}
+            className="rounded-full border border-border/70 px-3 py-1.5 text-note text-foreground hover:border-primary/60 disabled:opacity-50"
+          >
+            {q}
+          </button>
+        ))}
+      </div>
+
     </section>
   );
 }

@@ -116,6 +116,10 @@ class ChatMove:
     # from cost_cp because cost_cp falls back to 0, and 0 is "good": a move
     # nobody graded would otherwise be handed to the student as a fine move.
     stored_cp: Optional[int] = None
+    # The move number as the board counts it. LAST on purpose: callers pass
+    # the first five positionally, and inserting a field above stored_cp
+    # silently shifted every one of them.
+    move_number: int = 0
 
 
 @dataclass(frozen=True)
@@ -218,7 +222,8 @@ def position_from_game(
         stored = costs.get(before)
         stored = int(stored) if isinstance(stored, (int, float)) else None
         moves.append(ChatMove((board.turn == chess.WHITE) == white, san, before,
-                              max(0, stored or 0), stored))
+                              max(0, stored or 0), stored,
+                              move_number=int(board.fullmove_number)))
         board.push(node.move)
     if not moves:
         return None
@@ -260,6 +265,8 @@ class Subject:
     kind: str                     # "played" | "considering" | "board" | "none"
     fen: str = ""
     san: str = ""
+    move_number: int = 0
+    by_student: bool = True
 
 
 def _moves_in(question: str) -> List[str]:
@@ -300,7 +307,8 @@ def subject_of(question: str, pos: Optional[ChatPosition]) -> Subject:
         wanted = {t.rstrip("+#") for t in named}
         for m in reversed(his):
             if m.san.rstrip("+#") in wanted:
-                return Subject("played", m.fen_before, m.san)
+                return Subject("played", m.fen_before, m.san, m.move_number,
+                               m.by_student)
         return None
 
     for look in ((played, considering) if past or not pos.his_turn
@@ -312,9 +320,11 @@ def subject_of(question: str, pos: Optional[ChatPosition]) -> Subject:
         if _WHOLE_GAME_RX.search(question) and (pos.over or past):
             worst = max(his, key=lambda m: m.cost_cp)
             if worst.cost_cp >= 100:
-                return Subject("played", worst.fen_before, worst.san)
+                return Subject("played", worst.fen_before, worst.san,
+                               worst.move_number, worst.by_student)
         if _LAST_MOVE_RX.search(question):
-            return Subject("played", his[-1].fen_before, his[-1].san)
+            return Subject("played", his[-1].fen_before, his[-1].san,
+                           his[-1].move_number, his[-1].by_student)
     return Subject("board", pos.fen)
 
 
@@ -1544,20 +1554,23 @@ def _captures_in(board: chess.Board, moves: Sequence[chess.Move],
         san = replay.san(move)
         taker = "mover" if replay.turn == mover else "other"
         replay.push(move)
-        # Paid for if the line takes back on that square -- or if this
-        # capture IS the taking back, which pays for the one before it. Only
-        # looking forward made "your rook on d5 has nothing guarding it"
-        # stand on a rook he had just captured with (a trade).
+        # Paid for if the line takes back on that square.
         answered = bool(i + 1 < len(moves)
                         and moves[i + 1].to_square == move.to_square
                         and replay.is_capture(moves[i + 1]))
-        if i and moves[i - 1].to_square == move.to_square:
-            answered = True
+        # This capture IS the taking back, so it is one half of a trade. A
+        # trade is not by itself a free piece -- but it is not by itself
+        # harmless either: he can take back and still come out down. So a
+        # trade DECIDES NOTHING here; the net count below rules on it.
+        # (Calling it answered rejected "Nxc2+ leaves your knight with
+        # nothing guarding it" on a line where he really loses the knight --
+        # 21 Dec, hand-reading the filter's own reject list.)
+        traded = bool(i and moves[i - 1].to_square == move.to_square)
         if victim is not None:
             out.append({"ply": i + 1, "by": taker, "san": san,
                         "square": chess.square_name(move.to_square),
                         "victim": NAME.get(victim.piece_type) or "",
-                        "answered": answered})
+                        "answered": answered, "traded": traded})
     return out
 
 
@@ -1574,20 +1587,59 @@ def _card_shows_loss(said: str, material: Optional[Mapping[str, Any]]) -> bool:
     squares = set(re.findall(r"\b([a-h][1-8])\b", said))
     sans = {m.rstrip("+#") for m in _SAN_IN_TEXT.findall(said)}
     return any(c["by"] == "other" and not c["answered"]
+               and not c.get("traded")
                and (c["square"] in squares or c["san"].rstrip("+#") in sans)
                and (not named or c["victim"] in named)
                for c in (material.get("captures") or ()))
 
 
-def card_is_about(card_move: Optional[str], san: Optional[str]) -> bool:
+def card_is_about(card_move: Optional[str], san: Optional[str],
+                  card_number: Optional[int] = None,
+                  card_is_his: Optional[bool] = None,
+                  subject: Optional[Subject] = None) -> bool:
     """Is the card we were handed about the move we are answering about?
 
-    Only the move's own card is its evidence. With no card move named we
-    cannot tell, and the old behaviour stands.
+    Name, number and side. A SAN alone is not an identity: Rd1 can be played
+    at move 12 and again at move 20, and matching on the name alone takes the
+    wrong card (coordinator, 21 Dec). With nothing to go on the old behaviour
+    stands -- the caller had no card, or no move to compare.
     """
     if not card_move or not san:
         return True
-    return str(card_move).rstrip("+#") == str(san).rstrip("+#")
+    if str(card_move).rstrip("+#") != str(san).rstrip("+#"):
+        return False
+    if subject is None:
+        return True
+    if card_number is not None and subject.move_number:
+        if int(card_number) != int(subject.move_number):
+            return False
+    if card_is_his is not None:
+        return bool(card_is_his) == bool(subject.by_student)
+    return True
+
+
+# Who OWNS the piece the sentence says goes: the possessive attached to the
+# piece that is unguarded or taken. Reading "your" anywhere as his loss took
+# the wrong side on every sentence that says both, and most of them do:
+# "Qa5 allows a free piece: your queen on a5 has nothing guarding it, and
+# their knight takes it" and "with Bxe4, their knight on e4 has nothing
+# guarding it, and your bishop takes it" are opposite claims (21 Dec).
+_VICTIM_OWNER = re.compile(
+    r"\b(your|their)\s+(?:\w+\s+)?"
+    rf"(?:{_PIECE_WORD}|piece)\b"
+    r"(?=[^.]*?(?:nothing\s+(?:guard|defend)|hanging|unprotected|undefended"
+    r"|can be taken|takes? it|wins? it|is lost|drops?))",
+    re.I)
+
+
+def _whose_loss(said: str) -> bool:
+    """Is this sentence about HIS material going, or about theirs?"""
+    owner = _VICTIM_OWNER.search(said)
+    if owner:
+        return owner.group(1).lower() == "your"
+    if _CARD_LOSES.search(said):
+        return True
+    return bool(re.search(r"\byour\b", said, re.I))
 
 
 def _card_claim_holds(said: str, material: Optional[Mapping[str, Any]]) -> bool:
@@ -1615,20 +1667,26 @@ def _card_claim_holds(said: str, material: Optional[Mapping[str, Any]]) -> bool:
     # guarding it" and anything that says loses is HIS loss, so only captures
     # BY the opponent can bear it out; "wins a bishop" is his gain. Without
     # this, "Rxf5 loses a rook" was borne out by Rxf5 taking a bishop.
-    his_loss = bool(re.search(r"\byour\b", said, re.I)
-                    or _CARD_LOSES.search(said))
+    his_loss = _whose_loss(said)
     side = "other" if his_loss else "mover"
     about = [c for c in (material.get("captures") or ())
              if c["by"] == side
              and (c["square"] in squares or c["san"].rstrip("+#") in sans
                   or (named and c["victim"] in named))
              and (not named or c["victim"] in named)]
-    if about:
-        return any(not c["answered"] for c in about)
+    settled = [c for c in about if not c.get("traded")]
+    if settled:
+        return any(not c["answered"] for c in settled)
 
-    # It names no capture of its own: fall back to the leftover count.
-    if _CARD_LOSES.search(said):
+    # It names no capture the board settles on its own -- it names none at
+    # all, or only halves of trades: fall back to the leftover count.
+    if his_loss:
         if not material["down"] and material["net"] >= 0:
+            return False
+        # The sentence pointed at a trade and nothing else. A trade he comes
+        # out level on is not a piece left with nothing guarding it, however
+        # the card words it: he has to be DOWN on it.
+        if about and material["net"] >= 0:
             return False
         return all(n in material["down"] for n in named)
     pool = material["up"] if material["net"] >= material["best_net"] \
@@ -2282,7 +2340,19 @@ def plain_answer(*, student: StudentContext, subject: Subject,
         parts.append("You're in check, so start with that.")
     elif read is not None and read.mine_loose:
         piece, square = read.mine_loose[0]
-        parts.append(f"Look at your {piece} on {square} first: it can be taken.")
+        said = f"Look at your {piece} on {square} first: it can be taken."
+        if read.last_theirs and read.last_theirs_hits:
+            said = (f"{read.last_theirs} attacks your {piece} on {square}, "
+                    "and nothing is guarding it.")
+        parts.append(said)
+    elif read is not None and read.theirs_loose:
+        # Nothing of his is loose, so the useful true thing is what of THEIRS
+        # is. Both come from the rules alone, no engine.
+        piece, square = read.theirs_loose[0]
+        parts.append(f"Their {piece} on {square} can be taken.")
+    elif read is not None and read.last_theirs and not read.over:
+        parts.append(f"{read.last_theirs} does not leave anything of yours "
+                     "to be taken. Look for your own best square.")
     objective = student.current_objective or {}
     about, how = _SPOKEN.get(_topic(objective.get("topic_key")), ("", ""))
     if not about and objective.get("title"):
@@ -2484,6 +2554,13 @@ async def answer_student(
     card_rule: Optional[str] = None,
     card_grade: Optional[str] = None,
     card_move: Optional[str] = None,
+    card_number: Optional[int] = None,
+    card_is_his: Optional[bool] = None,
+    # The move the WHOLE game turned on, read from every move of it, not from
+    # the plies before the one on screen. None where the game was not lost.
+    turning: Optional[Mapping[str, Any]] = None,
+    turning_known: bool = False,
+    game_lost: Optional[bool] = None,
     card_best: Optional[str] = None,
     history: Sequence[Mapping[str, Any]] = (),
     llm: Optional[Callable[..., Awaitable[str]]] = None,
@@ -2504,10 +2581,45 @@ async def answer_student(
     # about that one" because nothing tied them to that move (shot run, 20
     # Dec). A live game keeps the board as its subject: there "here" really
     # is the position in front of him.
-    if subject.kind == "board" and position is not None:
-        mine = [m for m in pos.moves if m.by_student] if pos else []
-        if mine:
-            subject = Subject("played", mine[-1].fen_before, mine[-1].san)
+    # "Where did I lose this game?" is about the GAME. Reading it off the
+    # position on screen made the answer change with the ply -- Nxe5 at move
+    # 4, Nxf7 at move 5 (coordinator, 21 Dec). The turning move comes from
+    # the same reader the story and the pick use, over every move of the
+    # game, so all three name one move.
+    whole_game = bool(turning_known and position is not None
+                      and _WHOLE_GAME_RX.search(question))
+    if whole_game and turning and turning.get("fen_before") and turning.get("move"):
+        subject = Subject("played", str(turning["fen_before"]),
+                          str(turning["move"]),
+                          int(turning.get("move_number") or 0), True)
+    elif whole_game:
+        # It did not turn on one move, and saying so is the true answer.
+        text = ("You did not lose this game, so it did not turn on one move."
+                if game_lost is False else
+                "I can't point at one move where this game was lost.")
+        return {"text": text + " Ask me about any move and I'll check it.",
+                "source": "checked_facts", "subject": "board",
+                "subject_san": "", "subject_fen": pos.fen if pos else "",
+                "attempts": 0, "held": [],
+                "timing": {"context_ms": 0, "model_ms": 0, "total_ms": 0},
+                "link": None, "link_label": None, "topic": None}
+    if not whole_game and position is not None and pos and pos.moves:
+        on_screen = pos.moves[-1]
+        named_a_move = bool(_moves_in(question))
+        if not named_a_move:
+            # A question that names no move is about the board in front of
+            # him. It must never reach back past it: "Why is this move bad?"
+            # with the opponent's e5 on screen was answered about his own e4
+            # from the ply before, and "What are they threatening?" about a
+            # move of his from earlier still (coordinator, 21 Dec).
+            if on_screen.by_student:
+                subject = Subject("played", on_screen.fen_before, on_screen.san,
+                                  on_screen.move_number, True)
+            else:
+                # The opponent just moved. There is no engine truth of his to
+                # read here, so the answer is about the position and the move
+                # he has to find.
+                subject = Subject("board", pos.fen)
     if pos is None:
         own = await _own_move_answer(db, user_id, question)
         if own is not None:
@@ -2542,7 +2654,16 @@ async def answer_student(
 
     who, facts = await asyncio.gather(_student(), _facts())
     prepared = time.perf_counter()
-    read = read_board(pos) if pos else None
+    # A review position carries over=True so the coach may name the best
+    # move. read_board takes that to mean the game ENDED here and returns an
+    # empty read, which is why every question on an opponent's move came back
+    # "I can't be sure about that one" (coordinator, 21 Dec). The position in
+    # a review is mid-game, so it is read as one.
+    read = None
+    if pos:
+        read = read_board(
+            replace(pos, over=False) if position is not None and
+            any(pos.board.legal_moves) else pos)
     # A move the board says has nothing to do with his objective is answered
     # without it: a coach who has been handed it hangs it on the end.
     who = for_this_question(
@@ -2557,7 +2678,8 @@ async def answer_student(
     # Bf4 while holding move 24's card, and offered Rd8#, a mate that does
     # not exist there (shot run, 20 Dec). A card about a different move is
     # not this move's evidence, in its grade or in its words.
-    if not card_is_about(card_move, subject.san):
+    if not card_is_about(card_move, subject.san, card_number, card_is_his,
+                         subject):
         card = card_grade = card_best = None
     # A move out of his own reviewed game keeps the grade the review gave it.
     graded = stored_verdict(_stored_cost(pos, subject), card_grade,

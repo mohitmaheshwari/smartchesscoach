@@ -851,3 +851,118 @@ def test_a_question_with_no_move_named_is_about_the_move_on_screen():
     assert subject_of("What should I play here?", pos).kind == "board"
     assert subject_of("What is the plan here?", pos).kind == "board"
     assert subject_of("Why was e4 bad?", pos).san == "e4"
+
+
+# ---------------------------------------------------------------------------
+# Every ready question the page offers, on his move and on the opponent's,
+# as White and as Black. Four faults on 21 Dec came from this gap: with the
+# OPPONENT's move on screen the questions were answered about a move of his
+# from earlier in the game, and "Where did I lose this game?" changed with
+# the ply (coordinator).
+
+import asyncio as _asyncio
+
+READY = ["What should I play here?", "What is the plan here?",
+         "What are they threatening?", "Why is this move bad?",
+         "Where did I lose this game?"]
+
+# 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 4.Ng5 d5 5.exd5 Nxd5 6.Nxf7 — seven moves.
+_PGN = ('[Event "?"]\n[Result "0-1"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 '
+        '4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6 0-1\n')
+
+
+def _pos(colour, ply):
+    from services.coach_chat import position_from_game
+    return position_from_game({"pgn": _PGN, "user_color": colour}, ply=ply)
+
+
+def _ask(question, colour, ply, **kw):
+    from services.coach_chat import answer_student
+
+    async def run():
+        return await answer_student(
+            None, user_id="u", question=question, session=None,
+            position=_pos(colour, ply), reviewed={}, card=None, llm=None,
+            student=None, **kw)
+    return _asyncio.run(run())
+
+
+def test_every_ready_question_answers_about_the_board_on_screen():
+    """His move on screen -> about that move. The opponent's -> never about
+    an older move of his."""
+    for colour in ("white", "black"):
+        for ply in range(1, 13):
+            pos = _pos(colour, ply)
+            assert pos is not None and pos.moves
+            on_screen = pos.moves[-1]
+            for question in READY:
+                answer = _ask(question, colour, ply)
+                said, about = answer["text"], answer.get("subject_san") or ""
+                assert said and said.strip(), (question, colour, ply)
+                if answer.get("subject") != "played":
+                    continue
+                # Whatever move it settled on, it is the one on screen or a
+                # move the QUESTION named -- never an older move pulled in.
+                if not _WHOLE_GAME.search(question):
+                    assert about.rstrip("+#") == on_screen.san.rstrip("+#"), (
+                        f"{question!r} as {colour} at ply {ply} answered about "
+                        f"{about}, not the move on screen {on_screen.san}")
+
+
+def test_the_whole_game_question_does_not_move_with_the_ply():
+    """Nxe5 at move 4 and Nxf7 at move 5 was the fault: the answer read the
+    plies before the one on screen, so it changed as he stepped."""
+    seen = set()
+    for ply in range(1, 13):
+        answer = _ask("Where did I lose this game?", "white", ply,
+                      turning={"fen_before": _pos("white", 12).moves[8].fen_before,
+                               "move": _pos("white", 12).moves[8].san,
+                               "move_number": 5},
+                      turning_known=True, game_lost=True)
+        seen.add(answer.get("subject_san"))
+    assert len(seen) == 1, f"the turning move changed with the ply: {seen}"
+
+
+def test_a_game_he_did_not_lose_did_not_turn_anywhere():
+    answer = _ask("Where did I lose this game?", "white", 6,
+                  turning=None, turning_known=True, game_lost=False)
+    assert "did not lose this game" in answer["text"], answer["text"]
+
+
+import re as _re                                            # noqa: E402
+_WHOLE_GAME = _re.compile(r"lose this game|went wrong|turning point", _re.I)
+
+
+def test_a_trade_he_comes_out_down_on_still_bears_out_the_loss():
+    """Taking back is not the same as being paid.
+
+    "Nxc2+ leaves your knight with nothing guarding it" (G-S09-05 m16) was
+    rejected because the opponent's capture was the second half of a trade.
+    But he gave a knight for a pawn: the sentence is true. A trade decides
+    nothing on its own; what he is left down decides (21 Dec).
+    """
+    import chess
+    from services.coach_chat import _captures_in, _card_claim_holds
+
+    # He takes a pawn on c2 with the knight; they take the knight back.
+    board = chess.Board(
+        "r1bqkb1r/pppp1ppp/2n2n2/8/1n2P3/8/PPP2PPP/RNBQKB1R b KQkq - 0 1")
+    line = [board.parse_san("Nxc2+"), None]
+    after = board.copy(); after.push(line[0])
+    line[1] = after.parse_san("Qxc2")
+
+    caps = _captures_in(board, line, chess.BLACK)
+    took_back = [c for c in caps if c["by"] == "other"]
+    assert took_back and took_back[0]["victim"] == "knight"
+    assert took_back[0]["traded"], "their capture IS the taking back"
+
+    material = {"captures": caps, "down": ["knight"], "up": ["pawn"],
+                "best_down": [], "best_up": [], "net": -2, "best_net": 0}
+    said = ("Nxc2+ leaves your knight with nothing guarding it -- they take "
+            "it back on c2.")
+    assert _card_claim_holds(said, material), (
+        "he is down a knight for a pawn, so the sentence stands")
+
+    # The same sentence on a trade he comes out level on does NOT stand.
+    even = dict(material, down=["knight"], up=["knight"], net=0)
+    assert not _card_claim_holds(said, even)

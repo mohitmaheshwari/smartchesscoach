@@ -2637,7 +2637,7 @@ async def _reviewed_position(db, user: User, request: Dict):
 
     game = await db.games.find_one(
         {"game_id": str(request.get("game_id")), **user_scope_filter(user)},
-        {"_id": 0, "pgn": 1, "user_color": 1})
+        {"_id": 0, "pgn": 1, "user_color": 1, "result": 1, "user_result": 1})
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
 
@@ -2662,7 +2662,10 @@ async def _reviewed_position(db, user: User, request: Dict):
     fields: Dict[str, Any] = {
         "_id": 0, **{f"stockfish_analysis.move_evaluations.{f}": 1 for f in (
             "fen_before", "move", "move_number", "cp_loss", "is_opponent_move",
-            "best_move", "candidates", "pv_after_played", "pv_after_best")}}
+            "best_move", "candidates", "pv_after_played", "pv_after_best",
+            # eval_before: the turning-move reader needs it, and it is read
+            # over the whole game, not the plies before the one on screen.
+            "eval_before")}}
     if isinstance(full, (int, float)) and full >= 1:
         fields["decryption_v5_data"] = {"$elemMatch": {
             "move_number": int(full),
@@ -2676,6 +2679,22 @@ async def _reviewed_position(db, user: User, request: Dict):
         rows[str(m["fen_before"])] = m
         if isinstance(m.get("cp_loss"), (int, float)):
             costs[str(m["fen_before"])] = int(m["cp_loss"])
+
+    # What the WHOLE game turned on. The same reader the story and the pick
+    # use (student_evidence.turning_move), so all three name one move, and it
+    # does not change with the ply on screen (coordinator, 21 Dec).
+    every = ((doc or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []
+    colour = str(game.get("user_color") or "white")
+    outcome = str(game.get("user_result") or game.get("result") or "")
+    turning = None
+    lost = None
+    try:
+        from services.student_evidence import turning_move, user_lost
+
+        lost = user_lost({"user_color": colour, "result": outcome})
+        turning = turning_move(every, colour, outcome)
+    except Exception as exc:                               # noqa: BLE001
+        logger.warning("coach chat: turning move unavailable: %s", exc)
 
     one = ((doc or {}).get("decryption_v5_data") or [None])[0] or {}
     card = one.get("caption")
@@ -2700,7 +2719,9 @@ async def _reviewed_position(db, user: User, request: Dict):
     pos = coach_chat.position_from_game(game, ply=ply, costs=costs, tried=tried)
     if pos is None:
         raise HTTPException(status_code=404, detail="No moves to talk about")
-    return pos, rows, card, card_rule, card_grade, card_best, card_san
+    return (pos, rows, card, card_rule, card_grade, card_best, card_san,
+            int(one.get("move_number") or 0) or None,
+            one.get("is_user_move"), turning, lost)
 
 
 @router.post("/chat")
@@ -2736,9 +2757,13 @@ async def coach_chat_message(
 
     reviewed = reviewed_rows = card = card_rule = None
     card_grade = card_best = card_san = None
+    card_number = card_is_his = turning = game_lost = None
+    turning_known = False
     if game_id and not session_id:
-        (reviewed, reviewed_rows, card, card_rule, card_grade,
-         card_best, card_san) = await _reviewed_position(db, user, request)
+        (reviewed, reviewed_rows, card, card_rule, card_grade, card_best,
+         card_san, card_number, card_is_his, turning,
+         game_lost) = await _reviewed_position(db, user, request)
+        turning_known = True
 
     session_doc = None
     if session_id:
@@ -2765,7 +2790,10 @@ async def coach_chat_message(
             db, user_id=user.user_id, question=message,
             session=session_doc, position=reviewed, reviewed=reviewed_rows,
             card=card, card_rule=card_rule, card_grade=card_grade,
-            card_best=card_best, card_move=card_san, history=history)
+            card_best=card_best, card_move=card_san,
+            card_number=card_number, card_is_his=card_is_his,
+            turning=turning, turning_known=turning_known,
+            game_lost=game_lost, history=history)
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")
