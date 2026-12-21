@@ -1092,6 +1092,128 @@ def _material_words_are_true(sentence: str, pawns: Optional[int]) -> bool:
     return _material_claim_is_true(sentence, BoardRead(True, False, material=pawns))
 
 
+def _mate_is_on_the_board(text: str, facts: MomentFacts) -> bool:
+    """Does the board itself show the mate the words name?
+
+    The chat's verifier packet carries no mate branches (`evidence_lines` is
+    empty), so under strict_v2 every mate sentence comes back held for want of
+    "branch-owned transition evidence" -- including a mate that is simply
+    there. Measured on the 22 Dec rerun: #21 said "your opponent has mate with
+    Qxh2#" after dxc6, and python-chess agrees it is mate. A true mate is the
+    one thing a student must be told, so it is proved here rather than
+    believed, and the shared caption verifier is left alone.
+    """
+    named = [m.group(0) for m in _SAN_RX.finditer(text)
+             if not _SQUARE_RX.fullmatch(m.group(0).rstrip("+#"))]
+    if not named:
+        return False
+    bare = {s.rstrip("+#") for s in named}
+    board = chess.Board(facts.fen_before)
+    try:
+        board.push_san(str(facts.played.san))
+    except Exception:                                      # noqa: BLE001
+        return False
+    # The mate as the immediate reply to the move he played.
+    for san in bare:
+        after = board.copy(stack=False)
+        try:
+            after.push_san(san)
+        except Exception:                                  # noqa: BLE001
+            continue
+        if after.is_checkmate():
+            return True
+    # Or further down the line the engine stored.
+    walk = board.copy(stack=False)
+    for step in facts.played.line_san:
+        try:
+            walk.push_san(str(step))
+        except Exception:                                  # noqa: BLE001
+            break
+        if walk.is_checkmate() and str(step).rstrip("+#") in bare:
+            return True
+    # Or the move he played is the mate ("Qe1# was a good move").
+    done = chess.Board(facts.fen_before)
+    try:
+        done.push_san(str(facts.played.san))
+    except Exception:                                      # noqa: BLE001
+        return False
+    return done.is_checkmate() and facts.played.san.rstrip("+#") in bare
+
+
+# A recapture the words promise -- "their king can take back" -- is a move, and
+# a move is legal or it is not. Three of the 110 answers on 22 Dec named one
+# that cannot be played: #52 and #75 both said the king takes back on f7 when
+# the knight there was defended and Kxf7 was not legal at all, and #12 called a
+# rook won for a bishop "an even trade". The claim is read off the board here.
+_BACK_VERB_RX = re.compile(
+    r"\b(?:tak(?:e|es|ing)|captur(?:e|es|ing)|recaptur(?:e|es|ing))\b", re.I)
+_EVEN_TRADE_RX = re.compile(
+    r"\b(?:even|equal|level)\s+(?:trade|exchange|swap)\b"
+    r"|\btrade\s+is\s+(?:even|equal|level)\b"
+    r"|\bso\s+it(?:'s| is)\s+(?:an?\s+)?(?:even|equal|level)\b", re.I)
+_BACK_PIECE_RX = re.compile(
+    r"\b(king|queen|rook|bishop|knight|pawn)s?\b", re.I)
+
+
+def _recapture_claim(sentence: str, facts: MomentFacts) -> Optional[Dict[str, str]]:
+    """A "they take back" sentence, checked on the board for legality and worth."""
+    takes_back = [m for m in _BACK_VERB_RX.finditer(sentence)
+                  if m.group(0).lower().startswith("recaptur")
+                  or re.match(r"[^.;!?]{0,30}?\bback\b", sentence[m.end():], re.I)]
+    if not takes_back:
+        return None
+    option = _sentence_subject(sentence, facts)
+    if option is None:
+        return None
+    board = chess.Board(facts.fen_before)
+    try:
+        move = board.parse_san(str(option.san))
+    except Exception:                                      # noqa: BLE001
+        return None
+    if not board.is_capture(move):
+        return None
+    before = round(material_balance_cp(board, facts.mover_is_white) / 100)
+    board.push(move)
+    backs = [m for m in board.legal_moves if m.to_square == move.to_square]
+    can = {chess.piece_name(board.piece_at(m.from_square).piece_type) for m in backs
+           if board.piece_at(m.from_square) is not None}
+    # Whose piece the words put on the job: only the clause the verb sits in,
+    # so the piece he just TOOK ("you take their bishop, and their knight and
+    # pawn can take back") is not mistaken for the one taking back.
+    told: set = set()
+    for verb in takes_back:
+        start = max((sentence.rfind(c, 0, verb.start()) for c in ",;"), default=-1)
+        told |= {w.lower().rstrip("s")
+                 for w in _BACK_PIECE_RX.findall(sentence[start + 1:verb.start()])}
+    missing = sorted(told - can)
+    if missing:
+        return _violation(
+            "recapture_is_not_legal",
+            f"says their {' and '.join(missing)} takes back on "
+            f"{chess.square_name(move.to_square)}, and that move is not legal"
+            + (f" (only their {' or '.join(sorted(can))} can)" if can
+               else " (nothing of theirs can take back there)") + ".")
+    if not can and not told:
+        return _violation(
+            "recapture_is_not_legal",
+            f"says the piece on {chess.square_name(move.to_square)} is taken "
+            "back, and nothing of theirs can take there.")
+    if _EVEN_TRADE_RX.search(sentence) and backs:
+        evens = []
+        for back in backs:
+            after = board.copy(stack=False)
+            after.push(back)
+            evens.append(round(material_balance_cp(after, facts.mover_is_white) / 100))
+        if all(abs(end - before) > 1 for end in evens):
+            end = min(evens, key=lambda v: abs(v - before))
+            return _violation(
+                "trade_is_not_even",
+                f"calls {option.san} an even trade. Counting the pieces, he goes "
+                f"from {before:+d} to {end:+d} once it is taken back, so it is "
+                "not even.")
+    return None
+
+
 def _is_a_trade(san: str, facts: MomentFacts) -> bool:
     """Is `san` a capture in evidence that is taken straight back, like for like?"""
     for option in facts.options:
@@ -1143,7 +1265,15 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
     if facts is not None:
         out += verify_act_text({"text": text}, facts,
                                moves_played=pos.moves_played() if pos else None)
+        # A mate the board shows is not a guess, whatever the packet carries.
+        if (any(v.get("check") == "mate_direction" for v in out)
+                and _mate_is_on_the_board(text, facts)):
+            out = [v for v in out if v.get("check") != "mate_direction"]
         out += _claims_belong_to_the_move(text, facts)
+        for sentence in _sentences(text):
+            bad = _recapture_claim(sentence, facts)
+            if bad is not None:
+                out.append(bad)
         for m in _TAKES_RX.finditer(text):
             taken = _captured_by(m.group("san"), facts)
             if taken and m.group("piece").lower() not in taken:
@@ -2637,6 +2767,31 @@ def _without_the_move(said: Optional[str], san: str) -> Optional[str]:
     return _opens_upper(text.strip()) or None
 
 
+def _only_what_passes(text: str, *, question: str, briefing: str,
+                      facts: Optional[MomentFacts], read: Optional[BoardRead],
+                      pos: Optional[ChatPosition], reveal: bool,
+                      who: StudentContext) -> str:
+    """Whatever is left of `text` once the checker has had it, sentence by sentence.
+
+    Checked whole first: several checks read the whole answer (a trade named in
+    one sentence is told in the next), so splitting a clean answer would hold
+    sentences that are fine together.
+    """
+    def bad(part: str) -> List[Dict[str, str]]:
+        return (violations_in(part, question=question, briefing=briefing,
+                              facts=facts, read=read, pos=pos, reveal=reveal)
+                + voice_violations(part, student=who, question=question,
+                                   in_a_game=pos is not None))
+
+    whole = bad(text)
+    if not whole:
+        return text
+    logger.warning("coach chat: the fallback itself was held for %s",
+                   [v["check"] for v in whole])
+    kept = [s for s in _sentences(text) if not bad(s)]
+    return " ".join(kept) if kept else "I don't know that yet."
+
+
 def plain_answer(*, student: StudentContext, subject: Subject,
                  facts: Optional[MomentFacts], read: Optional[BoardRead],
                  question: str = "", graded: Optional[str] = None,
@@ -3172,18 +3327,25 @@ async def answer_student(
     # on 21 Dec disagreed with themselves, and the chat must not repeat a false
     # card in its own voice. Held means one of two bugs -- a wrong card, or a
     # check too strict -- so it is logged with everything needed to find it.
-    if did_on_the_card:
-        card_held = violations_in(did_on_the_card, question=question,
-                                  briefing=briefing, facts=facts, read=read,
-                                  pos=pos, reveal=reveal)
-        card_held += voice_violations(did_on_the_card, student=who,
-                                      question=question, in_a_game=pos is not None)
+    # Both halves of the card, not just one. `did_on_the_card` was gated here
+    # and `said_on_the_card` was not, and the fallback reads both.
+    for which in ("did", "said"):
+        line = did_on_the_card if which == "did" else said_on_the_card
+        if not line:
+            continue
+        card_held = violations_in(line, question=question, briefing=briefing,
+                                  facts=facts, read=read, pos=pos, reveal=reveal)
+        card_held += voice_violations(line, student=who, question=question,
+                                      in_a_game=pos is not None)
         if card_held:
             logger.warning("coach chat: the card and the checker disagree: "
                            "user=%s move=%s %s sentence=%r checks=%s", user_id,
-                           card_number, subject.san, did_on_the_card,
+                           card_number, subject.san, line,
                            [v["check"] for v in card_held])
-            did_on_the_card = None
+            if which == "did":
+                did_on_the_card = None
+            else:
+                said_on_the_card = None
     text, attempts = "", 0
     held: List[Dict[str, str]] = []
     correction = ""
@@ -3231,6 +3393,14 @@ async def answer_student(
         text = plain_answer(student=who, subject=subject, facts=facts, read=read,
                             question=question, graded=graded,
                             card=said_on_the_card, card_did=did_on_the_card)
+        # The fallback goes through the same checker as the model's words. It
+        # did not, and that was the leak: `card_did` is held above and dropped,
+        # but `said_on_the_card` was handed straight to plain_answer unchecked,
+        # so 5 of 28 held card sentences reached the student word for word on
+        # the 22 Dec rerun (#11, #23, #40, #81, #103). The bar is none.
+        text = _only_what_passes(text, question=question, briefing=briefing,
+                                 facts=facts, read=read, pos=pos, reveal=reveal,
+                                 who=who)
     done = time.perf_counter()
     timing = {"context_ms": int((prepared - started) * 1000),
               "model_ms": int((done - prepared) * 1000),
