@@ -21,6 +21,7 @@ The two failures worth most here are opposite:
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 import json
 import sys
 from pathlib import Path
@@ -160,6 +161,34 @@ def clean_guard_state():
     yield
     guard._LIVE_PLAYERS.clear()
     guard.set_db_provider(None)
+
+
+@pytest.fixture(autouse=True)
+def never_call_lichess(monkeypatch):
+    """No test reaches the network, and none starts with a stale check clock.
+
+    The guard asks Lichess whether a "playing" row's game is really still
+    being played. A test that let that call out would be slow, flaky, and
+    would tell Lichess about our test ids. "Unknown" is the safe default:
+    the guard stays on, which is what every test written before the check
+    existed expects.
+    """
+    getattr(guard, "_LAST_CHECK", {}).clear()
+
+    async def unknown(_game_id):
+        return None
+
+    # raising=False so these tests still RUN against a guard that has no
+    # check yet, and fail on what they are about instead of erroring.
+    monkeypatch.setattr(guard, "_lichess_says_over", unknown, raising=False)
+
+
+def lichess_says(monkeypatch, over):
+    """Point the guard's Lichess check at an answer, without the network."""
+    async def answer(_game_id):
+        return over
+
+    monkeypatch.setattr(guard, "_lichess_says_over", answer, raising=False)
 
 
 def arm(playing=(PLAYER,), tokens=None):
@@ -342,3 +371,129 @@ def test_the_guard_still_refuses_everything_else_for_that_player():
     arm()
     spy, status, _ = call(BLOCKED_PATH, token="tok-player")
     assert not spy.called and status == 403
+
+
+# ------------------------------------------------- a row that outlived its game
+#
+# Mohit, 21 Dec: no Play with Coach 2 link, and earlier the sign-in form
+# showed the guard's refusal. One row in the whole collection, "playing",
+# for a game Lichess says was ABORTED after three seconds. Nothing in the
+# process could end it: the streams that call release_live_game live in
+# memory, so a restart leaves a row with no way out.
+
+
+def _row_started(db, user_id, when, game_id="abc12345"):
+    """Put a "playing" row in the fake collection, started when you say."""
+    db._live.rows[user_id] = {"user_id": user_id, "status": "playing",
+                              "lichess_game_id": game_id,
+                              "started_at": when.isoformat()}
+
+
+def test_a_stale_row_ends_when_lichess_says_the_game_is_over(monkeypatch):
+    """The game is over, so the player is not playing, so nothing is blocked."""
+    db = arm()
+    _row_started(db, PLAYER, datetime.now(timezone.utc) - timedelta(minutes=20))
+    lichess_says(monkeypatch, True)
+
+    spy, status, _ = call(BLOCKED_PATH, token="tok-player")
+    assert spy.called and status == 200, "a finished game still blocked him"
+    assert db._live.rows[PLAYER]["status"] == "finished"
+    assert PLAYER not in guard._LIVE_PLAYERS
+
+
+def test_a_row_loaded_at_startup_is_checked_too(monkeypatch):
+    """A deploy mid-game restores the block and NOT the streams.
+
+    Nothing then exists that could ever release it, so the first read has to
+    be the thing that checks (coordinator, 21 Dec).
+    """
+    db = FakeDb({"tok-player": PLAYER}, [])
+    guard._LIVE_PLAYERS.clear()           # as if the process just started
+    guard.set_db_provider(lambda: db)
+    _row_started(db, PLAYER, datetime.now(timezone.utc) - timedelta(hours=2))
+
+    restored = asyncio.run(guard.load_live_players_from_db(db))
+    assert restored == 1, "startup load did not restore the mid-game player"
+
+    lichess_says(monkeypatch, True)
+    spy, status, _ = call(BLOCKED_PATH, token="tok-player")
+    assert spy.called and status == 200, (
+        "a row restored at startup stayed on for ever: no stream can end it")
+
+
+def test_a_game_really_being_played_is_still_refused(monkeypatch):
+    """The whole point. Lichess says it is running, so nothing gets through."""
+    db = arm()
+    _row_started(db, PLAYER, datetime.now(timezone.utc) - timedelta(minutes=5))
+    lichess_says(monkeypatch, False)
+
+    spy, status, _ = call(BLOCKED_PATH, token="tok-player")
+    assert not spy.called and status == 403
+    assert db._live.rows[PLAYER]["status"] == "playing"
+
+
+def test_lichess_unreachable_keeps_the_guard_on(monkeypatch):
+    """Not knowing is not the same as knowing it is over.
+
+    Being wrong the other way marks a real person as an engine user.
+    """
+    db = arm()
+    _row_started(db, PLAYER, datetime.now(timezone.utc) - timedelta(minutes=5))
+    lichess_says(monkeypatch, None)
+
+    spy, status, _ = call(BLOCKED_PATH, token="tok-player")
+    assert not spy.called and status == 403
+    assert db._live.rows[PLAYER]["status"] == "playing"
+
+
+def test_a_row_past_the_time_limit_ends_even_with_lichess_unreachable(monkeypatch):
+    """A row whose game we can never reach must still end by itself."""
+    db = arm()
+    _row_started(db, PLAYER, datetime.now(timezone.utc) - guard.HARD_LIMIT
+                 - timedelta(minutes=1))
+    lichess_says(monkeypatch, None)
+
+    spy, status, _ = call(BLOCKED_PATH, token="tok-player")
+    assert spy.called and status == 200
+    assert db._live.rows[PLAYER]["status"] == "finished"
+
+
+def test_lichess_is_asked_at_most_once_a_minute_for_one_user(monkeypatch):
+    """The guard runs in front of every request. It must not become traffic."""
+    db = arm()
+    _row_started(db, PLAYER, datetime.now(timezone.utc) - timedelta(minutes=5))
+    asked = []
+
+    async def counting(game_id):
+        asked.append(game_id)
+        return False
+
+    monkeypatch.setattr(guard, "_lichess_says_over", counting, raising=False)
+    for _ in range(5):
+        call(BLOCKED_PATH, token="tok-player")
+    assert len(asked) == 1, f"asked lichess {len(asked)} times for 5 requests"
+
+
+def test_the_row_decides_not_the_remembered_set(monkeypatch):
+    """A set entry that outlived its row kept the player blocked.
+
+    The set answered first, so a release written straight to the database --
+    or a row loaded at startup for a game long over -- did not reach the
+    running server until the next restart (21 Dec).
+    """
+    db = arm(playing=())
+    guard._LIVE_PLAYERS.add(PLAYER)       # remembered, with no row behind it
+
+    spy, status, _ = call(BLOCKED_PATH, token="tok-player")
+    assert spy.called and status == 200
+    assert PLAYER not in guard._LIVE_PLAYERS
+
+
+def test_the_page_list_is_not_blocked():
+    """It carries page names and nothing else, and blocking it hid the link."""
+    db = arm()
+    _row_started(db, PLAYER, datetime.now(timezone.utc) - timedelta(minutes=5))
+
+    spy, status, _ = call("/api/page-two", token="tok-player")
+    assert spy.called and status == 200, (
+        "a player mid-game could not even learn which pages exist")

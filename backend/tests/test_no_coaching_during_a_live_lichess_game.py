@@ -219,6 +219,15 @@ def test_the_allowlist_is_small_and_contains_nothing_engine_derived() -> None:
     )
     assert not sorted(p for p in identity if forbidden.search(p))
 
+    # The no-chess list is the smallest of the three and the easiest to
+    # misuse, so it is capped hardest and held to the same content rule.
+    no_chess: Set[str] = set(guard.NO_CHESS_ALLOWLIST)
+    assert len(no_chess) <= 4, (
+        f"the no-chess allowlist has grown to {len(no_chess)} paths; each one "
+        "must be read by hand to be sure it carries no chess at all."
+    )
+    assert not sorted(p for p in no_chess if forbidden.search(p))
+
 
 def test_every_engine_reachable_endpoint_is_blocked() -> None:
     """All 163 from the audit, each one checked against the guard."""
@@ -315,7 +324,8 @@ def test_the_whole_api_surface_is_covered() -> None:
 
     # Both lists: play paths, and the identity paths that say who you are.
     # Anything in neither must still be blocked, which is what this gate is.
-    allowlist = set(guard.PLAY_ALLOWLIST) | set(guard.IDENTITY_ALLOWLIST)
+    allowlist = (set(guard.PLAY_ALLOWLIST) | set(guard.IDENTITY_ALLOWLIST)
+                 | set(guard.NO_CHESS_ALLOWLIST))
     paths = {
         r.path
         for r in server.app.routes
