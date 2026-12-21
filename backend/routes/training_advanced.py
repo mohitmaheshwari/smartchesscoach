@@ -1007,8 +1007,13 @@ async def _build_lab_coaching(db, user_id, enriched_games, pattern_history, anal
         # Not the biggest single drop: that can be a move the opponent failed
         # to punish, or the opponent's own move. No deciding move (a win, a
         # slow loss), no turning point.
-        from services.student_evidence import deciding_move
-        decided = deciding_move(evals, g.get("user_color") or "white") or {}
+        # Lost games only (turning_move): the row says "There is a turning
+        # point in this game", and a game he won on the clock from a lost
+        # position did not turn there (8 local won games had one).
+        # g["result"] is "W" / "D" / "L" here; game_outcome reads all three.
+        from services.student_evidence import turning_move
+        decided = turning_move(evals, g.get("user_color") or "white",
+                               g.get("result") or "") or {}
         critical_move_num = decided.get("move_number")
         critical_fen = decided.get("fen_before") or None
         critical_best = decided.get("best_move") or None

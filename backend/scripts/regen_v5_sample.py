@@ -102,26 +102,14 @@ async def main() -> int:
             continue
 
         try:
-            new_v5 = await generate_game_decryption_v5(
-                pgn=game_doc["pgn"],
-                user_color=game_doc.get("user_color") or "white",
-                move_evaluations=move_evals,
-                user_id=game_doc.get("user_id") or "unknown",
-                db=db,
-                game_id=gid,
-            )
+            # As the game page builds them: no learning writes, no model.
+            from services.review_build import build_for_saving
+            new_v5, update = await build_for_saving(db, gid)
             if not new_v5:
                 errors += 1
                 print(f"  [{idx:>3}/{len(sample_gids)}] {gid[:18]} → empty result", file=sys.stderr)
                 continue
-            await db.game_analyses.update_one(
-                {"game_id": gid},
-                {"$set": {
-                    "decryption_v5_data": new_v5,
-                    "decryption_v5_version": V5_COACHING_VERSION,
-                    "decryption_v5_regen_at": datetime.now(timezone.utc),
-                }},
-            )
+            await db.game_analyses.update_one({"game_id": gid}, update)
             regenerated += 1
             if idx % 25 == 0 or idx == len(sample_gids):
                 elapsed = time.time() - t0

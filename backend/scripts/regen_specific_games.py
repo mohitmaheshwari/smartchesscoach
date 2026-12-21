@@ -55,27 +55,15 @@ async def regen_one(db, game_id: str) -> dict:
     if not full_game.get("pgn") or not move_evals:
         return {"game_id": game_id, "status": "skipped", "reason": "missing pgn or move_evals"}
     try:
-        new_v5 = await generate_game_decryption_v5(
-            full_game["pgn"],
-            full_game.get("user_color", "white"),
-            move_evals,
-            full_game.get("user_id") or "",
-            db,
-            game_id=game_id,
-        )
+        # As the game page builds them: no learning writes, no model.
+        from services.review_build import build_for_saving
+        new_v5, update = await build_for_saving(db, game_id)
     except Exception as exc:
         return {"game_id": game_id, "status": "error", "reason": str(exc)}
     if not new_v5:
         return {"game_id": game_id, "status": "error", "reason": "regen returned empty"}
 
-    await db.game_analyses.update_one(
-        {"game_id": game_id},
-        {"$set": {
-            "decryption_v5_data": new_v5,
-            "decryption_v5_version": V5_COACHING_VERSION,
-            "decryption_v5_generated_at": datetime.now(timezone.utc).isoformat(),
-        }},
-    )
+    await db.game_analyses.update_one({"game_id": game_id}, update)
 
     # Count moves with caption_llm populated (sanity check)
     llm_count = sum(

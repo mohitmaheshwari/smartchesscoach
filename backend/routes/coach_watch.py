@@ -217,7 +217,8 @@ async def _state(game_id: str) -> Dict[str, Any]:
     if doc and not (_stale(doc) and waiting):
         session = public_session(doc)
         # A game whose stops all had to be left out did have moments: never "no mistakes".
-        state = "ready" if session["stops"] else ("no_lesson" if doc.get("stops") else "no_moment")
+        # partial: old stops still being checked (trade_check.py); the page asks again.
+        state = "ready" if session["stops"] or session.get("partial") else ("no_lesson" if doc.get("stops") else "no_moment")
         return {"state": state, "session": session, "old_rules": _stale(doc)}
     if waiting:
         out = {"state": "preparing", "progress": await _progress(q)}

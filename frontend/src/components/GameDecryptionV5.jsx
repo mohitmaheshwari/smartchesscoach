@@ -12,7 +12,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { motion } from "framer-motion";
 import { ownStepSentence } from "../lib/ownStep";
-import { badgeDetail, badgesForCard, moveListTier, resolveBadgeTier } from "../lib/moveBadge";
+import { badgeDetail, badgesForCard, moveListTier, passedUpMate, resolveBadgeTier } from "../lib/moveBadge";
 import { thoughtReasons } from "../lib/thoughtReasons";
 import { shouldTranscribeLine } from "../lib/coachLine";
 import { COACH_STUDY_LABEL, FAULTED_SEVERITIES, isCoachStudyCard, isFaultedCard, namesMoveInText, whyButtonLabel }
@@ -85,9 +85,14 @@ import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { reviewCoachLine } from "@/lib/reviewCoachLine";
 
 const NO_MARKS = [];
+// A page waiting for its review asks again every 5 seconds. One ask that fails
+// is usually the server starting again, so it keeps waiting for two minutes.
+const ASK_EVERY_MS = 5000;
+const MOST_MISSED_ASKS = 24;
+const COULD_NOT_LOAD = "I could not open this review. Please try again in a moment.";
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, wide = false, reviewEnd = null, playHref = "/play-with-coach" }) => {
+const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, wide = false, reviewEnd = null, playHref = "/play-with-coach", onCardsBuilt = null }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedReviewVariant = searchParams.get("review_variant");
@@ -219,6 +224,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   const decryptionLoadRef = useRef({ generation: 0, retryTimer: null, gameId: null });
   const gameActionOwnerRef = useRef({ generation: 0, gameId: null });
   const fetchDecryptionDataRef = useRef(null);
+  const onCardsBuiltRef = useRef(onCardsBuilt);
+  onCardsBuiltRef.current = onCardsBuilt;
   const fetchUserThoughtsRef = useRef(null);
   const reviewNavigationRef = useRef({});
   const posCommentaryRef = useRef(posCommentary);
@@ -478,33 +485,44 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   const fetchDecryptionData = async (
     isRetry = false,
     generation = decryptionLoadRef.current.generation,
+    tryAgain = false,
   ) => {
     const ownsRequest = () => generation === decryptionLoadRef.current.generation;
     let keepLoadingForRetry = false;
+    const askAgainSoon = () => {
+      keepLoadingForRetry = true;
+      setLoading(true);
+      decryptionLoadRef.current.retryTimer = setTimeout(() => {
+        decryptionLoadRef.current.retryTimer = null;
+        fetchDecryptionDataRef.current?.(true, generation);
+      }, ASK_EVERY_MS);
+    };
+    if (!isRetry) decryptionLoadRef.current.missedAsks = 0;
+    let answered = false;
     try {
       if (!ownsRequest()) return;
       if (!isRetry) setLoading(true);
       setError(null);
       
       // Use V5 endpoint
-      const reviewQuery = requestedReviewVariant
-        ? `?review_variant=${encodeURIComponent(requestedReviewVariant)}`
-        : "";
+      const asks = [];
+      if (requestedReviewVariant) asks.push(`review_variant=${encodeURIComponent(requestedReviewVariant)}`);
+      // Only the button asks to build a review that failed. The page waiting
+      // on its own must not, or a broken game is tried again for ever.
+      if (tryAgain) asks.push("try_again=true");
+      const reviewQuery = asks.length ? `?${asks.join("&")}` : "";
       const res = await fetch(
         `${API}/coach/decryption/v5/${gameId}${reviewQuery}`,
         { credentials: "include" }
       );
-      if (!res.ok) throw new Error("Failed to fetch decryption data");
+      if (!res.ok) throw new Error(COULD_NOT_LOAD);
       const data = await res.json();
       if (!ownsRequest()) return;
+      answered = true;
+      decryptionLoadRef.current.missedAsks = 0;
       
       if (data.status === "generating") {
-        keepLoadingForRetry = true;
-        setLoading(true);
-        decryptionLoadRef.current.retryTimer = setTimeout(() => {
-          decryptionLoadRef.current.retryTimer = null;
-          fetchDecryptionDataRef.current?.(true, generation);
-        }, 5000);
+        askAgainSoon();
         return;
       }
       
@@ -640,6 +658,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       }
 
       setDecryptionData(perMoveData);
+      // We had to wait for these cards, so anything the page asked for before
+      // now was answered without them.
+      if (isRetry) onCardsBuiltRef.current?.();
       setMoveScoreboard(data.move_scoreboard || null);
       setGameTeachingPlan(data.game_teaching_plan || null);
       setTeachableEvents(data.teachable_events || []);
@@ -720,7 +741,15 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       // Fetch existing user thoughts for this game
       fetchUserThoughtsRef.current?.(gameId, generation);
     } catch (err) {
-      if (ownsRequest()) setError(err.message);
+      if (!ownsRequest()) return;
+      if (isRetry && !answered) {
+        decryptionLoadRef.current.missedAsks = (decryptionLoadRef.current.missedAsks || 0) + 1;
+        if (decryptionLoadRef.current.missedAsks <= MOST_MISSED_ASKS) {
+          askAgainSoon();
+          return;
+        }
+      }
+      setError(answered ? err.message : COULD_NOT_LOAD);
     } finally {
       if (ownsRequest() && !keepLoadingForRetry) setLoading(false);
     }
@@ -1337,7 +1366,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     <div className="flex flex-col items-center justify-center h-96 text-center" data-testid="decryption-error">
       <AlertTriangle className="w-12 h-12 text-amber-400 mb-4" />
       <p className="text-gray-600 dark:text-zinc-400 mb-2">{error}</p>
-      <Button variant="outline" onClick={() => fetchDecryptionData()} className="mt-4">Try Again</Button>
+      <Button variant="outline" onClick={() => fetchDecryptionData(false, undefined, true)} className="mt-4">Try Again</Button>
     </div>
   );
 
@@ -2659,7 +2688,7 @@ const MoveCoachingCardV5 = ({
   } else if (['blunder', 'serious', 'mistake'].includes(severity)) {
     borderClass = 'border-red-500/30 bg-red-50 dark:bg-red-950/40';
     headerIcon = <AlertTriangle className="w-5 h-5 text-red-400" />;
-  } else if (severity === 'inaccuracy') {
+  } else if (severity === 'inaccuracy' || passedUpMate(move)) {
     borderClass = weaknessMatch 
       ? 'border-amber-500/40 bg-amber-950/15 ring-1 ring-amber-500/20'
       : 'border-orange-500/30 bg-orange-50 dark:bg-orange-950/40';

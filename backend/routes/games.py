@@ -519,14 +519,17 @@ async def regenerate_coaching(
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
     
-    # Clear V5 coaching cache from game_analysis
-    result = await db.game_analysis.update_one(
+    # Mark the saved cards out of date. This wrote to `game_analysis` (no such
+    # collection; the rows live in `game_analyses`), so it answered 404 every
+    # time. The cards are not deleted: the page builds new ones when the
+    # version is behind (routes/coach.py), and the old ones stay until the new
+    # ones are saved (services/review_build.py). A failed build is cleared so
+    # the next open tries again.
+    from services import review_build
+    result = await db.game_analyses.update_one(
         {"game_id": game_id},
-        {"$unset": {
-            "decryption_v5_data": "",
-            "decryption_v5_generating": "",
-            "decryption_generated_at": ""
-        }}
+        {"$set": {"decryption_v5_version": 0},
+         "$unset": {review_build.FAILED: "", "decryption_v5_generating": ""}},
     )
     
     if result.matched_count == 0:
@@ -906,12 +909,19 @@ async def get_game_coach_review(game_id: str, user: User = Depends(get_current_u
         # sees "Qf3 walks into Nd4 attacking the queen" instead of the
         # generic "Castle early" framing on tactical opening collapses.
         # Mohit 2026-06-02 Italian-Game flag.
-        story = compose_story(
+        #
+        # Only from the cards the page is showing. An old card's words may
+        # have been corrected since, and while the page builds new cards there
+        # are none, which left the student with the general template. The page
+        # asks again once its cards have arrived (LabV2, onCardsBuilt).
+        from services.review_build import cards_are_current
+        story = cards_are_current(analysis) and compose_story(
             evals=evals,
             result_str=game.get("result", ""),
             user_color=user_color,
             opening_name=opening_name,
             decryption_data=analysis.get("decryption_v5_data") or [],
+            termination=game.get("termination") or "",
         )
         if story:
             result["story"] = story

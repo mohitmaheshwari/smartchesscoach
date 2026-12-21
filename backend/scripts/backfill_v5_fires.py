@@ -109,22 +109,16 @@ async def run():
         user_color = (game.get("user_color") or game.get("user_plays_as") or "white")
 
         try:
-            decryption_data = await generate_game_decryption_v5(
-                pgn, user_color, move_evals, uid, db
-            )
+            # Built as the game page builds them (review_build.build_for_saving):
+            # the game id, no learning writes, no model.
+            from services.review_build import build_for_saving
+            decryption_data, update = await build_for_saving(db, gid)
             if not decryption_data:
                 failures += 1
                 failure_samples.append({"game_id": gid, "reason": "empty result"})
                 continue
 
-            await db.game_analyses.update_one(
-                {"game_id": gid, "user_id": uid},
-                {"$set": {
-                    "decryption_v5_data": decryption_data,
-                    "decryption_v5_version": V5_COACHING_VERSION,
-                    "decryption_v5_generated_at": datetime.now(timezone.utc).isoformat(),
-                }}
-            )
+            await db.game_analyses.update_one({"game_id": gid, "user_id": uid}, update)
             successes += 1
             # Count principle/shape fires for sanity
             fire_count = sum(

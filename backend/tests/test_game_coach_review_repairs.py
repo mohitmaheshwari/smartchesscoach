@@ -283,9 +283,19 @@ def test_1_6_card_has_no_contradictory_title():
 # ── Guard: the behaviour the repairs must NOT change ──────────────────────
 
 def test_unchanged_principles_still_rank_by_cp_loss():
-    out = compose_story(_game([_row(12, "Nd5", 500)]), "0-1", "white", "Italian")
+    back_level = _row(13, "Kh1", 0, eval_before=-50)
+    out = compose_story(_game([_row(12, "Nd5", 500), back_level]), "0-1", "white", "Italian")
     assert out["principles"][0]["move_number"] == 12
+    # The game turned there only if he never stood level again (R153).
+    assert out["result_arc"]["decided_at_move"] is None
+    # His last move counts too: nothing after it, read from the position it
+    # left (20 - 500 = -480), R154.
+    out = compose_story(_game([_row(12, "Nd5", 500)]), "0-1", "white", "Italian")
     assert out["result_arc"]["decided_at_move"] == 12
+    after = _row(13, "Kh1", 10, eval_before=-480)
+    out = compose_story(_game([_row(12, "Nd5", 500), after]), "0-1", "white", "Italian")
+    assert out["result_arc"]["decided_at_move"] == 12
+    assert out["closing"].endswith("Move 12 decided it — fix that pattern first.")
 
 
 def test_unchanged_clean_game_still_returns_none():

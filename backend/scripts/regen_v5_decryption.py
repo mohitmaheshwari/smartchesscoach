@@ -20,6 +20,14 @@ Behaviour:
   - Writes the result to game_analyses.decryption_v5_data
   - Updates game_analyses.decryption_v5_regen_at timestamp
   - Skips games the script just regenerated (--skip-recent-hours)
+  - Rebuilds game_teaching_plan, which quotes the cards
+  - Writes no learning events, and asks for no polish unless --llm-polish is given
+
+What this does NOT refresh: truth_line, player_decryption, decryption_block and
+habits_report. They are made from the cards too, and the game page rebuilds
+them only when it rebuilds the cards itself. After this script the version is
+current, so the page keeps the OLD ones. Opening a game needs no script at all:
+routes/coach.py rebuilds a card below V5_COACHING_VERSION by itself.
 
 Skipping logic mirrors batch_voice_regen.py so you can re-run safely
 without redoing the whole DB if the script crashed mid-run.
@@ -177,6 +185,7 @@ async def main():
             n_skipped_no_data += 1
             continue
 
+        teaching_plan: dict = {}
         try:
             decryption = await generate_game_decryption_v5(
                 pgn=pgn,
@@ -201,9 +210,20 @@ async def main():
                 # Default OFF -- see --llm-polish. A re-render reads stored
                 # engine truth; it should not be making network calls.
                 allow_llm_polish=bool(args.llm_polish),
+                # Defaults to ON in the generator: a re-render would count each
+                # lesson as shown again and replace the game's event log. The
+                # page's own rebuild (routes/coach.py) turns it off too.
+                persist_learning_side_effects=False,
+                game_teaching_plan_output=teaching_plan,
             )
         except Exception as exc:
             print(f"  [{i}/{total}] {game_id}  FAIL: {exc}")
+            n_failed += 1
+            continue
+
+        # The generator answers [] when it fails. Never write that over cards.
+        if not decryption:
+            print(f"  [{i}/{total}] {game_id}  FAIL: no cards came back, old ones kept")
             n_failed += 1
             continue
 
@@ -232,7 +252,11 @@ async def main():
                     # every single view, throwing this script's work away each
                     # time.
                     "decryption_v5_version": V5_COACHING_VERSION,
-                }},
+                    # The plan quotes the cards. A plan built from the old
+                    # cards must not stay beside new ones: write the new plan,
+                    # or take the old one away.
+                    **({"game_teaching_plan": teaching_plan} if teaching_plan else {}),
+                }, **({} if teaching_plan else {"$unset": {"game_teaching_plan": ""}})},
             )
             n_regenerated += 1
             if i % 5 == 0 or i == total:

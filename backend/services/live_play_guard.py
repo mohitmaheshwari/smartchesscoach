@@ -115,6 +115,32 @@ IDENTITY_ALLOWLIST: frozenset[str] = frozenset(
 # user_ids currently in a live Lichess game. Empty is the fast path.
 _LIVE_PLAYERS: Set[str] = set()
 
+# True when the set cannot be trusted: the startup load of the durable rows
+# failed, so a player who was mid-game across the restart may be missing from
+# `_LIVE_PLAYERS`. While unknown there is no fast path; every engine path asks
+# the durable row for its caller, and any doubt refuses. The guard fails CLOSED.
+_STATE_UNKNOWN: bool = False
+
+
+def state_unknown() -> bool:
+    return _STATE_UNKNOWN
+
+
+def _mark_state_unknown(reason: str) -> None:
+    global _STATE_UNKNOWN
+    if not _STATE_UNKNOWN:
+        logger.error(
+            "live play guard: state UNKNOWN (%s); checking every engine request "
+            "against the durable rows until a load succeeds",
+            reason,
+        )
+    _STATE_UNKNOWN = True
+
+
+def _mark_state_known() -> None:
+    global _STATE_UNKNOWN
+    _STATE_UNKNOWN = False
+
 
 def _normalise(path: str) -> str:
     """Trailing slashes and duplicate slashes must not open a hole."""
@@ -160,6 +186,9 @@ async def user_has_live_lichess_game(db: Any, user_id: Optional[str]) -> bool:
         )
     except Exception as exc:  # a DB blip must not silently unguard a player
         logger.warning("live play guard: could not read %s: %s", COLLECTION, exc)
+        if _STATE_UNKNOWN:
+            # The set is not trusted, so "not in the set" proves nothing.
+            return True
         return bool(_LIVE_PLAYERS and user_id in _LIVE_PLAYERS)
     if row:
         _LIVE_PLAYERS.add(user_id)
@@ -222,19 +251,43 @@ async def load_live_players_from_db(db: Any) -> int:
     and the very next request could serve them an evaluation.
     """
     if db is None:
-        return 0
+        _mark_state_unknown("no database at load time")
+        return len(_LIVE_PLAYERS)
     try:
         async for row in db[COLLECTION].find({"status": "playing"}, {"user_id": 1}):
             if row.get("user_id"):
                 _LIVE_PLAYERS.add(row["user_id"])
     except Exception as exc:
         logger.warning("live play guard: startup load failed: %s", exc)
+        _mark_state_unknown(f"startup load failed: {exc}")
+        return len(_LIVE_PLAYERS)
+    _mark_state_known()
     if _LIVE_PLAYERS:
         logger.info(
             "live play guard: %d player(s) still mid-game after restart",
             len(_LIVE_PLAYERS),
         )
     return len(_LIVE_PLAYERS)
+
+
+async def keep_loading_until_known(db_provider, interval_seconds: float = 15.0) -> None:
+    """After a failed startup load, retry until the durable rows are read.
+
+    `db_provider` is a callable returning the database, so a reconnect is
+    picked up. Until a load succeeds the guard stays in the unknown state and
+    fails closed, so retrying costs safety nothing; it only brings back the
+    fast path for everyone else.
+    """
+    import asyncio
+
+    while _STATE_UNKNOWN:
+        await asyncio.sleep(interval_seconds)
+        try:
+            db = db_provider()
+        except Exception:
+            db = None
+        await load_live_players_from_db(db)
+    logger.info("live play guard: state known again; fast path restored")
 
 
 # --------------------------------------------------------------- the middleware
@@ -303,7 +356,7 @@ class LivePlayGuardMiddleware:
 
         # Fast path. Nobody is mid-game, so no I/O, no session resolution, and
         # no measurable cost to the 99.99% of requests this does not concern.
-        if not _LIVE_PLAYERS:
+        if not _LIVE_PLAYERS and not _STATE_UNKNOWN:
             return await self.app(scope, receive, send)
 
         # A CORS preflight carries no data and must not be refused, or the
@@ -319,6 +372,7 @@ class LivePlayGuardMiddleware:
 
         db = _db()
         user_id = None
+        unsure = False
         token = _session_token_from_scope(scope)
         if token and db is not None:
             try:
@@ -328,8 +382,17 @@ class LivePlayGuardMiddleware:
                 user_id = (session or {}).get("user_id")
             except Exception as exc:
                 logger.warning("live play guard: session lookup failed: %s", exc)
+                unsure = True
+        elif token:
+            unsure = True   # signed in, but nothing to check the session against
 
-        if user_id and await user_has_live_lichess_game(db, user_id):
+        # In the unknown state, a signed-in caller we could not identify might be
+        # the player who was mid-game across the restart: refuse.
+        refuse = bool(_STATE_UNKNOWN and unsure)
+        if not refuse and user_id:
+            refuse = await user_has_live_lichess_game(db, user_id)
+
+        if refuse:
             logger.info("live play guard: refused %s for %s", path, user_id)
             await send(
                 {

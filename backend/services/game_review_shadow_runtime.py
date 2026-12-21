@@ -423,6 +423,7 @@ def adapt_simple_hang_event(
     ply: int,
     move_number: int,
     san: str,
+    turned_the_game: bool = False,
     env: Optional[Mapping[str, str]] = None,
 ) -> Optional[Tuple[TeachableEvent, PlannerEventFeatures]]:
     """Adapt one verified positive diagnosis; fail closed for everything else."""
@@ -451,6 +452,7 @@ def adapt_simple_hang_event(
             move_number=move_number,
             san=san,
             actor=EventActor.USER,
+            turned_the_game=turned_the_game,
             concept_id=f"{pattern}.{subtype}",
             content_ref=PIC_CONTENT_ID,
             canonical_source=PIC_CANONICAL_SOURCE,
@@ -493,6 +495,7 @@ def adapt_verified_cause_event(
     ply: int,
     move_number: int,
     san: str,
+    turned_the_game: bool = False,
     env: Optional[Mapping[str, str]] = None,
 ) -> Optional[Tuple[TeachableEvent, PlannerEventFeatures]]:
     """Adapt one position-specific cause; never diagnose recurrence/mastery."""
@@ -525,6 +528,7 @@ def adapt_verified_cause_event(
             move_number=move_number,
             san=san,
             actor=EventActor.USER,
+            turned_the_game=turned_the_game,
             concept_id=concept_id,
             outcome=EventOutcome.MISSED,
             quality_id=quality_id,
@@ -559,6 +563,7 @@ def adapt_review_event(
     ply: int,
     move_number: int,
     san: str,
+    turned_the_game: bool = False,
     env: Optional[Mapping[str, str]] = None,
 ) -> Optional[Tuple[TeachableEvent, PlannerEventFeatures]]:
     """One runtime admission seam for current Review events."""
@@ -573,6 +578,7 @@ def adapt_review_event(
         ply=ply,
         move_number=move_number,
         san=san,
+        turned_the_game=turned_the_game,
         env=env,
     )
     if simple is not None and (
@@ -586,6 +592,7 @@ def adapt_review_event(
         ply=ply,
         move_number=move_number,
         san=san,
+        turned_the_game=turned_the_game,
         env=env,
     )
     return verified or simple

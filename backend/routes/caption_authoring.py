@@ -152,9 +152,18 @@ async def audit_endpoint(
             if not full_game.get("pgn") or not move_evals:
                 continue
             try:
+                teaching_plan: Dict[str, Any] = {}
                 new_v5 = await generate_game_decryption_v5(
                     full_game["pgn"], full_game.get("user_color", "white"),
                     move_evals, full_game.get("user_id") or "", db,
+                    # Without the id every hand-written caption in the game is
+                    # replaced by a generated one, and their moves get no cards.
+                    game_id=gid,
+                    # The same as the game page's own rebuild: an admin looking
+                    # at captions is not a student being taught.
+                    persist_learning_side_effects=False,
+                    allow_llm_polish=False,
+                    game_teaching_plan_output=teaching_plan,
                 )
             except Exception as exc:
                 logger.warning(f"[audit] regen failed for {gid}: {exc}")
@@ -167,7 +176,9 @@ async def audit_endpoint(
                     "decryption_v5_data": new_v5,
                     "decryption_v5_version": V5_COACHING_VERSION,
                     "decryption_v5_generated_at": datetime.now(timezone.utc).isoformat(),
-                }},
+                    # The plan quotes the cards, so it changes with them.
+                    **({"game_teaching_plan": teaching_plan} if teaching_plan else {}),
+                }, **({} if teaching_plan else {"$unset": {"game_teaching_plan": ""}})},
             )
             g["decryption_v5_data"] = new_v5
             g["decryption_v5_version"] = V5_COACHING_VERSION

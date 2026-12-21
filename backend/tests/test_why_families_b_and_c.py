@@ -35,17 +35,16 @@ def test_b1_silent_when_the_piece_is_defended():
 
 
 def test_b2_fires_when_every_answer_hits_the_checker():
+    board = chess.Board("4k3/4b3/8/8/8/8/1PP1PP2/3BKR2 b - - 0 1")
+    found = _opp_check_answered_by_hitting_it(board, board.parse_san("Bb4+"))
+    assert found == {"piece": "bishop", "square": "b4", "answer_count": 1}   # c3
+
+
+def test_b2_silent_when_the_check_wins_something():
+    """Every answer to Qb1+ hits the queen, but after Ke2 or Kd2 she takes the
+    rook on h1 (Stockfish d20: Black +4). That check does not "only lose time"."""
     board = chess.Board(BEFORE_QB1)
-    found = _opp_check_answered_by_hitting_it(board, board.parse_san("Qb1+"))
-    assert found is not None
-    assert found["piece"] == "queen" and found["square"] == "b1"
-    # verify the claim by enumeration rather than trusting the detector
-    after = board.copy()
-    after.push_san("Qb1+")
-    for answer in after.legal_moves:
-        probe = after.copy()
-        probe.push(answer)
-        assert probe.is_attacked_by(chess.WHITE, chess.B1)
+    assert _opp_check_answered_by_hitting_it(board, board.parse_san("Qb1+")) is None
 
 
 def test_b2_silent_on_a_non_check():

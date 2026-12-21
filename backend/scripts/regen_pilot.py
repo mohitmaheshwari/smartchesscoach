@@ -79,26 +79,17 @@ async def regen_one(db, gid: str, idx: int, total: int) -> None:
 
     _p(f"  running generate_game_decryption_v5 (this is the slow part)...")
     t_v5 = time.time()
-    decryption_data = await generate_game_decryption_v5(
-        pgn, user_color, move_evals, user_id, db
-    )
+    # As the game page builds them (review_build.build_for_saving): the game
+    # id, no learning writes, no model in the generator. The time is an
+    # isoformat string, as every other writer stores it.
+    from services.review_build import build_for_saving
+    decryption_data, update = await build_for_saving(db, gid)
     _p(f"  V5 generation done in {time.time() - t_v5:.1f}s, {len(decryption_data or [])} move records")
+    if not decryption_data:
+        _p(f"  {gid[:8]} SKIP (no cards built)")
+        return
 
-    await db.game_analyses.update_one(
-        {"game_id": gid},
-        {"$set": {
-            "decryption_v5_data": decryption_data,
-            "decryption_v5_version": V5_COACHING_VERSION,
-            # isoformat, not a raw datetime: every other writer of this
-            # field stores a string (analysis_worker.py:1565,
-            # caption_authoring.py:169, coach.py:1363, and the other regen
-            # scripts), and routes/coach.py:1083 hands it straight to the
-            # API response. This script wrote a datetime, which is the 20
-            # rows out of 5,000 where the field disagrees with its own type.
-            "decryption_v5_generated_at": datetime.now(timezone.utc).isoformat(),
-            "decryption_v5_generating": False,
-        }},
-    )
+    await db.game_analyses.update_one({"game_id": gid}, update)
     _p(f"  saved decryption_v5_data with version={V5_COACHING_VERSION}")
 
     from services.llm_caption_generator import (

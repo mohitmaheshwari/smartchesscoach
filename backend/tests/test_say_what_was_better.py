@@ -201,7 +201,7 @@ class TestWhatItRefuses:
     def test_it_stays_out_of_the_50_to_99_band(self):
         """Mohit 2026-10-10 on a 51cp card: "this is actually not a bad move,
         right we should stop flagging 51cp as inaccuracy". Below the canonical
-        mistake bar the gentler "Though {best} was a bit stronger" wording in
+        mistake bar the gentler "{best} was a bit stronger" wording in
         caption_fallback_tiers owns the band, and this must not talk over it.
         Measured: the 50-99 band is left entirely alone, 0 cards touched."""
         assert "SAY_BETTER" not in (_decide(cp_loss=75).text.rule_name or "")

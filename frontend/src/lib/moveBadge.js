@@ -35,6 +35,22 @@ export function tierFromCaption(move) {
  * the knight on f3 in front of the queen", was silent.
  */
 export function resolveBadgeTier(move) {
+  const tier = gradeTier(move);
+  return passedUpMate(move) && (!tier || FINE_TIERS.has(tier)) ? "miss" : tier;
+}
+
+const FINE_TIERS = new Set(["brilliant", "best", "excellent", "good", "book"]);
+
+/**
+ * Checkmate was there in one move and another move was played. A player who
+ * stays winning loses nothing by the engine's count, so the grade says "Good"
+ * beside a card that says "Rh3 was checkmate at once". The board settles this
+ * one: no such move is good, for either side.
+ */
+export const passedUpMate = (move) =>
+  /#$/.test(move?.best_move_san || "") && !/#$/.test(move?.move_san || "");
+
+function gradeTier(move) {
   if (!move) return null;
 
   // The move that ended the game, whoever played it. It read "Good".
@@ -104,7 +120,7 @@ export const LIST_MARKS = { blunder: "??", mistake: "?", inaccuracy: "?!" };
 export function moveListTier(move) {
   const tier = resolveBadgeTier(move);
   if (tier && LIST_MARKS[tier]) return tier;
-  return move?.is_best_move ? "best" : null;
+  return move?.is_best_move && tier !== "miss" ? "best" : null;
 }
 
 /** The tags a review card may show. A tag that names a reason has to be the

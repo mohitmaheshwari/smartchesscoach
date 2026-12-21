@@ -114,26 +114,15 @@ async def audit(sample_size: int, user_filter: Optional[str], force_regen: bool)
                 if not full_game.get("pgn") or not move_evals:
                     continue
                 try:
-                    new_v5 = await generate_game_decryption_v5(
-                        full_game["pgn"],
-                        full_game.get("user_color", "white"),
-                        move_evals,
-                        full_game.get("user_id") or "",
-                        db,
-                    )
+                    # As the game page builds them: no learning writes, no model.
+                    from services.review_build import build_for_saving
+                    new_v5, update = await build_for_saving(db, gid)
                 except Exception as exc:
                     print(f"  [{i+1}/{len(stale_games)}] {gid[:8]} regen failed: {exc}")
                     continue
                 if not new_v5:
                     continue
-                await db.game_analyses.update_one(
-                    {"game_id": gid},
-                    {"$set": {
-                        "decryption_v5_data": new_v5,
-                        "decryption_v5_version": V5_COACHING_VERSION,
-                        "decryption_v5_generated_at": datetime.now(timezone.utc).isoformat(),
-                    }},
-                )
+                await db.game_analyses.update_one({"game_id": gid}, update)
                 # Update in-memory game with fresh data so the
                 # classification pass below measures it.
                 g["decryption_v5_data"] = new_v5

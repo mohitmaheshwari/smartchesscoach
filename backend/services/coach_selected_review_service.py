@@ -163,6 +163,26 @@ def candidate_from_projection(
     }
 
 
+def _without_card_words(candidate: Mapping[str, Any]) -> Dict[str, Any]:
+    """The same pick, with nothing quoted from a card we have since corrected.
+
+    A saved card is written once; the game page builds it again when the student
+    opens the game. Until then the pick keeps what does not come from the words:
+    the game, the kind of moment and its move number. The game is NOT skipped:
+    after each new card version every saved game is old, and the student would
+    be told there is nothing to study.
+    """
+    return {
+        **candidate,
+        "game_arc": "",
+        "takeaway": "",
+        "chapters": [
+            {**chapter, "headline": "", "explanation": "", "principle": ""}
+            for chapter in candidate.get("chapters") or []
+        ],
+    }
+
+
 def rank_candidates(candidates: Iterable[Mapping[str, Any]]) -> list[Dict[str, Any]]:
     """Measured formula: current focus, authorized richness, then recency."""
     return sorted(
@@ -217,6 +237,7 @@ def public_prescription(document: Mapping[str, Any], candidate: Mapping[str, Any
             "It puts the idea you are working on inside a real decision from one of your games."
             if focus_match
             else str(candidate.get("game_arc") or "").strip()
+            or "We will go through it together, move by move."
         ),
     }
     resume = document.get("resume") or {}
@@ -303,10 +324,13 @@ async def _load_candidates(
         {
             "_id": 0,
             "game_id": 1,
+            "decryption_v5_version": 1,
             "decryption_v5_data": 1,
             "game_teaching_plan": 1,
         },
     ).to_list(None)
+    from services.review_build import cards_are_current
+
     result = []
     projection_env = _projection_env(env)
     for analysis in analyses:
@@ -332,6 +356,8 @@ async def _load_candidates(
             focus_key=focus_key,
         )
         if candidate:
+            if not cards_are_current(analysis):
+                candidate = _without_card_words(candidate)
             result.append(candidate)
     return rank_candidates(result)
 

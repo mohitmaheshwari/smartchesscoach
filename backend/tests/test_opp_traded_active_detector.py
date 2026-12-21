@@ -26,6 +26,23 @@ def test_fires_on_active_trade():
     assert "trades off their active bishop" in clause_for(v3)
 
 
+def test_a_piece_given_up_is_not_a_trade():
+    """A bishop for a pawn read "they swapped their bishop, a piece that was
+    doing nothing" (R153): not a swap, and the rule only fires on a busy piece."""
+    b, mv = _m("6k1/8/8/8/6b1/5P2/5PPP/3Q2K1 b - - 0 1", "Bxf3")
+    assert detect_opp_traded_active(b, mv, ["gxf3"], cp_loss=300) is None
+
+
+def test_the_card_calls_the_traded_piece_good_not_idle():
+    import json
+    import pathlib
+    words = (pathlib.Path(__file__).parents[1] / "data/captions/R12_blunder.json").read_text(encoding="utf-8")
+    said = [line for line in words.splitlines() if '"opp_failure_traded_active":' in line]
+    assert len(said) == 2
+    assert all("a good one" in line and "idle" not in line and "nothing" not in line for line in said)
+    json.loads(words)
+
+
 def test_cp_loss_gate():
     b, mv = _m(TRADE_FEN, "Bxf3")
     assert detect_opp_traded_active(b, mv, ["gxf3"], cp_loss=80) is None   # not a real mistake

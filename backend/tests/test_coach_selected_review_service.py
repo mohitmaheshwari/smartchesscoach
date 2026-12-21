@@ -330,3 +330,47 @@ def test_routes_and_startup_keep_one_lifecycle_source_of_truth():
         assert endpoint in routes
     assert "complete_prescription(" in routes
     assert "ensure_review_prescription_indexes(db)" in server
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("behind, quoted", [(0, True), (1, False)])
+async def test_a_pick_never_quotes_a_card_from_an_older_version(
+    monkeypatch, behind, quoted
+):
+    """The game stays picked either way: after each new card version every
+    saved game is old, and skipping them would leave nothing to study."""
+    from services.game_decryption_v5_service import V5_COACHING_VERSION
+
+    db = Database()
+    db.collections["games"] = Collection([
+        {"game_id": "g1", "user_id": "u1", "is_analyzed": True, "result": "0-1"}])
+    db.collections["game_analyses"] = Collection([{
+        "game_id": "g1",
+        "decryption_v5_version": V5_COACHING_VERSION - behind,
+        "decryption_v5_data": [{"move_number": 14}],
+        "game_teaching_plan": {"plan": {"input_fingerprint": "f" * 64}},
+        "game_teaching_plan.plan.chapters.0": {"event_id": "e1"},
+    }])
+    monkeypatch.setattr(
+        service,
+        "maybe_attach_phase5_review_fields",
+        lambda *_args, **_kwargs: {
+            "game_teaching_plan": {
+                "plan_id": "plan-1",
+                "game_arc": "The rook decided this game.",
+                "takeaway": "Check the destination square.",
+                "chapters": [{"event_id": "e1", "role": "missed_opportunity"}],
+            },
+            "teachable_events": [_event()],
+        },
+    )
+    picked, = await service._load_candidates(
+        db, "u1", focus_key="", excluded_game_ids=())
+    shown = service.public_prescription({"prescription_id": "p1"}, picked)
+
+    chapter, = shown["chapters"]
+    assert chapter["label"] == "What was possible here"
+    assert chapter["move_number"] == 14
+    assert shown["reason"]["body"]
+    assert ("rook" in repr(shown).lower()) is quoted
+    assert ("destination square" in repr(shown)) is quoted

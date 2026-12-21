@@ -215,27 +215,19 @@ async def main() -> int:
             continue
 
         try:
-            decryption = await generate_game_decryption_v5(
-                pgn=pgn,
-                user_color=user_color,
-                move_evaluations=move_evaluations,
-                user_id=user_id,
-                db=db,
-            )
+            # As the game page builds them: the game id, no learning writes,
+            # no model. With --write-db they are saved with version and plan.
+            from services.review_build import build_for_saving
+            decryption, update = await build_for_saving(db, game_id)
+            decryption = decryption or []
         except Exception as exc:
             print(f"  [{i}/{len(games)}] {game_id}  FAIL: {exc}", file=sys.stderr, flush=True)
             n_games_failed += 1
             continue
 
-        if args.write_db:
+        if args.write_db and update:
             try:
-                await db.game_analyses.update_one(
-                    {"game_id": game_id},
-                    {"$set": {
-                        "decryption_v5_data": decryption,
-                        "decryption_v5_regen_at": datetime.now(timezone.utc),
-                    }},
-                )
+                await db.game_analyses.update_one({"game_id": game_id}, update)
                 n_games_written += 1
             except Exception as exc:
                 print(f"  [{i}/{len(games)}] {game_id}  WRITE-FAIL: {exc}", file=sys.stderr, flush=True)

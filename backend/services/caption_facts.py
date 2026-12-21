@@ -9996,8 +9996,13 @@ def _opp_check_answered_by_hitting_it(
 
     Board-verified by enumeration, no engine and no judgement: if even one
     answer leaves the checker alone, this stays silent.
+
+    "Only loses time" also has to be all that happens. It was said of a queen
+    given up for a knight (Qxe3+, dxe3), of a bishop given up for a pawn and
+    of a pawn simply taken. So the check takes nothing, no answer takes the
+    checker, and the checker wins nothing on its next move.
     """
-    if move is None:
+    if move is None or board_before.is_capture(move):
         return None
     try:
         after = board_before.copy()
@@ -10016,10 +10021,19 @@ def _opp_check_answered_by_hitting_it(
         # every reply punishes.
         return None
     for answer in answers:
+        if answer.to_square == checker_square:
+            return None
         probe = after.copy()
         probe.push(answer)
         if not probe.is_attacked_by(not piece.color, checker_square):
             return None
+        for take in probe.legal_moves:
+            if take.from_square != checker_square or not probe.is_capture(take):
+                continue
+            taken = probe.piece_type_at(take.to_square) or chess.PAWN
+            if (PIECE_VALUE_CP[taken] >= PIECE_VALUE_CP[piece.piece_type]
+                    or not probe.is_attacked_by(not piece.color, take.to_square)):
+                return None
     return {
         "piece": PIECE_TYPE_NAMES.get(piece.piece_type, "piece"),
         "square": chess.square_name(checker_square),

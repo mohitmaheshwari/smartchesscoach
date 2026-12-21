@@ -402,10 +402,10 @@ const AllGames = ({ user }) => {
                       ) : null}
                     </div>
 
-                    <div className="rounded-[24px] border border-emerald-900/10 bg-white/55 p-5 md:p-6 backdrop-blur">
+                    <div className="rounded-[24px] border border-emerald-900/10 dark:border-white/10 bg-white/55 dark:bg-white/5 p-5 md:p-6 backdrop-blur">
                       <div className="flex items-center gap-2 mb-4">
-                        <BookOpen className="w-4 h-4 text-emerald-700" />
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800">
+                        <BookOpen className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />
+                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-300">
                           What we’ll uncover
                         </p>
                       </div>
@@ -423,9 +423,11 @@ const AllGames = ({ user }) => {
                                 {chapter.label}
                                 {chapter.move_number ? ` · Move ${chapter.move_number}` : ""}
                               </p>
-                              <p className="mt-1 text-sm leading-relaxed text-muted-foreground line-clamp-2">
-                                {chapter.headline || chapter.explanation}
-                              </p>
+                              {chapter.headline || chapter.explanation ? (
+                                <p className="mt-1 text-sm leading-relaxed text-muted-foreground line-clamp-2">
+                                  {chapter.headline || chapter.explanation}
+                                </p>
+                              ) : null}
                             </div>
                           </div>
                         ))}

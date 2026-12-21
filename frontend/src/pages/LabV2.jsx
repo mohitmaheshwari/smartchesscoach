@@ -487,6 +487,23 @@ const LabV2 = ({ user }) => {
     return () => { current = false; };
   }, [gameId, navigate]);
 
+  // Phases, opening, behaviours, fundamentals, and the story, which quotes the
+  // cards. On the first open of an old game the cards are still being built, so
+  // the story is left out; it is asked for again when they arrive. Only the
+  // latest answer counts, or a slow first one would take the story away again.
+  const coachReviewAsk = useRef(0);
+  const loadCoachReview = useCallback(async () => {
+    const ask = ++coachReviewAsk.current;
+    try {
+      const res = await fetch(`${API}/games/${gameId}/coach-review`, { credentials: "include" });
+      if (!res.ok) return;
+      const review = await res.json();
+      if (ask === coachReviewAsk.current) setCoachReview(review);
+    } catch (e) {
+      // the review reads fine without it
+    }
+  }, [gameId]);
+
   // Everything else, once the page is open. A parent's effects run after its
   // children's, so the move captions are always asked for before these; and
   // they stay one at a time because the slower ones hold up the server.
@@ -507,8 +524,7 @@ const LabV2 = ({ user }) => {
 
     (async () => {
       await load(`/lab/${gameId}`, setLabData);
-      // Phases, opening, behaviours, fundamentals.
-      if (current) await load(`/games/${gameId}/coach-review`, setCoachReview);
+      if (current) await loadCoachReview();
       if (!current) return;
       // Prefer the default-off canonical focus connection. When the endpoint
       // is unavailable, preserve the legacy priority request unchanged.
@@ -520,8 +536,8 @@ const LabV2 = ({ user }) => {
         });
       }
     })();
-    return () => { current = false; };
-  }, [gameId, loading]);
+    return () => { current = false; coachReviewAsk.current += 1; };
+  }, [gameId, loading, loadCoachReview]);
 
   // Fetch deep strategy (for critical moments detail).
   //
@@ -1516,6 +1532,7 @@ const LabV2 = ({ user }) => {
               gameResult={result}
               opponentName={game?.opponent_name}
               coachReview={coachReview}
+              onCardsBuilt={loadCoachReview}
               onPlayBestLine={playBestLine}
               phoneTwo={phoneTwo}
               wide={phoneTwo && !isPhone}

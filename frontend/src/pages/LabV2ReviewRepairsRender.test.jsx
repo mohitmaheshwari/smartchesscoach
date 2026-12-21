@@ -36,7 +36,11 @@ jest.mock("@/lib/analytics", () => ({
 jest.mock("@/components/Layout", () => ({ children }) => <div>{children}</div>, { virtual: true });
 jest.mock("@/components/LichessBoard", () => ({ fen }) => <div data-testid="lab-board">{fen}</div>, { virtual: true });
 jest.mock("@/components/FeedbackModal", () => () => null, { virtual: true });
-jest.mock("@/components/GameDecryptionV5", () => () => <div data-testid="decrypt-view" />, { virtual: true });
+let mockCardsBuilt = null;
+jest.mock("@/components/GameDecryptionV5", () => ({ onCardsBuilt }) => {
+  mockCardsBuilt = onCardsBuilt;
+  return <div data-testid="decrypt-view" />;
+}, { virtual: true });
 jest.mock("@/components/Lab/CoachInsightPanel", () => () => null, { virtual: true });
 jest.mock("@/components/coach/CoachSession", () => () => null, { virtual: true });
 jest.mock("@/components/Lab/CoachAction", () => () => null, { virtual: true });
@@ -219,6 +223,37 @@ describe("LabV2 renders the repaired coach-review payload", () => {
     await render(GAME_C_STORY);
     expect(container.textContent).toContain("What you did well");
     expect(container.textContent).toContain("Rxh2#");
+  });
+
+  // The first open of an old game: its cards are still being built, so the
+  // first answer has no story. It is asked for again when they arrive.
+  test.each([
+    ["the story is asked for again once the cards are built", [0, 1]],
+    ["a slow first answer does not take the story away again", [1, 0]],
+  ])("%s", async (_name, order) => {
+    const answers = [{}, { story: GAME_A_STORY }];
+    const waiting = [];
+    mountWith(null);
+    const others = global.fetch;
+    global.fetch = jest.fn((url) => {
+      if (!url.endsWith("/games/game-1/coach-review")) return others(url);
+      const mine = answers[waiting.length];
+      return new Promise((done) => waiting.push(() => done(response(mine))));
+    });
+    const settle = () => act(async () => {
+      for (let i = 0; i < 24; i += 1) await Promise.resolve();
+    });
+    await act(async () => root.render(<LabV2 user={{ user_id: "student-1" }} />));
+    await settle();
+    expect(waiting).toHaveLength(1);
+    await act(async () => { mockCardsBuilt(); });
+    expect(waiting).toHaveLength(2);
+    for (const which of order) {
+      waiting[which]();
+      await settle();
+    }
+    act(() => container.querySelector("[data-testid='habits-view-btn']").click());
+    expect(container.textContent).toContain("Runs into the reply");
   });
 
   test("no payload throws, and an empty story still renders the page", async () => {

@@ -63,12 +63,11 @@ def test_v5_regeneration_clears_the_stale_plan_with_the_stale_captions():
     function = _function_source("get_game_decryption_v5")
     assert "personalized_review_quality_v2_enabled()" in function
     assert "review_formula_stale" in function
-    stale_branch = function[
-        function.index("stored_version < V5_COACHING_VERSION"):
-        function.index("# If V5 data exists, return it")
-    ]
-    assert '"decryption_v5_data": ""' in stale_branch
-    assert '"game_teaching_plan": ""' in stale_branch
+    # Replaced together when the new cards are saved, not cleared before
+    # (tests/test_a_review_never_gets_stuck.py runs it).
+    saving = function[function.index("review_build.save("):]
+    assert '"decryption_v5_data": decryption_data' in saving
+    assert 'unset=() if _game_teaching_plan else ("game_teaching_plan",)' in saving
 
 
 def test_candidate_comparison_is_separate_from_legacy_and_kill_switched():

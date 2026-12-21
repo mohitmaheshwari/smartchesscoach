@@ -249,17 +249,48 @@ def _is_user_move(ev: Dict[str, Any]) -> bool:
     return True
 
 
-def _result_label(result_str: str, user_color: str) -> str:
-    """Translate '1-0' / '0-1' / '1/2-1/2' into 'you won/lost/drew'."""
+def _result_label(result_str: str, user_color: str, termination: str = "") -> str:
+    """Translate '1-0' / '0-1' / '1/2-1/2' into 'you won/lost/drew'.
+
+    A game decided on the clock says so: "you lost on time" is a different
+    lesson from "you lost". Same rule as game_outcome.lost_on_time
+    (termination exactly "timeout")."""
     r = (result_str or "").strip()
     color = (user_color or "white").lower()
+    how = " on time" if (termination or "").strip().lower() == "timeout" else ""
     if r == "1-0":
-        return "you won as White" if color == "white" else "you lost as Black"
+        return f"you won{how} as White" if color == "white" else f"you lost{how} as Black"
     if r == "0-1":
-        return "you lost as White" if color == "white" else "you won as Black"
+        return f"you lost{how} as White" if color == "white" else f"you won{how} as Black"
     if r in ("1/2-1/2", "½-½"):
         return f"you drew as {color.title()}"
     return f"as {color.title()}"
+
+
+def _clock_sentence(evals: List[Dict[str, Any]], user_color: str,
+                    result_str: str, termination: str) -> Optional[str]:
+    """One sentence when the clock, not the board, decided the game.
+
+    Lost on time while not lost on the board: the student_evidence rule
+    (_ran_out_of_time). Won on time while lost on the board: the same eval,
+    the other way (his last move left him at or below LOST_CP)."""
+    if (termination or "").strip().lower() != "timeout":
+        return None
+    from services.game_outcome import user_lost, user_won
+    from services.student_evidence import LOST_CP, _ran_out_of_time, mover_eval
+    game = {"user_color": user_color or "white", "result": result_str,
+            "termination": "timeout"}
+    rows = [e for e in evals or () if not e.get("is_opponent_move")]
+    if not rows:
+        return None
+    if user_lost(game):
+        return ("The clock decided this game, not the board."
+                if _ran_out_of_time(game, rows) else None)
+    if user_won(game):
+        before = mover_eval(rows[-1].get("eval_before"), user_color or "white")
+        if before is not None and before - (rows[-1].get("cp_loss") or 0) <= LOST_CP:
+            return "You were losing on the board when their clock ran out."
+    return None
 
 
 def _opening_chooser(opening_name: str) -> Optional[str]:
@@ -393,9 +424,13 @@ def compose_story(
     user_color: str,
     opening_name: str,
     decryption_data: Optional[List[Dict[str, Any]]] = None,
+    termination: str = "",
 ) -> Optional[Dict[str, Any]]:
     """Compose the structured coach-review story. Returns None if the
-    game wasn't analyzed enough to produce a meaningful story."""
+    game wasn't analyzed enough to produce a meaningful story.
+
+    `termination` is the game's stored ending ("timeout", "resignation", ...).
+    It lets the story say a game was decided on the clock."""
 
     user_evals = [e for e in evals if _is_user_move(e)]
     if not user_evals:
@@ -424,7 +459,16 @@ def compose_story(
         e for e in user_evals
         if (e.get("cp_loss") or 0) >= PRINCIPLE_CP_FLOOR
     ]
-    scored.sort(key=lambda e: e.get("cp_loss", 0), reverse=True)
+    # The turning move has one rule for every page (student_evidence). The story
+    # used to call the biggest drop the turning move, so it named one in games
+    # he won and a different one from the pick and the page header.
+    from services.student_evidence import turning_move
+    decided = turning_move(evals, user_color, result_str)
+    clock = _clock_sentence(evals, user_color, result_str, termination)
+    if clock and decided:
+        # The clock line says the board did not decide it, so no move did.
+        decided = None
+    scored.sort(key=lambda e: (e is decided, e.get("cp_loss", 0)), reverse=True)
 
     principles: List[Dict[str, Any]] = []
     seen_phase_gap: set = set()
@@ -525,11 +569,11 @@ def compose_story(
         return None
 
     # ── 2. Result arc ──
-    turning = principles[0]  # highest cp_loss
+    first = principles[0]  # the turning move, else the highest cp_loss
     result_arc = {
-        "result_label": _result_label(result_str, user_color),
-        "decided_at_move": turning["move_number"],
-        "phase": turning["phase"],
+        "result_label": _result_label(result_str, user_color, termination),
+        "decided_at_move": first["move_number"] if decided else None,
+        "phase": first["phase"],
     }
 
     # ── 3. Opener line ──
@@ -561,10 +605,9 @@ def compose_story(
             lead = f"You played the {op} and {rl}. "
         else:
             lead = f"This game was a {op}, and {rl}. "
-    opener = (
-        lead
-        + f"The game turned at move {turning['move_number']} in the {turning['phase']}."
-    )
+    opener = lead + (
+        "The game turned" if decided else "Your biggest slip was"
+    ) + f" at move {first['move_number']} in the {first['phase']}."
 
     # ── 4. Good moves credit ──
     # "best" / "excellent" classifications, or cp_loss == 0 on a
@@ -618,8 +661,11 @@ def compose_story(
     # ── 7. Closing ──
     n = len(principles)
     closing = (
-        f"{'One real mistake' if n == 1 else f'{n} real mistakes'} decided this game. "
-        f"The biggest was move {turning['move_number']} — fix that pattern and the others follow."
+        f"{'One real mistake' if n == 1 else f'{n} real mistakes'} in this game. "
+        + (f"{clock} " if clock else "")
+        + (f"Move {first['move_number']} decided it" if decided
+           else f"The biggest was move {first['move_number']}")
+        + " — fix that pattern first."
     )
 
     return {

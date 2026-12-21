@@ -129,6 +129,26 @@ describe("coach-selected Game Review", () => {
     );
   });
 
+  test("a moment with no words yet shows its label and no empty line", async () => {
+    const waiting = {
+      ...prescription,
+      prescription: {
+        ...prescription.prescription,
+        chapters: [{ event_id: "e1", label: "What was possible here", headline: "", explanation: "", move_number: 14 }],
+      },
+    };
+    global.fetch = jest.fn((url) => Promise.resolve(reply(
+      url.endsWith("/lab-coach-pick") ? { coaching: { all_games: [] } } : waiting)));
+    await act(async () => root.render(<AllGames user={{ user_id: "u1" }} />));
+    await act(async () => {
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    });
+    const label = Array.from(container.querySelectorAll("p"))
+      .find((p) => p.textContent === "What was possible here · Move 14");
+    expect(label).toBeTruthy();
+    expect(label.nextElementSibling).toBeNull();
+  });
+
   test("keeps the existing archive when the personal selector is disabled", async () => {
     global.fetch = jest.fn((url) => {
       if (url.endsWith("/lab-coach-pick")) {

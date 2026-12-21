@@ -8,6 +8,12 @@ layer (truth_line / player_decryption / decryption_block). This one
 re-runs generate_game_decryption_v5 so the per-move `caption` fields
 inside decryption_v5_data pick up the new text.
 
+What this does NOT refresh: truth_line, player_decryption, decryption_block and
+habits_report. They are made from the cards too, and the game page rebuilds
+them only when it rebuilds the cards itself. After this script the version is
+current, so the page keeps the OLD ones. Opening a game needs no script at all:
+routes/coach.py rebuilds a card below V5_COACHING_VERSION by itself.
+
 Usage:
     python scripts/batch_v5_regen.py --user-id <uid> --limit 50
     python scripts/batch_v5_regen.py --user-id <uid> --limit 50 --dry-run
@@ -61,6 +67,7 @@ async def regen_one(db, game_id: str, user_id: str, *, dry_run: bool) -> dict:
     #
     # opponent_move_evaluations likewise: 71% of games carry them, and
     # without them the regenerated game has no opponent cards at all.
+    teaching_plan: dict = {}
     decryption_data = await generate_game_decryption_v5(
         pgn,
         user_color,
@@ -72,20 +79,31 @@ async def regen_one(db, game_id: str, user_id: str, *, dry_run: bool) -> dict:
             (analysis.get("stockfish_analysis") or {})
             .get("opponent_move_evaluations") or []
         ),
+        # Same three arguments as the page's own rebuild (routes/coach.py).
+        # Both switches default to ON in the generator: a re-render would count
+        # each lesson as shown again, replace the game's event log and pay a
+        # model to rewrite captions.
+        persist_learning_side_effects=False,
+        allow_llm_polish=False,
+        game_teaching_plan_output=teaching_plan,
     )
     if not decryption_data:
         return {"status": "no_output", "prev_version": stored_version}
 
     if not dry_run:
-        await db.game_analyses.update_one(
-            {"game_id": game_id},
-            {"$set": {
-                "decryption_v5_data": decryption_data,
-                "decryption_v5_generated_at": datetime.now(timezone.utc).isoformat(),
-                "decryption_v5_generating": False,
-                "decryption_v5_version": V5_COACHING_VERSION,
-            }},
-        )
+        update = {"$set": {
+            "decryption_v5_data": decryption_data,
+            "decryption_v5_generated_at": datetime.now(timezone.utc).isoformat(),
+            "decryption_v5_generating": False,
+            "decryption_v5_version": V5_COACHING_VERSION,
+        }}
+        # The plan quotes the cards. A plan built from the old cards must not
+        # stay beside new ones: write the new plan, or take the old one away.
+        if teaching_plan:
+            update["$set"]["game_teaching_plan"] = teaching_plan
+        else:
+            update["$unset"] = {"game_teaching_plan": ""}
+        await db.game_analyses.update_one({"game_id": game_id}, update)
 
     return {
         "status": "ok",
