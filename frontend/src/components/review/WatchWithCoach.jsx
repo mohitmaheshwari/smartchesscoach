@@ -40,6 +40,8 @@ import spokenChess from "./spokenChess";
 import EvalBar from "@/components/EvalBar";
 import useBrowserEngine from "@/hooks/useBrowserEngine";
 import useIsPhone from "@/hooks/useIsPhone";
+import useLineBoard from "@/hooks/useLineBoard";
+import LineBoardPanel, { LineBoardButtons, LineBoardHint } from "./LineBoardPanel";
 import PreparingCard from "./watchPreparing";
 import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./watchEffects";
 import { beatPieces, lineAt, planStop, replaySan, stepArrows, stepsOfLine } from "./watchSteps";
@@ -630,6 +632,10 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   const [hint, setHint] = useState(null);
   const answerRef = useRef(null);
   const [paused, setPaused] = useState(false);
+  // Pause and try your own idea (docs/watch_explore_and_other_games_scope.md, phase 2 of
+  // docs/intelligent_watch_scope.md): while the replay is paused, the student's own game takes
+  // moves through the review page's line board. Model games never have session.explore.
+  const lb = useLineBoard(session.game_id, { source: "watch" });
   const [voice, setVoice] = useState(false);
   // How far the beat on screen has got: which piece of its words is out, and how many
   // board steps have been played. `key` says which beat it is for.
@@ -818,6 +824,42 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
     }
   }
 
+  // The game's own position at the paused move, and whether the student may play from it.
+  const pausedFen = game.fens[Math.min(ply, lastPly)];
+  const canExplore = Boolean(session.explore) && phase === "running" && paused && !noteActive
+    && !(!stop && holdPly != null && ply >= holdPly);
+  if (canExplore && lb.active) {
+    fen = lb.fen;
+    lastMove = lb.lastMove;
+    arrows = lb.arrows;
+    boardLabel = null;
+  }
+  // Play again (or a stop, or the end): the student's line goes, the game goes on from its move.
+  const lbExit = lb.exit;
+  // lb.prefetch is a new function on every render (it closes over the engine object): read it
+  // through a ref so the search below runs once per paused position, not once per render.
+  const lbPrefetch = useRef(lb.prefetch);
+  lbPrefetch.current = lb.prefetch;
+  useEffect(() => {
+    if (!canExplore) lbExit();
+  }, [canExplore, lbExit]);
+  // While paused, the browser engine reads the position so the first reply comes at once.
+  useEffect(() => {
+    if (canExplore) lbPrefetch.current(pausedFen);
+  }, [canExplore, pausedFen]);
+  // On a phone the board is pinned and fills most of the screen: bring the hint, and then each
+  // answer, in under the pinned board with its words first (the margins are the stop lines').
+  // A wide screen has the panel beside the board: only scroll if it is out of view.
+  const exploreRef = useRef(null);
+  const lbSteps = lb.steps || [];
+  const lbStepCount = lbSteps.length;
+  const lbLastWhy = lbStepCount ? lbSteps[lbStepCount - 1].why_state : null;   // the why lands later
+  useEffect(() => {
+    if (!canExplore) return;
+    const wide = typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)")?.matches;
+    exploreRef.current?.scrollIntoView?.({ block: wide ? "nearest" : "start", behavior: "smooth" });
+  }, [canExplore, lb.active, lbStepCount, lbLastWhy]);
+
   const liveEval = useLiveEval(answering && answerFen ? answerFen : fen);
 
   const onAnswer = (m) => {
@@ -924,7 +966,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   // The board has reached a stop that is not written yet: there is nothing to press.
   const waiting = phase === "running" && !stop && holdPly != null && ply >= holdPly && !noteActive;
   if (phase === "running" && !waiting) {
-    actions = (
+    const playSkip = (
       <>
         <Button variant="outline" onClick={() => setPaused((p) => !p)} className={`${PILL} flex-1 lg:flex-none`}
                 data-testid="watch-pause">
@@ -936,6 +978,16 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
         </Button>
       </>
     );
+    // A line is open: on a phone the bar holds the line's own buttons (the panel sits under the
+    // pinned board, too low for them); Back to the game brings Play and Skip back. A wide
+    // screen keeps Play and Skip, and the panel shows the line's buttons.
+    actions = canExplore && lb.active ? (
+      <>
+        <LineBoardButtons lb={lb} gameFen={pausedFen} size="default" className="flex w-full gap-2 lg:hidden"
+                          buttonClassName="h-11 min-w-0 flex-1 rounded-full px-2 text-xs font-semibold leading-tight whitespace-normal" />
+        <div className="hidden lg:contents">{playSkip}</div>
+      </>
+    ) : playSkip;
   } else if (phase === "stop" && stop) {
     if (beatIdx === 0 && tried?.loading) {
       actions = null;
@@ -1040,13 +1092,14 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                 orientation={orientation}
                 arrows={arrows}
                 lastMove={lastMove || (answering ? null : NO_MARKS)}
-                interactive={answering}
-                viewOnly={!answering}
+                interactive={answering || canExplore}
+                viewOnly={answering ? false : canExplore ? lb.busy : true}
                 movableColor={answering ? stop?.mover : null}
                 /* A small board has no room for a name on every square: letters on the edge. */
                 showCoordinates={!isPhone}
                 edgeCoordinates={isPhone}
-                onMove={answering ? onAnswer : undefined}
+                onMove={answering ? onAnswer
+                  : canExplore ? (m) => lb.play(pausedFen, m.from, m.to, m.promotion) : undefined}
               />
             </div>
             {phase === "stop" && stop && (
@@ -1098,6 +1151,12 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                               : stop
                                 ? `Stop ${stopIdx + 1}${session.partial ? "" : ` of ${stops.length}`} is coming up at move ${stop.move_number}.`
                                 : "Playing on to the end of the game."} />
+                  </div>
+                )}
+                {canExplore && (
+                  <div ref={exploreRef} className="scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_26rem)_+_9rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8"
+                       data-testid="watch-explore">
+                    {lb.active ? <LineBoardPanel lb={lb} gameFen={pausedFen} buttonsClassName="hidden lg:flex" /> : <LineBoardHint />}
                   </div>
                 )}
                 {noteActive && note && (

@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 import asyncio
+import os
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -44,6 +45,15 @@ SAN_TOKEN = re.compile(r"(?<![.\w])(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8
 def set_db(database):
     global db
     db = database
+
+
+WATCH_EXPLORE_ENV = "WATCH_EXPLORE"
+
+
+def watch_explore_on() -> bool:
+    """Pause and try your own idea in Watch (docs/watch_explore_and_other_games_scope.md, phase 2
+    of docs/intelligent_watch_scope.md). Off unless WATCH_EXPLORE=1 (passed by both compose files)."""
+    return os.environ.get(WATCH_EXPLORE_ENV, "0").strip() == "1"
 
 
 async def _enabled(user: User) -> bool:
@@ -216,6 +226,7 @@ async def _state(game_id: str) -> Dict[str, Any]:
     # An old session being remade: show the progress, not the old session.
     if doc and not (_stale(doc) and waiting):
         session = public_session(doc)
+        session["explore"] = watch_explore_on()
         # A game whose stops all had to be left out did have moments: never "no mistakes".
         # partial: old stops still being checked (trade_check.py); the page asks again.
         state = "ready" if session["stops"] or session.get("partial") else ("no_lesson" if doc.get("stops") else "no_moment")
@@ -224,7 +235,7 @@ async def _state(game_id: str) -> Dict[str, Any]:
         out = {"state": "preparing", "progress": await _progress(q)}
         part = _part(q)
         if part:
-            out["session"] = partial_session(part)
+            out["session"] = {**partial_session(part), "explore": watch_explore_on()}
         return out
     if status == "failed":
         return {"state": "failed"}
