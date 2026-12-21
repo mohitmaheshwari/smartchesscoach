@@ -90,6 +90,20 @@ def user(token="tok_abc", username="MohitPlays"):
     return doc
 
 
+def tell_us_our_colour(user_id=PLAYER, ours="black", moves="e2e4 e7e5"):
+    """What the re-opened stream sends first: gameFull, naming both players.
+
+    Until this arrives the game is not playable, on purpose, so a test that
+    wants to move or resign has to go through it -- the real sequence.
+    """
+    play._apply_game_event(user_id, {
+        "type": "gameFull",
+        "white": {"id": "someone_else" if ours == "black" else "mohitplays"},
+        "black": {"id": "mohitplays" if ours == "black" else "someone_else"},
+        "state": {"moves": moves, "status": "started"},
+    })
+
+
 async def _settle():
     # resume_live_games starts the stream as a task.
     for _ in range(4):
@@ -126,6 +140,7 @@ async def test_resign_works_again_after_the_restart(monkeypatch, clean):
 
     await play.resume_live_games(_Db([row()], user()))
     await _settle()
+    tell_us_our_colour()
     await play.resign(PLAYER, "tok_abc")
     assert posted == [f"{GAME_ID}/resign"]
 
@@ -141,6 +156,7 @@ async def test_moves_work_again_after_the_restart(monkeypatch, clean):
     monkeypatch.setattr(play, "_board_post", fake_post)
     await play.resume_live_games(_Db([row()], user()))
     await _settle()
+    tell_us_our_colour()
     await play.play_move(PLAYER, "tok_abc", "e2e4")
     assert posted == [f"{GAME_ID}/move/e2e4"]
 
@@ -287,7 +303,7 @@ async def test_a_drop_before_the_colour_arrives_leaves_no_game(monkeypatch, clea
 
 
 @pytest.mark.asyncio
-async def test_an_unresolved_game_is_not_served_or_played(clean):
+async def test_an_unresolved_game_is_not_served_or_played(monkeypatch, clean):
     """Between the resume and gameFull nobody may see or move in this game."""
     await play.resume_live_games(_Db([row()], user()))
     await _settle()
@@ -295,8 +311,23 @@ async def test_an_unresolved_game_is_not_served_or_played(clean):
     assert play._GAMES.get(PLAYER) is not None, "the stream still needs its entry"
     assert play.current_game(PLAYER) is None, (
         "a placeholder colour must never reach the board")
-    with pytest.raises(play.LichessPlayError):
-        await play.play_move(PLAYER, "tok_abc", "e2e4")
+
+    # Nothing below may touch the network. The release run caught this very
+    # test passing locally for the wrong reason: the move went THROUGH to
+    # Lichess and failed there, which looked like a refusal. In the sealed
+    # run it raised httpx.ConnectError and the test failed, correctly.
+    async def must_not_be_called(_token, path):
+        raise AssertionError(f"an unresolved game must not reach Lichess: {path}")
+
+    monkeypatch.setattr(play, "_board_post", must_not_be_called)
+    for call in (
+        play.play_move(PLAYER, "tok_abc", "e2e4"),
+        play.resign(PLAYER, "tok_abc"),
+        play.abort(PLAYER, "tok_abc"),
+        play.handle_draw(PLAYER, "tok_abc", True),
+    ):
+        with pytest.raises(play.LichessPlayError, match="picking your game back up"):
+            await call
 
 
 @pytest.mark.asyncio
