@@ -13,10 +13,15 @@ jest.mock("lucide-react", () => ({
   ArrowLeft: () => <span />, Clock: () => <span />, Loader2: () => <span />,
 }), { virtual: true });
 
+// An eligible profile always carries its sentences: the server sets
+// profile["words"] on every eligible reply (time_management_service.py), and
+// the panel draws nothing past the summary without them. This fixture had
+// none, so the row under test was never drawn.
 const PROFILE = {
   eligible: true,
   games_read: 36,
   burn_moments: [],
+  words: { summary: "Your clock runs low in the middle of the game.", pace: "You move quickly early on." },
 };
 
 function mock(body) {
