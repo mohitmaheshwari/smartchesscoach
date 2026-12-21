@@ -207,6 +207,26 @@ const chessFor = (fen) => {
   try { return new Chess(fen); } catch { return new Chess(fen, { skipValidation: true }); }
 };
 
+/** Does this drag promote? chess.js's own move list answers, so the rules do. */
+const isPromotion = (chess, orig, dest) => {
+  try {
+    return chess
+      .moves({ square: orig, verbose: true })
+      .some((m) => m.to === dest && m.promotion);
+  } catch (e) {
+    return false;
+  }
+};
+
+// The four a pawn may become, best first. A student who wants a queen is one
+// tap away, the way they are on Lichess.
+const PROMOTION_PIECES = [
+  { piece: "q", white: "\u2655", black: "\u265b", name: "Queen" },
+  { piece: "r", white: "\u2656", black: "\u265c", name: "Rook" },
+  { piece: "b", white: "\u2657", black: "\u265d", name: "Bishop" },
+  { piece: "n", white: "\u2658", black: "\u265e", name: "Knight" },
+];
+
 const LichessBoard = forwardRef(({
   fen: fenProp = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
   orientation = "white",
@@ -251,6 +271,11 @@ const LichessBoard = forwardRef(({
   disableArrows = false,
   sound = true,    // false: a decorative board, always silent
   result = null,   // "correct" | "wrong": the page has judged the answer; heard when it changes
+  // Let the student pick the promotion piece, OFF unless a surface opts in.
+  // Off, every board behaves exactly as before: a pawn reaching the last rank
+  // becomes a queen without being asked. On, the four pieces stand over the
+  // square and nothing is played until one is chosen.
+  promotionChoice = false,
 }, ref) => {
   // Ensure fen is never null/undefined
   const fen = fenProp || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -516,6 +541,95 @@ const LichessBoard = forwardRef(({
     return dests;
   };
 
+  // The promotion the student has not answered yet: {orig, dest, white}. The
+  // four pieces stand over the square and the board waits. Nothing is sent and
+  // nothing is committed to our own chess.js until one is picked, so a student
+  // who changes their mind has not moved.
+  const [promotionAsk, setPromotionAsk] = useState(null);
+  const promotionChoiceRef = useRef(promotionChoice);
+  promotionChoiceRef.current = promotionChoice;
+
+  /** One path for a move made on the board: a drag, or a promotion picked. */
+  const playFromBoard = (orig, dest, promotion) => {
+    const currentOnMove = onMoveRef.current;
+    if (!currentOnMove) return;
+    const chess = chessRef.current;
+    const fenBefore = chess.fen();
+
+    // Ask before taking the pawn off the board. chess.js's own move list says
+    // whether this move promotes -- cheaper to read than rank, colour and turn
+    // separately, and it cannot disagree with the rules.
+    if (!promotion && promotionChoiceRef.current && isPromotion(chess, orig, dest)) {
+      setPromotionAsk({ orig, dest, white: chess.turn() === "w" });
+      // The pawn goes back to its own square until a piece is picked: the
+      // board must not show a move that has not been made.
+      if (groundRef.current) groundRef.current.set({ fen: fenBefore });
+      return;
+    }
+    let move = null;
+
+    // Try to make the move normally
+    try {
+      move = chess.move({ from: orig, to: dest, promotion: promotion || "q" });
+    } catch (e) {
+      // If move fails (wrong turn), try switching turn in plan mode
+      if (planMode) {
+        const currentFen = chess.fen();
+        if (currentFen) {
+          const parts = currentFen.split(' ');
+          parts[1] = parts[1] === 'w' ? 'b' : 'w';
+          try {
+            chessRef.current = new Chess(parts.join(' '));
+            move = chessRef.current.move({ from: orig, to: dest, promotion: promotion || "q" });
+          } catch (e2) {
+            console.warn("Could not make move in plan mode:", e2);
+          }
+        }
+      }
+    }
+
+    if (move) {
+      const fenAfter = chessRef.current.fen();
+      ownMoveRef.current = { before: fenBefore, after: fenAfter, at: Date.now() };
+      soundedFenRef.current = fenAfter;
+      if (soundOnRef.current) playOnBoard(kindOfMove(move, chessRef.current), fenAfter);
+      currentOnMove({
+        from: orig,
+        to: dest,
+        san: move.san,
+        fen: chessRef.current.fen(),
+        isCapture: move.captured !== undefined,
+        isCheck: chessRef.current.inCheck(),
+        isCheckmate: chessRef.current.isCheckmate(),
+        // The caller turns the move into UCI, and without this it cannot: a
+        // promotion needs its fifth letter or Lichess refuses the move.
+        promotion: move.promotion || null,
+      });
+
+      // Update board state - in plan mode, show moves for both colors
+      const newDests = planMode
+        ? getAllPossibleDests(chessRef.current)
+        : getMovableDests(chessRef.current);
+
+      if (groundRef.current) {
+        groundRef.current.set({
+          fen: chessRef.current.fen(),
+          turnColor: getTurnColor(chessRef.current.fen()),
+          movable: {
+            dests: newDests,
+          },
+          lastMove: [orig, dest],
+        });
+      }
+    } else {
+      // Invalid move - reset position
+      if (soundOnRef.current) playOnBoard("snapback", chess.fen());
+      if (groundRef.current) groundRef.current.set({ fen: chess.fen() });
+    }
+  };
+  const playFromBoardRef = useRef(playFromBoard);
+  playFromBoardRef.current = playFromBoard;
+
   // Use ref for onMove to avoid recreating the board when callback changes
   const onMoveRef = useRef(onMove);
   const onPremoveSetRef = useRef(onPremoveSet);
@@ -594,66 +708,11 @@ const LichessBoard = forwardRef(({
           events: {
             after: (orig, dest, metadata) => {
               console.log("LichessBoard movable.events.after:", { orig, dest, metadata });
-              const currentOnMove = onMoveRef.current;
-              if (currentOnMove) {
-                const chess = chessRef.current;
-                const fenBefore = chess.fen();
-                let move = null;
-                
-                // Try to make the move normally
-                try {
-                  move = chess.move({ from: orig, to: dest, promotion: "q" });
-                } catch (e) {
-                  // If move fails (wrong turn), try switching turn in plan mode
-                  if (planMode) {
-                    const currentFen = chess.fen();
-                    if (currentFen) {
-                      const parts = currentFen.split(' ');
-                      parts[1] = parts[1] === 'w' ? 'b' : 'w';
-                      try {
-                        chessRef.current = new Chess(parts.join(' '));
-                        move = chessRef.current.move({ from: orig, to: dest, promotion: "q" });
-                      } catch (e2) {
-                        console.warn("Could not make move in plan mode:", e2);
-                      }
-                    }
-                  }
-                }
-                
-                if (move) {
-                  const fenAfter = chessRef.current.fen();
-                  ownMoveRef.current = { before: fenBefore, after: fenAfter, at: Date.now() };
-                  soundedFenRef.current = fenAfter;
-                  if (soundOnRef.current) playOnBoard(kindOfMove(move, chessRef.current), fenAfter);
-                  currentOnMove({
-                    from: orig,
-                    to: dest,
-                    san: move.san,
-                    fen: chessRef.current.fen(),
-                    isCapture: move.captured !== undefined,
-                    isCheck: chessRef.current.inCheck(),
-                    isCheckmate: chessRef.current.isCheckmate(),
-                  });
-                  
-                  // Update board state - in plan mode, show moves for both colors
-                  const newDests = planMode 
-                    ? getAllPossibleDests(chessRef.current) 
-                    : getMovableDests(chessRef.current);
-                  
-                  groundRef.current.set({
-                    fen: chessRef.current.fen(),
-                    turnColor: getTurnColor(chessRef.current.fen()),
-                    movable: {
-                      dests: newDests,
-                    },
-                    lastMove: [orig, dest],
-                  });
-                } else {
-                  // Invalid move - reset position
-                  if (soundOnRef.current) playOnBoard("snapback", chess.fen());
-                  groundRef.current.set({ fen: chess.fen() });
-                }
-              }
+              // Through a ref on purpose. Naming the handler itself here would
+              // put it in this effect's dependency list, and the board is
+              // destroyed and rebuilt whenever those change -- which is how a
+              // queued premove used to be thrown away (premove test, 21 Dec).
+              playFromBoardRef.current(orig, dest);
             }
           }
         },
@@ -975,6 +1034,52 @@ const LichessBoard = forwardRef(({
         className="w-full h-full rounded-lg overflow-hidden"
       />
       {showCoordinates && <BoardCoordinates orientation={orientation} tagged={squareTags} />}
+      {promotionAsk && (
+        <div
+          className="absolute inset-0 z-20 bg-black/40"
+          data-testid="promotion-choice"
+          onClick={() => {
+            // Clicking off it takes the move back. Nothing was played.
+            setPromotionAsk(null);
+            if (groundRef.current) groundRef.current.set({ fen: chessRef.current.fen() });
+          }}
+        >
+          <div
+            className="absolute flex flex-col"
+            style={{
+              width: "12.5%",
+              left: `${12.5 * (orientation === "white"
+                ? promotionAsk.dest.charCodeAt(0) - 97
+                : 7 - (promotionAsk.dest.charCodeAt(0) - 97))}%`,
+              // The promoting side is always the side the board faces here, so
+              // the squares grow down from the far rank. Flipped boards and the
+              // opponent's own promotion are handled by the same two cases.
+              ...((orientation === "white") === (promotionAsk.dest[1] === "8")
+                ? { top: 0 }
+                : { bottom: 0, flexDirection: "column-reverse" }),
+            }}
+          >
+            {PROMOTION_PIECES.map(({ piece, white, black, name }) => (
+              <button
+                key={piece}
+                type="button"
+                aria-label={name}
+                data-testid={`promote-${piece}`}
+                className="w-full aspect-square bg-white text-black rounded-sm shadow-md border border-black/20 flex items-center justify-center hover:bg-amber-100"
+                style={{ fontSize: "min(6vw, 2.2rem)", lineHeight: 1 }}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  const { orig, dest } = promotionAsk;
+                  setPromotionAsk(null);
+                  playFromBoardRef.current(orig, dest, piece);
+                }}
+              >
+                {promotionAsk.white ? white : black}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {classIcon && iconStyle && (
         <div
           className="absolute pointer-events-none"

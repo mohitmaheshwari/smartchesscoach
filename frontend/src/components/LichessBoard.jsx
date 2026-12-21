@@ -634,6 +634,12 @@ const LichessBoard = forwardRef(({
                     isCapture: move.captured !== undefined,
                     isCheck: chessRef.current.inCheck(),
                     isCheckmate: chessRef.current.isCheckmate(),
+                    // This board still auto-queens; the student is not asked
+                    // here. What it must not do is leave the caller unable to
+                    // build the move: without the piece, a promotion goes to
+                    // Lichess as "e7e8" and is refused. PlayVsHuman uses this
+                    // board and the same live hook.
+                    promotion: move.promotion || null,
                   });
                   
                   // Update board state - in plan mode, show moves for both colors

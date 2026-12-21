@@ -348,10 +348,15 @@ export default function useLiveLichessGame() {
     // move 4 of a live rated game would have been relayed as this move.
     if (ply !== null) return;
     const { from, to } = moveData;
-    const promoting =
-      (to[1] === "8" || to[1] === "1") &&
-      String(moveData.piece || "").toLowerCase().includes("p");
-    act("/move", { uci: `${from}${to}${promoting ? "q" : ""}` });
+    // The board says whether the move promotes and what the student picked.
+    // It used to be worked out here from `moveData.piece`, a field the board
+    // has never sent: `promoting` was therefore always false, and a promotion
+    // went to Lichess as "e7e8" with no piece on the end -- which is not a
+    // legal UCI move, so the promotion was refused and the board sat there.
+    const promotion = String(moveData.promotion || "").toLowerCase();
+    act("/move", {
+      uci: `${from}${to}${"qrbn".includes(promotion) ? promotion : ""}`,
+    });
   };
 
   return {

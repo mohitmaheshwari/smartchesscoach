@@ -325,6 +325,7 @@ const Game = ({ live, onExit }) => {
                     viewOnly={!(canMove || liveBoard)}
                     movableColor={canMove || liveBoard ? ourColor : null}
                     premoveColor={liveBoard ? ourColor : null}
+                    promotionChoice={liveBoard}
                     onPremoveSet={(orig, dest) => setQueued(`${orig}${dest}`)}
                     onPremoveUnset={() => setQueued(null)}
                     arrows={[]} circles={[]} highlights={[]}
