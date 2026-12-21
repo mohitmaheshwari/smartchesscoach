@@ -723,9 +723,33 @@ async def _board_post(token: str, path: str) -> Dict[str, Any]:
     raise LichessPlayError(detail or f"Lichess refused that ({response.status_code}).")
 
 
-async def play_move(user_id: str, token: str, uci: str) -> Dict[str, Any]:
+def _acting_game(user_id: str) -> LiveGame:
+    """The game an action may act on, or a refusal.
+
+    Every one of these four used to read `_GAMES` itself. That was fine while
+    the only way into `_GAMES` was a gameStart event, which tells us
+    everything. A game picked back up after a restart does not: until
+    `gameFull` arrives we do not know which end of the board we have, and an
+    action on it would be sent to Lichess on a guess.
+
+    `current_game` hides such a game from /state. Hiding it there and not here
+    is how the release run caught this: the test that said a move is refused
+    passed locally for the wrong reason -- the call reached the network and
+    failed there -- and failed in the sealed run, which is the honest answer.
+    """
     game = _GAMES.get(user_id)
-    if not game or game.finished:
+    if not game:
+        raise LichessPlayError("There is no game in progress.")
+    if not game.color_known:
+        raise LichessPlayError(
+            "I am still picking your game back up from Lichess. One moment."
+        )
+    return game
+
+
+async def play_move(user_id: str, token: str, uci: str) -> Dict[str, Any]:
+    game = _acting_game(user_id)
+    if game.finished:
         raise LichessPlayError("There is no game in progress.")
     result = await _board_post(token, f"{game.game_id}/move/{uci}")
     # Do not guess the new position: the stream is the source of truth, and it
@@ -734,23 +758,15 @@ async def play_move(user_id: str, token: str, uci: str) -> Dict[str, Any]:
 
 
 async def resign(user_id: str, token: str) -> Dict[str, Any]:
-    game = _GAMES.get(user_id)
-    if not game:
-        raise LichessPlayError("There is no game in progress.")
-    return await _board_post(token, f"{game.game_id}/resign")
+    return await _board_post(token, f"{_acting_game(user_id).game_id}/resign")
 
 
 async def abort(user_id: str, token: str) -> Dict[str, Any]:
-    game = _GAMES.get(user_id)
-    if not game:
-        raise LichessPlayError("There is no game in progress.")
-    return await _board_post(token, f"{game.game_id}/abort")
+    return await _board_post(token, f"{_acting_game(user_id).game_id}/abort")
 
 
 async def handle_draw(user_id: str, token: str, accept: bool) -> Dict[str, Any]:
-    game = _GAMES.get(user_id)
-    if not game:
-        raise LichessPlayError("There is no game in progress.")
+    game = _acting_game(user_id)
     return await _board_post(
         token, f"{game.game_id}/draw/{'yes' if accept else 'no'}"
     )
