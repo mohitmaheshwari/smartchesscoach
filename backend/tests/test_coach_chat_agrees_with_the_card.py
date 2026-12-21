@@ -966,3 +966,124 @@ def test_a_trade_he_comes_out_down_on_still_bears_out_the_loss():
     # The same sentence on a trade he comes out level on does NOT stand.
     even = dict(material, down=["knight"], up=["knight"], net=0)
     assert not _card_claim_holds(said, even)
+
+
+def test_a_guarded_piece_is_never_called_unguarded():
+    """"Nothing is guarding it" only where nothing is.
+
+    is_hanging means the exchange wins material, which it does with a guard
+    on the square too: a pawn takes a defended knight and comes out ahead.
+    Checked on the board, 15 of 108 board claims named a guarded square as
+    unguarded (21 Dec).
+    """
+    import chess
+    from services.coach_chat import ChatMove, ChatPosition, read_board
+
+    # G-S02-17 after 11...d5: his pawn on e4 is attacked by d5 and guarded
+    # by the knight on c3. The real board the sheet was built from.
+    after = "r1bq1rk1/p4pbp/2p1pnp1/3p4/2B1PP2/2N1B3/PPP3PP/R2Q1RK1 w - - 0 12"
+    before = chess.Board(after)
+    before.pop() if before.move_stack else None
+    start = chess.Board(after)
+    start.turn = chess.BLACK
+    start.remove_piece_at(chess.D5)
+    start.set_piece_at(chess.D7, chess.Piece(chess.PAWN, chess.BLACK))
+    pos = ChatPosition(fen=after, student_white=True, over=False,
+                       moves=(ChatMove(by_student=False, san="d5",
+                                       fen_before=start.fen()),))
+    read = read_board(pos)
+    assert ("pawn", "e4") in read.mine_loose, read.mine_loose
+    assert "e4" in read.mine_guarded, (
+        "the knight on c3 guards e4, so the words must not say nothing does")
+
+
+def test_the_no_games_line_is_not_glued_to_a_board_answer():
+    """It answers nothing there and nothing follows it.
+
+    "Re8 attacks your knight on e5, and nothing is guarding it. I've only
+    seen a little of your chess so far..." -- 108 of 288 answers ended that
+    way (coordinator, 21 Dec).
+    """
+    from services.coach_chat import (BoardRead, StudentContext, Subject,
+                                     plain_answer)
+
+    read = BoardRead(True, True, mine_loose=(("knight", "e5"),),
+                     last_theirs="Re8", last_theirs_hits=True)
+    said = plain_answer(student=StudentContext(), subject=Subject("board", ""),
+                        facts=None, read=read, question="What should I play here?")
+    assert "nothing is guarding it" in said, said
+    assert "how we find it" not in said, said
+
+    # He asked what to work on: there it belongs.
+    asked = plain_answer(student=StudentContext(), subject=Subject("board", ""),
+                         facts=None, read=read,
+                         question="What should I work on?")
+    assert "Ask me about any move" in asked, asked
+
+
+def test_the_turning_move_is_graded_from_its_own_review_row():
+    """A move further on than the ply on screen still has a grade.
+
+    The walked position only reaches the move he is looking at, so the move
+    the game turned on had no stored cost and came out "unknown" -- which is
+    the refusal. 106 of 130 lost games answered "I can't be sure about that
+    one" for want of it (21 Dec, over the 466 local games). Its own review
+    row carries cp_loss.
+    """
+    import asyncio
+    import chess
+    from services.coach_chat import ChatMove, ChatPosition, answer_student
+
+    board = chess.Board()
+    first = board.fen()
+    board.push_san("e4")
+    on_screen = board.fen()
+    board.push_san("e5")
+    turning_fen = board.fen()        # white to move: Qh5 is legal here
+
+    row = {"fen_before": turning_fen, "move": "Qh5", "best_move": "Nf3",
+           "cp_loss": 300, "move_number": 2, "candidates": [],
+           "pv_after_played": [], "pv_after_best": []}
+    pos = ChatPosition(
+        fen=on_screen, student_white=True, over=True,
+        moves=(ChatMove(by_student=True, san="e4", fen_before=first,
+                        move_number=1),))
+
+    said = asyncio.run(answer_student(
+        _Stub(), user_id="t", question="Where did I lose this game?",
+        position=pos, reviewed={turning_fen: row}, card=None, llm=None,
+        turning=row, turning_known=True, game_lost=True))["text"]
+    assert "Qh5" in said, said
+    assert "can't be sure" not in said, said
+
+
+class _Stub:
+    async def find_one(self, *_a, **_k):
+        return None
+
+    def find(self, *_a, **_k):
+        return self
+
+    def sort(self, *_a, **_k):
+        return self
+
+    def limit(self, *_a, **_k):
+        return self
+
+    async def to_list(self, *_a, **_k):
+        return []
+
+    async def count_documents(self, *_a, **_k):
+        return 0
+
+    async def update_one(self, *_a, **_k):
+        return None
+
+    async def insert_one(self, *_a, **_k):
+        return None
+
+    def __getattr__(self, _name):
+        return self
+
+    def __getitem__(self, _name):
+        return self

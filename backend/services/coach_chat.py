@@ -339,6 +339,10 @@ class BoardRead:
     over: bool = False
     in_check: bool = False
     mine_loose: Tuple[Tuple[str, str], ...] = ()      # (piece, square)
+    # Of those, the squares something of his DOES guard. Loose here means
+    # the exchange wins material, which it can with a guard on it, so the
+    # words have to tell the two apart.
+    mine_guarded: Tuple[str, ...] = ()
     theirs_loose: Tuple[Tuple[str, str], ...] = ()
     checks: int = 0
     captures: int = 0
@@ -379,7 +383,10 @@ def read_board(pos: ChatPosition) -> BoardRead:
         hits = any(chess.parse_square(sq) in board.attacks(landed) for _, sq in mine)
     return BoardRead(
         pos.student_white, his, in_check=board.is_check() and his,
-        mine_loose=mine, theirs_loose=_loose(board, not me), material=material,
+        mine_loose=mine,
+        mine_guarded=tuple(sq for _p, sq in mine
+                           if board.attackers(me, chess.parse_square(sq))),
+        theirs_loose=_loose(board, not me), material=material,
         checks=sum(board.gives_check(m) for m in board.legal_moves) if his else 0,
         captures=sum(board.is_capture(m) for m in board.legal_moves) if his else 0,
         last_theirs=said, last_theirs_hits=hits)
@@ -2342,8 +2349,15 @@ def plain_answer(*, student: StudentContext, subject: Subject,
         piece, square = read.mine_loose[0]
         said = f"Look at your {piece} on {square} first: it can be taken."
         if read.last_theirs and read.last_theirs_hits:
+            # "Nothing is guarding it" only where nothing is. is_hanging
+            # means the exchange WINS material, which it does with a guard
+            # on it too -- a pawn takes a defended knight and comes out
+            # ahead. Checked on the board: 15 of 108 board claims said
+            # nothing was guarding a square that was guarded (21 Dec).
             said = (f"{read.last_theirs} attacks your {piece} on {square}, "
-                    "and nothing is guarding it.")
+                    + ("and taking it wins material for them, even after "
+                       "you take back." if square in read.mine_guarded
+                       else "and nothing is guarding it."))
         parts.append(said)
     elif read is not None and read.theirs_loose:
         # Nothing of his is loose, so the useful true thing is what of THEIRS
@@ -2367,7 +2381,9 @@ def plain_answer(*, student: StudentContext, subject: Subject,
     if not parts and game_link(student) and SHOW_A_GAME_RX.search(question):
         # The game opens under this answer: never deny it.
         parts.append("Here is one of those games.")
+    said_nothing = False
     if not parts and not (about and (HIS_WORK_RX.search(question) or first_fix)):
+        said_nothing = True
         parts.append("I can't be sure about that one, so I won't guess."
                      + ("" if subject.kind == "none" else
                         " Ask me about a move and I'll check it."))
@@ -2378,11 +2394,21 @@ def plain_answer(*, student: StudentContext, subject: Subject,
             _to_him(((student.game_read or {}).get("own_game") or {}).get("detail") or "")
         ) if p))
     elif student.game_read and HIS_WORK_RX.search(question):
+        # "Here's how we find it" promised a next step that never comes:
+        # the route returns a link, and AskYourCoachHere renders no link at
+        # all (checked 21 Dec). What the box CAN do is the honest offer.
         parts = ["I've seen some of your chess, and nothing stands out yet as the one "
-                 "thing to fix. Here's how we find it."]
-    elif not student.game_read:
+                 "thing to fix. Ask me about any move and I'll check it with you."]
+    elif not student.game_read and (HIS_WORK_RX.search(question)
+                                    or not parts or said_nothing):
+        # Only where he asked what to work on, or where the answer would
+        # otherwise be empty. On the end of a board answer it answers
+        # nothing and leads nowhere -- "Re8 attacks your knight on e5...
+        # I've only seen a little of your chess so far" was 108 of the 288
+        # answers on the sheet (coordinator, 21 Dec).
         parts.append("I've only seen a little of your chess so far, so I haven't picked "
-                     "one thing for you yet. Here's how we find it.")
+                     "one thing for you yet. Ask me about any move and I'll "
+                     "check it with you.")
     return " ".join(parts)
 
 
@@ -2682,7 +2708,17 @@ async def answer_student(
                          subject):
         card = card_grade = card_best = None
     # A move out of his own reviewed game keeps the grade the review gave it.
-    graded = stored_verdict(_stored_cost(pos, subject), card_grade,
+    cost = _stored_cost(pos, subject)
+    if cost is None and facts is not None and facts.stored:
+        # The walked position only reaches the ply on screen, so a move
+        # further on -- the move the game turned on -- had no cost and came
+        # out "unknown", which is the refusal. Its own review row carries
+        # the number: 106 of 130 lost games answered "I can't be sure about
+        # that one" for want of it (21 Dec, over the local games).
+        raw = facts.stored.get("cp_loss")
+        if isinstance(raw, (int, float)):
+            cost = int(raw)
+    graded = stored_verdict(cost, card_grade,
                             card_best=card_best,
                             played_san=subject.san if subject.kind == "played" else None)
     # A mate he had in one is never "playable", whatever the cost says: a
