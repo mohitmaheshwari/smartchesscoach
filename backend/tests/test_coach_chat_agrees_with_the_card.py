@@ -648,6 +648,55 @@ def test_a_piece_the_card_names_has_to_be_the_piece_it_really_is():
     assert _card("Bxf5 was better - it wins a bishop.") is not None
 
 
+# The piece doing the taking is not the piece taken. A free knight picked up
+# BY a bishop is the commonest free-piece card there is, and "your bishop takes
+# it" is the natural way to write it. Found on a real card, G-S03-15 m6, 21 Dec:
+# "You missed a free piece: with Bxe4, their knight on e4 has nothing guarding
+# it, and your bishop takes it." Every word of that is true on the board.
+#
+# The position below is built from scratch rather than read from a stored game,
+# so the test needs no fixture and no database: a white bishop on c2, a black
+# knight sitting undefended on e4, and the student playing a quiet d3 instead
+# of taking it.
+A_BISHOP_TAKES_A_FREE_KNIGHT = {
+    "fen_before": "r1bqkb1r/pppp1ppp/8/8/4n3/8/PPBP1PPP/RNBQK1NR w KQkq - 0 6",
+    "move": "d3", "cp_loss": 300, "evaluation": "blunder",
+    "best_move": "Bxe4",
+    "candidates": [{"move_san": "Bxe4", "eval_cp": 300},
+                   {"move_san": "d3", "eval_cp": 0}],
+    "pv_after_played": ["Nxf2", "Kxf2", "Ng4+", "Kg3", "h5"],
+    "pv_after_best": ["d5", "Bd3", "Nc6", "Nf3", "Bd6"]}
+
+
+def test_the_piece_doing_the_taking_is_not_the_piece_taken():
+    """A true free-piece card must survive naming the piece that takes.
+
+    `Bxe4` takes a KNIGHT. The sentence also says "your bishop", which is the
+    piece doing the taking, and reading that as the piece being taken makes
+    the filter look for a captured bishop, find none, and throw away a card
+    that is true in every word.
+
+    The control at the end is what stops the fix from being "ignore the piece
+    names": a sentence that really does claim the wrong piece must still go.
+    """
+    row = A_BISHOP_TAKES_A_FREE_KNIGHT
+    board = chess.Board(row["fen_before"])
+    # The card's own claim, checked on the board before it is checked by code.
+    assert board.is_legal(board.parse_san("Bxe4")), "Bxe4 has to be legal"
+    assert board.piece_at(chess.E4) == chess.Piece(chess.KNIGHT, chess.BLACK)
+    assert not board.attackers(chess.BLACK, chess.E4), (
+        "the knight on e4 has to be undefended for the card to be true")
+
+    said = _card("You missed a free piece: with Bxe4, their knight on e4 has "
+                 "nothing guarding it, and your bishop takes it.", row)
+    assert said is not None, (
+        "a true free-piece card was thrown away because it named the bishop "
+        "that does the taking")
+
+    assert _card("Bxe4 was better - it wins a knight.", row) is not None
+    assert _card("Bxe4 was better - it wins a rook.", row) is None
+
+
 def test_a_sentence_that_only_says_his_move_won_something_is_not_a_reason():
     """"Rxf5 wins a bishop" is true and is not why the move was worse."""
     assert _card("Rxf5 wins a bishop on f5.") is None
