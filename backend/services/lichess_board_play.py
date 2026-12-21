@@ -722,3 +722,94 @@ async def forget(db: Any, user_id: str) -> None:
             user_id,
             game.game_id,
         )
+
+
+# ------------------------------------------------------- stale live-game rows
+
+# Lichess statuses that mean the game can still be played. Anything else
+# (aborted, mate, resign, outoftime, draw, noStart, ...) means it is over.
+_STILL_PLAYABLE = frozenset({"created", "started"})
+REAP_INTERVAL_SECONDS = 60.0
+
+
+async def lichess_game_status(game_id: str) -> Optional[str]:
+    """Lichess's own status word for a game, or None when it cannot be read.
+
+    Public export, no token. None is "do not know", never "over".
+    """
+    if not game_id:
+        return None
+    url = f"{LICHESS}/game/export/{game_id}?moves=false&clocks=false"
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.get(
+                url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
+            )
+        if response.status_code != 200:
+            return None
+        status = (response.json() or {}).get("status")
+        return str(status) if status else None
+    except Exception as exc:
+        logger.info("live play: could not read the status of %s: %s", game_id, exc)
+        return None
+
+
+async def reap_stale_live_rows(db: Any) -> int:
+    """Close "playing" rows whose game this process no longer follows and
+    Lichess says is over. Returns how many were closed.
+
+    Why: the game stream lives only in this process (`_GAMES`). After a
+    restart the guard reloads the durable "playing" row, but no stream is left
+    to call `_finish`, and resign/abort answer "There is no game in progress".
+    The player was then refused every page, sign-in included, until someone
+    fixed the row by hand (Mohit's own account, 21 Dec, an aborted game).
+
+    Fails closed: a row is closed only on a definite Lichess status that is
+    not playable. A network error, a 404 or a missing game id leaves it on.
+    """
+    if db is None:
+        return 0
+    closed = 0
+    try:
+        rows = [
+            r async for r in db["lichess_live_play"].find(
+                {"status": "playing"}, {"_id": 0, "user_id": 1, "lichess_game_id": 1}
+            )
+        ]
+    except Exception as exc:
+        logger.info("live play: stale-row check could not read rows: %s", exc)
+        return 0
+    for row in rows:
+        user_id = row.get("user_id")
+        game_id = row.get("lichess_game_id")
+        if not user_id or user_id in _GAMES:
+            continue  # the live stream owns this one
+        status = await lichess_game_status(game_id)
+        if status is None or status in _STILL_PLAYABLE:
+            continue
+        await release_live_game(
+            db, user_id, finished_by=f"stale row, lichess says {status}"
+        )
+        logger.warning(
+            "live play: closed stale row for %s (lichess game %s is %s)",
+            user_id, game_id, status,
+        )
+        closed += 1
+    return closed
+
+
+async def keep_reaping_stale_live_rows(db_provider, interval_seconds: float = REAP_INTERVAL_SECONDS) -> None:
+    """Run `reap_stale_live_rows` now and then every minute, for ever.
+
+    Costs nothing while nobody is mid-game: it only reads when the guard's
+    in-process set is non-empty.
+    """
+    from services.live_play_guard import has_any_live_player
+
+    while True:
+        try:
+            if has_any_live_player():
+                await reap_stale_live_rows(db_provider())
+        except Exception as exc:  # the loop must never die
+            logger.info("live play: stale-row check failed: %s", exc)
+        await asyncio.sleep(interval_seconds)

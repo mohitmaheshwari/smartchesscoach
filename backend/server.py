@@ -512,6 +512,10 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(
             _live_play_guard.keep_loading_until_known(lambda: db)
         )
+    # A "playing" row whose game stream died with the last process is never
+    # finished by the stream; close it once Lichess says the game is over.
+    from services.lichess_board_play import keep_reaping_stale_live_rows
+    asyncio.create_task(keep_reaping_stale_live_rows(lambda: db))
 
     asyncio.create_task(daily_digest_loop())
     logger.info("Daily digest scheduler started (mode=%s)" % os.environ.get("DIGEST_EMAILS_MODE", "dry"))

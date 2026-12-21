@@ -177,6 +177,24 @@ async def user_has_live_lichess_game(db: Any, user_id: Optional[str]) -> bool:
     if not user_id:
         return False
     if user_id in _LIVE_PLAYERS:
+        if db is None:
+            return True
+        # The set is a hint, not the truth. The durable row is the truth: a
+        # row closed by another path (a stale-row reap, a hand fix, another
+        # process) must free the player here too, or they stay locked out of
+        # the whole product until the next restart. Mohit, 21 Dec: a row closed
+        # by hand at 09:51 UTC still refused his pages at 09:55.
+        try:
+            row = await db[COLLECTION].find_one({"user_id": user_id}, {"_id": 0, "status": 1})
+        except Exception as exc:  # a DB blip must not silently unguard a player
+            logger.warning("live play guard: could not read %s: %s", COLLECTION, exc)
+            return True
+        if row and row.get("status") != "playing":
+            _LIVE_PLAYERS.discard(user_id)
+            logger.info("live play guard: OFF for %s (row already %s)", user_id, row.get("status"))
+            return False
+        # No row yet (register_live_game adds to the set before it writes) or
+        # still playing: keep the guard on.
         return True
     if db is None:
         return False
@@ -225,7 +243,7 @@ async def register_live_game(db: Any, user_id: str, lichess_game_id: str) -> Non
     )
 
 
-async def release_live_game(db: Any, user_id: str) -> None:
+async def release_live_game(db: Any, user_id: str, finished_by: Optional[str] = None) -> None:
     """Called when the game ends. Guard comes off and the review may open."""
     from datetime import datetime, timezone
 
@@ -238,6 +256,7 @@ async def release_live_game(db: Any, user_id: str) -> None:
             "$set": {
                 "status": "finished",
                 "finished_at": datetime.now(timezone.utc).isoformat(),
+                **({"finished_by": finished_by} if finished_by else {}),
             }
         },
     )
