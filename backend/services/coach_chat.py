@@ -1529,10 +1529,48 @@ _PIECES_NAMED = re.compile(
 _HOW_MANY = {"a": 1, "an": 1, "the": 1, "your": 1, "two": 2, "three": 3}
 
 
+# The piece DOING the taking is not the piece taken. Both callers below read
+# the pieces a sentence names as the material the claim is about -- the victim
+# -- so a sentence that also names the taker was being read as a claim about
+# the wrong piece. "You missed a free piece: with Bxe4, their knight on e4 has
+# nothing guarding it, and your bishop takes it" (G-S03-15 m6, 21 Dec) is true
+# in every word; it was thrown away because "your bishop" made the filter look
+# for a captured bishop, and Bxe4's victim is a knight.
+#
+# The verb is what tells them apart. A victim is named and then something is
+# said ABOUT it -- "your rook on d1 has nothing guarding it", "it wins a rook";
+# a taker is named and then TAKES. So only a piece followed by a taking verb is
+# dropped, and nothing else about how a sentence is read changes.
+#
+# The determiners here are deliberately wider than _PIECES_NAMED's, which reads
+# only "a/an/the/your/two/three" and so never counts "their knight" at all. The
+# extra ones change nothing about what _pieces_named drops -- it can only drop
+# a span _PIECES_NAMED itself produced -- but they make _takers_named true to
+# its name for any other reader.
+_TAKER_RX = re.compile(
+    rf"\b(?:a|an|the|your|their|his|her|its|two|three)\s+({_PIECE_WORD}s?)\b"
+    r"(?:\s+on\s+[a-h][1-8])?"
+    r"(?:\s+(?:simply|just|then|also|still|can|could|will|would|may|might))*"
+    r"\s+(?:takes?|took|taking|captur\w+|recaptur\w+)\b", re.I)
+
+
+def _takers_named(said: str) -> List[str]:
+    """The pieces a sentence says do the taking, as "your bishop takes it"."""
+    return [m.group(1).lower().rstrip("s") for m in _TAKER_RX.finditer(said)]
+
+
 def _pieces_named(said: str) -> List[str]:
-    """Every piece a sentence names: "two pawns" -> [pawn, pawn]."""
+    """Every piece a sentence names as the one something happens TO.
+
+    "two pawns" -> [pawn, pawn]. A piece the sentence says does the taking is
+    not one of these -- see _TAKER_RX above.
+    """
+    takers = {(m.start(1), m.end(1)) for m in _TAKER_RX.finditer(said)}
     out: List[str] = []
-    for count, piece in _PIECES_NAMED.findall(said):
+    for found in _PIECES_NAMED.finditer(said):
+        if (found.start(2), found.end(2)) in takers:
+            continue
+        count, piece = found.group(1), found.group(2)
         out += [piece.lower().rstrip("s")] * _HOW_MANY[count.lower()]
     return out
 
