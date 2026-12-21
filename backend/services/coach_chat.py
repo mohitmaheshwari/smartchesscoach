@@ -530,7 +530,8 @@ def stored_verdict(cost_cp: Optional[int],
                    graded: Optional[str] = None,
                    *,
                    card_best: Optional[str] = None,
-                   played_san: Optional[str] = None) -> Optional[str]:
+                   played_san: Optional[str] = None,
+                   card_text: Optional[str] = None) -> Optional[str]:
     """How the review already graded this move, in the chat's own words.
 
     The card is written from the analysis, which scores the played move and
@@ -576,6 +577,23 @@ def stored_verdict(cost_cp: Optional[int],
     # A card that names a better move cannot leave the move called good.
     floor = ("a_bit_worse" if bare_best and bare_played
              and bare_best != bare_played else "near_best")
+    # ...but "names a better move" has to mean the CARD says so, not just that
+    # the engine's pick differs. Reading the 110-answer run of 21 Dec, 9 answers
+    # argued with a card that was praising him -- "Nice move. You bring your
+    # knight out with Nc3" answered by "Nf3 was a little better", at move 3,
+    # where that is not a correction a coach would make. The floor stays
+    # wherever anything else says the move was worse: the card's own text
+    # putting a move forward ("Nd3 was stronger", "instead"), or a grade or a
+    # cost that is not quiet. All three have to be quiet to let praise stand.
+    if floor == "a_bit_worse" and _TIER_VERDICT.get(word) == "near_best" \
+            and not _CARD_PUTS_FORWARD.search(str(card_text or "")):
+        quiet = cost_cp is None
+        if not quiet and isinstance(cost_cp, (int, float)):
+            from services.severity import classify_severity
+            quiet = _TIER_VERDICT.get(classify_severity(
+                int(cost_cp), mover_is_user=True).tier) == "near_best"
+        if quiet:
+            floor = "near_best"
     order = ["near_best", "a_bit_worse", "much_worse"]
     said = _TIER_VERDICT.get(word)
     if said is None and isinstance(cost_cp, (int, float)):
@@ -1575,6 +1593,19 @@ SHOWN_GAME_NOTE = (
     "Do not give the game's id or its date.")
 
 
+# Our workings, spoken out loud to the student. Two reached real students in
+# the 110-answer run of 21 Dec: "your opponent's position after Be4 hasn't been
+# checked" and "I can't show you from here what goes wrong after it". The
+# impersonal passive is the tell -- a coach who has not worked something out
+# says so in the first person, and "I have not checked that" stays allowed.
+_INSIDE_WORDS_RX = re.compile(
+    r"\b(?:has|have|had|is|are|was|were)(?:n't| not)\s+been\s+"
+    r"(?:checked|looked at|worked out|verified|confirmed|proved|proven)\b"
+    r"|\bnobody (?:has )?(?:checked|looked|worked)\b"
+    r"|\bcan(?:'t|not) show you from here\b"
+    r"|\bnothing (?:I|you) (?:was|were) given\b", re.I)
+
+
 def voice_violations(text: str, *, student: StudentContext, question: str = "",
                      in_a_game: bool = False) -> List[Dict[str, str]]:
     """One objective, in his coach's own words."""
@@ -1602,6 +1633,12 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
             "reads your note out, or quotes it, or calls it a rule. Say the idea "
             "the way you would say it to him across the board: no quotation marks."))
     plain = text.replace("\u2019", "'")
+    if _INSIDE_WORDS_RX.search(plain):
+        out.append(_violation(
+            "inside_words_not_his_chess",
+            "tells him something \"has not been checked\" or that you cannot "
+            "show him from here. That is about our workings. Say it as a "
+            "person: \"I have not worked that out yet.\""))
     if not in_a_game and _COST_A_PIECE_RX.search(plain):
         out.append(_violation("mistake_called_a_lost_piece",
                               "says it cost him a piece. What is known is that the "
@@ -2552,14 +2589,25 @@ def _objective_tail(student: StudentContext, facts: MomentFacts,
     bad?" into a sentence about having read a little of his chess, which
     answers nothing and leads nowhere.
     """
-    if not touches_objective(facts, student) and not HIS_WORK_RX.search(question):
+    # The question is read first, and `facts` guarded: touches_objective reads
+    # facts.played, so with no engine line (which happens) and an objective set,
+    # asking the board first threw AttributeError instead of answering.
+    asked = bool(HIS_WORK_RX.search(question or ""))
+    if not asked and (facts is None or not touches_objective(facts, student)):
         return None
     objective = student.current_objective or {}
     about, _how = _SPOKEN.get(_topic(objective.get("topic_key")), ("", ""))
     if not about and objective.get("title"):
         title = str(objective["title"])
         about = title[:1].lower() + title[1:]
-    return f"This is the {about.rstrip('.')} we are working on." if about else None
+    if not about:
+        return None
+    # "This is the {about} we are working on" was the sentence until 21 Dec,
+    # and every objective name is a doing-phrase, so all four read broken:
+    # "This is the spotting what you can win we are working on." It reached
+    # students 5 times in the 110-answer run. The colon form takes any phrase,
+    # and is already the wording curriculum_map.py ships.
+    return f"This is part of what we are working on: {about.rstrip('.')}."
 
 
 def _without_the_move(said: Optional[str], san: str) -> Optional[str]:
@@ -2670,8 +2718,11 @@ def plain_answer(*, student: StudentContext, subject: Subject,
                     elif little:
                         parts.append("It is a small difference.")
                     else:
-                        parts.append("I can't show you from here what goes "
-                                     "wrong after it.")
+                        # "from here" means "from the rows I was handed", which
+                        # is our plumbing, not his chess. Same honesty, said by
+                        # a person (21 Dec, from reading the 110-answer run).
+                        parts.append("I have not worked out what goes wrong "
+                                     "after it yet.")
         if parts:
             # A question about a move is answered about that move. What he is
             # working on comes in only where this move is that work
@@ -3055,7 +3106,8 @@ async def answer_student(
             cost = int(raw)
     graded = stored_verdict(cost, card_grade,
                             card_best=card_best,
-                            played_san=subject.san if subject.kind == "played" else None)
+                            played_san=subject.san if subject.kind == "played" else None,
+                            card_text=card)
     # A mate he had in one is never "playable", whatever the cost says: a
     # mate scores at the cap, so the cost comes back small. The card's own
     # severity has mate sentinels for this (caption_pipeline.py:1074); here

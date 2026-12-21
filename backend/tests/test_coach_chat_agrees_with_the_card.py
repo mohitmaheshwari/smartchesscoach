@@ -341,7 +341,7 @@ def test_without_a_card_the_honest_sentence_stays():
                         facts=_facts(line=("Nxd5",)), read=None,
                         question="Why is this move bad?", graded="much_worse",
                         card=None)
-    assert "I can't show you from here what goes wrong after it." in said
+    assert "I have not worked out what goes wrong after it yet." in said
 
 
 def test_equal_pieces_cancel_before_anything_is_said():
@@ -376,7 +376,7 @@ def test_with_no_line_it_says_so_instead_of_sounding_like_a_reason():
     said = plain_answer(student=StudentContext(), subject=Subject("played", FEN, "Nxd5"),
                         facts=_facts(line=("Nxd5",)), read=None,
                         question="Why is this move bad?", graded="much_worse")
-    assert "I can't show you from here what goes wrong after it." in said
+    assert "I have not worked out what goes wrong after it yet." in said
 
 
 def test_a_good_move_is_not_given_a_what_goes_wrong_sentence():
@@ -406,7 +406,7 @@ def test_a_sacrifice_the_board_cannot_price_is_left_unexplained():
     said = plain_answer(student=StudentContext(), subject=Subject("played", FEN, "Nxd5"),
                         facts=_facts(), read=None, question="Why is this move bad?",
                         graded="much_worse")
-    assert "I can't show you from here what goes wrong after it." in said
+    assert "I have not worked out what goes wrong after it yet." in said
 
 
 def test_an_unplayable_line_is_no_reason_at_all():
