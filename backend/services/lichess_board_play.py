@@ -388,6 +388,18 @@ def _nudge(user_id: str, kind: str) -> None:
     try:
         from services import live_play_events
 
+        # Timed, because nothing else records it. The live game lives in the
+        # in-memory _GAMES dict and `last_event_at` is overwritten on every
+        # event, so after a game there is nothing left to read and "how long
+        # did the push take" cannot be answered. This line and the one in
+        # /live/state are a PAIR, matched on game and ply: nudge at T1, the
+        # browser's fetch served at T2. No board content -- a count of plies,
+        # never the moves, so the no-coaching-during-a-live-game rule holds.
+        game = _GAMES.get(user_id)
+        if game is not None:
+            logger.info("live play: nudge %s game=%s ply=%d mono=%.3f",
+                        kind, game.game_id, len((game.moves or "").split()),
+                        time.monotonic())
         live_play_events.publish(user_id, kind)
     except Exception as exc:  # noqa: BLE001 - a browser must never stop a game
         logger.info("live play: could not nudge the room for %s: %s", user_id, exc)
