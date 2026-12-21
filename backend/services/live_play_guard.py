@@ -359,6 +359,60 @@ async def release_live_game(db: Any, user_id: str) -> None:
     logger.info("live play guard: OFF for %s", user_id)
 
 
+JUST_FINISHED_WITHIN = timedelta(hours=1)
+
+
+async def just_finished_game(
+    db: Any, user_id: str, *, within: timedelta = JUST_FINISHED_WITHIN
+) -> Optional[str]:
+    """The Lichess id of a game this user finished on OUR board, just now.
+
+    None when there is no such game, when the row names a game still being
+    played, or when it finished longer ago than `within`.
+
+    This exists so the import can tell one game apart from every other game it
+    stores: the one the student played here and is waiting on. The guard's own
+    row already carries what is needed -- `register_live_game` writes
+    `lichess_game_id` and `release_live_game` only `$set`s the status and the
+    finish time, so the id survives the release -- which is why no new field or
+    collection was added for this.
+
+    The row is upserted on `user_id`, so it holds at most the student's most
+    recent game. That bounds the whole thing by itself: one game per student,
+    never a backlog.
+
+    The `within` window is what stops an old finished row from promoting the
+    same game when it is re-synced days later; the status check is what stops
+    a game being promoted while it is still being played.
+    """
+    if db is None:
+        return None
+    try:
+        row = await db[COLLECTION].find_one(
+            {"user_id": user_id},
+            {"_id": 0, "lichess_game_id": 1, "status": 1, "finished_at": 1},
+        )
+    except Exception as exc:                               # noqa: BLE001
+        # A metric-grade read. It must never stop a sync from storing games.
+        logger.info("live play guard: could not read the finished row: %s", exc)
+        return None
+    if not row or row.get("status") != "finished":
+        return None
+    game_id = str(row.get("lichess_game_id") or "").strip()
+    if not game_id:
+        return None
+    try:
+        finished = datetime.fromisoformat(str(row.get("finished_at")))
+    except (TypeError, ValueError):
+        # A row with no readable finish time is not evidence that it is fresh.
+        return None
+    if finished.tzinfo is None:
+        finished = finished.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - finished > within:
+        return None
+    return game_id
+
+
 async def load_live_players_from_db(db: Any) -> int:
     """Rebuild the in-process set at startup.
 
