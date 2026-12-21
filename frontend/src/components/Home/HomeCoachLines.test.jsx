@@ -10,7 +10,7 @@ import HomeCoachLines from "./HomeCoachLines";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 jest.mock("@/App", () => ({ API: "/api" }), { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }), { virtual: true });
+jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }));
 jest.mock("@/components/Home/BetweenGamesPanel", () => ({
   CoachLine: ({ testId, line }) => (line?.headline ? <div data-testid={testId}>{line.headline} {line.detail}</div> : null),
 }), { virtual: true });

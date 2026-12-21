@@ -16,16 +16,16 @@
  * on the position: the "progress2 flake" in every release recount. Reproduced
  * every time with those files in that order in one worker; never in the other order.
  *
+ * The same day lucide-react and sonner were faked both ways too; all their
+ * fakes are normal now. react-router-dom stays virtual in every file: 7.13.0
+ * names ./dist/main.js as its "main", that file does not exist, and jest 27
+ * reads "main", so a normal fake of it cannot load at all.
  * Fakes of "@/..." paths and of packages that are not installed are not checked.
- *
- * PENDING: these packages are still faked both ways and are not cleaned up yet.
- * Their count of virtual fakes may only go down.
  */
 const fs = require("fs");
 const path = require("path");
 
 const SRC = __dirname;
-const PENDING = { "react-router-dom": 88, "lucide-react": 23, sonner: 5 };
 
 function testFiles(dir) {
   const out = [];
@@ -77,12 +77,7 @@ test("no installed package is faked both as virtual and as normal", () => {
     }
   }
   const mixed = Object.keys(seen).filter((n) => seen[n].virtual.length && seen[n].plain.length);
-  const offenders = mixed.filter((n) => !(n in PENDING)).map((n) => ({ name: n, virtual: seen[n].virtual }));
-  expect(offenders).toEqual([]);
-  for (const [name, most] of Object.entries(PENDING)) {
-    const count = seen[name] ? seen[name].virtual.length : 0;
-    expect({ name, count }).toEqual({ name, count: Math.min(count, most) });
-  }
+  expect(mixed.map((n) => ({ name: n, virtual: seen[n].virtual }))).toEqual([]);
 });
 
 test("the scan sees a virtual fake when there is one", () => {

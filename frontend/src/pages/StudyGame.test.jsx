@@ -18,7 +18,7 @@ jest.mock("@/components/LichessBoard", () => ({ fen, onMove, arrows, lastMove })
     {fen}<button type="button" data-testid="board-move" onClick={() => onMove && onMove({ from: "g5", to: "g2" })} />
   </div>
 ), { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }), { virtual: true });
+jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }));
 jest.mock("react-router-dom", () => ({
   useParams: () => ({ puzzleId: "p1" }),
   useSearchParams: () => [new URLSearchParams("from=today")],

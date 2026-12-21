@@ -35,7 +35,7 @@ jest.mock("@/components/coach/CoachMovements", () => ({ children }) => <div>{chi
 jest.mock("@/components/experience/CanonicalFocusRail", () => () => <div />, { virtual: true });
 jest.mock("@/components/curriculum/CurriculumHome", () => () => <div />, { virtual: true });
 jest.mock("@/components/HomeLoadingSkeleton", () => () => <div />, { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }), { virtual: true });
+jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }));
 
 // The card itself is a sentinel here: this test is about where it is mounted.
 jest.mock("@/components/Home/LastGameCard", () => () => (

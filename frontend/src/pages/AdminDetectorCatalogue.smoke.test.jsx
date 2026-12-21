@@ -17,9 +17,7 @@ jest.mock("@/App", () => ({ API: "http://test/api" }));
 // package. The page only uses <Link> for the Admin back-link.
 jest.mock(
   "react-router-dom",
-  () => ({ Link: ({ children, ...p }) => <a {...p}>{children}</a> }),
-  { virtual: true }
-);
+  () => ({ Link: ({ children, ...p }) => <a {...p}>{children}</a> }), { virtual: true });
 
 const PAYLOAD = {
   measured_on: "2026-12-05",
