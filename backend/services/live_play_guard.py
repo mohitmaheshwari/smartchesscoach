@@ -80,6 +80,38 @@ PLAY_ALLOWLIST: frozenset[str] = frozenset(
     }
 )
 
+# Who you are, not what you are playing. Signing in is not help in a game.
+#
+# Mohit sent a screenshot on 21 Dec of the sign-in form showing this guard's
+# own refusal where the password error belongs: a browser still holding a
+# mid-game player's session cookie sends it with the login POST, the guard
+# resolves that user, and the person cannot sign in.
+#
+# These live apart from PLAY_ALLOWLIST on purpose. That list is capped and
+# reviewed by hand because each entry is a path a PLAYER reaches mid-game and
+# could carry engine output; these carry none by construction -- no board, no
+# evaluation, no move, no coaching text -- and growing this list cannot
+# quietly raise that cap.
+IDENTITY_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/auth/logout-all",
+        "/api/auth/register",
+        "/api/auth/session",
+        "/api/auth/status",
+        "/api/auth/dev-login",
+        "/api/auth/demo-login",
+        "/api/auth/google/login",
+        "/api/auth/google/callback",
+        "/api/auth/google/mobile",
+        # A person locked out of their account is not being coached.
+        "/api/auth/forgot-password",
+        "/api/auth/reset-password",
+        "/api/auth/change-password",
+    }
+)
+
 # user_ids currently in a live Lichess game. Empty is the fast path.
 _LIVE_PLAYERS: Set[str] = set()
 
@@ -105,7 +137,8 @@ def is_blocked_during_live_game(path: str) -> bool:
     This answers a question about the PATH only. Whether the caller actually has
     a live game is `user_has_live_lichess_game`; the middleware combines them.
     """
-    return _normalise(path) not in PLAY_ALLOWLIST
+    path = _normalise(path)
+    return path not in PLAY_ALLOWLIST and path not in IDENTITY_ALLOWLIST
 
 
 async def user_has_live_lichess_game(db: Any, user_id: Optional[str]) -> bool:
