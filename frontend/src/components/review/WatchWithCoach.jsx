@@ -847,6 +847,18 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   useEffect(() => {
     if (canExplore) lbPrefetch.current(pausedFen);
   }, [canExplore, pausedFen]);
+  // On a phone the board is pinned and fills most of the screen: bring the hint, and then each
+  // answer, in under the pinned board with its words first (the margins are the stop lines').
+  // A wide screen has the panel beside the board: only scroll if it is out of view.
+  const exploreRef = useRef(null);
+  const lbSteps = lb.steps || [];
+  const lbStepCount = lbSteps.length;
+  const lbLastWhy = lbStepCount ? lbSteps[lbStepCount - 1].why_state : null;   // the why lands later
+  useEffect(() => {
+    if (!canExplore) return;
+    const wide = typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)")?.matches;
+    exploreRef.current?.scrollIntoView?.({ block: wide ? "nearest" : "start", behavior: "smooth" });
+  }, [canExplore, lb.active, lbStepCount, lbLastWhy]);
 
   const liveEval = useLiveEval(answering && answerFen ? answerFen : fen);
 
@@ -1132,7 +1144,8 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                   </div>
                 )}
                 {canExplore && (
-                  <div data-testid="watch-explore">
+                  <div ref={exploreRef} className="scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_26rem)_+_9rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8"
+                       data-testid="watch-explore">
                     {lb.active ? <LineBoardPanel lb={lb} gameFen={pausedFen} /> : <LineBoardHint />}
                   </div>
                 )}

@@ -19,7 +19,7 @@ jest.mock("@/components/ui/button", () => ({
 }), { virtual: true });
 jest.mock("@/lib/analytics", () => ({ ANALYTICS_EVENTS: {}, track: () => {} }), { virtual: true });
 
-const mockLb = { active: false, fen: null, busy: false, arrows: [], lastMove: null,
+const mockLb = { active: false, fen: null, busy: false, arrows: [], lastMove: null, steps: [],
   play: jest.fn(), exit: jest.fn(), prefetch: jest.fn() };
 const mockLbArgs = [];
 // Like the real hook, prefetch is a new function on every render (it closes over the engine).
@@ -54,7 +54,7 @@ describe("Watch: pause and try your own idea", () => {
   };
 
   beforeEach(() => {
-    Object.assign(mockLb, { active: false, fen: null, busy: false });
+    Object.assign(mockLb, { active: false, fen: null, busy: false, steps: [] });
     mockLb.play.mockClear(); mockLb.exit.mockClear(); mockLb.prefetch.mockClear();
     mockLbArgs.length = 0;
     global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -113,5 +113,29 @@ describe("Watch: pause and try your own idea", () => {
     await flush();
     expect(mockLbArgs.length).toBeGreaterThan(3);
     expect(mockLb.prefetch.mock.calls.length).toBe(calls);
+  });
+
+  it("on a phone brings the hint, each answer and its why into view above the pinned buttons", async () => {
+    const seen = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(o) { seen.push(`${this.getAttribute("data-testid")}:${o.block}`); };
+    try {
+      await open(true);
+      seen.length = 0;
+      await click("watch-pause");
+      expect(seen).toContain("watch-explore:start");   // jsdom: a narrow screen
+      expect(q("watch-explore").className).toContain("scroll-mb-28");
+      expect(q("watch-explore").className).toContain("scroll-mt-[calc(");
+      seen.length = 0;
+      Object.assign(mockLb, { active: true, fen: "8/8/8/8/8/8/8/K6k w - - 0 1",
+        steps: [{ why_state: "loading" }] });
+      await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+      expect(seen).toContain("watch-explore:start");   // jsdom: a narrow screen
+      seen.length = 0;
+      mockLb.steps = [{ why_state: "done" }];
+      await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+      expect(seen).toContain("watch-explore:start");   // jsdom: a narrow screen
+    } finally {
+      delete Element.prototype.scrollIntoView;
+    }
   });
 });
