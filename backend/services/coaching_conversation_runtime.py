@@ -422,7 +422,13 @@ def _interest(move: Mapping[str, Any],
 # `instance_kind` can see on a board. Both already exist; this is only the
 # join between them.
 _OBJECTIVE_INSTANCE = {
-    "landing": "safety",         # leaving a piece where it can be taken
+    # "Can they take the piece I just moved." It used to map to "safety",
+    # which asks a different question -- was ANYTHING of his takeable, and is
+    # it safe now -- and so praised 2...Nc6 in 1.e4 e5 2.Nf3 for keeping a
+    # knight safe that was never attacked: what the move guarded was the e5
+    # PAWN (Mohit, 21 Dec). On that position "safety" counts 6 of the 29
+    # legal moves; this counts 0.
+    "landing": "moved_piece_safe",
     "king_attack": "safety",     # not answering something aimed at him
     "missed_tactic": "shot",     # the win was a capture or a check
 }

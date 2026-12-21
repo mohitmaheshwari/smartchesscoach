@@ -303,6 +303,17 @@ def did_well_on(fen: str, san: str, want: str) -> bool:
 
       safety  something of his WAS takeable before he moved, and after his
               move nothing of his is -- he saw it and dealt with it.
+      moved_piece_safe
+              the piece he MOVED was takeable where it stood, and is not
+              takeable where it lands. This is the objective "can they take
+              the piece I just moved" in its own words, and it is NOT the
+              same question as `safety`: Mohit flagged a card praising
+              2...Nc6 in 1.e4 e5 2.Nf3 as him keeping a piece safe, because
+              `safety` was answered by the e5 PAWN being guarded while the
+              knight it praised had never been in danger. Measured on that
+              position: `safety` counts 6 of the 29 legal moves, this counts
+              0 of them, and on a real rescue (his knight on e5 under a d4
+              pawn) this still counts every move that steps it to safety.
       shot    his move was itself a capture or a check -- he took the thing
               that was there. The caller checks it was also the best move.
 
@@ -319,6 +330,16 @@ def did_well_on(fen: str, san: str, want: str) -> bool:
 
     if want == "shot":
         return bool(board.is_capture(move) or board.gives_check(move))
+
+    if want == "moved_piece_safe":
+        me = board.turn
+        if not is_hanging(board, move.from_square):
+            return False        # the piece he moved was never in danger
+        after_board = board.copy(stack=False)
+        after_board.push(move)
+        landed = after_board.piece_at(move.to_square)
+        return bool(landed and landed.color == me
+                    and not is_hanging(after_board, move.to_square))
 
     if want == "safety":
         me = board.turn

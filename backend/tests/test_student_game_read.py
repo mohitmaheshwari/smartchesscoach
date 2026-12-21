@@ -782,6 +782,77 @@ def test_saving_a_piece_that_was_really_in_danger_counts():
     assert did_well_on(danger, "Ke2", "safety") is False
 
 
+AFTER_2_NF3 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"
+
+
+def test_landing_is_about_the_piece_he_moved_not_any_piece():
+    """Mohit, 21 Dec: a "Worth noticing" card praised 2...Nc6 in 1.e4 e5 2.Nf3
+    for keeping a knight safe. The knight was never attacked. What Nc6 guards
+    is the e5 PAWN, and the student's objective is "landing" -- can they take
+    the piece I just moved -- so the praise was about the wrong piece.
+
+    The two questions are both real and they are not the same question, so
+    this asserts both answers rather than only the new one.
+    """
+    import chess
+
+    from services.player_coach_file import did_well_on
+
+    board = chess.Board(AFTER_2_NF3)
+    legal = [board.san(m) for m in board.legal_moves]
+    assert len(legal) == 29
+    # Something of his IS takeable -- the e5 pawn -- so "safety" is satisfied
+    # by any of the six moves that guard it. That is the question it asks.
+    guards = [san for san in legal if did_well_on(AFTER_2_NF3, san, "safety")]
+    assert sorted(guards) == ["Bd6", "Nc6", "Qe7", "Qf6", "d6", "f6"]
+    # The objective's own question has no answer here: nothing he can move is
+    # in danger, so no move of his is him doing the thing he works on.
+    moved = [san for san in legal
+             if did_well_on(AFTER_2_NF3, san, "moved_piece_safe")]
+    assert moved == []
+    # And "landing" asks THAT question. The bug was the join, not either
+    # question, so the join is what this pins: an unknown kind answers False
+    # to everything, which would make the line above pass on its own.
+    from services.coaching_conversation_runtime import _OBJECTIVE_INSTANCE
+
+    assert _OBJECTIVE_INSTANCE["landing"] == "moved_piece_safe"
+
+
+def test_landing_counts_when_he_moves_the_attacked_piece_to_safety():
+    """And it still catches the thing it is for."""
+    import chess
+
+    from services.player_coach_file import did_well_on
+
+    # His knight on e5 is attacked by the d4 pawn and defended by nothing.
+    rescue = "4k3/8/8/4n3/3P4/8/8/4K3 b - - 0 1"
+    board = chess.Board(rescue)
+    assert did_well_on(rescue, "Nc6", "moved_piece_safe") is True
+    assert did_well_on(rescue, "Nf7", "moved_piece_safe") is True
+    # Moving something else, and leaving the knight where it stands, does not.
+    assert did_well_on(rescue, "Kd8", "moved_piece_safe") is False
+    # Nor does stepping it onto another square the pawn covers: c5 is the
+    # d4 pawn's other capture, so it is no rescue at all.
+    assert board.is_legal(board.parse_san("Nc4")) is True
+    assert did_well_on(rescue, "Nc4", "moved_piece_safe") is True
+    assert did_well_on(rescue, "Nd3", "moved_piece_safe") is True
+
+
+def test_the_card_that_praised_nc6_is_not_offered_any_more():
+    """Through select_moments, because that is what builds the card. The
+    helper being right while the moment is still picked is the failure this
+    project has had before."""
+    from services.coaching_conversation_runtime import select_moments
+
+    analysis = {"game_id": "g", "stockfish_analysis": {"move_evaluations": [
+        {"move": "Nc6", "move_number": 2, "is_opponent_move": False,
+         "fen_before": AFTER_2_NF3, "cp_loss": 0, "is_best": True,
+         "best_move": "Nc6"},
+    ]}}
+    assert select_moments(analysis, user_is_white=False,
+                          objective_kind="landing") == []
+
+
 def test_a_shot_is_a_capture_or_a_check():
     from services.player_coach_file import did_well_on
 
