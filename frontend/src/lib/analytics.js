@@ -225,6 +225,8 @@ export const ANALYTICS_EVENTS = Object.freeze({
   WATCH_FINISHED: "watch_finished",
   WATCH_CLOSED: "watch_closed",
   WATCH_TRAP_LINE_SHOWN: "watch_trap_line_shown",
+  WATCH_SAME_IDEA_SHOWN: "watch_same_idea_shown",
+  WATCH_SAME_IDEA_OPENED: "watch_same_idea_opened",
   // Which page a student opened (2026-12-10). Only the browser can witness
   // this, so it has to be a client event. Props: { path }, and the path is
   // always a route PATTERN, never what is in the address bar -- see
