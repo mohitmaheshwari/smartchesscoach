@@ -486,20 +486,30 @@ def _material_when_told(sentence: str, facts: MomentFacts) -> Optional[int]:
 
     "After Kxd8 you're a pawn down" is wrong when the pawn goes a move later.
     """
-    settled = settled_material(facts)
-    if settled is None:
-        return None
     claim = _MATERIAL_RX.search(sentence)
-    named = {m.group(0).rstrip("+#")
-             for m in _SAN_RX.finditer(sentence[:claim.start()] if claim else "")}
-    board, count = chess.Board(facts.fen_before), settled
-    last = facts.played.san.rstrip("+#")
+    played = facts.played.san.rstrip("+#")
+    # The ply the claim hangs off is the move named NEAREST to it, reading
+    # left to right -- "...they take back; after Nxe5, you're a pawn down" is
+    # about Nxe5, not about the first move the sentence mentions.
+    nearest = None
+    for found in _SAN_RX.finditer(sentence[:claim.start()] if claim else ""):
+        bare = found.group(0).rstrip("+#")
+        if bare != played and not _SQUARE_RX.fullmatch(bare):
+            nearest = bare
+    if nearest is None:
+        return settled_material(facts)
+    board = chess.Board(facts.fen_before)
     for step in facts.played.line_san:
-        board.push_san(str(step))
-        bare = str(step).rstrip("+#")
-        if bare in named and bare != last:
-            count = round(material_balance_cp(board, facts.mover_is_white) / 100)
-    return count if (count > 0) - (count < 0) == (settled > 0) - (settled < 0) else None
+        try:
+            board.push_san(str(step))
+        except Exception:                                  # noqa: BLE001
+            return None
+        # The FIRST time the line reaches that move: an engine line can name
+        # the same move twice (this row's own line plays cxb4 at ply 5 and
+        # again at ply 8), and the student reads it in order.
+        if str(step).rstrip("+#") == nearest:
+            return round(material_balance_cp(board, facts.mover_is_white) / 100)
+    return None               # it names a move this line never reaches
 
 
 _VERDICT_WORDS = {
@@ -882,6 +892,59 @@ def _board_after(facts: MomentFacts, option: MoveOption) -> Optional[chess.Board
     return board
 
 
+# "forks the rook on a1 and the bishop on e3", "threatens the knight on e4".
+# The board settles these outright, so they are not guesses -- they were held
+# as guesses anyway, 28 of the 37 cards the checker and the card disagreed on
+# in the 110-answer run of 21 Dec.
+_PROVABLE_CLAIM_RX = re.compile(
+    r"\b(?:forks?|forking|forked|attacks?|attacking|threatens?|threatening|"
+    r"hits?|hitting)\b", re.I)
+_ON_SQUARE_RX = re.compile(
+    rf"\b(?P<whose>your|their|his|its|the|an?)?\s*"
+    rf"(?P<piece>{_PIECE_WORDS})\s+on\s+(?P<sq>[a-h][1-8])\b", re.I)
+
+
+def _geometry_proved(sentence: str, facts: MomentFacts) -> Optional[bool]:
+    """Does the board prove this fork or attack? None when it cannot say.
+
+    Only claims of the shape "<our move> attacks <their piece> on <square>"
+    are answered. A claim about what the OPPONENT's move does to US --
+    "O-O allows Bxe2 forking your queen on d1" -- names a move that is not
+    ours, so the piece that does the attacking is not the one this would put
+    on the board. Those return None and are judged as before.
+    """
+    if not facts.options or not _PROVABLE_CLAIM_RX.search(sentence):
+        return None
+    targets = [(m.group("piece").lower().rstrip("s"), m.group("sq"))
+               for m in _ON_SQUARE_RX.finditer(sentence)
+               if (m.group("whose") or "").lower() != "your"]
+    if not targets or len(targets) != len(_ON_SQUARE_RX.findall(sentence)):
+        return None
+    option = _sentence_subject(sentence, facts)
+    if option is None:
+        return None
+    board = chess.Board(facts.fen_before)
+    try:
+        move = board.parse_san(str(option.san))
+    except Exception:                                      # noqa: BLE001
+        return None
+    board.push(move)
+    mover = not board.turn
+    landed = board.piece_at(move.to_square)
+    if landed is None or landed.color != mover:
+        return None
+    attacked = board.attacks(move.to_square)
+    for word, square in targets:
+        victim = board.piece_at(chess.parse_square(square))
+        if victim is None or victim.color == mover:
+            return False              # nothing of theirs stands there
+        if chess.parse_square(square) not in attacked:
+            return False              # the piece that moved does not hit it
+        if word != "piece" and chess.piece_name(victim.piece_type) != word:
+            return False              # it is there, but it is not that piece
+    return True
+
+
 def _claims_belong_to_the_move(text: str, facts: MomentFacts) -> List[Dict[str, str]]:
     """Every claim checked against the board its own move makes."""
     out: List[Dict[str, str]] = []
@@ -949,6 +1012,30 @@ def _captured_by(san: str, facts: MomentFacts) -> set:
     return out
 
 
+_COUNT_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4}
+_WORTH = {"pawn": 1, "knight": 3, "bishop": 3, "piece": 3,
+          "rook": 5, "queen": 9, "exchange": 2}
+_AMOUNT_RX = re.compile(
+    r"\b(?:(?P<count>an?|one|two|three|four)\s+)?"
+    r"(?P<piece>pawn|knight|bishop|rook|queen|piece|exchange)s?\b", re.I)
+
+
+def _claimed_amount(sentence: str, claim: "re.Match") -> Optional[int]:
+    """How much the sentence says he is up or down, in pawns.
+
+    None when it names no amount -- "well behind", "a lot worse" -- which is
+    a direction and nothing more, and is judged as one.
+    """
+    around = sentence[max(0, claim.start() - 14):claim.end()]
+    found = _AMOUNT_RX.search(around)
+    if not found:
+        return None
+    worth = _WORTH.get(found.group("piece").lower())
+    if worth is None:
+        return None
+    return _COUNT_WORDS.get((found.group("count") or "a").lower(), 1) * worth
+
+
 def _material_claim_is_true(sentence: str, read: BoardRead) -> bool:
     # "ended up behind", "even after": neither is about the count
     sentence = re.sub(r"\bend(?:s|ed|ing)? up\b|\beven (?:after|though|if|when|with)\b",
@@ -958,8 +1045,19 @@ def _material_claim_is_true(sentence: str, read: BoardRead) -> bool:
     level = re.search(r"\b(?:level|equal|even|same)\b", sentence, re.I)
     if bool(ahead) + bool(behind) + bool(level) != 1:
         return False
-    return (read.material > 0 if ahead else
-            read.material < 0 if behind else read.material == 0)
+    if not (read.material > 0 if ahead else
+            read.material < 0 if behind else read.material == 0):
+        return False
+    # The direction was the whole test until 21 Dec, so "you're a pawn down"
+    # passed on a board where he was a PIECE down -- answer #32 of the 110-run,
+    # which said it after Nxe5, where the count is -3. The amount has to be
+    # read too. One pawn of slack, because the count is rounded and a swap can
+    # sit beside the piece the sentence is about.
+    claim = _MATERIAL_RX.search(sentence)
+    said = _claimed_amount(sentence, claim) if claim else None
+    if said is None or level:
+        return True
+    return abs(said - abs(read.material)) <= 1
 
 
 def _material_words_are_true(sentence: str, pawns: Optional[int]) -> bool:
@@ -1111,7 +1209,23 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
                                       "is not so after the moves it names."))
                 continue
         if facts is None and read is not None:
-            if _MATERIAL_RX.search(sentence):
+            claim = _MATERIAL_RX.search(sentence)
+            if claim:
+                # "After Nxe5, you're a pawn down" is a count at a LATER board.
+                # With no engine line there is nothing to play out, so that board
+                # was never looked at -- and `read` describes the board as it
+                # stands, where the claim can be true while the sentence is
+                # false. Answer #32 of the 110-run passed exactly this way.
+                later = [m.group(0) for m in _SAN_RX.finditer(sentence[:claim.start()])
+                         if not _SQUARE_RX.fullmatch(m.group(0).rstrip("+#"))
+                         and m.group(0).rstrip("+#") not in happened]
+                if later:
+                    out.append(_violation(
+                        "count_at_a_ply_we_cannot_see",
+                        f"counts the material after {later[-1]}, and nobody has "
+                        "played the board out that far. Count where the board is, "
+                        "or say you have not checked."))
+                    continue
                 if not _material_claim_is_true(sentence, read):
                     out.append(_violation("material_count_is_wrong",
                                           "gets the count of the pieces wrong."))
@@ -1129,6 +1243,16 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
             continue              # no board, so no square: nothing to be wrong about
         hit = unproved.search(sentence)
         if hit and (has_square or _ABOUT_HERE_RX.search(sentence)):
+            proved = _geometry_proved(sentence, facts) if facts is not None else None
+            if proved is True:
+                continue              # the board says it, so it is not a guess
+            if proved is False:
+                out.append(_violation(
+                    "geometry_is_refuted",
+                    f"says \"{hit.group(0)}\" and names the square. Played out on "
+                    "the board, the piece it names is not there, is not theirs, or "
+                    "is not attacked from where the move lands."))
+                continue
             out.append(_violation(
                 "unproved_position_claim",
                 f"says \"{hit.group(0)}\" about this position, and nothing you were "
