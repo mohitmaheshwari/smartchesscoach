@@ -235,7 +235,7 @@ const Moves = ({ sans, ply, onSeek }) => {
  */
 const Game = ({ live, onExit }) => {
   const {
-    ply, setPly, game, playing, me, busy, error, review, ratingPending,
+    ply, setPly, game, playing, me, busy, acting, error, review, ratingPending,
     resultSeen, setResultSeen, askResign, setAskResign, act, onBoardMove,
   } = live;
   const finished = Boolean(game.finished);
@@ -363,7 +363,7 @@ const Game = ({ live, onExit }) => {
                   {!finished && atLive && (
                     <div className="pwc-room-tools">
                       {livePly < 2 ? (
-                        <button type="button" className="pwc-room-tool" disabled={busy} onClick={() => act("/abort")} data-testid="live-abort">
+                        <button type="button" className="pwc-room-tool" disabled={acting("/abort")} onClick={() => act("/abort")} data-testid="live-abort">
                           <X className="h-4 w-4" aria-hidden="true" />Cancel game
                         </button>
                       ) : (
@@ -371,13 +371,17 @@ const Game = ({ live, onExit }) => {
                           {game.draw_offer_from !== theirColor && (
                             <button
                               type="button" className="pwc-room-tool" onClick={() => act("/draw", { accept: true })}
-                              disabled={busy || game.draw_offer_from === ourColor} data-testid="live-draw"
+                              disabled={acting("/draw") || game.draw_offer_from === ourColor} data-testid="live-draw"
                             >
                               <Handshake className="h-4 w-4" aria-hidden="true" />
                               {game.draw_offer_from === ourColor ? "Draw offered" : "Draw"}
                             </button>
                           )}
-                          <button type="button" className="pwc-room-tool" disabled={busy} onClick={() => setAskResign(true)} data-testid="live-resign">
+                          {/* Never disabled, on purpose. Giving up a game you
+                              are losing is the one thing that must always
+                              work, and it used to go dead while a move was
+                              being sent -- Mohit, a rated game, 21 Dec. */}
+                          <button type="button" className="pwc-room-tool" onClick={() => setAskResign(true)} data-testid="live-resign">
                             <Flag className="h-4 w-4" aria-hidden="true" />Resign
                           </button>
                         </>

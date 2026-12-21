@@ -117,6 +117,13 @@ class LiveGame:
     )
     last_event_at: Optional[str] = None
     stream_alive: bool = False
+    # True whenever `gameStart` told us which end of the board we have, which
+    # is every game this process started itself. False only for a game picked
+    # back up after a restart, where nobody has told us yet: then `gameFull`
+    # resolves it against our own Lichess id, once, and never guesses.
+    # NEW FIELDS GO AT THE END: callers build this positionally.
+    color_known: bool = True
+    our_lichess_id: str = ""
 
     @property
     def finished(self) -> bool:
@@ -233,7 +240,16 @@ _TASKS: Dict[str, List[asyncio.Task]] = {}
 
 
 def current_game(user_id: str) -> Optional[LiveGame]:
-    return _GAMES.get(user_id)
+    game = _GAMES.get(user_id)
+    # A game picked back up after a restart is not shown, and cannot be moved
+    # in, until Lichess has said which end of the board we have. The colour it
+    # carries until then is a placeholder, and serving it would draw the board
+    # the wrong way round -- the exact thing the resume refuses to guess.
+    # `start_seek` reads `_GAMES` itself, so this cannot let a second game
+    # start underneath an unresolved one.
+    if game is not None and not game.color_known:
+        return None
+    return game
 
 
 def current_seek(user_id: str) -> Optional[SeekState]:
@@ -302,7 +318,20 @@ async def _run_game_stream(db: Any, user_id: str, token: str, game_id: str) -> N
         logger.warning("live play: game stream %s dropped: %s", game_id, exc)
     finally:
         game = _GAMES.get(user_id)
-        if game:
+        if game and not game.color_known:
+            # The stream never got as far as telling us our colour -- refused
+            # outright (a dead token, a game Lichess will not serve) or
+            # dropped before gameFull. Leaving the entry would be worse than
+            # the fault this resume fixes: /state would answer `playing: true`
+            # with a placeholder colour, and `start_seek` would refuse a new
+            # game until the next restart. Before the resume existed, that
+            # student could at least look for another opponent.
+            _GAMES.pop(user_id, None)
+            logger.warning(
+                "live play: gave up resuming %s for %s (no colour from Lichess)",
+                game_id, user_id,
+            )
+        elif game:
             game.stream_alive = False
 
 
@@ -317,10 +346,28 @@ def _apply_game_event(user_id: str, event: Dict[str, Any]) -> None:
         game.initial_fen = event.get("initialFen") or "startpos"
         game.rated = bool(event.get("rated"))
         game.speed = event.get("speed")
-        # Colour is NOT re-derived here. The gameStart event already told us
-        # which side we have, and `gameFull` identifies players by Lichess id,
-        # which we would have to resolve separately. Trusting one source beats
-        # two that can disagree about which end of the board we are on.
+        # Colour is NOT re-derived here when gameStart already told us which
+        # side we have. `gameFull` identifies players by Lichess id, and
+        # trusting one source beats two that can disagree about which end of
+        # the board we are on. The one exception is a game picked back up
+        # after a restart: nobody told us, so this is the only source there
+        # is, and it is matched against our own id rather than guessed.
+        if not game.color_known and game.our_lichess_id:
+            white = str(((event.get("white") or {}).get("id") or "")).lower()
+            black = str(((event.get("black") or {}).get("id") or "")).lower()
+            if game.our_lichess_id == white:
+                game.color, game.color_known = "white", True
+            elif game.our_lichess_id == black:
+                game.color, game.color_known = "black", True
+            else:
+                # Neither side is us. Say nothing rather than show a board the
+                # wrong way round; the game stays unreachable, as before.
+                logger.warning(
+                    "live play: resumed game %s names neither side as %s",
+                    game.game_id, game.our_lichess_id,
+                )
+                _GAMES.pop(user_id, None)
+                return
         state = event.get("state") or {}
         _apply_state(game, state)
     elif kind == "gameState":
@@ -707,6 +754,79 @@ async def handle_draw(user_id: str, token: str, accept: bool) -> Dict[str, Any]:
     return await _board_post(
         token, f"{game.game_id}/draw/{'yes' if accept else 'no'}"
     )
+
+
+async def resume_live_games(db: Any) -> int:
+    """Pick live games back up after a restart. Returns how many were resumed.
+
+    `_GAMES` and the streams that feed it live only in this process. The guard
+    row is durable, so after a deploy the student was still locked out of the
+    site AND had no game to play: /move, /resign, /abort and /draw all answer
+    "There is no game in progress." (they read `_GAMES` first), and /state
+    answers `playing: false`, so the board and the Resign button were not even
+    on the screen. Mohit's own account, 21 Dec, had to be fixed by hand.
+
+    What this does NOT do is guess. A row we cannot follow -- no token, no
+    stored Lichess username, a stream Lichess refuses -- is left exactly as it
+    was for the guard's own stale-row check to end when Lichess says the game
+    is over. Showing a board the wrong way round would be worse than the fault
+    it replaces.
+    """
+    if db is None:
+        return 0
+    try:
+        rows = [
+            r async for r in db["lichess_live_play"].find(
+                {"status": "playing"}, {"_id": 0, "user_id": 1, "lichess_game_id": 1}
+            )
+        ]
+    except Exception as exc:
+        logger.warning("live play: could not read the live rows to resume: %s", exc)
+        return 0
+
+    resumed = 0
+    for row in rows:
+        user_id = row.get("user_id")
+        game_id = row.get("lichess_game_id")
+        if not user_id or not game_id or user_id in _GAMES:
+            continue
+        try:
+            doc = await db.users.find_one(
+                {"user_id": user_id},
+                {"_id": 0, "lichess_token": 1, "lichess_username": 1},
+            )
+        except Exception as exc:
+            logger.warning("live play: could not read %s to resume: %s", user_id, exc)
+            continue
+        token = ((doc or {}).get("lichess_token") or "").strip()
+        # Lichess ids are the username lowercased; that is what gameFull sends.
+        our_id = ((doc or {}).get("lichess_username") or "").strip().lower()
+        if not token or not our_id:
+            logger.info(
+                "live play: cannot resume %s for %s (token %s, username %s)",
+                game_id, user_id, "yes" if token else "no", "yes" if our_id else "no",
+            )
+            continue
+        _GAMES[user_id] = LiveGame(
+            user_id=user_id,
+            game_id=game_id,
+            color="white",          # provisional; gameFull decides, see below
+            initial_fen="startpos",
+            color_known=False,
+            our_lichess_id=our_id,
+        )
+        _track(
+            user_id, asyncio.create_task(_run_game_stream(db, user_id, token, game_id))
+        )
+        resumed += 1
+        logger.info("live play: resuming lichess game %s for %s", game_id, user_id)
+
+    # A game that is already over ends itself: the stream's first event carries
+    # a finished status, which runs the ordinary `_finish` -- result, rating,
+    # guard off, review -- instead of a second ending written just for this.
+    if resumed:
+        logger.warning("live play: resumed %s live game(s) after a restart", resumed)
+    return resumed
 
 
 async def forget(db: Any, user_id: str) -> None:

@@ -25,12 +25,35 @@ const POLL_MS = 1500;
 const RATING_POLL_MS = 2000;
 const RATING_TRIES = 8;
 
+// Nothing here waited for an answer that never came. A phone that loses its
+// signal mid-request left the whole room stuck: the request never settled, so
+// the in-flight flag never cleared, and the buttons it disabled stayed dead
+// with no way back (21 Dec). Every call now gives up and says so.
+const CALL_TIMEOUT_MS = 12000;
+
 async function call(path, options = {}) {
-  const response = await fetch(`${API}/coach/play/live${path}`, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), CALL_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch(`${API}/coach/play/live${path}`, {
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      signal: stop.signal,
+      ...options,
+    });
+  } catch (exc) {
+    const error = new Error(
+      stop.signal.aborted
+        ? "That took too long. Check your connection and try again."
+        : "Something went wrong."
+    );
+    error.status = 0;
+    error.timedOut = stop.signal.aborted;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
   let body = null;
   try {
     body = await response.json();
@@ -78,7 +101,14 @@ export default function useLiveLichessGame() {
   const [ply, setPly] = useState(null);
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Two kinds of trouble, kept apart on purpose. The poll's error is about
+  // the link and is right to clear itself the moment the link is back. An
+  // action's error is the answer to something the student ASKED for, and it
+  // used to share this one slot: the 1.5s poll wiped it, so a resign that
+  // failed said nothing at all and the student just saw a dead button
+  // (21 Dec). An action's word stays until the next action.
   const [error, setError] = useState(null);
+  const [actError, setActError] = useState(null);
   const [reconnect, setReconnect] = useState(null);
   const [review, setReview] = useState(null);
   // The result pop-up shows once per game and then stays shut. The same
@@ -251,16 +281,30 @@ export default function useLiveLichessGame() {
     return () => clearInterval(tick);
   }, [seeking]);
 
+  // One flag used to cover every action, moves included, so from the moment a
+  // piece was released until the move AND the follow-up poll came back, Draw
+  // and Resign were both dead. Mohit hit exactly that in a rated game on
+  // 21 Dec. Each action now waits only on itself, and `busy` keeps its old
+  // meaning for the seek screen, where there is only one button anyway.
+  const [inFlight, setInFlight] = useState({});
+  const acting = (path) => Boolean(inFlight[path]);
+
   const act = async (path, body) => {
+    setInFlight((was) => ({ ...was, [path]: true }));
     setBusy(true);
-    setError(null);
+    setActError(null);
     try {
       await call(path, { method: "POST", body: JSON.stringify(body || {}) });
       await poll();
     } catch (e) {
       if (e.status === 409) setReconnect(e.message);
-      else setError(e.message);
+      else setActError(e.message);
     } finally {
+      setInFlight((was) => {
+        const next = { ...was };
+        delete next[path];
+        return next;
+      });
       setBusy(false);
     }
   };
@@ -284,7 +328,8 @@ export default function useLiveLichessGame() {
 
   return {
     timeControls, chosen, setChosen, rated, setRated, me, blocker, signedOut,
-    ply, setPly, state, game, seeking, playing, busy, error, reconnect, review,
+    ply, setPly, state, game, seeking, playing, busy, acting, reconnect, review,
+    error: actError || error,
     resultSeen, setResultSeen, askResign, setAskResign, ratingPending, waited,
     act, onBoardMove,
   };
