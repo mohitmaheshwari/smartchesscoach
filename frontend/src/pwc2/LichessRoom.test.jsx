@@ -152,6 +152,95 @@ describe("a live game", () => {
     page.done();
   });
 
+  it("lets you resign while your own move is still being sent", async () => {
+    // The whole room ran on ONE in-flight flag, moves included, so from the
+    // moment a piece was released until the move and the poll after it came
+    // back, Draw and Resign were both dead. Mohit hit it in a rated game,
+    // 21 Dec. Giving up a game must never wait on anything else.
+    server["/live/state"] = live();
+    const page = await open();
+    let hung = false;
+    const wasFetch = global.fetch;
+    global.fetch = jest.fn((url, options = {}) => {
+      const path = String(url).replace(/^.*\/api/, "");
+      if (path.includes("/move")) { hung = true; return new Promise(() => {}); }
+      return wasFetch(url, options);
+    });
+    await act(async () => { mockBoard.onMove({ from: "g1", to: "f3" }); });
+    expect(hung).toBe(true);
+
+    expect(page.find("live-resign").disabled).toBe(false);
+    await act(async () => { page.find("live-resign").click(); });
+    await act(async () => { page.find("resign-yes").click(); });
+    await settle();
+    expect(asked.some((a) => a.includes("/resign"))).toBe(true);
+    global.fetch = wasFetch;
+    page.done();
+  });
+
+  it("lets you give up a game that has not started while the move hangs", async () => {
+    server["/live/state"] = live({ moves: "" });
+    const page = await open();
+    const wasFetch = global.fetch;
+    global.fetch = jest.fn((url, options = {}) => (
+      String(url).includes("/move") ? new Promise(() => {}) : wasFetch(url, options)));
+    await act(async () => { mockBoard.onMove({ from: "e2", to: "e4" }); });
+    expect(page.find("live-abort").disabled).toBe(false);
+    global.fetch = wasFetch;
+    page.done();
+  });
+
+  it("a request that never answers gives up instead of freezing the room", async () => {
+    server["/live/state"] = live();
+    const page = await open();
+    const wasFetch = global.fetch;
+    // A request that hangs until its signal aborts -- what a real fetch does
+    // when the phone loses its signal. A promise that ignores the signal
+    // would prove nothing about the timeout.
+    global.fetch = jest.fn((url, options = {}) => {
+      if (!String(url).includes("/draw")) return wasFetch(url, options);
+      return new Promise((_ok, no) => {
+        options.signal.addEventListener("abort", () => {
+          const stopped = new Error("aborted");
+          stopped.name = "AbortError";
+          no(stopped);
+        });
+      });
+    });
+    await act(async () => { page.find("live-draw").click(); });
+    expect(page.find("live-draw").disabled).toBe(true);
+    // AbortController fires on a real timer; jest's fake clock drives it.
+    await act(async () => { jest.advanceTimersByTime(13000); await replies(); });
+    expect(page.find("live-draw").disabled).toBe(false);
+    expect(page.container.textContent).toContain("took too long");
+    global.fetch = wasFetch;
+    page.done();
+  });
+
+  it("keeps telling you an action failed, past the next poll", async () => {
+    // The poll cleared the error slot every 1.5s, and an action wrote to that
+    // same slot. So a resign that failed said nothing: the word was gone
+    // before anyone could read it. The link's own error still clears itself.
+    server["/live/state"] = live();
+    const page = await open();
+    const wasFetch = global.fetch;
+    global.fetch = jest.fn((url, options = {}) => (
+      String(url).includes("/resign")
+        ? Promise.resolve({
+            ok: false, status: 400,
+            json: () => Promise.resolve({ detail: "There is no game in progress." }),
+          })
+        : wasFetch(url, options)));
+    await act(async () => { page.find("live-resign").click(); });
+    await act(async () => { page.find("resign-yes").click(); });
+    await settle();
+    expect(page.find("live-error").textContent).toContain("no game in progress");
+    await settle(5000);  // several polls later
+    expect(page.find("live-error")).toBeTruthy();
+    global.fetch = wasFetch;
+    page.done();
+  });
+
   it("asks once before it resigns", async () => {
     server["/live/state"] = live();
     const page = await open();
