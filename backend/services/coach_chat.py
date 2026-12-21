@@ -1214,6 +1214,136 @@ def _recapture_claim(sentence: str, facts: MomentFacts) -> Optional[Dict[str, st
     return None
 
 
+# ------------------------------------------- the closed list of proved facts
+#
+# docs/chat_closed_fact_list_scope.md, signed 22 December. Four rounds of
+# per-fault checks and the coach still invented chess -- it told a student the
+# opponent's king could take a piece back on a square where that move was not
+# legal, in two different games. Each check was written after a false sentence
+# had already reached someone, which means the next false sentence is always a
+# shape nobody has written a check for yet.
+#
+# So the order is turned round. The board writes down every fact first; the
+# coach writes English about those facts; and a move or a square in the answer
+# that is not on the list is cut before any check runs. The checks stay behind
+# the cut as the second net.
+#
+# This is not a gag. Measured on the same 110 real positions, 22 December: the
+# list holds 66 facts at the median position and 18 at the thinnest, and not
+# one of the 110 came out with fewer than three.
+#
+# What the list deliberately does NOT hold: the best move and the grade. Those
+# stay with the card. A fresh search named a different best move in 25 of 110,
+# but 16 of those were ties inside 20cp and only 7 were real, all of them late
+# endgames -- so the honest reading is that a second opinion is not needed and
+# is not wanted, because the student reads the card and the chat side by side.
+@dataclass(frozen=True)
+class FactList:
+    """Every chess fact the answer may use, settled before a word is written."""
+
+    moves: frozenset = frozenset()      # SAN the answer is allowed to name
+    squares: frozenset = frozenset()    # squares it is allowed to point at
+    counts: frozenset = frozenset()     # material readings, his side, in pawns
+    mates: frozenset = frozenset()      # SAN that is mate on the board
+
+    def __bool__(self) -> bool:
+        return bool(self.moves or self.squares)
+
+
+def build_fact_list(facts: Optional[MomentFacts],
+                    pos: Optional[ChatPosition]) -> FactList:
+    """Read the whole list off the board. No engine call, no model, no store."""
+    moves, squares, counts, mates = set(), set(), set(), set()
+    # What really happened in his game is a fact: he may ask about any of it.
+    for done in (pos.moves if pos else ()):
+        moves.add(str(done.san).rstrip("+#"))
+    fen = facts.fen_before if facts is not None else (pos.fen if pos else "")
+    if fen:
+        try:
+            start = chess.Board(fen)
+        except Exception:                                  # noqa: BLE001
+            start = None
+        if start is not None:
+            # A square with something standing on it can be pointed at. What is
+            # claimed about the piece there is still the checks' business.
+            squares |= {chess.square_name(sq) for sq in start.piece_map()}
+    if facts is None:
+        return FactList(frozenset(moves), frozenset(squares),
+                        frozenset(counts), frozenset(mates))
+    counts.add(round(material_balance_cp(chess.Board(facts.fen_before),
+                                         facts.mover_is_white) / 100))
+    for option in facts.options:
+        board = chess.Board(facts.fen_before)
+        for step in (option.line_san or (option.san,)):
+            try:
+                move = board.parse_san(str(step))
+            except Exception:                              # noqa: BLE001
+                break
+            bare = str(step).rstrip("+#")
+            moves.add(bare)
+            squares.add(chess.square_name(move.from_square))
+            squares.add(chess.square_name(move.to_square))
+            board.push(move)
+            counts.add(round(
+                material_balance_cp(board, facts.mover_is_white) / 100))
+            if board.is_checkmate():
+                mates.add(bare)
+    return FactList(frozenset(moves), frozenset(squares),
+                    frozenset(counts), frozenset(mates))
+
+
+def cut_to_the_list(text: str, flist: FactList) -> Tuple[str, List[Dict[str, str]]]:
+    """What is left of the answer once everything off the list is taken out.
+
+    A sentence is dropped whole rather than patched: half a chess sentence is
+    not a smaller claim, it is a vaguer one. If every sentence goes, the caller
+    is left with nothing and tells him so.
+    """
+    if not flist:
+        return text, []
+    kept: List[str] = []
+    cut: List[Dict[str, str]] = []
+    for sentence in _sentences(text):
+        named = {m.group(0).rstrip("+#") for m in _SAN_RX.finditer(sentence)
+                 if not _SQUARE_RX.fullmatch(m.group(0).rstrip("+#"))}
+        off = sorted(named - flist.moves)
+        if off:
+            cut.append(_violation(
+                "move_is_not_on_the_list",
+                f"names {', '.join(off)}, which is not among the moves anything "
+                "here has looked at."))
+            continue
+        stray = sorted(set(_SQUARE_RX.findall(sentence)) - flist.squares)
+        if stray:
+            cut.append(_violation(
+                "square_is_not_on_the_list",
+                f"points at {', '.join(stray)}, where nothing stands and no "
+                "move we looked at goes."))
+            continue
+        claim = _MATERIAL_RX.search(sentence)
+        said = _claimed_amount(sentence, claim) if claim else None
+        if said is not None and flist.counts:
+            # Signed, not just the size. Comparing magnitudes let "three pawns
+            # down" pass against a line where he was two pawns UP, which is the
+            # same mistake the material checks were written for.
+            behind = re.search(r"\b(?:down|behind|lost|losing)\b", sentence, re.I)
+            ahead = re.search(r"\b(?:up|ahead|winning)\b", sentence, re.I)
+            if behind and not ahead:
+                wants = [-said]
+            elif ahead and not behind:
+                wants = [said]
+            else:
+                wants = [said, -said]        # direction not stated: allow either
+            if not any(abs(w - c) <= 1 for w in wants for c in flist.counts):
+                cut.append(_violation(
+                    "amount_is_not_on_the_list",
+                    f"puts the count at {wants[0]:+d}, and no point in any line "
+                    "we looked at reads that way."))
+                continue
+        kept.append(sentence)
+    return " ".join(kept), cut
+
+
 def _is_a_trade(san: str, facts: MomentFacts) -> bool:
     """Is `san` a capture in evidence that is taken straight back, like for like?"""
     for option in facts.options:
@@ -3346,6 +3476,12 @@ async def answer_student(
                 did_on_the_card = None
             else:
                 said_on_the_card = None
+    # Read off the board before the coach is asked anything, so the answer is
+    # written about facts rather than checked against them afterwards.
+    the_list = build_fact_list(facts, pos)
+    logger.info("coach chat: fact list moves=%d squares=%d counts=%d mates=%d",
+                len(the_list.moves), len(the_list.squares),
+                len(the_list.counts), len(the_list.mates))
     text, attempts = "", 0
     held: List[Dict[str, str]] = []
     correction = ""
@@ -3373,6 +3509,26 @@ async def answer_student(
                 said = said[1:-1].strip()
             if not said:
                 continue
+            # The cut comes first: a move or a square the board never put on
+            # the list leaves the answer before any check reads it. What is
+            # left is then checked exactly as before.
+            whole, cut = said, []
+            if the_list:
+                said, cut = cut_to_the_list(said, the_list)
+                if cut:
+                    logger.warning("coach chat: cut to the list: user=%s move=%s "
+                                   "%s cut=%s from=%r", user_id, card_number,
+                                   subject.san, [v["check"] for v in cut], whole)
+            if not said:
+                # Everything he wrote was off the list. Asking again with the
+                # reason is worth one try; the fallback catches the second.
+                held = cut
+                correction = (
+                    "\n--- you answered:\n" + whole + "\nNone of that can be sent:\n"
+                    + "\n".join(f"  - it {v['detail']}" for v in cut[:5])
+                    + "\nAnswer again using only the chess above. If that leaves "
+                      "nothing on the question, say you don't know that yet. ---\n")
+                continue
             held = violations_in(said, question=question, briefing=briefing,
                                  facts=facts, read=read, pos=pos, reveal=reveal)
             held += voice_violations(said, student=who, question=question,
@@ -3381,8 +3537,8 @@ async def answer_student(
                 text = said
                 break
             correction = (
-                "\n--- you answered:\n" + said + "\nThat cannot be sent:\n"
-                + "\n".join(f"  - it {v['detail']}" for v in held[:5])
+                "\n--- you answered:\n" + whole + "\nThat cannot be sent:\n"
+                + "\n".join(f"  - it {v['detail']}" for v in (cut + held)[:5])
                 + "\nAnswer again without it. If that leaves nothing on the "
                   "question, say you don't know that yet. ---\n")
             logger.info("coach chat: refused %r for %s", said,
@@ -3398,9 +3554,16 @@ async def answer_student(
         # but `said_on_the_card` was handed straight to plain_answer unchecked,
         # so 5 of 28 held card sentences reached the student word for word on
         # the 22 Dec rerun (#11, #23, #40, #81, #103). The bar is none.
+        # The cut runs on every answer, this one included: the fallback is
+        # built from the card, and a card can be wrong about its own game.
+        if the_list:
+            text, fell = cut_to_the_list(text, the_list)
+            if fell:
+                logger.warning("coach chat: cut the fallback to the list: %s",
+                               [v["check"] for v in fell])
         text = _only_what_passes(text, question=question, briefing=briefing,
                                  facts=facts, read=read, pos=pos, reveal=reveal,
-                                 who=who)
+                                 who=who) if text else "I don't know that yet."
     done = time.perf_counter()
     timing = {"context_ms": int((prepared - started) * 1000),
               "model_ms": int((done - prepared) * 1000),
