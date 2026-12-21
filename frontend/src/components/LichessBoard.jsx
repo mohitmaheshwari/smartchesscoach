@@ -29,6 +29,7 @@ const CLASSIFICATION_ICONS = {
   best:         { symbol: "Best",     bg: "bg-emerald-500", text: "text-white" },
   excellent:    { symbol: "Excellent", bg: "bg-emerald-400", text: "text-white" },
   good:         { symbol: "Good",     bg: "bg-emerald-400", text: "text-white" },
+  okay:         { symbol: "Okay",     bg: "bg-lime-300",    text: "text-black" },
   book:         { symbol: "Theory",   bg: "bg-blue-500",    text: "text-white" },
   inaccuracy:   { symbol: "Inaccuracy", bg: "bg-amber-400", text: "text-black" },
   mistake:      { symbol: "Mistake",  bg: "bg-orange-500",  text: "text-white" },
@@ -41,7 +42,7 @@ const CLASSIFICATION_ICONS = {
 // one place a piece never reaches (`moveClassification.corner`). On a phone a
 // square is 37px and the word is 62px, so the word hides the piece that moved.
 const CORNER_MARKS = {
-  brilliant: "!!", best: "\u2605", excellent: "!", good: "\u2713", book: "\u2261",
+  brilliant: "!!", best: "\u2605", excellent: "!", good: "\u2713", okay: "\u2713", book: "\u2261",
   inaccuracy: "?!", mistake: "?", blunder: "??", miss: "\u00d7", checkmate: "#",
 };
 

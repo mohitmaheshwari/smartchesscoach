@@ -2573,7 +2573,7 @@ const ArrowNarration = ({ move }) => {
 };
 
 const GRADE_WORDS = {
-  brilliant: "Brilliant", best: "Best move", excellent: "Excellent", good: "Good", book: "Theory",
+  brilliant: "Brilliant", best: "Best move", excellent: "Excellent", good: "Good", okay: "Okay", book: "Theory",
   inaccuracy: "Inaccuracy", mistake: "Mistake", blunder: "Blunder", miss: "Miss", checkmate: "Checkmate",
 };
 

@@ -4,7 +4,7 @@
 // tested. Behaviour is unchanged except for the opp_ prefix, noted below.
 
 export const BADGE_TIERS = new Set([
-  "brilliant", "best", "excellent", "good", "book",
+  "brilliant", "best", "excellent", "good", "okay", "book",
   "inaccuracy", "mistake", "blunder", "miss", "checkmate",
 ]);
 
@@ -36,7 +36,23 @@ export function tierFromCaption(move) {
  */
 export function resolveBadgeTier(move) {
   const tier = gradeTier(move);
-  return passedUpMate(move) && (!tier || FINE_TIERS.has(tier)) ? "miss" : tier;
+  if (passedUpMate(move) && (!tier || FINE_TIERS.has(tier))) return "miss";
+  return tier === "good" && namesStrongerMove(move) ? "okay" : tier;
+}
+
+const bare = (san) => String(san || "").replace(/[+#!?]+$/, "");
+
+/**
+ * The card's own words name a better move than the one played. Mohit
+ * (2026-12-21): such a card says "Okay", not "Good" -- G-S12-35 29.Qd4 read
+ * "Good" beside "Qd4 lets them play Qe7. Bxd5 was better".
+ */
+export function namesStrongerMove(move) {
+  const best = bare(move?.best_move_san);
+  if (!best || best === bare(move?.move_san)) return false;
+  const text = String(move?.caption || move?.narrative || "");
+  const esc = best.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^A-Za-z0-9])${esc}(?![A-Za-z0-9])`).test(text);
 }
 
 const FINE_TIERS = new Set(["brilliant", "best", "excellent", "good", "book"]);
