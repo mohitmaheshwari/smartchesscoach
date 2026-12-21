@@ -145,27 +145,44 @@ existing checks stay where they are, behind the cut, as a second net.
 
 ## 6. The engine budget per question
 
-One correction for the record. The coordinator's note to you said an engine
-read costs "a few hundred ms". Our own notes say otherwise. A measurement
-recorded on 9 December puts the **engine start alone at 0.683 seconds** —
-longer than a whole analysis took that day (0.503s). I have not re-run that
-measurement today, so treat the number as our last reading and not as fresh
-proof. What I did check today, in the code: the chat starts a fresh engine on
-every call (`coach_chat.py:694`), so whatever the start costs, it is paid every
-time unless we change that.
+**Measured on 22 December, on the production box, on the same 110 positions.**
+An earlier draft of this page quoted a 9 December note putting the engine start
+at 0.683 seconds. I re-measured it today and that number is out of date — the
+server moved on 9 December, so the old reading was taken on a different box.
+Five fresh starts: 0.432, 0.196, 0.226, 0.235, 0.192 seconds. Median 0.226,
+worst 0.432. The coordinator's "a few hundred ms" was right and my correction
+of it was wrong.
 
-So the honest budget:
+The budget, measured today on all 110 positions, four moves considered, six
+plies of line each — at both depths, because the depth turns out to be a real
+choice and not a detail:
 
-| | now | with the list |
+| | depth 12 (what the chat uses now) | depth 18 (what the card is graded at) |
 |---|---|---|
-| engine search | depth 12, under 8s cap | same depth |
-| engine starts per question | 1, when it runs at all | 1 |
-| spent before the coach is asked | up to 8s | up to 8s |
-| whole answer cap | 15s | 15s, unchanged |
+| engine start | 0.23s median, 0.43s worst | 0.22s median, 0.40s worst |
+| search, one position | **0.13s** median, 0.64s worst | **1.95s** median, **6.12s** worst |
+| all 110 positions | 18.9s | 223s |
+| against the 8s engine cap | never close | worst case 6.12s, close |
+| whole answer cap | 15s, unchanged | 15s, unchanged |
 
-The cost is server time, not model money — you have said compute is not a
-constraint. The thing to watch is the **engine start**, not the search. If the
-answer gets slow, the fix is to reuse engines from a pool, one per request in
+At depth 12 a question costs about a third of a second of server time, start
+included — nowhere near either cap. At depth 18 the worst position took 6.12
+seconds against an 8-second cap, and that was one search on an otherwise idle
+core. Under real load, several students at once, depth 18 would start timing
+out, and a timeout means the coach falls back to saying less.
+
+No model money either way: the list is built by the engine and the board, and
+the model is called exactly once, as it is now.
+
+**The choice this forces.** Depth 12 is free but names a different best move
+more often than depth 18 does (see the open question below). Depth 18 matches
+the card better and nearly fills the budget. My recommendation is depth 12 for
+the list, with the best move never taken from it — the card keeps that job, as
+it does today. Then the depth only has to be good enough for recaptures,
+counts and forks, which are facts the board settles and not matters of
+judgement, and which barely move with depth at all.
+
+If it ever does get slow, the fix is a pool of engines, one per request in
 flight. It must be a pool and not one shared engine: one shared engine graded
 hung queens as good moves once, and the fix was exactly that pool.
 
@@ -197,13 +214,41 @@ the answer is a longer list, not a looser cut.
 
 ## 8. Open questions
 
-- **Does the engine top-up ever disagree with the card's better move?** Not
-  known. It must not be allowed to, but I have not measured how often it would
-  want to. Settled by: running the top-up on the same 110 positions and
-  counting.
-- **How thin is the list on a quiet position?** A move that takes nothing and
-  forks nothing may leave almost nothing to say. Settled by: building the list
-  for the 110 and counting how many have fewer than three facts.
+- ~~**Does the engine top-up ever disagree with the card's better move?**~~
+  **SETTLED, 22 December**, and the answer decides the design. I ran a fresh
+  search on all 110 positions at the card's own depth and then looked up the
+  card's best move inside the same search, so a "disagreement" could be told
+  apart from a tie:
+
+  | | of 110 |
+  |---|---|
+  | engine's top move **is** the card's best move | 85 |
+  | a different move, but a tie (within 20cp) — either is best | 16 |
+  | a different move, close (21–50cp) | 1 |
+  | genuinely different (51cp or more, or not in the top 8) | **7** |
+
+  The median gap across every compared pair is **9 centipawns**. So in 101 of
+  110 the two either agree or are picking between equally good moves.
+
+  All seven real disagreements are **late endgames** — 8 to 14 pieces left. In
+  those, a deeper search sees a forced result the card's search did not. One of
+  the seven shows a gap of 98,870 centipawns, which is not a 988-pawn gap: it
+  is the mate sentinel, in a 9-piece position where the engine has found a
+  forced mate.
+
+  **What this settles.** The top-up is safe to build, on one condition that
+  was already in the plan: the card keeps the best move and the grade, and the
+  top-up supplies only board facts — who can take back, the counts, the forks,
+  the mates. Those facts barely move with depth, so depth 12 is enough for them
+  and the budget stays at a third of a second. The chat then never has a second
+  opinion about the best move, because it is never asked for one.
+- ~~**How thin is the list on a quiet position?**~~ **SETTLED, 22 December.**
+  I built the list for all 110 positions and counted. The worry was
+  unfounded: the median position carries **66 facts**, the thinnest carries
+  18, and **not one** of the 110 has fewer than three. Even a quiet move has a
+  long recapture list and a count at every ply. So the coach will not be left
+  with nothing to say because the list is empty — if it still says little, that
+  will be for some other reason.
 - **Does the cut need the student's own history on the list too?** The coach
   also says things about his play across games. That is not chess on a board
   and this list does not cover it. Settled by: your call on whether that is a
@@ -213,10 +258,16 @@ the answer is a longer list, not a looser cut.
 
 ## 9. Before any code is written
 
-1. You sign this document explicitly. "Sounds good" is not a sign-off.
-2. The engine top-up is measured on the 110 positions: how long, how often it
-   disagrees with the card, how thin the list comes out.
-3. The coordinator says which release it goes in.
-4. A rerun of the 110 is approved by you separately, as every previous one was.
+1. ~~You sign this document explicitly.~~ **DONE — Mohit, 22 December, "go
+   ahead", in answer to the sentence saying nothing would be built until he
+   signed.**
+2. ~~The engine top-up is measured on the 110 positions: how long, how often it
+   disagrees with the card, how thin the list comes out.~~ **DONE, 22
+   December.** All three numbers are in section 6 and section 8. Nothing in
+   them blocks the build; one of them (the depth) changed the recommendation.
+3. The coordinator says which release it goes in. **Open.**
+4. A rerun of the 110 is approved by Mohit separately, as every previous one
+   was. **Open — and it is the last gate, not the first.**
 
-Nothing is built until item 1 is done.
+Gates 1 and 2 are done. Gate 3 is the coordinator's. The build may start; the
+rerun that judges it may not, until gate 4.
