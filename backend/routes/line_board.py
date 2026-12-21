@@ -85,6 +85,9 @@ class LineMove(BaseModel):
     # None = "Best move here": the engine's best is played as the student's move.
     move: Optional[str] = None
     client_eval: Optional[ClientEval] = None
+    # Which page the line was played on, for counting only: "watch" (Pause and try, phase 2 of
+    # docs/intelligent_watch_scope.md); anything else is recorded as "review".
+    source: Optional[str] = None
 
 
 async def _game_and_rating(user: User, game_id: str):
@@ -129,6 +132,7 @@ async def _record(user: User, game_id: str, body: LineMove, kind: str, out: dict
     try:
         await db.line_board_events.insert_one({
             "user_id": user.user_id, "game_id": game_id, "kind": kind,
+            "source": "watch" if getattr(body, "source", None) == "watch" else "review",
             "start_fen": body.start_fen, "moves": list(body.moves), "move": body.move,
             "student": (out.get("student") or {}).get("san") if kind == "move" else None,
             "class": (out.get("student") or {}).get("class") if kind == "move" else None,

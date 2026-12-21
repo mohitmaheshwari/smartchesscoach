@@ -59,7 +59,8 @@ export function clientEvalFrom(before, after) {
   };
 }
 
-export default function useLineBoard(gameId) {
+// source: "watch" when the line is played from Watch's Pause (counted apart on the server).
+export default function useLineBoard(gameId, { source } = {}) {
   const engine = useBrowserEngine();
   // steps: [{ student, reply, count_text, why, why_state, arrows, fen_after, provisional }]
   const [startFen, setStartFen] = useState(null);
@@ -88,7 +89,7 @@ export default function useLineBoard(gameId) {
   }, []);
 
   const askWhy = useCallback((myToken, base, movesBefore, san, index) => {
-    post("/coach/line/why", { game_id: gameId, start_fen: base, moves: movesBefore, move: san })
+    post("/coach/line/why", { game_id: gameId, start_fen: base, moves: movesBefore, move: san, source })
       .then((data) => {
         if (token.current !== myToken) return;
         setSteps((prev) => prev.map((s, i) => (i === index
@@ -99,7 +100,7 @@ export default function useLineBoard(gameId) {
         if (token.current !== myToken) return;
         setSteps((prev) => prev.map((s, i) => (i === index ? { ...s, why_state: "done" } : s)));
       });
-  }, [gameId]);
+  }, [gameId, source]);
 
   /** The browser's search for this move: before (MultiPV 2) and after. */
   const browserSearch = useCallback(async (hereFen, san) => {
@@ -159,7 +160,7 @@ export default function useLineBoard(gameId) {
         }
       }
       const data = await post("/coach/line/move", {
-        game_id: gameId, start_fen: base, moves: movesBefore,
+        game_id: gameId, start_fen: base, moves: movesBefore, source,
         move: san || (found ? found.move.san : null),
         client_eval: clientEval,
       });
@@ -185,7 +186,7 @@ export default function useLineBoard(gameId) {
     } finally {
       if (token.current === myToken) setBusy(false);
     }
-  }, [gameId, movesSoFar, askWhy, browserSearch]);
+  }, [gameId, source, movesSoFar, askWhy, browserSearch]);
 
   /** The student dropped a piece. `gameFen` is the game position on the board. */
   const play = useCallback((gameFen, from, to, promotion) => {

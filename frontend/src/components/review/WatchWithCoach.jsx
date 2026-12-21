@@ -40,6 +40,8 @@ import spokenChess from "./spokenChess";
 import EvalBar from "@/components/EvalBar";
 import useBrowserEngine from "@/hooks/useBrowserEngine";
 import useIsPhone from "@/hooks/useIsPhone";
+import useLineBoard from "@/hooks/useLineBoard";
+import LineBoardPanel, { LineBoardHint } from "./LineBoardPanel";
 import PreparingCard from "./watchPreparing";
 import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./watchEffects";
 import { beatPieces, lineAt, planStop, replaySan, stepArrows, stepsOfLine } from "./watchSteps";
@@ -630,6 +632,10 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   const [hint, setHint] = useState(null);
   const answerRef = useRef(null);
   const [paused, setPaused] = useState(false);
+  // Pause and try your own idea (docs/watch_explore_and_other_games_scope.md, phase 2 of
+  // docs/intelligent_watch_scope.md): while the replay is paused, the student's own game takes
+  // moves through the review page's line board. Model games never have session.explore.
+  const lb = useLineBoard(session.game_id, { source: "watch" });
   const [voice, setVoice] = useState(false);
   // How far the beat on screen has got: which piece of its words is out, and how many
   // board steps have been played. `key` says which beat it is for.
@@ -817,6 +823,30 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
       arrows = plan.steps.length ? stepArrows(plan.steps, done, stop.fen, (boardLabel || LINE_STYLE.played).brush) : [];
     }
   }
+
+  // The game's own position at the paused move, and whether the student may play from it.
+  const pausedFen = game.fens[Math.min(ply, lastPly)];
+  const canExplore = Boolean(session.explore) && phase === "running" && paused && !noteActive
+    && !(!stop && holdPly != null && ply >= holdPly);
+  if (canExplore && lb.active) {
+    fen = lb.fen;
+    lastMove = lb.lastMove;
+    arrows = lb.arrows;
+    boardLabel = null;
+  }
+  // Play again (or a stop, or the end): the student's line goes, the game goes on from its move.
+  const lbExit = lb.exit;
+  // lb.prefetch is a new function on every render (it closes over the engine object): read it
+  // through a ref so the search below runs once per paused position, not once per render.
+  const lbPrefetch = useRef(lb.prefetch);
+  lbPrefetch.current = lb.prefetch;
+  useEffect(() => {
+    if (!canExplore) lbExit();
+  }, [canExplore, lbExit]);
+  // While paused, the browser engine reads the position so the first reply comes at once.
+  useEffect(() => {
+    if (canExplore) lbPrefetch.current(pausedFen);
+  }, [canExplore, pausedFen]);
 
   const liveEval = useLiveEval(answering && answerFen ? answerFen : fen);
 
@@ -1040,13 +1070,14 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                 orientation={orientation}
                 arrows={arrows}
                 lastMove={lastMove || (answering ? null : NO_MARKS)}
-                interactive={answering}
-                viewOnly={!answering}
+                interactive={answering || canExplore}
+                viewOnly={answering ? false : canExplore ? lb.busy : true}
                 movableColor={answering ? stop?.mover : null}
                 /* A small board has no room for a name on every square: letters on the edge. */
                 showCoordinates={!isPhone}
                 edgeCoordinates={isPhone}
-                onMove={answering ? onAnswer : undefined}
+                onMove={answering ? onAnswer
+                  : canExplore ? (m) => lb.play(pausedFen, m.from, m.to, m.promotion) : undefined}
               />
             </div>
             {phase === "stop" && stop && (
@@ -1098,6 +1129,11 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                               : stop
                                 ? `Stop ${stopIdx + 1}${session.partial ? "" : ` of ${stops.length}`} is coming up at move ${stop.move_number}.`
                                 : "Playing on to the end of the game."} />
+                  </div>
+                )}
+                {canExplore && (
+                  <div data-testid="watch-explore">
+                    {lb.active ? <LineBoardPanel lb={lb} gameFen={pausedFen} /> : <LineBoardHint />}
                   </div>
                 )}
                 {noteActive && note && (
