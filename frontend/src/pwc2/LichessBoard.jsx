@@ -223,6 +223,16 @@ const LichessBoard = forwardRef(({
   viewOnly = false,
   planMode = false,
   movableColor = null,
+  // Premove, OFF everywhere unless a surface opts in. Set it to the student's
+  // own colour and chessground does the rest: on their turn a drag is a move,
+  // on the opponent's turn the same drag queues a premove. Verified in
+  // chessground 9.2.1 dist/board.js:216-241 -- `isMovable` needs
+  // turnColor === piece.color, so this can NEVER let a real move be made out
+  // of turn, and `isPremovable` needs turnColor !== piece.color, so a premove
+  // can only be your own piece on their clock.
+  premoveColor = null,
+  onPremoveSet = null,     // (orig, dest) => void, when one is queued
+  onPremoveUnset = null,   // () => void, when it is cleared
   moveClassification = null, // { square: "e4", type: "blunder" | "best" | "mistake" | ... }
   showCoordinates = true,    // file letters a-h + rank numbers 1-8 overlay (Parth req 2026-06-03)
   squareTags = false,        // learner boards: every square named on a small tag, at every size
@@ -295,6 +305,11 @@ const LichessBoard = forwardRef(({
 
   // Expose methods via ref
   useImperativeHandle(ref, () => ({
+    // Play the queued premove, if there is one and it is legal now. Returns
+    // false when there was none or it died with the opponent's move, and
+    // clears it either way -- chessground's own api.js:40.
+    playPremove: () => Boolean(groundRef.current && groundRef.current.playPremove()),
+    cancelPremove: () => { if (groundRef.current) groundRef.current.cancelPremove(); },
     setPosition: (newFen) => {
       if (groundRef.current) {
         hearPosition(newFen);
@@ -503,6 +518,10 @@ const LichessBoard = forwardRef(({
 
   // Use ref for onMove to avoid recreating the board when callback changes
   const onMoveRef = useRef(onMove);
+  const onPremoveSetRef = useRef(onPremoveSet);
+  const onPremoveUnsetRef = useRef(onPremoveUnset);
+  onPremoveSetRef.current = onPremoveSet;
+  onPremoveUnsetRef.current = onPremoveUnset;
   const onSquareClickRef = useRef(onSquareClick);
   useEffect(() => {
     onMoveRef.current = onMove;
@@ -512,7 +531,7 @@ const LichessBoard = forwardRef(({
   }, [onSquareClick]);
   
   // Key to force re-creation when interactivity changes
-  const shouldBeInteractive = selectionOnly || planMode || movableColor || (interactive && !viewOnly);
+  const shouldBeInteractive = selectionOnly || planMode || movableColor || premoveColor || (interactive && !viewOnly);
   
   // Initialize and recreate chessground when interactivity mode changes
   useEffect(() => {
@@ -657,7 +676,17 @@ const LichessBoard = forwardRef(({
           duration: BOARD_PIECE_MS,
         },
         premovable: {
-          enabled: false,
+          enabled: Boolean(premoveColor),
+          showDests: true,
+          castle: true,
+          events: {
+            set: (orig, dest) => {
+              if (onPremoveSetRef.current) onPremoveSetRef.current(orig, dest);
+            },
+            unset: () => {
+              if (onPremoveUnsetRef.current) onPremoveUnsetRef.current();
+            },
+          },
         },
         predroppable: {
           enabled: false,
@@ -695,7 +724,7 @@ const LichessBoard = forwardRef(({
         groundRef.current = null;
       }
     };
-  }, [shouldBeInteractive, planMode, movableColor, selectionOnly, disableArrows]);  // Re-create only when interactivity mode changes
+  }, [shouldBeInteractive, planMode, movableColor, premoveColor, selectionOnly, disableArrows]);  // Re-create only when interactivity mode changes
 
   // Track the previous fen to detect if we need to update it
   const prevFenRef = useRef(fen);
@@ -709,7 +738,7 @@ const LichessBoard = forwardRef(({
   // Combined effect to avoid race conditions between fen updates and interactivity changes
   useEffect(() => {
     if (groundRef.current) {
-      const shouldBeInteractive = selectionOnly || planMode || movableColor || (interactive && !viewOnly);
+      const shouldBeInteractive = selectionOnly || planMode || movableColor || premoveColor || (interactive && !viewOnly);
       const fenChanged = prevFenRef.current !== fen;
       const interactivityChanged = prevInteractiveRef.current !== interactive || 
                                    prevViewOnlyRef.current !== viewOnly ||

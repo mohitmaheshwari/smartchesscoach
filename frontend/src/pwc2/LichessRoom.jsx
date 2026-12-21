@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, ChevronsRight, Flag, Handshake, X } from "lucide-react";
 import { toast } from "sonner";
@@ -245,8 +245,35 @@ const Game = ({ live, onExit }) => {
   const view = boardView(game, ply, setPly);
   const { sans, livePly, shownPly, shownFen, seek, atLive, ourTurn } = view;
   const canMove = playing && ourTurn && atLive;
+  // Premove: on the opponent's clock, at the live position, your own pieces.
+  // movableColor stays OUR colour the whole time rather than only on our
+  // turn -- that is what tells chessground these are our pieces -- and it
+  // cannot let a move be made out of turn, because chessground requires
+  // turnColor === piece.color for a real move (dist/board.js:216-221).
+  const canPremove = playing && atLive && !finished && !ourTurn;
+  const [queued, setQueued] = useState(null);
+  const boardRef = useRef(null);
   const uci = (game.moves || "").split(" ").filter(Boolean)[shownPly - 1];
   const result = finished ? resultWords(game, ourColor) : null;
+
+  // Their move has landed and it is our turn: play what was queued. The board
+  // refuses it if the opponent's move made it illegal, and clears it either
+  // way, so a premove can never be played into a position it was not meant
+  // for. Nothing is queued across the end of a game.
+  useEffect(() => {
+    if (!ourTurn || !atLive || finished || !queued) return;
+    const played = boardRef.current && boardRef.current.playPremove();
+    setQueued(null);
+    if (!played && boardRef.current) boardRef.current.cancelPremove();
+  }, [ourTurn, atLive, finished, queued]);
+
+  // A premove is for the live position only. Stepping back through the moves,
+  // or the game ending, drops it rather than leaving it to fire later.
+  useEffect(() => {
+    if ((atLive && !finished) || !queued) return;
+    if (boardRef.current) boardRef.current.cancelPremove();
+    setQueued(null);
+  }, [atLive, finished, queued]);
   // Called off before both sides moved: there is no game to look at.
   const calledOff = finished && livePly < 2;
 
@@ -279,13 +306,17 @@ const Game = ({ live, onExit }) => {
                 />
                 <div className="experience-board-stage relative aspect-square overflow-hidden rounded-lg" data-testid="live-board">
                   <LichessBoard
+                    ref={boardRef}
                     fen={shownFen}
                     orientation={ourColor}
                     lastMove={uci ? [uci.slice(0, 2), uci.slice(2, 4)] : null}
                     onMove={onBoardMove}
-                    interactive={canMove}
-                    viewOnly={!canMove}
-                    movableColor={canMove ? ourColor : null}
+                    interactive={canMove || canPremove}
+                    viewOnly={!(canMove || canPremove)}
+                    movableColor={canMove || canPremove ? ourColor : null}
+                    premoveColor={canPremove ? ourColor : null}
+                    onPremoveSet={(orig, dest) => setQueued(`${orig}${dest}`)}
+                    onPremoveUnset={() => setQueued(null)}
                     arrows={[]} circles={[]} highlights={[]}
                     showCoordinates={false}
                     edgeCoordinates

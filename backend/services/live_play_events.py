@@ -58,9 +58,14 @@ def unsubscribe(user_id: str, queue: "asyncio.Queue[str]") -> None:
 def publish(user_id: str, kind: str) -> None:
     """Tell every open room for this user that something moved.
 
-    Never raises and never waits. This is called from inside the Lichess game
-    stream, and a browser that has gone away must not be able to slow down, or
-    stop, the loop that keeps the board true.
+    Raises ValueError on any word but the two above -- that is the point of
+    this function, and it is deliberately the one thing here that CAN raise:
+    a caller trying to push game content down this channel is a bug to stop
+    at the keyboard, not to deliver.
+
+    Past that check it never raises and never waits. This is called from
+    inside the Lichess game stream, and a browser that has gone away must not
+    be able to slow down, or stop, the loop that keeps the board true.
     """
     if kind not in (BOARD_CHANGED, GAME_OVER):
         raise ValueError(f"live play events carry no game content: {kind!r}")

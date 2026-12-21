@@ -31,7 +31,15 @@ jest.mock("./UnifiedCoachPanel", () => ({
   Speech: ({ words, after }) => <div data-testid="speech">{words} {after}</div>,
 }));
 let mockBoard = null;
-jest.mock("./LichessBoard", () => (props) => { mockBoard = props; return null; });
+let mockPremove = null;   // what the room can call on the board
+jest.mock("./LichessBoard", () => {
+  const { forwardRef, useImperativeHandle } = require("react");
+  return forwardRef((props, ref) => {
+    mockBoard = props;
+    useImperativeHandle(ref, () => mockPremove);
+    return null;
+  });
+});
 jest.mock("sonner", () => ({ toast: { dismiss: jest.fn() } }), { virtual: true });
 
 const { toast } = require("sonner");
@@ -51,6 +59,7 @@ let asked;
 beforeEach(() => {
   jest.useFakeTimers();
   mockSearch = ""; mockBoard = null; asked = [];
+  mockPremove = { playPremove: jest.fn(() => true), cancelPremove: jest.fn() };
   mockGo.mockReset(); toast.dismiss.mockReset();
   server = { "/live/state": { playing: false, seeking: false }, "/time-controls": LOBBY, "/page-two": GATE };
   global.fetch = jest.fn((url, options = {}) => {
@@ -134,15 +143,35 @@ describe("a live game", () => {
     page.done();
   });
 
-  it("freezes the pieces on their turn and on an earlier move", async () => {
+  it("takes a premove on their turn, and still sends nothing", async () => {
+    // This used to assert the board was FROZEN on their clock. Premove
+    // changes that on purpose: the pieces are live so a move can be queued.
+    // What must not change is that nothing is sent to Lichess out of turn.
     server["/live/state"] = live({ our_turn: false });
     const page = await open();
-    expect([mockBoard.viewOnly, mockBoard.movableColor]).toEqual([true, null]);
+    expect([mockBoard.viewOnly, mockBoard.movableColor, mockBoard.premoveColor])
+      .toEqual([false, "white", "white"]);
+
+    asked.length = 0;
+    await act(async () => { mockBoard.onMove({ from: "g1", to: "f3" }); });
+    expect(asked.filter((a) => a.includes("/move"))).toEqual([]);
+
     server["/live/state"] = live();
     await settle(2000);
+    // Our turn: a move again, and nothing left to premove.
+    expect(mockBoard.premoveColor).toBeNull();
+    page.done();
+  });
+
+  it("freezes the pieces on an earlier move", async () => {
+    // Stepping back through the moves is the one place the board really is
+    // dead: no move, and no premove either, whatever the clock says.
+    server["/live/state"] = live();
+    const page = await open();
     expect([mockBoard.viewOnly, mockBoard.movableColor]).toEqual([false, "white"]);
     await page.click("live-nav-prev");
-    expect([mockBoard.viewOnly, mockBoard.movableColor]).toEqual([true, null]);
+    expect([mockBoard.viewOnly, mockBoard.movableColor, mockBoard.premoveColor])
+      .toEqual([true, null, null]);
     asked.length = 0;
     await act(async () => { mockBoard.onMove({ from: "g1", to: "f3" }); });
     expect(asked.filter((a) => a.includes("/move"))).toEqual([]);
@@ -282,6 +311,56 @@ describe("a live game", () => {
     expect(after).toBeGreaterThan(before);
     page.done();
     delete global.EventSource;
+  });
+
+  it("plays the premove the moment their move lands", async () => {
+    server["/live/state"] = live({ our_turn: false });
+    const page = await open();
+
+    // Queue one while they think.
+    await act(async () => { mockBoard.onPremoveSet("g1", "f3"); });
+    expect(mockPremove.playPremove).not.toHaveBeenCalled();
+
+    // Their move arrives.
+    server["/live/state"] = live({ our_turn: true });
+    await settle(2000);
+    expect(mockPremove.playPremove).toHaveBeenCalled();
+    page.done();
+  });
+
+  it("drops a premove that their move made illegal", async () => {
+    // playPremove returns false when the queued move is no longer legal.
+    // It must be cleared, not left to fire into a position it was never
+    // meant for.
+    mockPremove.playPremove = jest.fn(() => false);
+    server["/live/state"] = live({ our_turn: false });
+    const page = await open();
+    await act(async () => { mockBoard.onPremoveSet("g1", "f3"); });
+    server["/live/state"] = live({ our_turn: true });
+    await settle(2000);
+    expect(mockPremove.playPremove).toHaveBeenCalled();
+    expect(mockPremove.cancelPremove).toHaveBeenCalled();
+    page.done();
+  });
+
+  it("drops a premove when the student steps back through the moves", async () => {
+    server["/live/state"] = live({ our_turn: false });
+    const page = await open();
+    await act(async () => { mockBoard.onPremoveSet("g1", "f3"); });
+    await page.click("live-nav-prev");
+    expect(mockPremove.cancelPremove).toHaveBeenCalled();
+    expect(mockPremove.playPremove).not.toHaveBeenCalled();
+    page.done();
+  });
+
+  it("does not fire a premove after the game is over", async () => {
+    server["/live/state"] = live({ our_turn: false });
+    const page = await open();
+    await act(async () => { mockBoard.onPremoveSet("g1", "f3"); });
+    server["/live/state"] = live({ our_turn: true, finished: true, status: "resign", winner: "black" });
+    await settle(2000);
+    expect(mockPremove.playPremove).not.toHaveBeenCalled();
+    page.done();
   });
 
   it("asks once before it resigns", async () => {

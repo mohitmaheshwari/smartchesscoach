@@ -335,6 +335,11 @@ export default function useLiveLichessGame() {
   // LichessBoard hands us {from, to, ...}; it already promotes to a queen
   // internally, so a promoting move needs the q suffix in the UCI we relay.
   const onBoardMove = (moveData) => {
+    // `!game.our_turn` matters more since premove than it did when it was
+    // written: the board used to be frozen on the opponent's clock and is now
+    // live, so a stray drag there would otherwise have chessground's own
+    // check (dist/board.js:216-221, turnColor === piece.color) as the only
+    // thing between it and a move sent to Lichess. This is the second lock.
     if (!moveData || !playing || !game.our_turn) return;
     // Nothing may be sent from a position the player has stepped back to.
     // The comment by `shownPly` below used to claim the board itself froze
