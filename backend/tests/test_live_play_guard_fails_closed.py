@@ -159,3 +159,32 @@ def test_server_startup_starts_the_retry_when_the_load_fails():
     block = src[start:start + 1500]
     assert "keep_loading_until_known" in block
     assert "_mark_state_unknown" in block
+
+
+class SessionLookupThrowsDb(LoadThrowsDb):
+    """The startup scan throws, and so does every session lookup."""
+
+    def __init__(self, tokens, playing):
+        super().__init__(tokens, playing)
+
+        class Boom:
+            async def find_one(self, query, _projection=None):
+                raise RuntimeError("session store down")
+
+        self.user_sessions = Boom()
+
+
+def test_unknown_state_and_a_failed_session_lookup_still_reach_sign_in():
+    """R156: the unknown state refuses a caller it cannot identify -- but not on the way to
+    signing in, out, or resetting a password. Those carry nothing from the engine."""
+    db = SessionLookupThrowsDb(TOKENS, [PLAYER])
+    _restart_with_failed_load(db)
+    assert guard.state_unknown()
+    for path in ("/api/auth/login", "/api/auth/logout", "/api/auth/forgot-password",
+                 "/api/auth/reset-password"):
+        spy, status, _ = call(path, token="tok-player", method="POST")
+        assert spy.called and status == 200, path
+
+    # The control: the same caller, the same broken lookup, an engine path -- still refused.
+    spy, status, _ = call(BLOCKED_PATH, token="tok-player")
+    assert not spy.called and status == 403

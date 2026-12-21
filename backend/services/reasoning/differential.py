@@ -448,7 +448,10 @@ def _pieces_phrase(names: Sequence[str], *, article: bool = True) -> Optional[st
         return None
     by_name = {v: k for k, v in PIECE_NAME.items()}
     parts = []
-    for name in sorted(set(names), key=lambda n: -_VALUE[by_name[n]]):
+    # A knight and a bishop are worth the same: they keep the order they were taken in.
+    # Sorting a set left that tie to the process's hash seed, so one card read "a bishop
+    # and a knight" on one run and "a knight and a bishop" on the next (R155, G-S04-10 m22).
+    for name in sorted(dict.fromkeys(names), key=lambda n: -_VALUE[by_name[n]]):
         k = names.count(name)
         if k == 1:
             parts.append(f"a {name}" if article else name)
