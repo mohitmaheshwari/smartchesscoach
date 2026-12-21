@@ -65,6 +65,10 @@ services:
       # Read-only policy comparison; this does not expose a V2 runtime.
       - PWC_V2_SHADOW_ENABLED=${PWC_V2_SHADOW_ENABLED:-false}
       - PWC_V2_SHADOW_ROLES=${PWC_V2_SHADOW_ROLES:-admin,super_admin}
+      # Play with Coach 2 for every student, without opening the other
+      # page-2 pages (services/page_two.play_two_for_all). Off by default:
+      # set it to 1 in .env and restart the backend to switch, 0 to go back.
+      - PLAY_WITH_COACH_2_FOR_ALL=${PLAY_WITH_COACH_2_FOR_ALL:-0}
       # Unified PWC reads the canonical cross-surface focus through this
       # independently fail-closed bridge. Without passing these variables to
       # the combined image, every eligible returning player receives the

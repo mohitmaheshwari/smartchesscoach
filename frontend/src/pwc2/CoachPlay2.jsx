@@ -66,6 +66,37 @@ const PREDICT_MOVE_ENABLED = true;  // re-enabled with the defer-at-source fix (
 const RATE_MOVE_ENABLED = true;     // ON 2026-07-14 (W4): verified fail-open live; self-grades now feed
                                     // the calibration insight (/coach/play/rate-move/calibration) shown
                                     // on /progress — the student model's first read consumer.
+// A clock-practice position as this page's practice state.
+function clockPracticePosition(p) {
+  return {
+    fen: p.fen,
+    userColor: p.to_move || "white",
+    source: "clock_practice",
+    gameId: p.game_id || null,
+    objectiveKey: p.topic_key || "time_management",
+    positionId: p.position_id,
+    question: p.question || null,
+    timeControl: p.time_control,
+    seconds: p.seconds,
+    theirSeconds: p.their_seconds ?? null,
+    clock: true,
+  };
+}
+
+// One in-flight clock-practice request at a time, shared by both mounts of
+// this page (it mounts twice on a client-side arrival).
+let pendingClockPractice = null;
+function sharedClockPracticeRequest() {
+  if (!pendingClockPractice) {
+    pendingClockPractice = fetch(`${API}/coach/play/clock-practice`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .finally(() => {
+        pendingClockPractice = null;
+      });
+  }
+  return pendingClockPractice;
+}
+
 const THINKING_MESSAGES = [
   "Studying your move...",
   "Looking at the board...",
@@ -1387,6 +1418,51 @@ const CoachPlay = ({ user, onPlayLichess }) => {
       setSelectedColor(openingPractice.userColor);
       return;
     }
+    // Clock practice: a position from the student's own games with a short
+    // clock. Same board and same start-from-a-position path as any practice.
+    if (urlParams.get('mode') === 'practice' && urlParams.get('clock') === '1') {
+      // Positions are kept after each analysed game, so this is usually
+      // instant. For games analysed before that, the server reads them in
+      // the background and says `preparing`: ask again until they are there.
+      // The page mounts twice on a client-side arrival: the first mount's
+      // loop is cancelled, and both share one request.
+      let tries = 0;
+      let told = false;
+      let cancelled = false;
+      const load = () => sharedClockPracticeRequest()
+        .then((data) => {
+          if (cancelled) return;
+          const p = data?.positions?.[0];
+          if (!p) {
+            if (data?.preparing && tries < 40) {
+              tries += 1;
+              if (!told) {
+                told = true;
+                toast.info("Finding positions from your own games…");
+              }
+              setTimeout(load, 3000);
+            }
+            return;
+          }
+          setPracticeMode(true);
+          setPracticePosition({
+            ...clockPracticePosition(p),
+            run: data.positions,
+            index: 0,
+            results: [],
+            endLines: data.end_lines || null,
+          });
+          setSelectedColor(p.to_move || "white");
+          setTimeControl(p.time_control);
+        })
+        .catch(() => {
+          /* no positions: the page stays an ordinary start screen */
+        });
+      load();
+      return () => {
+        cancelled = true;
+      };
+    }
     if (urlParams.get('mode') === 'practice') {
       const practiceData = sessionStorage.getItem('practice_position');
       if (practiceData) {
@@ -1467,6 +1543,35 @@ const CoachPlay = ({ user, onPlayLichess }) => {
     practiceGradedRef.current = false;
     practiceWarnedRef.current = false;
   }, []);
+
+  // Clock practice: the next position of the run, on a fresh game from it.
+  // The start runs after the new position is committed (startGameRef holds
+  // the latest startGame), so it reads the new FEN and clock.
+  const [clockNextToken, setClockNextToken] = useState(0);
+  const clockNext = useCallback(() => {
+    setPracticePosition((prev) => {
+      const next = prev?.run?.[(prev.index || 0) + 1];
+      if (!next) return prev;
+      setSelectedColor(next.to_move || "white");
+      setTimeControl(next.time_control);
+      return { ...prev, ...clockPracticePosition(next), index: (prev.index || 0) + 1 };
+    });
+    setPracticeVerdict(null);
+    practiceGradedRef.current = false;
+    // A clock position can end its game (a mating move). This goes straight
+    // to the next start, so the game-over state is cleared here, or the next
+    // board refuses every move (old page, 18 Dec run).
+    setGameOver(false);
+    setGameResult(null);
+    setSummary(null);
+    // The verdict opened the coach sheet on a phone; the next position needs
+    // the board.
+    setCoachSheetOpen(false);
+    setClockNextToken((t) => t + 1);
+  }, []);
+  useEffect(() => {
+    if (clockNextToken) startGameRef.current?.();
+  }, [clockNextToken]);
 
   // Keyboard arrow navigation — browse through move history
   const [browseIndex, setBrowseIndex] = useState(-1); // -1 = live position
@@ -1911,7 +2016,17 @@ const CoachPlay = ({ user, onPlayLichess }) => {
     // when the coached game is gated but an uncoached one is not, it switches
     // to "play" and starts in the same click. `setGameMode` is not visible in
     // this closure on that tick, so the caller passes the mode as well.
-    const effectiveGameMode = gameModeOverride || gameMode;
+    //
+    // A clock-practice position starts as a plain game (Mohit, 18 Dec). The
+    // free plan allows one coached game a day, and a clock run is several
+    // positions; the practice card grades the move, so it needs no coach.
+    // Moves then commit at once with no "are you sure?" pause -- that pause
+    // would tell the student whether the move was safe.
+    const clockStart = Boolean(
+      practiceMode && practicePosition?.fen && practicePosition?.clock
+    );
+    const effectiveGameMode = clockStart ? "play" : gameModeOverride || gameMode;
+    if (clockStart && gameMode !== "play") setGameMode("play");
     sessionLifecycleRequestRef.current += 1;
     const lifecycleRequest = sessionLifecycleRequestRef.current;
     startRequestRef.current += 1;
@@ -2056,6 +2171,10 @@ const CoachPlay = ({ user, onPlayLichess }) => {
         requestBody.starting_fen = practicePosition.fen;
         requestBody.practice_mode = true;
         requestBody.source_game_id = practicePosition.gameId;
+        if (practicePosition.clock) {
+          requestBody.time_control = practicePosition.timeControl;
+          requestBody.clock_practice = true;
+        }
         if (practicePosition.openingPractice) {
           requestBody.opening_practice = practicePosition.openingPractice;
         }
@@ -3085,11 +3204,20 @@ const CoachPlay = ({ user, onPlayLichess }) => {
           && practicePosition?.fen
           && !practiceGradedRef.current) {
         practiceGradedRef.current = true;
-        fetch(`${API}/coach/play/practice-attempt`, {
+        // Clock practice is graded on two things the objective grader does
+        // not know: the move keeps the result, and it was made in time.
+        const clockTry = Boolean(practicePosition.clock);
+        fetch(`${API}/coach/play/${clockTry ? "clock-practice/attempt" : "practice-attempt"}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({
+          body: JSON.stringify(clockTry ? {
+            position_id: practicePosition.positionId,
+            fen: practicePosition.fen,
+            move: moveSan,
+            seconds: timeSpent,
+            session_id: sessionId,
+          } : {
             position_id: practicePosition.positionId,
             fen: practicePosition.fen,
             objective_key: practicePosition.objectiveKey,
@@ -3104,6 +3232,11 @@ const CoachPlay = ({ user, onPlayLichess }) => {
           .then((graded) => {
             if (!graded?.coaching) return;
             setPracticeVerdict(graded);
+            if (clockTry && graded.code) {
+              setPracticePosition((prev) => (prev ? {
+                ...prev, results: [...(prev.results || []), graded.code],
+              } : prev));
+            }
             // Open the sheet on a phone. The collapsed peek is 190px and the
             // verdict was being cut off mid-word behind the Moves bar
             // (measured on a 390x844 screen, 2026-12-08). This is the coach
@@ -4839,6 +4972,13 @@ const CoachPlay = ({ user, onPlayLichess }) => {
           ref={boardRef}
           user={user}
           session={session}
+          clockRunningSince={
+            practiceMode && practicePosition?.clock && !(session?.move_history?.length)
+              ? moveStartTime
+              : null
+          }
+          clockPractice={Boolean(practiceMode && practicePosition?.clock)}
+          clockTheirs={practiceMode && practicePosition?.clock ? practicePosition.theirSeconds ?? null : null}
           currentFen={momentLine ? momentLine.fen : currentFen}
           boardOrientation={
             isInTeachingMode && activeLesson?.user_color
@@ -4968,6 +5108,7 @@ const CoachPlay = ({ user, onPlayLichess }) => {
             onNewGame={newGame}
             onPostgameAction={recordUnifiedPostgameAction}
             openingVoice={openingVoice}
+            onClockNext={clockNext}
           />
         ) : (
         <CoachPlaySidebar
@@ -4975,6 +5116,7 @@ const CoachPlay = ({ user, onPlayLichess }) => {
           session={session}
           practiceVerdict={practiceVerdict}
           practiceObjective={practiceMode ? practicePosition : null}
+          onClockNext={clockNext}
           sessionObjective={sessionObjective}
           openingVoice={openingVoice}
           sessionMoment={sessionMoment}

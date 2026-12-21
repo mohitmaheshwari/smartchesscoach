@@ -77,6 +77,7 @@ import ActivationHub from "@/pages/ActivationHub";
 import MissionRunner from "@/pages/MissionRunner";
 import PostLossRecovery from "@/pages/PostLossRecovery";
 import CoachPlay from "@/pages/CoachPlay";
+import PlayWithCoachDoor from "@/pwc2/PlayWithCoachDoor";
 import AdminOpenings from "@/pages/AdminOpenings";
 import AdminDashboard from "@/pages/AdminDashboard";
 import AdminAuthoring from "@/pages/AdminAuthoring";
@@ -976,7 +977,7 @@ function AppRouter() {
       } />
       <Route path="/play-with-coach" element={
         <ProtectedRoute>
-          {({ user }) => <CoachPlay user={user} />}
+          {({ user }) => <PlayWithCoachDoor user={user}><CoachPlay user={user} /></PlayWithCoachDoor>}
         </ProtectedRoute>
       } />
       <Route path="/play-with-coach-2" element={

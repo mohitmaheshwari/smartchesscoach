@@ -47,3 +47,19 @@ def page_two_on(user) -> bool:
     """True when this account may see page 2. Never raises: a caller that
     only wants to hide a menu item should not have to catch anything."""
     return page_two_on_for_email(getattr(user, "email", None))
+
+
+def play_two_for_all() -> bool:
+    """Play with Coach 2 for every signed-in account, without opening the
+    other page-2 surfaces. Its own switch, off unless PLAY_WITH_COACH_2_FOR_ALL
+    is set (Mohit, 21 Dec 2026, through the coordinator): putting "all" in
+    PAGE_TWO_EMAILS would open Home 2, Home 3, My Coach, Progress 2 and the
+    second review too. Turning it off again brings the old page back, with
+    no build."""
+    raw = os.environ.get("PLAY_WITH_COACH_2_FOR_ALL", "0")
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def play_two_on(user) -> bool:
+    """True when this account opens Play with Coach 2. Never raises."""
+    return play_two_for_all() or page_two_on(user)

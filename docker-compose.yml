@@ -213,6 +213,10 @@ services:
       # on that. docker-compose.prod.yml already carried both.
       - PWC_V2_SHADOW_ENABLED=${PWC_V2_SHADOW_ENABLED:-false}
       - PWC_V2_SHADOW_ROLES=${PWC_V2_SHADOW_ROLES:-admin,super_admin}
+      # Play with Coach 2 for every student, without opening the other
+      # page-2 pages (services/page_two.play_two_for_all). Off by default:
+      # set it to 1 in .env and restart the backend to switch, 0 to go back.
+      - PLAY_WITH_COACH_2_FOR_ALL=${PLAY_WITH_COACH_2_FOR_ALL:-0}
       # Verified puzzle cutover fails closed by default. Run the stored-evidence
       # backfill before restarting this release. Neither gate invokes Stockfish;
       # stale or unauthorized rows simply do not serve.

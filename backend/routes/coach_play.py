@@ -813,9 +813,9 @@ async def _review_once_written(user_id: str, session: Dict) -> Optional[str]:
 @router.get("/welcome")
 async def get_coach_welcome(user: User = Depends(get_current_user)):
     """What the coach says on the second page before a game; often nothing."""
-    from routes.page_two import require_page_two
+    from routes.page_two import require_play_two
 
-    await require_page_two(user)
+    await require_play_two(user)
     global db
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
@@ -8642,9 +8642,9 @@ async def start_play_with_coach(
     # A game from the second page, for the accounts that may open it.
     pwc2 = bool(request.get("pwc2")) and experience_version == UNIFIED_V1_EXPERIENCE
     if pwc2:
-        from routes.page_two import require_page_two
+        from routes.page_two import require_play_two
 
-        await require_page_two(user)
+        await require_play_two(user)
 
     # V2 shadow is pinned at session start and is deliberately narrower than
     # experience eligibility: the first adapter compares only Unified V1's
