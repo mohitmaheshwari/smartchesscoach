@@ -1087,20 +1087,27 @@ const CoachPlay = ({ user, onPlayLichess }) => {
   // On phones the coach is a collapsed bottom sheet. A verified warning is
   // an explicit choice that blocks the previewed move, so reveal that choice
   // immediately instead of leaving it clipped behind the peek state.
+  // A clock position is the exception: its answer rides in the held sheet
+  // below, with the board still in view, even when the position ends the game.
+  const clockPosition = Boolean(practiceMode && practicePosition?.clock);
   useEffect(() => {
     if (
       unifiedExperience
-      && (coachFlow.activeCoachingMoment || gameOver)
+      && (coachFlow.activeCoachingMoment || (gameOver && !clockPosition))
     ) {
       setCoachSheetOpen(true);
       practiceWarnedRef.current = true;
     }
-  }, [unifiedExperience, coachFlow.activeCoachingMoment, gameOver]);
+  }, [unifiedExperience, coachFlow.activeCoachingMoment, gameOver, clockPosition]);
   useEffect(() => {
     if (takeBack) setCoachSheetOpen(true);
   }, [takeBack]);
+  // Clock practice's answer and Next use the same held sheet: the student must
+  // still see the position they just played (coordinator, 21 Dec: the full
+  // sheet hid the whole board on a phone).
+  const clockAnswered = Boolean(unifiedExperience && clockPosition && practiceVerdict?.coaching);
   const unifiedHold = Boolean(
-    unifiedExperience && (coachFlow.activeCoachingMoment || takeBack) && !gameOver
+    unifiedExperience && (((coachFlow.activeCoachingMoment || takeBack) && !gameOver) || clockAnswered)
   );
   
   // Pedagogical state (not in hooks)
@@ -3242,7 +3249,8 @@ const CoachPlay = ({ user, onPlayLichess }) => {
             // (measured on a 390x844 screen, 2026-12-08). This is the coach
             // answering the one question the board was opened for; it should
             // not arrive clipped behind a handle the student has to find.
-            setCoachSheetOpen(true);
+            // A clock answer is held instead (unifiedHold), board in view.
+            if (!clockTry || !unifiedExperience) setCoachSheetOpen(true);
           })
           .catch(() => {
             // The game carries on. A verdict we could not fetch is better
@@ -4979,6 +4987,7 @@ const CoachPlay = ({ user, onPlayLichess }) => {
           }
           clockPractice={Boolean(practiceMode && practicePosition?.clock)}
           clockTheirs={practiceMode && practicePosition?.clock ? practicePosition.theirSeconds ?? null : null}
+          clockDone={clockAnswered}
           currentFen={momentLine ? momentLine.fen : currentFen}
           boardOrientation={
             isInTeachingMode && activeLesson?.user_color

@@ -92,6 +92,8 @@ describe("clock practice on Play with Coach 2", () => {
       onClockNext,
     });
     expect(host.textContent).toContain("Safe, and in time.");
+    // The position is finished: the header no longer asks for a move.
+    expect(host.querySelector('[data-testid="unified-whose-turn"]').textContent).toBe("Done");
     const next = host.querySelector('[data-testid="clock-next"]');
     expect(next).not.toBeNull();
     act(() => next.click());
@@ -152,6 +154,19 @@ describe("clock practice on Play with Coach 2", () => {
     expect(host.querySelector('[data-testid="clock-practice-mine"]').textContent).toContain("0:25");
     done();
     jest.useRealTimers();
+  });
+
+  it("stops asking for a move under the board once the position has its answer", () => {
+    const props = {
+      session: { session_id: "s", move_history: [] }, currentFen: CLOCK.fen, boardOrientation: "white",
+      isPlayerTurn: true, gameOver: false, selectedColor: "white", gameMode: "play", unifiedExperience: true, clockPractice: true,
+    };
+    const before = mount(<CoachPlayBoard {...props} />);
+    expect(before.host.textContent).toContain("Your move");
+    before.done();
+    const after = mount(<CoachPlayBoard {...props} clockDone />);
+    expect(after.host.textContent).not.toContain("Your move");
+    after.done();
   });
 
   it("shows no clocks in any other game", () => {

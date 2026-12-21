@@ -146,12 +146,15 @@ const UnifiedCoachPanel = ({
   // game-over words would put "Play another game" where Next belongs.
   if (practiceObjective?.clock) {
     const words = practiceVerdict?.coaching;
-    const turn = gameOver ? "Game over"
-      : isCoachThinking ? "I’m thinking…"
-        : isPlayerTurn ? "Your move" : "My move";
+    // Once the move has its answer the position is finished, whatever the
+    // board does next: "Your move" there asked for a move nobody wanted.
+    const turn = words ? "Done"
+      : gameOver ? "Game over"
+        : isCoachThinking ? "I’m thinking…"
+          : isPlayerTurn ? "Your move" : "My move";
     return (
       <section className="pwc-room-panel" data-testid="unified-coach-panel" aria-live="polite">
-        <Head now={turn} mine={!gameOver && !isCoachThinking && Boolean(isPlayerTurn)} />
+        <Head now={turn} mine={!words && !gameOver && !isCoachThinking && Boolean(isPlayerTurn)} />
         {words ? (
           <Speech words={words} kind={practiceVerdict.verdict}>
             <ClockRunStep objective={practiceObjective} onNext={onClockNext} />

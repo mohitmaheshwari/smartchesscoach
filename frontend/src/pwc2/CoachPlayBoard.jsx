@@ -45,6 +45,8 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
     // Clock practice: the opponent's clock, in seconds. It does not run: it is
     // the student's move.
     clockTheirs = null,
+    // Clock practice: the move has its answer, so the position is finished.
+    clockDone = false,
     currentFen,
     boardOrientation,
     lastMove,
@@ -487,11 +489,11 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
             untappable. Wrapping costs one line of height when it is needed
             and nothing when it is not. */}
         {unifiedExperience ? (
-          <div className="pwc-room-bar mt-2" data-active={isPlayerTurn && !gameOver}>
+          <div className="pwc-room-bar mt-2" data-active={isPlayerTurn && !gameOver && !clockDone}>
             <div className="pwc-room-who">
               <span className="pwc-room-dot" data-color={selectedColor} />
               You
-              {isPlayerTurn && !gameOver && <span className="pwc-room-turn">Your move</span>}
+              {isPlayerTurn && !gameOver && !clockDone && <span className="pwc-room-turn">Your move</span>}
             </div>
             <div className="pwc-room-tools">
               <button type="button" className="pwc-room-tool pwc-room-sound !px-0" onClick={() => setSoundOff(!soundOff)} title={soundOff ? "Board sound off" : "Board sound on"} aria-label={soundOff ? "Turn board sound on" : "Turn board sound off"} aria-pressed={!soundOff} data-testid="board-sound-toggle">
