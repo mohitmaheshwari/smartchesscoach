@@ -311,7 +311,12 @@ async def _run_game_stream(db: Any, user_id: str, token: str, game_id: str) -> N
                     game = _GAMES.get(user_id)
                     if game and game.finished:
                         await _finish(db, user_id)
+                        _nudge(user_id, "over")
                         return
+                    if game is not None:
+                        # The board moved. One word to the browser, which then
+                        # asks /live/state for it, exactly as the poll does.
+                        _nudge(user_id, "board")
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -376,6 +381,16 @@ def _apply_game_event(user_id: str, event: Dict[str, Any]) -> None:
         # Deliberately ignored. Opponent chat is outside help by any reading,
         # and we are not relaying it into a coaching surface.
         return
+
+
+def _nudge(user_id: str, kind: str) -> None:
+    """Tell any open room that something moved. Never breaks the stream."""
+    try:
+        from services import live_play_events
+
+        live_play_events.publish(user_id, kind)
+    except Exception as exc:  # noqa: BLE001 - a browser must never stop a game
+        logger.info("live play: could not nudge the room for %s: %s", user_id, exc)
 
 
 def _apply_state(game: LiveGame, state: Dict[str, Any]) -> None:

@@ -95,6 +95,11 @@ PLAY_ALLOWLIST: frozenset[str] = frozenset(
         "/api/coach/play/live/seek",        # create a public seek
         "/api/coach/play/live/seek/cancel",
         "/api/coach/play/live/state",       # board, clocks, opponent move
+        # Says only that the board moved, never what moved. It is listed HERE
+        # rather than with the no-chess paths on purpose: it is a path a
+        # player reaches mid-game, so it belongs in the list that is capped
+        # and read by hand, not in the one that cannot raise that cap.
+        "/api/coach/play/live/events",      # one word: it moved, or it is over
         "/api/coach/play/live/move",        # relay our player's move to Lichess
         "/api/coach/play/live/resign",
         "/api/coach/play/live/draw",

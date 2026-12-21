@@ -170,6 +170,29 @@ export default function useLiveLichessGame() {
     }
   }, []);
 
+  // A push, so the board does not wait for the next poll. The server says one
+  // word -- it moved, or it is over -- and we fetch the position the same way
+  // the poll does. It carries no board, no move and no clock by design: this
+  // is a live game, where nothing engine-derived may reach the player, and a
+  // channel with no game content in it cannot break that rule by accident.
+  //
+  // The poll below STAYS. A browser or a proxy that cannot hold an open
+  // connection then loses speed and nothing else.
+  useEffect(() => {
+    if (!playing) return undefined;
+    let feed;
+    try {
+      feed = new EventSource(`${API}/coach/play/live/events`, { withCredentials: true });
+    } catch (_) {
+      return undefined;  // no push; the poll still runs
+    }
+    feed.addEventListener("message", () => { poll(); });
+    feed.addEventListener("error", () => {
+      // EventSource reconnects on its own, and the poll covers the gap.
+    });
+    return () => { try { feed.close(); } catch (_) {} };
+  }, [playing, poll]);
+
   // Poll while there is anything to watch, and stop once the game is over, so
   // a finished board does not keep a timer alive for the rest of the session.
   //

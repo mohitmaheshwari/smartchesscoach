@@ -241,6 +241,49 @@ describe("a live game", () => {
     page.done();
   });
 
+  it("fetches the board the moment the push says it moved", async () => {
+    // The room learned the opponent had moved from a 1.5s poll, so the board
+    // could sit more than a second behind the real game -- and a premove
+    // fired 1.5s late is not a premove.
+    const feeds = [];
+    global.EventSource = function (url) {
+      this.url = url;
+      this.listeners = {};
+      this.addEventListener = (k, fn) => { this.listeners[k] = fn; };
+      this.close = () => { this.closed = true; };
+      feeds.push(this);
+    };
+    server["/live/state"] = live();
+    const page = await open();
+
+    expect(feeds).toHaveLength(1);
+    expect(feeds[0].url).toContain("/coach/play/live/events");
+
+    const before = asked.filter((a) => a.includes("/live/state")).length;
+    // No timers advanced: the poll has not come round.
+    await act(async () => { feeds[0].listeners.message({ data: "board" }); });
+    await settle();
+    const after = asked.filter((a) => a.includes("/live/state")).length;
+    expect(after).toBeGreaterThan(before);
+
+    page.done();
+    delete global.EventSource;
+  });
+
+  it("still polls when the push cannot be opened", async () => {
+    // A browser or a proxy that cannot hold the connection loses speed and
+    // nothing else. The poll is the safety net and it stays.
+    global.EventSource = function () { throw new Error("blocked"); };
+    server["/live/state"] = live();
+    const page = await open();
+    const before = asked.filter((a) => a.includes("/live/state")).length;
+    await settle(4000);
+    const after = asked.filter((a) => a.includes("/live/state")).length;
+    expect(after).toBeGreaterThan(before);
+    page.done();
+    delete global.EventSource;
+  });
+
   it("asks once before it resigns", async () => {
     server["/live/state"] = live();
     const page = await open();
