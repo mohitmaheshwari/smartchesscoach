@@ -92,6 +92,46 @@ def allowed_questions(stop: Dict[str, Any]) -> List[str]:
     return out
 
 
+def code_rank(stops: Sequence[Dict[str, Any]], memory: Dict[str, str],
+              limit: Optional[int] = None) -> List[Dict[str, Any]]:
+    """The code-only ranking (coordinator, 2026-12-22: the AI must beat this to earn its place).
+
+    Order: stops proving an idea the student is still working on; then good finds and missed
+    chances; then the rest; last, stops whose only ideas the student already does alone. Inside a
+    tier: the student's own move first, then the bigger cost. Today's rails hold: at most
+    MAX_PER_TOPIC per topic (opening and known traps excepted), an idea done alone shown once.
+    `limit` keeps only the first that many. Stops must already carry topic and ideas (teach_once)."""
+    from services.watch_session.picker import DOES_ALONE, NEEDS_WORK
+
+    def tier(s: Dict[str, Any]) -> int:
+        states = [memory.get(i) for i in s.get("ideas") or ()]
+        if any(st in NEEDS_WORK for st in states):
+            return 0
+        if s["kinds"][0] in PRAISE_KINDS:
+            return 1
+        if states and all(st in DOES_ALONE for st in states):
+            return 3
+        return 2
+
+    order = sorted(stops, key=lambda s: (tier(s), not s.get("is_user"), -(s.get("weight") or 0)))
+    used: Dict[str, int] = {}
+    alone_shown: set = set()
+    kept: List[Dict[str, Any]] = []
+    for s in order:
+        if limit is not None and len(kept) >= limit:
+            break
+        t = s.get("topic") or s["kinds"][0]
+        if tier(s) == 3 and alone_shown & set(s.get("ideas") or ()):
+            continue
+        if t not in ("opening", "known_trap") and used.get(t, 0) >= MAX_PER_TOPIC:
+            continue
+        used[t] = used.get(t, 0) + 1
+        if tier(s) == 3:
+            alone_shown.update(s.get("ideas") or ())
+        kept.append({**s, "question": "play", "importance": len(kept) + 1})
+    return sorted(kept, key=lambda s: s["ply"])
+
+
 def candidate_id(stop: Dict[str, Any]) -> str:
     return f"s{int(stop['ply'])}"
 
@@ -126,6 +166,11 @@ whose ideas the student already handles alone (solid_alone, used_in_games) is wo
 at most once. Do not stop on every small cost: letting several moves pass is good coaching. \
 Use the student's own moves more than the opponent's. Pick from questions_allowed only.
 
+Good decisions are teaching too. A good find (the student found a move most players at their \
+level miss) and a missed chance (their opponent's mistake gave them something) show the student \
+what to keep doing and what to look for; a review that only shows mistakes teaches them that \
+attention means they did something wrong. When such moments are offered, keep at least one.
+
 Reply with JSON only:
 {"chosen": [{"id": "...", "question": "..."}], "why": "one sentence for our records"}
 List chosen ids most important first."""
@@ -143,8 +188,22 @@ SCHEMA = {
 }
 
 
-def selection_prompt(cands: List[Dict[str, Any]], student: Optional[Dict[str, Any]]) -> str:
-    about = {}
+# Kinds that show the student something done right or a chance they had (measure 2 of the
+# 2026-12-21 capped test: without a rail the model cut these from 21 to 6).
+PRAISE_KINDS = ("good_find", "their_gift")
+
+
+def memory_summary(memory: Dict[str, str]) -> Dict[str, List[str]]:
+    """What coach memory says, said once for the whole game (the first test sent it per stop only
+    and the model concluded the student had "no memory record")."""
+    from services.watch_session.picker import DOES_ALONE, NEEDS_WORK
+    return {"still working on": sorted(i for i, st in memory.items() if st in NEEDS_WORK),
+            "does alone": sorted(i for i, st in memory.items() if st in DOES_ALONE)}
+
+
+def selection_prompt(cands: List[Dict[str, Any]], student: Optional[Dict[str, Any]],
+                     memory: Optional[Dict[str, str]] = None) -> str:
+    about: Dict[str, Any] = {"coach memory": memory_summary(memory or {}) if memory else "none yet"}
     if student:
         for k in ("rating", "objective", "habit", "working_on", "strengths"):
             if student.get(k):
@@ -192,6 +251,14 @@ def apply_selection(stops: Sequence[Dict[str, Any]], answer: Any,
     if not picked:
         record["source"] = "fallback"
         picked = [{**s, "question": "play", "importance": i + 1} for i, s in enumerate(fallback)]
+    elif not any(s["kinds"][0] in PRAISE_KINDS for s in picked):
+        # The rail: a good find or a missed chance was offered and none was kept. The strongest
+        # one goes back in (a teaching choice among proved stops, made by code).
+        offered_praise = [s for s in stops if s["kinds"][0] in PRAISE_KINDS]
+        if offered_praise:
+            back = max(offered_praise, key=lambda s: s.get("weight") or 0)
+            picked.append({**back, "question": "play", "importance": len(picked) + 1})
+            record["praise_restored"] = candidate_id(back)
     if isinstance(answer, dict) and isinstance(answer.get("why"), str):
         record["why"] = answer["why"][:300]
     return sorted(picked, key=lambda s: s["ply"]), record
@@ -229,7 +296,7 @@ def select_stops(stops: List[Dict[str, Any]], ask: Optional[Ask], *, game: Seque
         from services.watch_session.writer import WRITER_MODEL
 
         try:
-            answer, cost = ask(SYSTEM, selection_prompt(describe_candidates(proved, memory), student),
+            answer, cost = ask(SYSTEM, selection_prompt(describe_candidates(proved, memory), student, memory),
                                SCHEMA, model or WRITER_MODEL)
             record["cost_usd"] = round(cost or 0.0, 4)
         except Exception as e:                              # noqa: BLE001

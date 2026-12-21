@@ -136,3 +136,27 @@ def test_switch_is_off_unless_set(monkeypatch):
     assert not sel.selection_on()
     monkeypatch.setenv(sel.SELECTION_ENV, "1")
     assert sel.selection_on()
+
+
+def test_a_good_find_offered_is_never_cut_to_none():
+    stops = offered() + [stop(3, kind="good_find", topic="good_find", line=["Nc6", "Bc4"], weight=400)]
+    shown, rec = sel.apply_selection(stops, {"chosen": [{"id": "s6", "question": "play"}]}, fallback=[])
+    assert {s["ply"] for s in shown} == {3, 6} and rec["praise_restored"] == "s3"
+
+
+def test_the_model_is_told_the_memory_once_for_the_game():
+    text = sel.selection_prompt([], None, {"fork": "struggling", "mate_in_one": "solid_alone"})
+    assert '"still working on"' in text and '"fork"' in text and '"does alone"' in text
+
+
+def test_code_rank_puts_weak_ideas_then_praise_and_keeps_the_limits():
+    mem = {"fork": "struggling", "mate_in_one": "solid_alone"}
+    stops = [stop(2, topic="safety", ideas=["fork"], weight=100),
+             stop(4, kind="good_find", topic="good_find", weight=50),
+             stop(6, topic="missed_win", weight=900),
+             stop(8, topic="mate", ideas=["mate_in_one"], weight=800),
+             stop(10, topic="mate", ideas=["mate_in_one"], weight=700)]
+    ranked = sel.code_rank(stops, mem)
+    by_importance = [s["ply"] for s in sorted(ranked, key=lambda s: s["importance"])]
+    assert by_importance == [2, 4, 6, 8]          # the second idea-done-alone stop is left out
+    assert [s["ply"] for s in sel.code_rank(stops, mem, limit=2)] == [2, 4]
