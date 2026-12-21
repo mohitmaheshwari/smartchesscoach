@@ -204,6 +204,21 @@ def test_the_allowlist_is_small_and_contains_nothing_engine_derived() -> None:
         "during a live Lichess game:\n  " + "\n  ".join(leaked)
     )
 
+    # The identity list is held to the same content rule, and to being about
+    # identity: every entry is an /api/auth path. It is capped separately so
+    # adding a sign-in route can never quietly raise the play cap above.
+    identity: Set[str] = set(guard.IDENTITY_ALLOWLIST)
+    assert len(identity) <= 16, (
+        f"the identity allowlist has grown to {len(identity)} paths; review "
+        "each one by hand."
+    )
+    stray = sorted(p for p in identity if not p.startswith("/api/auth/"))
+    assert not stray, (
+        "these are allowlisted as identity but are not auth paths:\n  "
+        + "\n  ".join(stray)
+    )
+    assert not sorted(p for p in identity if forbidden.search(p))
+
 
 def test_every_engine_reachable_endpoint_is_blocked() -> None:
     """All 163 from the audit, each one checked against the guard."""
@@ -298,7 +313,9 @@ def test_the_whole_api_surface_is_covered() -> None:
 
     import server  # noqa: WPS433
 
-    allowlist = set(guard.PLAY_ALLOWLIST)
+    # Both lists: play paths, and the identity paths that say who you are.
+    # Anything in neither must still be blocked, which is what this gate is.
+    allowlist = set(guard.PLAY_ALLOWLIST) | set(guard.IDENTITY_ALLOWLIST)
     paths = {
         r.path
         for r in server.app.routes

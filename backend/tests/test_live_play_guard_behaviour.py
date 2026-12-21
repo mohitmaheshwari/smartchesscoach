@@ -317,3 +317,28 @@ def test_the_durable_row_is_consulted_before_the_set_is_warm():
     guard._LIVE_PLAYERS.clear()
     assert asyncio.run(guard.user_has_live_lichess_game(db, PLAYER)) is True
     assert asyncio.run(guard.user_has_live_lichess_game(db, BYSTANDER)) is False
+
+
+# ---------------------------------------------------------------------------
+# Signing in and out is not help in a game.
+#
+# Mohit, 21 Dec, with a screenshot: the sign-in form showed the guard's own
+# refusal where the password error belongs. A browser still holding the
+# session cookie of a player who is mid-game sends it with the login POST,
+# the guard resolves that user, and /api/auth/login is not in the allowlist --
+# so the person cannot sign in, and is told their game is live.
+
+def test_signing_in_is_never_refused_by_the_guard():
+    arm()
+    for path in ("/api/auth/login", "/api/auth/register", "/api/auth/logout",
+                 "/api/auth/dev-login", "/api/auth/google/login"):
+        spy, status, body = call(path, token="tok-player", method="POST")
+        assert spy.called, f"the guard refused {path} for a live player"
+        assert status == 200, (path, status, body)
+
+
+def test_the_guard_still_refuses_everything_else_for_that_player():
+    """The fix must not be a hole: the control that proves it still bites."""
+    arm()
+    spy, status, _ = call(BLOCKED_PATH, token="tok-player")
+    assert not spy.called and status == 403
