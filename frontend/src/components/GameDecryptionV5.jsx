@@ -2097,7 +2097,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       <div className="lg:w-1/2 space-y-4">
         {/* Watch with coach (docs/coach_session_engine_scope.md): open to every
             student since 2026-12-09; renders nothing if availability says no. */}
-        {!phoneTwo && <WatchWithCoach gameId={gameId} userColor={userColor} />}
+        {!phoneTwo && <WatchWithCoach gameId={gameId} userColor={userColor} navigate={navigate} />}
         {board}
 
         {/* Horizontal eval graph below the board — whole-game timeline,

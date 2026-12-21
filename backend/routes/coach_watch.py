@@ -6,6 +6,8 @@ GET  /api/coach/watch/{game_id}      the session, or where it is: preparing / no
                                      (preparing carries the stops written so far, once there are any to wait for)
 POST /api/coach/watch/{game_id}      ask for a session (queues the game; the worker builds it)
 POST /api/coach/watch/{game_id}/try  the viewer's own move at a stop: Stockfish reads it (scope section 12)
+GET  /api/coach/watch/{game_id}/same-idea?ply=  another of the student's games with the same chance
+                                     (mate in one only; WATCH_SAME_IDEA=1)
 
 Sessions are built off the request path by backend/scripts/watch_session_worker.py.
 These handlers only read watch_sessions and write one watch_queue row.
@@ -19,6 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 import asyncio
+import chess
 import os
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -54,6 +57,63 @@ def watch_explore_on() -> bool:
     """Pause and try your own idea in Watch (docs/watch_explore_and_other_games_scope.md, phase 2
     of docs/intelligent_watch_scope.md). Off unless WATCH_EXPLORE=1 (passed by both compose files)."""
     return os.environ.get(WATCH_EXPLORE_ENV, "0").strip() == "1"
+
+
+WATCH_SAME_IDEA_ENV = "WATCH_SAME_IDEA"
+# What the card says. No numbers, dates, names or links (docs/watch_explore_and_other_games_scope.md, B).
+SAME_IDEA_TEXT = "You had the same kind of chance in another game."
+# The student's newest missed-mate rows read for one offer. Each is re-checked on the board.
+SAME_IDEA_ROWS = 20
+
+
+def watch_same_idea_on() -> bool:
+    """"Another game with this idea" at a Watch stop (scope part B; coordinator decision (a),
+    2026-12-22: only mate in one, from the prover). Off unless WATCH_SAME_IDEA=1."""
+    return os.environ.get(WATCH_SAME_IDEA_ENV, "0").strip() == "1"
+
+
+def _san_mates(fen: str, san: str) -> Optional[chess.Move]:
+    """The move, when it is legal here and gives checkmate at once; else None."""
+    try:
+        board = chess.Board(fen)
+        move = board.parse_san(san)
+    except ValueError:
+        return None
+    board.push(move)
+    return move if board.is_checkmate() else None
+
+
+def missed_mate_stop(stop: Dict[str, Any]) -> bool:
+    """The stop is the student's own move, and the better move there mates at once.
+
+    Same direction as the offer (scope open question 2): "you had the chance". A good move
+    the student found, or a mate the opponent was given, is not offered."""
+    kind = (stop.get("kinds") or [""])[0]
+    branches = stop.get("branches") or []
+    if not stop.get("is_user") or kind not in ("played_vs_stronger", "their_gift") or len(branches) < 2:
+        return False
+    if "mate_in_one" not in (stop.get("ideas") or []):
+        return False
+    # The better lines: every line from the stop that is not the move played in the game.
+    better = [b for b in branches if b and b.get("label") != "played" and not b.get("happened")]
+    return bool(stop.get("fen")) and any(_san_mates(stop["fen"], b.get("san") or "") for b in better)
+
+
+def missed_mate_row(row: Dict[str, Any]) -> bool:
+    """The prover's missed mate in one, checked again on the board: the student's colour is to
+    move, the chance is legal and mates, and the move played was something else."""
+    chances = (((row.get("tactic_opportunity") or {}).get("mate_in_one") or {}).get("chances") or [])
+    try:
+        board = chess.Board(row.get("fen_before") or "")
+        chance = chess.Move.from_uci(str(chances[0]))
+    except (ValueError, IndexError):
+        return False
+    if ("white" if board.turn else "black") != row.get("color") or chance not in board.legal_moves:
+        return False
+    if row.get("move_uci") == chance.uci():
+        return False
+    board.push(chance)
+    return board.is_checkmate()
 
 
 async def _enabled(user: User) -> bool:
@@ -227,6 +287,7 @@ async def _state(game_id: str) -> Dict[str, Any]:
     if doc and not (_stale(doc) and waiting):
         session = public_session(doc)
         session["explore"] = watch_explore_on()
+        session["same_idea"] = watch_same_idea_on()
         # A game whose stops all had to be left out did have moments: never "no mistakes".
         # partial: old stops still being checked (trade_check.py); the page asks again.
         state = "ready" if session["stops"] or session.get("partial") else ("no_lesson" if doc.get("stops") else "no_moment")
@@ -235,7 +296,8 @@ async def _state(game_id: str) -> Dict[str, Any]:
         out = {"state": "preparing", "progress": await _progress(q)}
         part = _part(q)
         if part:
-            out["session"] = {**partial_session(part), "explore": watch_explore_on()}
+            out["session"] = {**partial_session(part), "explore": watch_explore_on(),
+                              "same_idea": watch_same_idea_on()}
         return out
     if status == "failed":
         return {"state": "failed"}
@@ -505,6 +567,39 @@ async def line_shown(game_id: str, body: LineShown, user: User = Depends(get_cur
     from services.answer_memory import watch_line_shown
     kept = await watch_line_shown(db, user.user_id, game_id, body.ply, stop["fen"])
     return {"kept": any(kept.values())}
+
+
+@router.get("/{game_id}/same-idea")
+async def same_idea(game_id: str, ply: int, exclude: Optional[str] = None, user: User = Depends(get_current_user)):
+    """At a stop where the student missed a mate in one: another of their games where they
+    missed one too (docs/watch_explore_and_other_games_scope.md, part B).
+
+    Reads the stop, at most SAME_IDEA_ROWS move_observations rows of this student (newest
+    first, on the user_id + derived_at index), and the chosen game. Every row is checked
+    again on the board before it is offered. {"offer": None} when there is nothing to offer."""
+    none = {"offer": None}
+    if game_id.startswith("model:") or not watch_same_idea_on() or not await _enabled(user):
+        return none
+    owner = (await _owned_game(game_id, user)).get("user_id")
+    if not owner or owner != user.user_id:
+        return none
+    if not missed_mate_stop(await _stop_at(game_id, ply)):
+        return none
+    skip = {game_id, *[g for g in (exclude or "").split(",") if g]}
+    rows = await db.move_observations.find(
+        {"user_id": owner, "tactic_opportunity.mate_in_one.fires": True},
+        {"_id": 0, "game_id": 1, "move_number": 1, "color": 1, "fen_before": 1, "move_uci": 1,
+         "tactic_opportunity.mate_in_one.chances": 1},
+    ).sort("derived_at", -1).limit(SAME_IDEA_ROWS).to_list(SAME_IDEA_ROWS)
+    for row in rows:
+        gid = row.get("game_id")
+        if not gid or gid in skip or not isinstance(row.get("move_number"), int) or not missed_mate_row(row):
+            continue
+        game = await db.games.find_one({"game_id": gid, "user_id": owner},
+                                       {"_id": 0, "game_id": 1, "pgn": 1, "opening": 1})
+        if game and without_variants([game]):
+            return {"offer": {"game_id": gid, "move": row["move_number"], "text": SAME_IDEA_TEXT}}
+    return none
 
 
 @router.post("/{game_id}/try")

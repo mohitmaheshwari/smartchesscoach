@@ -70,6 +70,7 @@ services:
       # set it to 1 in .env and restart the backend to switch, 0 to go back.
       - PLAY_WITH_COACH_2_FOR_ALL=${PLAY_WITH_COACH_2_FOR_ALL:-0}
       - WATCH_EXPLORE=${WATCH_EXPLORE:-0}
+      - WATCH_SAME_IDEA=${WATCH_SAME_IDEA:-0}
       # Unified PWC reads the canonical cross-surface focus through this
       # independently fail-closed bridge. Without passing these variables to
       # the combined image, every eligible returning player receives the
