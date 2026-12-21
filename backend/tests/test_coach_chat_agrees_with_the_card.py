@@ -697,6 +697,35 @@ def test_the_piece_doing_the_taking_is_not_the_piece_taken():
     assert _card("Bxe4 was better - it wins a rook.", row) is None
 
 
+def test_a_piece_is_a_taker_only_when_it_really_does_the_taking():
+    """Which piece a sentence is ABOUT, read off the verb that follows it.
+
+    The pair that matters most is the last two: a bare gerund straight after a
+    piece is usually a participle describing it, not a capture. Reading "the
+    knight taking aim at your queen" as a capture would drop the knight and
+    leave the sentence looking like a claim about the queen alone.
+    """
+    from services.coach_chat import _pieces_named, _takers_named
+
+    def split(said):
+        return _pieces_named(said), _takers_named(said)
+
+    # The piece doing the taking is the taker; the piece described is not.
+    assert split("your rook takes the bishop") == (["bishop"], ["rook"])
+    assert split("the queen simply takes back") == ([], ["queen"])
+    assert split("their rook on a1 can take it") == ([], ["rook"])
+    # A victim is named and then something is said about it.
+    assert split("your rook on d5 has nothing guarding it") == (["rook"], [])
+    assert split("it wins a rook") == (["rook"], [])
+    assert split("you lose two pawns") == (["pawn", "pawn"], [])
+    # A gerund with a real object is still taking.
+    assert split("your rook taking on d5") == ([], ["rook"])
+    assert split("your rook taking the bishop") == (["bishop"], ["rook"])
+    # A gerund without one is not.
+    assert split("the knight taking aim at your queen") == (["knight", "queen"], [])
+    assert split("the rook taking control of the file") == (["rook"], [])
+
+
 def test_a_sentence_that_only_says_his_move_won_something_is_not_a_reason():
     """"Rxf5 wins a bishop" is true and is not why the move was worse."""
     assert _card("Rxf5 wins a bishop on f5.") is None

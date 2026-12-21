@@ -1547,11 +1547,21 @@ _HOW_MANY = {"a": 1, "an": 1, "the": 1, "your": 1, "two": 2, "three": 3}
 # extra ones change nothing about what _pieces_named drops -- it can only drop
 # a span _PIECES_NAMED itself produced -- but they make _takers_named true to
 # its name for any other reader.
+# "taking" needs an object of its own, and the other verbs do not. A bare
+# gerund right after a piece is usually a participle describing it, not a
+# capture -- "the knight taking aim at your queen" would otherwise drop the
+# knight and read the sentence as a claim about the queen alone (coordinator,
+# 21 Dec). Requiring "it", "them", "back", a square or another piece after it
+# keeps "your rook taking on d5" and "taking the bishop" while letting
+# "taking aim", "taking over" and "taking control" alone.
+_TAKES = (r"(?:takes?|took|captur(?:e|es|ed)|recaptur(?:e|es|ed)"
+          rf"|(?:taking|capturing|recapturing)\s+(?:it|them|back|on\s+[a-h][1-8]"
+          rf"|(?:a|an|the|your|their|his|her)\s+{_PIECE_WORD}s?))")
 _TAKER_RX = re.compile(
     rf"\b(?:a|an|the|your|their|his|her|its|two|three)\s+({_PIECE_WORD}s?)\b"
     r"(?:\s+on\s+[a-h][1-8])?"
     r"(?:\s+(?:simply|just|then|also|still|can|could|will|would|may|might))*"
-    r"\s+(?:takes?|took|taking|captur\w+|recaptur\w+)\b", re.I)
+    rf"\s+{_TAKES}\b", re.I)
 
 
 def _takers_named(said: str) -> List[str]:
