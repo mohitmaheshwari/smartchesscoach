@@ -112,6 +112,16 @@ def missed_mate_row(row: Dict[str, Any]) -> bool:
         return False
     if row.get("move_uci") == chance.uci():
         return False
+    # Another mating move was played: nothing was missed.
+    try:
+        played = chess.Move.from_uci(str(row.get("move_uci") or ""))
+    except ValueError:
+        played = None
+    if played in board.legal_moves:
+        after = board.copy(stack=False)
+        after.push(played)
+        if after.is_checkmate():
+            return False
     board.push(chance)
     return board.is_checkmate()
 

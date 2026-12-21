@@ -179,6 +179,8 @@ def test_a_their_gift_stop_with_a_mate_in_one_counts(monkeypatch):
     {"tactic_opportunity": {"mate_in_one": {"fires": True, "chances": []}}},         # no chance kept
     {"color": "black"},                                                              # not the side to move
     {"move_uci": "d1d8"},                                                            # the mate was played
+    {"fen_before": "6k1/5ppp/8/8/8/8/5PPP/R2R2K1 w - - 0 1",                         # another mate was played
+     "move_uci": "a1a8", "tactic_opportunity": {"mate_in_one": {"fires": True, "chances": ["d1d8"]}}},
     {"fen_before": "not a fen"},
     {"move_number": None},
 ])
