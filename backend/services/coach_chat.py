@@ -930,6 +930,14 @@ def _geometry_proved(sentence: str, facts: MomentFacts) -> Optional[bool]:
     "O-O allows Bxe2 forking your queen on d1" -- names a move that is not
     ours, so the piece that does the attacking is not the one this would put
     on the board. Those return None and are judged as before.
+
+    KNOWN LIMIT, left in deliberately (coordinator, 21 Dec): only the attacks
+    of the piece that MOVED are read. A discovered attack is the other case --
+    the move steps out of the way and a piece behind it does the hitting -- so
+    a true discovered-attack claim comes back False and is refused. That is the
+    safe direction to be wrong in, and it is a refusal rather than a false
+    claim reaching a student, but it IS wrong. How often it happens is being
+    counted on the next 110-answer run before anything is built for it.
     """
     if not facts.options or not _PROVABLE_CLAIM_RX.search(sentence):
         return None

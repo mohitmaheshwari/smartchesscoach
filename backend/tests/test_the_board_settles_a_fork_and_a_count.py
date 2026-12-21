@@ -110,6 +110,26 @@ def test_a_claim_about_what_their_move_does_to_him_is_left_alone():
     assert "geometry_is_refuted" not in held, held
 
 
+def test_a_discovered_attack_is_refused_and_that_is_the_known_limit():
+    """Pinned, not fixed (coordinator, 21 Dec): how often it happens is being
+    counted on the next run before anything is built for it.
+
+    Here the knight on a2 steps to c3 and the rook on a1 does the hitting, so
+    "Nc3 attacks the queen on a8" is TRUE on the board. The prover reads only
+    the attacks of the piece that moved, so it refuses. A refusal, not a false
+    claim reaching a student -- the safe direction -- but still wrong.
+    """
+    row = {
+        "fen_before": "q6k/8/8/8/8/8/N7/R3K3 w - - 0 1",
+        "move": "Nc3", "cp_loss": 0, "evaluation": "good", "best_move": "Nc3",
+        "candidates": [{"move_san": "Nc3", "eval_cp": 0}],
+        "pv_after_played": [], "pv_after_best": []}
+    board = chess.Board(row["fen_before"])
+    board.push_san("Nc3")
+    assert chess.A8 in board.attacks(chess.A1), "the fixture must be a real discovery"
+    assert "geometry_is_refuted" in _held(row, "Nc3 attacks the queen on a8.")
+
+
 # -------------------------------------------------- the count at the right ply
 
 def test_a_pawn_down_is_refused_where_he_is_a_piece_down():
