@@ -19,7 +19,7 @@ jest.mock("react-router-dom", () => ({
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("framer-motion", () => ({
   motion: new Proxy({}, { get: () => ({ children, ...p }) => <div {...{}}>{children}</div> }),
-}), { virtual: true });
+}));
 jest.mock("@/lib/analytics", () => ({
   ANALYTICS_EVENTS: {}, track: () => {}, trackCurriculum: () => {},
 }), { virtual: true });

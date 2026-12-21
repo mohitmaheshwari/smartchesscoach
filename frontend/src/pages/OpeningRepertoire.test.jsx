@@ -27,7 +27,7 @@ jest.mock("framer-motion", () => ({
   } }),
   AnimatePresence: ({ children }) => <>{children}</>,
   useReducedMotion: () => true,
-}), { virtual: true });
+}));
 jest.mock("@/components/Layout", () => ({ children }) => <div>{children}</div>, { virtual: true });
 jest.mock("@/components/ChessLoader", () => () => <div data-testid="loader" />, { virtual: true });
 jest.mock("@/components/LichessBoard", () => ({ fen }) => <div data-fen={fen} />, { virtual: true });

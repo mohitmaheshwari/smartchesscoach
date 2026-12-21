@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 
 jest.mock("framer-motion", () => ({
   useReducedMotion: () => true,
-}), { virtual: true });
+}));
 jest.mock("@/components/LichessBoard", () => () => <div data-testid="board" />,
   { virtual: true });
 jest.mock("react-router-dom", () => ({

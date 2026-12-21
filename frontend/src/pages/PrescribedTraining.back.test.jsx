@@ -23,7 +23,7 @@ jest.mock("react-router-dom", () => ({
 jest.mock("@/App", () => ({ API: "https://api.test/api" }), { virtual: true });
 jest.mock("framer-motion", () => ({
   motion: new Proxy({}, { get: () => ({ children }) => children }),
-}), { virtual: true });
+}));
 jest.mock("@/components/LichessBoard", () => ({
   __esModule: true, default: () => null,
 }), { virtual: true });

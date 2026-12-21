@@ -9,7 +9,7 @@ jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("framer-motion", () => ({
   AnimatePresence: ({ children }) => <>{children}</>,
   motion: { div: ({ children }) => <div>{children}</div> },
-}), { virtual: true });
+}));
 jest.mock("@/components/ui/card", () => ({
   Card: ({ children }) => <div>{children}</div>,
   CardContent: ({ children }) => <div>{children}</div>,

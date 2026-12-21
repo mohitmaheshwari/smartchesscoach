@@ -13,7 +13,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 jest.mock("@/App", () => ({ API: "/api" }), { virtual: true });
 jest.mock("@/components/Layout", () => ({ children }) => <div>{children}</div>, { virtual: true });
 jest.mock("@/components/LichessBoard", () => () => <div data-testid="board" />, { virtual: true });
-jest.mock("framer-motion", () => ({ motion: new Proxy({}, { get: () => ({ children, ...r }) => <div {...r}>{children}</div> }) }), { virtual: true });
+jest.mock("framer-motion", () => ({ motion: new Proxy({}, { get: () => ({ children, ...r }) => <div {...r}>{children}</div> }) }));
 jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }), { virtual: true });
 jest.mock("react-router-dom", () => ({
   Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a>,
