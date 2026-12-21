@@ -88,8 +88,10 @@ export default function useLineBoard(gameId, { source } = {}) {
     return out;
   }, []);
 
-  const askWhy = useCallback((myToken, base, movesBefore, san, index) => {
-    post("/coach/line/why", { game_id: gameId, start_fen: base, moves: movesBefore, move: san, source })
+  // betterSan: the better move the verdict already named, so the why names the same one.
+  const askWhy = useCallback((myToken, base, movesBefore, san, index, betterSan) => {
+    post("/coach/line/why", { game_id: gameId, start_fen: base, moves: movesBefore, move: san, source,
+      better_move: betterSan || null })
       .then((data) => {
         if (token.current !== myToken) return;
         setSteps((prev) => prev.map((s, i) => (i === index
@@ -177,7 +179,10 @@ export default function useLineBoard(gameId, { source } = {}) {
       const index = list.length;
       setSteps([...list, step]);
       setPendingFen(null);
-      if (data.needs_why) askWhy(myToken, base, movesBefore, data.student.san, index);
+      if (data.needs_why) {
+        askWhy(myToken, base, movesBefore, data.student.san, index,
+          data.student.is_best ? null : data.student.best_san);
+      }
     } catch (e) {
       if (token.current !== myToken) return;
       setSteps(list);

@@ -31,6 +31,7 @@ jest.mock("./LineBoardPanel", () => ({
   __esModule: true,
   default: ({ gameFen }) => <div data-testid="lb-panel" data-game-fen={gameFen} />,
   LineBoardHint: () => <div data-testid="lb-hint" />,
+  LineBoardButtons: ({ className }) => <div data-testid="lb-buttons" className={className} />,
 }));
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -137,5 +138,20 @@ describe("Watch: pause and try your own idea", () => {
     } finally {
       delete Element.prototype.scrollIntoView;
     }
+  });
+
+  it("on a phone, an open line puts its buttons in the pinned bar; a wide screen keeps Play and Skip", async () => {
+    await open(true);
+    await click("watch-pause");
+    expect(q("lb-buttons")).toBeNull();                    // no line yet: Play and Skip only
+    Object.assign(mockLb, { active: true, fen: "8/8/8/8/8/8/8/K6k w - - 0 1", steps: [{ why_state: "none" }] });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    const bar = q("watch-actions");
+    const buttons = bar.querySelector('[data-testid="lb-buttons"]');
+    expect(buttons).not.toBeNull();
+    expect(buttons.className).toContain("lg:hidden");
+    const pause = bar.querySelector('[data-testid="watch-pause"]');
+    expect(pause).not.toBeNull();
+    expect(pause.parentElement.className).toContain("hidden lg:contents");
   });
 });

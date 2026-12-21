@@ -88,6 +88,9 @@ class LineMove(BaseModel):
     # Which page the line was played on, for counting only: "watch" (Pause and try, phase 2 of
     # docs/intelligent_watch_scope.md); anything else is recorded as "review".
     source: Optional[str] = None
+    # /why only: the better move the /move answer already named (student.best_san), so the why
+    # sentence and the verdict above it name one move, not two searches' answers.
+    better_move: Optional[str] = None
 
 
 async def _game_and_rating(user: User, game_id: str):
@@ -207,7 +210,7 @@ async def line_move(body: LineMove, user: User = Depends(get_current_user)):
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:                                   # noqa: BLE001
         logger.exception("line board move failed for %s", body.game_id)
-        raise HTTPException(status_code=503, detail="The engine is busy. Try again.")
+        raise HTTPException(status_code=503, detail="The coach is busy. Try again.")
     await _record(user, body.game_id, body, "move", out)
     return out
 
@@ -230,15 +233,25 @@ async def line_why(body: LineMove, user: User = Depends(get_current_user)):
         raise HTTPException(status_code=429, detail="Too many moves at once. Wait a moment.")
     try:
         board, _ = replay(body.start_fen, body.moves)
-        board.parse_san(body.move)
+        played = board.parse_san(body.move)
     except (LineError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     fen_before = board.fen()
     mover_is_user = board.turn == user_color
+    # One better move on the screen: the one the verdict named. A move that is not legal here,
+    # or is the move played, is ignored and the why search picks its own.
+    alternative = None
+    if body.better_move:
+        try:
+            alt = board.parse_san(body.better_move)
+            alternative = board.san(alt) if alt != played else None
+        except ValueError:
+            alternative = None
 
     try:
         result = await asyncio.to_thread(explain, fen_before, body.move,
-                                         mover_is_user=mover_is_user, rating=rating)
+                                         mover_is_user=mover_is_user, rating=rating,
+                                         alternative_san=alternative)
     except Exception:                                   # noqa: BLE001
         logger.exception("line board why failed for %s", body.game_id)
         result = None

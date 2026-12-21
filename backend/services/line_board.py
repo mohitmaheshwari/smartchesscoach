@@ -663,7 +663,10 @@ def step(engine: chess.engine.SimpleEngine, start_fen: str, line_san: Sequence[s
                                notation=notation)
         out.reply_san = after.san(reply)
         out.reply_uci = reply.uci()
-        out.reply_text = " ".join(reply_facts) if reply_facts else f"The engine answers {out.reply_san}."
+        # Student text never says "engine" (coordinator, 22 Dec). The reply is the student's own
+        # side when they moved the opponent's pieces (paused on the opponent's turn in Watch).
+        who = "You" if after.turn == user_color else "They"
+        out.reply_text = " ".join(reply_facts) if reply_facts else f"{who} answer {out.reply_san}."
         out.arrows.append({"from": chess.square_name(reply.from_square),
                            "to": chess.square_name(reply.to_square), "color": "red"})
         final = after.copy()

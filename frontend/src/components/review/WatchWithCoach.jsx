@@ -41,7 +41,7 @@ import EvalBar from "@/components/EvalBar";
 import useBrowserEngine from "@/hooks/useBrowserEngine";
 import useIsPhone from "@/hooks/useIsPhone";
 import useLineBoard from "@/hooks/useLineBoard";
-import LineBoardPanel, { LineBoardHint } from "./LineBoardPanel";
+import LineBoardPanel, { LineBoardButtons, LineBoardHint } from "./LineBoardPanel";
 import PreparingCard from "./watchPreparing";
 import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./watchEffects";
 import { beatPieces, lineAt, planStop, replaySan, stepArrows, stepsOfLine } from "./watchSteps";
@@ -966,7 +966,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   // The board has reached a stop that is not written yet: there is nothing to press.
   const waiting = phase === "running" && !stop && holdPly != null && ply >= holdPly && !noteActive;
   if (phase === "running" && !waiting) {
-    actions = (
+    const playSkip = (
       <>
         <Button variant="outline" onClick={() => setPaused((p) => !p)} className={`${PILL} flex-1 lg:flex-none`}
                 data-testid="watch-pause">
@@ -978,6 +978,16 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
         </Button>
       </>
     );
+    // A line is open: on a phone the bar holds the line's own buttons (the panel sits under the
+    // pinned board, too low for them); Back to the game brings Play and Skip back. A wide
+    // screen keeps Play and Skip, and the panel shows the line's buttons.
+    actions = canExplore && lb.active ? (
+      <>
+        <LineBoardButtons lb={lb} gameFen={pausedFen} size="default" className="flex w-full gap-2 lg:hidden"
+                          buttonClassName="h-11 min-w-0 flex-1 rounded-full px-2 text-xs font-semibold leading-tight whitespace-normal" />
+        <div className="hidden lg:contents">{playSkip}</div>
+      </>
+    ) : playSkip;
   } else if (phase === "stop" && stop) {
     if (beatIdx === 0 && tried?.loading) {
       actions = null;
@@ -1146,7 +1156,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                 {canExplore && (
                   <div ref={exploreRef} className="scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_26rem)_+_9rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8"
                        data-testid="watch-explore">
-                    {lb.active ? <LineBoardPanel lb={lb} gameFen={pausedFen} /> : <LineBoardHint />}
+                    {lb.active ? <LineBoardPanel lb={lb} gameFen={pausedFen} buttonsClassName="hidden lg:flex" /> : <LineBoardHint />}
                   </div>
                 )}
                 {noteActive && note && (

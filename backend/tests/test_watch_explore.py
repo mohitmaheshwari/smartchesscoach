@@ -65,3 +65,69 @@ def test_a_line_from_watch_is_recorded_as_watch_and_anything_else_as_review(monk
     for source in ("watch", None, "review", "something-else"):
         asyncio.run(lbr._record(_U(), "g", _body(source), "move", {"student": {"san": "Kb1"}}))
     assert [row["source"] for row in db.line_board_events.rows] == ["watch", "review", "review", "review"]
+
+
+# ---- 22 Dec, coordinator review: no "engine" in student text, one better move per screen -------
+
+import chess  # noqa: E402
+
+from services.line_board import ClientAnswers, step  # noqa: E402
+
+
+def _quiet_reply():
+    b = chess.Board()
+    b.push_san("e4")
+    return ClientAnswers(before_fen=chess.STARTING_FEN, best_uci="e2e4", best_cp=30, second_cp=25,
+                         after_fen=b.fen(), pv_after_uci=["e7e5"], after_cp=-30)
+
+
+def test_a_plain_reply_says_who_answers_and_never_engine():
+    theirs = step(_quiet_reply(), chess.STARTING_FEN, [], "e4", user_color=chess.WHITE, rating=1200, depth=0)
+    mine = step(_quiet_reply(), chess.STARTING_FEN, [], "e4", user_color=chess.BLACK, rating=1200, depth=0)
+    assert theirs.to_dict()["reply"]["text"] == "They answer e5."
+    # paused on the opponent's turn, the student moved the opponent's piece: the reply is theirs
+    assert mine.to_dict()["reply"]["text"] == "You answer e5."
+    for out in (theirs, mine):
+        assert "engine" not in out.to_dict()["reply"]["text"].lower()
+
+
+def _why(monkeypatch, better_move):
+    import services.why_differential as wd
+    seen = {}
+
+    def fake_explain(fen, san, **kw):
+        seen.update(kw)
+        return {"found": False, "reason": "no_gap", "better_move": kw.get("alternative_san")}
+
+    async def game_and_rating(user, game_id):
+        return {"game_id": game_id}, 1200, chess.WHITE
+
+    async def record(*a, **k):
+        return None
+
+    monkeypatch.setattr(wd, "explain", fake_explain)
+    monkeypatch.setattr(lbr, "_game_and_rating", game_and_rating)
+    monkeypatch.setattr(lbr, "_check_line", lambda game, body: None)
+    monkeypatch.setattr(lbr, "_allow", lambda uid: True)
+    monkeypatch.setattr(lbr, "_record", record)
+    body = lbr.LineMove(game_id="g", start_fen=chess.STARTING_FEN, moves=[], move="a3",
+                        source="watch", better_move=better_move)
+    out = asyncio.run(lbr.line_why(body, user=_U()))
+    return seen, out
+
+
+def test_why_measures_against_the_better_move_the_verdict_named(monkeypatch):
+    seen, out = _why(monkeypatch, "e4")
+    assert seen["alternative_san"] == "e4" and out["better_move"] == "e4"
+
+
+def test_why_ignores_a_named_move_that_is_illegal_or_the_move_played(monkeypatch):
+    for bad in ("Qh5", "a3", "zz9", None):
+        seen, _ = _why(monkeypatch, bad)
+        assert seen["alternative_san"] is None, bad
+
+
+def test_a_busy_engine_is_not_called_an_engine_to_the_student():
+    import inspect
+    src = inspect.getsource(lbr)
+    assert "The engine is busy" not in src and "The coach is busy. Try again." in src
