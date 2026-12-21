@@ -1883,6 +1883,49 @@ def card_reason(caption: Optional[str],
     return " ".join(kept) if kept else None
 
 
+def card_says_what_it_did(caption: Optional[str],
+                          allowed: Optional[Sequence[str]] = None,
+                          rule_name: Optional[str] = None,
+                          material: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+    """The card's own sentence about a move the engine LIKED.
+
+    `card_reason` is built for a mistake: it demands that a sentence say what
+    went wrong, which is the right bar there and the wrong one here. A good
+    move has nothing that went wrong, so that gate dropped every sentence and
+    the chat fell back to "Nxd5 was a good move." and stopped -- the whole
+    answer, three times in the 110 answers measured on 21 Dec, each time with
+    a card beside it that said what the move actually did ("Nxd5 takes the
+    pawn back to level the material -- an even trade").
+
+    Every other gate card_reason applies is kept, because each is about
+    whether a sentence is TRUE or is about THIS move: it must name a square or
+    a move, it may not number its moves, it may not put forward a move the
+    engine never looked at, and any material claim in it must agree with our
+    own count. Pure praise goes too -- "Nice move", "Good job" -- since it
+    tells him nothing he did not already read on the card.
+    """
+    from services.card_parts import _BARE, _sentences
+
+    if "R_PROMOTED_opening:" in str(rule_name or ""):
+        return None
+    bare_allowed = {m.rstrip("+#") for m in (allowed or ())}
+    kept = []
+    for said in _sentences(caption):
+        if _BARE.match(said.rstrip(".!?")) or not _NAMES_A_SQUARE.search(said):
+            continue
+        if _NUMBERED_MOVE.search(said):
+            continue
+        if bare_allowed and any(m.rstrip("+#") not in bare_allowed
+                                for m in _SAN_IN_TEXT.findall(said)):
+            continue
+        if _CARD_PRAISE.search(said):
+            continue
+        if not _card_claim_holds(said, material):
+            continue
+        kept.append(said)
+    return " ".join(kept) if kept else None
+
+
 def _left_over(mine: Sequence[str], theirs: Sequence[str]) -> Tuple[List[str], List[str]]:
     """What is left once equal pieces cancel on both sides.
 
@@ -2305,10 +2348,30 @@ def _objective_tail(student: StudentContext, facts: MomentFacts,
     return f"This is the {about.rstrip('.')} we are working on." if about else None
 
 
+def _without_the_move(said: Optional[str], san: str) -> Optional[str]:
+    """The card's sentence with its opening naming of the move taken off.
+
+    Cards open three ways -- "Nxd5 - takes the pawn", "You played Nxd5; ...",
+    or straight into the sentence -- and the answer has already said the move's
+    name in its first words. "It" carries the rest where the name was doing the
+    work; where the name is gone entirely the sentence stands as written.
+    """
+    text = str(said or "").strip()
+    if not text:
+        return None
+    text = re.sub(rf"^You played {re.escape(san)}[;,]\s*", "", text)
+    stripped = re.sub(rf"^{re.escape(san)}\s*(?:[-\u2013\u2014:,]\s*)?", "", text)
+    if stripped != text:
+        # "takes the pawn" on its own is a fragment; "It takes the pawn" is not.
+        text = f"It {stripped[:1].lower()}{stripped[1:]}" if stripped else ""
+    return _opens_upper(text.strip()) or None
+
+
 def plain_answer(*, student: StudentContext, subject: Subject,
                  facts: Optional[MomentFacts], read: Optional[BoardRead],
                  question: str = "", graded: Optional[str] = None,
-                 card: Optional[str] = None) -> str:
+                 card: Optional[str] = None,
+                 card_did: Optional[str] = None) -> str:
     """What can be said with no model at all. True, and still worth reading."""
     parts: List[str] = []
     if facts is not None:
@@ -2319,6 +2382,16 @@ def plain_answer(*, student: StudentContext, subject: Subject,
                      if o.is_engine_best and not o.is_played), "")
         if verdict == "near_best":
             parts.append(f"{san} {'is' if considering else 'was'} a good move.")
+            # And then what it DID, in the card's own checked words. On its
+            # own the line above was the entire answer -- "Nxd5 was a good
+            # move." and nothing else, three times in the 110 answers read on
+            # 21 Dec, each with a card beside it that said what the move did.
+            # The move is named once: a card that opens with its own name
+            # ("Nxd5 - takes the pawn") has that name taken off, since the
+            # lead has just said it.
+            did = None if considering else _without_the_move(card_did, san)
+            if did:
+                parts.append(did)
         elif verdict != "unknown" and considering:
             parts.append(f"I'd look again before playing {san}. There is something "
                          "stronger here.")
@@ -2787,6 +2860,13 @@ async def answer_student(
         card_reason(card, looked_at, card_rule,
                     _card_material(facts) if facts else None, card_best)
         if subject.kind == "played" else None)
+    # The same card read the other way, for a move the engine liked: what it
+    # DID, rather than what went wrong. Only the fallback uses it, so a move
+    # the review graded well is not answered with four words and nothing else.
+    did_on_the_card = (
+        card_says_what_it_did(card, looked_at, card_rule,
+                              _card_material(facts) if facts else None)
+        if subject.kind == "played" else None)
     if facts is not None:
         chess_part = describe_move(facts, subject, who, graded, said_on_the_card)
     elif read is not None:
@@ -2859,7 +2939,7 @@ async def answer_student(
     if not text:
         text = plain_answer(student=who, subject=subject, facts=facts, read=read,
                             question=question, graded=graded,
-                            card=said_on_the_card)
+                            card=said_on_the_card, card_did=did_on_the_card)
     done = time.perf_counter()
     timing = {"context_ms": int((prepared - started) * 1000),
               "model_ms": int((done - prepared) * 1000),

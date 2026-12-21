@@ -726,6 +726,79 @@ def test_a_piece_is_a_taker_only_when_it_really_does_the_taking():
     assert split("the rook taking control of the file") == (["rook"], [])
 
 
+def test_a_good_move_is_answered_with_what_it_did_not_just_that_it_was_good():
+    """The card still has something to say when nothing went wrong.
+
+    Measured 21 Dec over 110 answers on real cards: three answers were the
+    whole of "Nxd5 was a good move." / "Re1 was a good move.", each with a card
+    beside it that said what the move actually did. card_reason cannot supply
+    it -- it is built for a mistake and demands a sentence say what went wrong,
+    which a good move has none of -- so it returns None for every card below.
+    """
+    from services.coach_chat import card_says_what_it_did, card_reason, _without_the_move
+
+    def answered(caption, san):
+        did = card_says_what_it_did(caption, (san,), None, None)
+        return _without_the_move(did, san)
+
+    # Real cards from that run. The move is named once: the answer's own first
+    # words are "<san> was a good move", so the card's copy of the name goes.
+    assert answered("Nxd5 \u2014 takes the pawn.", "Nxd5") == "It takes the pawn."
+    assert answered("Re1 threatens the knight on e4.", "Re1") == (
+        "It threatens the knight on e4.")
+    assert answered("Nxd5 takes the pawn back to level the material \u2014 an "
+                    "even trade. Count both sides before you swap.", "Nxd5") == (
+        "It takes the pawn back to level the material \u2014 an even trade.")
+    # The teaching line went with it: it names no square and no move, so it is
+    # general advice rather than anything about this move.
+    for caption, san in (("Nxd5 \u2014 takes the pawn.", "Nxd5"),
+                         ("Re1 threatens the knight on e4.", "Re1")):
+        assert card_reason(caption, (san,), None, None) is None, (
+            "card_reason is the mistake reader; it must stay silent here")
+
+    # A card that says nothing about the move gets nothing added, rather than
+    # padding. 36 of the 110 cards were this shape.
+    assert answered("b5 is the best move in this position.", "b5") is None
+    assert answered("e4. King's Pawn Opening. White takes a share of the "
+                    "center.", "e4") is None
+    # Praise alone is not information he has not already read.
+    assert answered("Good move. Nf4 is the calm, strong choice here.",
+                    "Nf4") is None
+
+
+def test_the_good_move_answer_reaches_the_student_not_just_the_helper():
+    """The sentence has to come out of plain_answer, not only out of the reader.
+
+    A reader that works while nothing reaches the answer is the failure this
+    project has had before, so this walks the whole fallback: a stored row, the
+    card, plain_answer, and the words a student would read.
+    """
+    from services.coach_chat import (Subject, card_says_what_it_did,
+                                     facts_from_stored, move_verdict,
+                                     plain_answer, _card_material)
+    from services.coaching_conversation import StudentContext
+
+    row = {**A_BISHOP_TAKES_A_FREE_KNIGHT, "move": "Bxe4", "cp_loss": 0,
+           "evaluation": "good", "best_move": "Bxe4",
+           "candidates": [{"move_san": "Bxe4", "eval_cp": 300}],
+           "pv_after_played": ["d5", "Bd3", "Nc6"], "pv_after_best": []}
+    facts = facts_from_stored(row)
+    assert move_verdict(facts) == "near_best", "the fixture must be a GOOD move"
+
+    looked = [o.san for o in facts.options]
+    looked += [s for o in facts.options for s in (o.line_san or ())]
+    did = card_says_what_it_did("Bxe4 \u2014 takes the knight.", looked, None,
+                                _card_material(facts))
+    spoken = dict(student=StudentContext(), facts=facts, read=None,
+                  subject=Subject(kind="played", san="Bxe4",
+                                  fen=row["fen_before"]),
+                  question="Why does this move work?", graded=None, card=None)
+
+    assert plain_answer(**spoken) == "Bxe4 was a good move."
+    assert plain_answer(**spoken, card_did=did) == (
+        "Bxe4 was a good move. It takes the knight.")
+
+
 def test_a_sentence_that_only_says_his_move_won_something_is_not_a_reason():
     """"Rxf5 wins a bishop" is true and is not why the move was worse."""
     assert _card("Rxf5 wins a bishop on f5.") is None
