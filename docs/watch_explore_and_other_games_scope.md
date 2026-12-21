@@ -37,7 +37,16 @@ Checked in the code that release-163 carries, 2026-12-21.
    coach memory to order stops by them (`picker.teach_once`).
 5. **Model games** (scope section 16 of `coach_session_engine_scope.md`) show a master game
    for an opening. They are found by opening position, not by idea.
-6. **"Your idea, and why it doesn't work"** (`docs/watch_why_your_idea_fails_scope.md`,
+6. **Similar moments** (`services/similar_moments.py`, `docs/similar_moments_scope.md`).
+   After analysis, every move is checked for a landing-square danger (a tempting move that
+   puts a piece where it can be won). Sound moves made while such a danger was there are
+   stored by kind, from public Lichess / Chess.com games only (never coach games, never an
+   academy child). A student's own landing-square mistake is matched to a stronger
+   player's sound handling of the same kind. Mohit decided no consent rule: the games are
+   public. **This already does "another game with this idea" for one idea, piece safety,
+   from other players' public games.** Read by `routes/training.py`; not checked whether a
+   student sees it today.
+7. **"Your idea, and why it doesn't work"** (`docs/watch_why_your_idea_fails_scope.md`,
    unsigned draft) explains why the move the student PLAYED failed. Different need; no
    overlap with this one.
 
@@ -119,14 +128,18 @@ Words in the card have no numbers and no dates, opponent names or game links in 
   look up the student's OWN other games with the matching tag.
 - Before offering a game, the board re-checks that the idea is really there at the tagged
   move. If the check fails, the game is not offered.
+- For a piece-safety stop, also offer the stronger player's handling from similar
+  moments when one exists (reuse, no new matching).
 - At most one "another game" offer per stop, and at most two per Watch session.
 - "Show me" opens that game on the review page at that move, with a way back.
 - Phone and desktop layouts, screenshotted on both.
 
 ## 4. Explicitly out of scope (V1)
 
-- Other students' games ("community"): student game data stays private. Later, with
-  consent rules.
+- Other players' games for fork / skewer / mate / trapped-piece ideas. Public games are
+  allowed (Mohit's decision for similar moments), but no store holds those ideas from
+  other players yet. V1 uses the student's own games, plus similar moments where the stop
+  is a piece-safety stop. Academy children's games are never shown to anyone else.
 - Searching master games or puzzles by idea. Lichess puzzle themes do not match our topics
   (91% of the "king safety" puzzles had no king attack), and master games are found by
   opening only.
