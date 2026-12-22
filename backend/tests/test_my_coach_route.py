@@ -34,7 +34,9 @@ def test_the_page_is_home_three_under_its_own_surface(monkeypatch):
     monkeypatch.setattr(my_coach.home_three, "page", page)
     user = types.SimpleNamespace(user_id="u1")
     out = asyncio.run(my_coach.get_page(_request(), tz="Asia/Kolkata", user=user))
-    assert out == {"today": [], "session": None}
+    # "noticed" is the trait card (K16): None here, because this page has no
+    # database behind it and the card never costs the student their page.
+    assert out == {"today": [], "session": None, "noticed": None}
     assert seen == {"user": {"user_id": "u1"}, "tz": "Asia/Kolkata",
                     "store": True, "surface": "my_coach"}
 

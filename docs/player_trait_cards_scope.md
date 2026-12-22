@@ -62,18 +62,35 @@ On My Coach, at most one card:
 ┌───────────────────────────────────────────────┐
 │  WHAT I NOTICED                               │
 │                                               │
-│  You move fast. In your last 10 games,        │
-│  4 moves in every 10 took under two seconds.  │
+│  You move very fast. In most games you play   │
+│  before you have looked.                      │
 │                                               │
-│  Most of your mistakes came from those.       │
+│  Many of your mistakes come from those        │
+│  quick moves.                                 │
+│                                               │
+│  Before you move, stop once and ask what      │
+│  just changed.                                │
 │                                               │
 │  [ Show me the moves ]   [ That's not me ]    │
 └───────────────────────────────────────────────┘
 ```
 
+**Corrected 22 December, twice, during the build.** The first draft of this
+mockup broke two rules and both are now locked by tests:
+
+1. It printed numbers at the student ("4 moves in every 10"). Mohit's standing
+   instruction is **no number, ever, in anything a player reads** — a
+   percentage turns coaching into a report card. The rate now chooses the
+   sentence and stays out of it.
+2. It said "Most of your mistakes came from those" to everyone. Measured, that
+   is **false for ten of the eleven students**: the share of each student's
+   mistakes that were played fast runs 0, 0, 5, 10, 10, 11, 12, 17, 22, 29,
+   51 percent. One student who clears the speed bar sits at ten. That sentence
+   is now gated on its own measurement and simply left out otherwise.
+
 Rules for the words:
 
-- Always a number from **their own last 10 games**.
+- Measured from **their own last 10 games**, and the number never rendered.
 - Never a noun for the person. "You move fast", never "You are impatient".
 - "Show me the moves" opens the actual moves. The claim must be checkable.
 - "That's not me" is a real control: it hides the card and records the
@@ -138,10 +155,16 @@ So V1 succeeds if:
 
 ## 6. Open questions
 
-- **Question:** Where is the bar for each trait?
-  **Why unresolved:** This is the badges question again, and it is Mohit's
-  call, not a number to pick from the gut.
-  **Unblocking step:** the table in §5 is the histogram; he crosses a line.
+- ~~**Question:** Where is the bar for each trait?~~ **ANSWERED 22 December.**
+  Mohit set it: the card appears at **30%** and does not leave until the
+  student drops below **20%**, over at least 10 games. Two lines, not one,
+  because the week-to-week wobble (4.3 points) is bigger than the gaps between
+  neighbouring students, so any single line has somebody sitting on it. Tested
+  over 5 cut points x 11 students: a single line at 33% moved two students'
+  card state, at 25% moved one, two lines moved none.
+  **And only one trait ships.** The other two are too bunched to draw a line
+  in — 11.6 to 35.6 and 15.8 to 44.2, both smooth, no break anywhere. They
+  stay measured and silent.
 - ~~**Question:** Does the trait hold still?~~ **ANSWERED** 22 December:
   correlation 0.94 across two separate 10-game windows, mean move 4.3 points.
   It holds.
@@ -156,7 +179,16 @@ So V1 succeeds if:
 1. ~~Section 0 audit~~ — done above. EXTEND.
 2. ~~Evidence that the trait separates students~~ — done, §5.
 3. ~~Stability check~~ — done, §5. Correlation 0.94.
-4. **Mohit sets the bar per trait** (§6, question 1). OPEN.
-5. Mohit signs off on this document. OPEN.
+4. ~~Mohit sets the bar per trait~~ — done 22 December, §6. 30% on, 20% off.
+5. ~~Mohit signs off~~ — done 22 December ("go").
 
-Nothing a student can read ships before 4.
+All gates closed. Built the same day:
+`backend/services/player_trait_card.py`, wired into the existing `/my-coach`
+payload, rendered by `frontend/src/components/coach/NoticedCard.jsx`. No new
+page, no new collection, no new coach-memory event type: the card's state
+lives in `coaching_topics` under `trait_moves_fast` using `presented` and
+`dismissed`, which that store already knows.
+
+Run against the real cohort, it gives the card to **4 of 11** students and
+says nothing to the other seven. The one student at 58% gets the stronger
+wording and the mistake sentence; the other three get neither.
