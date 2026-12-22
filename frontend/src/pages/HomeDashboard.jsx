@@ -1,37 +1,54 @@
 /**
- * HOME DASHBOARD (chessguru_tasks/HOME_AND_MY_COACH/scope.md, piece 5).
+ * HOME DASHBOARD (chessguru_tasks/HOME_AND_MY_COACH/scope.md, piece 5;
+ * re-laid out after Mohit's mockup, 22 Dec: "Home is the coach's reception
+ * room").
  *
- * Home 1 as a dashboard: the greeting, rating and goal, today's coaching
- * with Short / Normal / Long, and one button into My Coach, where the talk
- * lives. Below, folded: this week's focus, before your next game, and what
- * the coach is watching. Colours and type from the brief, sections 43-45
- * (styles/home-dashboard.css); layout after ref_home_desktop.png and
- * ref_home_mobile.png.
+ * Desktop, two columns:
+ *   Your coach (the reading + one button)    | Our current focus
+ *   Today's session (Short / Normal / Long)  | Ask your coach
+ *   Watch with Coach (a game ready to watch) | Before your next game (Play)
+ *   Your learning plan, folded, full width
+ * Phone, one column: coach, today, focus, ask, next game, watch, plan.
  *
- * One answer, GET /api/home-dashboard: Home 3's answer under its own surface,
- * without the talk. Size and goal go to Home 3's endpoints: one store each.
- * A row, or the button, opens My Coach at that step (My Coach's own
- * "where the student was" key), so My Coach knows which step was chosen.
+ * One primary button on the page: "Start today's session", which opens My
+ * Coach at the first step not done. Watch and Play are secondary.
+ *
+ * Every sentence about the student comes from the server, never from here:
+ *   coach      home_dashboard.coach_reading: the week's lead objective (the
+ *              same one the day's steps come from) and, as its reason, what
+ *              the student told the coach about how it goes wrong.
+ *   since      home_three.since_line, plus the watchlist rows whose verdict
+ *              passed carry_verdict's rules (`shows`), so "going better" is
+ *              said only where the week line would say it.
+ *   watch      GET /coach/watch/games: the newest game ready to watch.
  *
  * A new route beside /home; /home is not touched. Behind the page-2 gate:
  * the server answers 404 outside it.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  ArrowRight, CheckCircle2, ChevronDown, ChevronRight, Clock3, Eye, History,
-  Lightbulb, MessageCircle, Swords, Target,
+  ArrowRight, Brain, CheckCircle2, ChevronDown, ChevronRight, History, Lightbulb, MessageCircle,
+  Play, Sparkles, Swords, Target,
 } from "lucide-react";
 
 import Layout from "@/components/Layout";
 import CoachPlanCard from "@/components/Home/CoachPlanCard";
+import AskYourCoach from "@/components/Home/AskYourCoach";
 import { API } from "@/App";
 import "@/styles/home-dashboard.css";
+
+const WatchOverlay = lazy(() => import("@/components/review/WatchWithCoach")
+  .then((m) => ({ default: m.WatchOverlay })));
 
 const SIZE_WORDS = { short: "Short", normal: "Normal", long: "Long" };
 // My Coach's key for the step to open (pages/MyCoach.jsx, AT_KEY).
 const MY_COACH_AT = "my_coach_at";
-const SLOT_ICON = { fix: Target, new: Lightbulb, look_back: History, play: Swords, reflect: MessageCircle };
+const PWC = "/play-with-coach-2";
+const SLOT_ICON = { fix: Target, develop: Brain, new: Lightbulb, look_back: History, play: Swords, reflect: MessageCircle };
+const CARD = "rounded-card border border-border bg-card p-5 shadow-e1 sm:p-6";
+const SECOND_BUTTON = "inline-flex min-h-[44px] items-center gap-2 rounded-card border border-primary px-5 py-2.5 text-body font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground";
 
 function timeZone() {
   try {
@@ -86,6 +103,31 @@ export function dayState(steps) {
   return done === steps.length ? "done" : "continue";
 }
 
+/** The game to offer on Home: the newest one ready to watch with at least one
+ *  stop (the list comes newest first), else null. */
+export function gameToWatch(games) {
+  return (games || []).find((g) => g.state === "ready" && !g.old_rules && (g.stops || 0) > 0) || null;
+}
+
+/** "14 Dec" from a PGN date ("2026.12.14") or a stored time; "" if unreadable. */
+export function dayOf(value) {
+  const raw = String(value || "").trim();
+  const iso = /^\d{4}\.\d{2}\.\d{2}$/.test(raw) ? raw.replace(/\./g, "-") : raw;
+  const d = new Date(iso);
+  return raw && !Number.isNaN(d.getTime())
+    ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+    : "";
+}
+
+/** Where "Play with Coach" goes: today's Apply row when it opens the coach
+ *  (its url carries the lesson and the row, so the game's end ticks it),
+ *  else the coach on its own. */
+export function playUrl(steps) {
+  const row = (steps || []).find((s) => s.slot === "play" && !s.done
+    && typeof s.url === "string" && s.url.startsWith(PWC));
+  return row?.url || PWC;
+}
+
 function RatingCard({ strip, askGoal, onGoal }) {
   const [other, setOther] = useState("");
   const rating = strip?.rating;
@@ -93,19 +135,19 @@ function RatingCard({ strip, askGoal, onGoal }) {
   if (!rating && !goal && !askGoal?.length) return null;
   const toGo = rating && goal && goal > rating ? goal - rating : null;
   return (
-    <section className="mt-6 rounded-card border border-border bg-card p-4 shadow-e1 sm:p-5" data-testid="home-dash-rating">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+    <section className="rounded-card border border-border bg-card px-4 py-3 shadow-e1" data-testid="home-dash-rating">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         {rating && (
           <div>
-            <p className="text-note text-muted-foreground">Your rating</p>
-            <p className="hd-title text-title font-semibold text-foreground">{rating}</p>
+            <p className="text-meta text-muted-foreground">Your rating</p>
+            <p className="hd-title text-lead font-semibold text-foreground">{rating}</p>
           </div>
         )}
         {rating && goal && <ArrowRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
         {goal && (
           <div>
-            <p className="text-note text-muted-foreground">Your goal</p>
-            <p className="hd-title text-title font-semibold text-foreground">{goal}</p>
+            <p className="text-meta text-muted-foreground">Your goal</p>
+            <p className="hd-title text-lead font-semibold text-foreground">{goal}</p>
           </div>
         )}
         {toGo && (
@@ -115,9 +157,9 @@ function RatingCard({ strip, askGoal, onGoal }) {
         )}
       </div>
       {askGoal?.length > 0 && (
-        <div className={rating ? "mt-4 border-t border-border pt-4" : ""} data-testid="home-dash-goal">
+        <div className={rating ? "mt-3 border-t border-border pt-3" : ""} data-testid="home-dash-goal">
           <p className="text-body text-foreground">Where would you like to be?</p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             {askGoal.map((g) => (
               <button key={g} type="button" onClick={() => onGoal(g)}
                 className="min-h-[40px] rounded-full border border-border px-4 py-1.5 text-note font-semibold text-foreground transition-colors hover:border-primary hover:text-primary">
@@ -137,76 +179,226 @@ function RatingCard({ strip, askGoal, onGoal }) {
   );
 }
 
+/** Since we last met: the since line, and the watched topics whose verdict
+ *  passed carry_verdict's rules. Nothing when neither is there. */
+function Since({ since, wins }) {
+  if (!since && !wins.length) return null;
+  return (
+    <div className="mt-5 border-t border-border pt-4" data-testid="home-dash-since">
+      <p className="hd-eyebrow">Since we last met</p>
+      {since && <p className="mt-1.5 text-body text-foreground">{since}</p>}
+      {wins.length > 0 && (
+        <ul className="mt-2 space-y-1.5">
+          {wins.map((w) => (
+            <li key={w.key} className="flex items-start gap-2 text-note text-foreground" data-testid="home-dash-since-item">
+              {w.shows === "applied"
+                ? <Sparkles className="hd-gold mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                : <History className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+              <span><span className="font-semibold">{w.title}.</span> {w.line}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Your coach: the reading, one button, and what changed since last time. */
+function CoachCard({ coach, since, wins, showSince, hasDay, state, building, onStart, className }) {
+  const headline = coach?.headline
+    || (building ? "I am still reading your games." : hasDay ? "Today’s coaching is ready." : null);
+  return (
+    <section className={`${CARD} ${className}`} data-testid="home-dash-coach">
+      <p className="hd-label">Your coach</p>
+      {headline && (
+        <h2 className="hd-title mt-2 text-title font-semibold leading-tight text-foreground" data-testid="home-dash-headline">
+          {headline}
+        </h2>
+      )}
+      {coach?.body && (
+        <p className="mt-3 max-w-[42rem] text-body leading-relaxed text-foreground/85" data-testid="home-dash-body">{coach.body}</p>
+      )}
+      {hasDay && (state === "done" ? (
+        <p className="mt-5 text-body font-semibold text-foreground" data-testid="home-dash-done">
+          Done for today.{" "}
+          <button type="button" onClick={onStart} className="text-note font-semibold text-primary underline underline-offset-4">
+            Open My Coach
+          </button>
+        </p>
+      ) : (
+        <button type="button" onClick={onStart} data-testid="home-dash-start"
+          className="mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-card bg-primary px-6 py-3 text-body font-semibold text-primary-foreground shadow-e1 transition-opacity hover:opacity-90">
+          {state === "continue" ? "Continue today’s session" : "Start today’s session"}
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+      ))}
+      {showSince && <Since since={since} wins={wins} />}
+    </section>
+  );
+}
+
 function Row({ task, onOpen }) {
   const Icon = SLOT_ICON[task.slot] || Target;
   return (
     <li>
       <button type="button" onClick={() => onOpen(task)} data-testid={`home-dash-${task.slot}`}
-        className="group flex w-full items-start gap-3 py-4 text-left">
-        <span className="hd-icon mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-control">
+        className="group flex w-full items-center gap-3 rounded-control border border-border px-3 py-3 text-left transition-colors hover:border-primary/50 sm:px-4">
+        <span className="hd-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-control">
           {task.done
             ? <CheckCircle2 className="h-5 w-5" aria-label="done" />
             : <Icon className="h-5 w-5" aria-hidden="true" />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="hd-label block">{task.label}</span>
-          <span className={`mt-0.5 block text-body font-semibold leading-snug ${task.done ? "text-muted-foreground" : "text-foreground"}`}>
+          <span className={`block text-body font-semibold leading-snug ${task.done ? "text-muted-foreground" : "text-foreground"}`}>
             {task.title}
           </span>
-          {!task.done && task.text && <span className="mt-1 block text-note text-muted-foreground">{task.text}</span>}
+          {!task.done && task.text && <span className="mt-0.5 block text-note text-muted-foreground">{task.text}</span>}
         </span>
-        <ChevronRight className="mt-3 h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+        <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
       </button>
     </li>
   );
 }
 
-function Today({ today, steps, onSize, onOpen, onStart }) {
-  const state = dayState(steps);
+function Today({ today, steps, onSize, onOpen, offerLearn, className }) {
   return (
-    <section className="mt-4 rounded-card border border-border bg-card p-4 shadow-e1 sm:p-6" data-testid="home-dash-today">
+    <section className={`${CARD} ${className}`} data-testid="home-dash-today" id="today">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="hd-title text-lead font-semibold text-foreground">Today{"’"}s coaching</h2>
-        <div className="flex items-center gap-1 rounded-full bg-muted p-1" role="group" aria-label="How long today" data-testid="home-dash-size">
+        <h2 className="hd-title text-lead font-semibold text-foreground">Today{"’"}s session</h2>
+        <div className="flex items-center gap-1 rounded-full border border-border bg-background p-1" role="group" aria-label="How long today" data-testid="home-dash-size">
           {today.sizes.map((s) => (
             <button key={s} type="button" onClick={() => onSize(s)} aria-pressed={s === today.size}
-              className={`min-h-[36px] rounded-full px-3.5 text-note font-semibold transition-colors ${s === today.size ? "bg-card text-foreground shadow-e1" : "text-muted-foreground hover:text-foreground"}`}>
+              className={`min-h-[34px] rounded-full px-3.5 text-note font-semibold transition-colors ${s === today.size ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
               {SIZE_WORDS[s] || s}
             </button>
           ))}
         </div>
       </div>
-      <ol className="mt-2 divide-y divide-border">
+      <ol className="mt-4 space-y-2.5">
         {steps.map((a) => <Row key={keyOf(a)} task={a} onOpen={onOpen} />)}
       </ol>
-      {state === "done" ? (
-        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-border pt-4">
-          <p className="text-body font-semibold text-foreground" data-testid="home-dash-done">Done for today.</p>
-          <button type="button" onClick={onStart} className="text-note font-semibold text-primary hover:underline">
-            Open My Coach
-          </button>
-        </div>
-      ) : (
-        <button type="button" onClick={onStart} data-testid="home-dash-start"
-          className="mt-3 min-h-[48px] w-full rounded-card bg-primary px-5 py-3 text-body font-semibold text-primary-foreground transition-opacity hover:opacity-90">
-          {state === "continue" ? "Continue today’s coaching" : "Start today’s coaching"}
-        </button>
+      {offerLearn && (
+        <p className="mt-4 text-note text-muted-foreground" data-testid="home-dash-learn-moves-offer">
+          New to chess?{" "}
+          <Link to="/learn-the-moves" className="font-semibold text-primary underline underline-offset-4">Learn how the pieces move</Link>.
+        </p>
       )}
     </section>
   );
 }
 
-function Fold({ title, icon: Icon, children, testid }) {
+function FocusCard({ focus, since, wins, className }) {
   return (
-    <details className="group rounded-card border border-border bg-card" data-testid={testid}>
-      <summary className="flex min-h-[56px] cursor-pointer list-none items-center gap-3 px-4 sm:px-6">
+    <section className={`${CARD} ${className}`} data-testid="home-dash-focus">
+      <h2 className="hd-title text-lead font-semibold text-foreground">Our current focus</h2>
+      <div className="mt-4 rounded-card bg-muted/60 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <p className="text-body font-semibold text-foreground" data-testid="home-dash-focus-title">{focus.title}</p>
+          {focus.status && (
+            <span className="rounded-full bg-card px-2.5 py-0.5 text-meta font-semibold text-primary">{focus.status}</span>
+          )}
+        </div>
+        {focus.line && (
+          <p className="mt-3 border-t border-border pt-3 text-note text-muted-foreground" data-testid="home-dash-focus-line">
+            {focus.line}
+          </p>
+        )}
+      </div>
+      <Since since={since} wins={wins} />
+    </section>
+  );
+}
+
+function NextGameCard({ clock, focusTitle, href, onPlan, className }) {
+  const keep = focusTitle ? `${focusTitle.charAt(0).toLowerCase()}${focusTitle.slice(1)}` : "";
+  return (
+    <section className={`${CARD} ${className}`} data-testid="home-dash-next-game">
+      <h2 className="hd-title text-lead font-semibold text-foreground">Before your next game</h2>
+      {clock?.headline ? (
+        <>
+          <p className="mt-2 text-body text-foreground">{clock.headline}</p>
+          {clock.detail && <p className="mt-1 text-note text-muted-foreground">{clock.detail}</p>}
+        </>
+      ) : (
+        <p className="mt-2 text-body text-foreground">
+          {keep ? `In your next game, remember our focus: ${keep}.` : "In your next game, use what we are working on."}
+        </p>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
+        <Link to={href} data-testid="home-dash-play" className={SECOND_BUTTON}>
+          <Swords className="h-4 w-4" aria-hidden="true" /> Play with Coach
+        </Link>
+        <button type="button" onClick={onPlan} data-testid="home-dash-plan-link"
+          className="text-note font-semibold text-primary underline underline-offset-4">
+          View my learning plan
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function WatchCard({ games, onWatch, className }) {
+  if (!games?.length) return null;
+  const game = gameToWatch(games);
+  const when = game ? dayOf(game.played_at) : "";
+  return (
+    <section className={`${CARD} ${className}`} data-testid="home-dash-watch">
+      <h2 className="hd-title text-lead font-semibold text-foreground">Watch a game with your coach</h2>
+      {game ? (
+        <>
+          <p className="mt-2 text-body text-foreground" data-testid="home-dash-watch-game">
+            Your game against {game.opponent || "your opponent"}{when ? `, ${when}` : ""}.
+          </p>
+          <p className="mt-1 text-note text-muted-foreground">
+            Your coach plays it back and stops at each mistake, yours and theirs.
+          </p>
+        </>
+      ) : (
+        <p className="mt-2 text-body text-foreground">
+          Your coach can play any of your games back and stop at each mistake.
+        </p>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
+        {game && (
+          <button type="button" onClick={() => onWatch(game)} data-testid="home-dash-watch-open" className={SECOND_BUTTON}>
+            <Play className="h-4 w-4 fill-current" aria-hidden="true" /> Watch with Coach
+          </button>
+        )}
+        <Link to="/watch" className="text-note font-semibold text-primary underline underline-offset-4">
+          {game ? "All your games" : "Choose a game"}
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function PlanFold({ open, setOpen, watchlist, className }) {
+  return (
+    <details className={`group rounded-card border border-border bg-card ${className}`} data-testid="home-dash-week"
+      id="learning-plan" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="flex min-h-[56px] cursor-pointer list-none items-center gap-3 px-5 sm:px-6">
         <span className="hd-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-control">
-          <Icon className="h-4 w-4" aria-hidden="true" />
+          <Target className="h-4 w-4" aria-hidden="true" />
         </span>
-        <span className="hd-title flex-1 text-body sm:text-lead font-semibold text-foreground">{title}</span>
+        <span className="hd-title flex-1 text-body font-semibold text-foreground sm:text-lead">Your learning plan</span>
         <ChevronDown className="h-5 w-5 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>
-      <div className="border-t border-border px-4 py-4 sm:px-6">{children}</div>
+      <div className="border-t border-border px-5 py-4 sm:px-6">
+        <CoachPlanCard oneStep flush />
+        {watchlist?.length > 0 && (
+          <div className="mt-6" data-testid="home-dash-watchlist">
+            <p className="hd-eyebrow">What your coach is watching</p>
+            <ul className="mt-2 divide-y divide-border">
+              {watchlist.map((w) => (
+                <li key={w.key} className="py-3 first:pt-1 last:pb-0">
+                  <p className="text-body font-semibold text-foreground">{w.title}</p>
+                  <p className="mt-0.5 text-note text-muted-foreground">{w.line}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     </details>
   );
 }
@@ -214,6 +406,9 @@ function Fold({ title, icon: Icon, children, testid }) {
 export default function HomeDashboard({ user }) {
   const [data, setData] = useState(null);
   const [state, setState] = useState("loading");
+  const [games, setGames] = useState(null);
+  const [watching, setWatching] = useState(null);
+  const [planOpen, setPlanOpen] = useState(false);
   const navigate = useNavigate();
 
   const load = useCallback(async () => {
@@ -228,7 +423,19 @@ export default function HomeDashboard({ user }) {
     }
   }, []);
 
+  // The games to watch: their own endpoint, so a slow list never holds the
+  // page. Off for the account, or unread: no card.
+  const loadGames = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/coach/watch/games`, { credentials: "include" });
+      if (!res.ok) return;
+      const body = await res.json();
+      setGames(body?.games || []);
+    } catch { /* no card */ }
+  }, []);
+
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (state === "ready") loadGames(); }, [state, loadGames]);
 
   const today = data?.today;
   const steps = useMemo(() => stepsOf(today), [today]);
@@ -249,6 +456,10 @@ export default function HomeDashboard({ user }) {
     navigate("/my-coach");
   };
   const onStart = () => openAt(steps.find((s) => !s.done) || null);
+  const showPlan = () => {
+    setPlanOpen(true);
+    setTimeout(() => document.getElementById("learning-plan")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 0);
+  };
 
   if (state === "hidden") {
     return (
@@ -264,24 +475,25 @@ export default function HomeDashboard({ user }) {
 
   const name = firstNameOf(user);
   const hasDay = today?.state === "ready" && steps.length > 0;
+  const building = Boolean(today?.state && today.state !== "ready");
   const learn = data?.learn_the_moves;
+  const coach = data?.coach || null;
+  // The focus card already says what this week showed for its own topic.
+  const wins = (data?.watchlist || []).filter((w) => w.shows && w.title !== coach?.focus?.title);
+  const showToday = learn !== "instead" && hasDay;
+
   return (
     <Layout user={user}>
       <div className="cg-home-dash" data-testid="home-dashboard">
-        <div className="hd-panel mx-auto max-w-[48rem] rounded-panel px-3 py-5 sm:px-8 sm:py-8">
-          <header>
-            <p className="hd-eyebrow">Your personal chess coach</p>
-            <h1 className="hd-title mt-3 text-title font-semibold text-foreground sm:text-display">
-              {name ? `${timeOfDay()}, ${name}.` : `${timeOfDay()}.`}
-            </h1>
-            {data?.since && (
-              <p className="mt-2 text-body leading-relaxed text-foreground/85 sm:text-lead" data-testid="home-dash-since">{data.since}</p>
-            )}
-            {data?.strip?.working_on && (
-              <p className="mt-1 text-note text-muted-foreground sm:text-body" data-testid="home-dash-working-on">
-                This week we are working on {data.strip.working_on}.
-              </p>
-            )}
+        <div className="hd-panel mx-auto max-w-[76rem] rounded-panel px-3 py-5 sm:px-8 sm:py-8">
+          <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h1 className="hd-title text-title font-semibold text-foreground sm:text-display">
+                {name ? `${timeOfDay()}, ${name}` : timeOfDay()}
+              </h1>
+              <p className="mt-1 text-body text-muted-foreground">Your coaching journey</p>
+            </div>
+            {state === "ready" && <RatingCard strip={data.strip} askGoal={data.ask_goal} onGoal={onGoal} />}
           </header>
 
           {state === "loading" && <p className="mt-8 text-body text-muted-foreground">Getting your coach{"…"}</p>}
@@ -293,21 +505,17 @@ export default function HomeDashboard({ user }) {
           )}
 
           {state === "ready" && (
-            <>
-              <RatingCard strip={data.strip} askGoal={data.ask_goal} onGoal={onGoal} />
+            <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-5">
+              <CoachCard coach={coach} since={data.since} wins={wins} showSince={!coach?.focus} hasDay={showToday} state={dayState(steps)}
+                building={building && !learn} onStart={onStart} className="lg:col-start-1 lg:row-start-1" />
 
-              {learn !== "instead" && hasDay && (
-                <Today today={today} steps={steps} onSize={onSize} onOpen={openAt} onStart={onStart} />
-              )}
-              {learn === "offer" && hasDay && (
-                <p className="mt-3 text-note text-muted-foreground" data-testid="home-dash-learn-moves-offer">
-                  New to chess?{" "}
-                  <Link to="/learn-the-moves" className="font-semibold text-primary underline underline-offset-4">Learn how the pieces move</Link>.
-                </p>
+              {showToday && (
+                <Today today={today} steps={steps} onSize={onSize} onOpen={openAt} offerLearn={learn === "offer"}
+                  className="lg:col-start-1 lg:row-start-2" />
               )}
               {(learn === "instead" || (learn && !hasDay)) && (
-                <section className="mt-4 rounded-card border border-border bg-card p-5 sm:p-6" data-testid="home-dash-learn-moves">
-                  <h2 className="hd-title text-lead font-semibold text-foreground">Today{"’"}s coaching</h2>
+                <section className={`${CARD} lg:col-start-1 lg:row-start-2`} data-testid="home-dash-learn-moves">
+                  <h2 className="hd-title text-lead font-semibold text-foreground">Today{"’"}s session</h2>
                   <p className="mt-2 text-body text-foreground">Start with how the pieces move.</p>
                   <Link to="/learn-the-moves"
                     className="mt-4 inline-flex min-h-[48px] items-center rounded-card bg-primary px-5 py-3 text-body font-semibold text-primary-foreground transition-opacity hover:opacity-90">
@@ -315,37 +523,31 @@ export default function HomeDashboard({ user }) {
                   </Link>
                 </section>
               )}
-              {today?.state && today.state !== "ready" && !learn && (
-                <p className="mt-6 text-body text-muted-foreground">Your coach is still reading your games. Today{"’"}s coaching appears here when that is done.</p>
-              )}
 
-              <div className="mt-6 space-y-3">
-                <Fold title={"This week’s focus"} icon={Target} testid="home-dash-week">
-                  <CoachPlanCard oneStep flush />
-                </Fold>
-                {data.clock_advice?.headline && (
-                  <Fold title="Before your next game" icon={Clock3} testid="home-dash-next-game">
-                    <p className="text-body font-semibold text-foreground">{data.clock_advice.headline}</p>
-                    {data.clock_advice.detail && <p className="mt-1 text-body text-muted-foreground">{data.clock_advice.detail}</p>}
-                  </Fold>
-                )}
-                {data.watchlist?.length > 0 && (
-                  <Fold title="What your coach is watching" icon={Eye} testid="home-dash-watchlist">
-                    <ul className="divide-y divide-border">
-                      {data.watchlist.map((w) => (
-                        <li key={w.key} className="py-3 first:pt-0 last:pb-0">
-                          <p className="text-body font-semibold text-foreground">{w.title}</p>
-                          <p className="mt-0.5 text-note text-muted-foreground">{w.line}</p>
-                        </li>
-                      ))}
-                    </ul>
-                  </Fold>
-                )}
-              </div>
-            </>
+              {coach?.focus && <FocusCard focus={coach.focus} since={data.since} wins={wins} className="lg:col-start-2 lg:row-start-1" />}
+
+              <section className={`${CARD} lg:col-start-2 lg:row-start-2`} data-testid="home-dash-ask">
+                <AskYourCoach />
+              </section>
+
+              <NextGameCard clock={data.clock_advice} focusTitle={coach?.focus?.title} href={playUrl(steps)}
+                onPlan={showPlan} className="lg:col-start-2 lg:row-start-3" />
+
+              <WatchCard games={games} onWatch={setWatching} className="lg:col-start-1 lg:row-start-3" />
+
+              <PlanFold open={planOpen} setOpen={setPlanOpen} watchlist={data.watchlist}
+                className="lg:col-span-2 lg:row-start-4" />
+            </div>
           )}
         </div>
       </div>
+      {watching && createPortal(
+        <Suspense fallback={null}>
+          <WatchOverlay gameId={watching.game_id} userColor={watching.user_color} backLabel="Back to Home"
+            onClose={() => { setWatching(null); loadGames(); }} />
+        </Suspense>,
+        document.body,
+      )}
     </Layout>
   );
 }
