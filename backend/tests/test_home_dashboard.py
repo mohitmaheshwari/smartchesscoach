@@ -73,10 +73,76 @@ def test_home_three_under_its_own_surface_without_the_talk(monkeypatch):
     monkeypatch.setattr(hd.home_three, "page", page)
     monkeypatch.setattr(hd, "clock_line", nothing)
     monkeypatch.setattr(hd, "watchlist", none_watched)
+    monkeypatch.setattr(hd, "_lead", nothing)
     out = asyncio.run(hd.page(None, {"user_id": "u1"}, "Asia/Kolkata"))
     assert seen == {"store": True, "surface": "home_dashboard", "present_talk": False}
     assert "conversation" not in out
     assert out["clock_advice"] is None and out["watchlist"] == []
+    assert out["coach"] is None
+
+
+# ------------------------------------------------- the coach's reading (22 Dec)
+def test_lead_is_read_without_moving_it(monkeypatch):
+    from services import coaching_objective as co
+
+    seen = {}
+
+    async def lead_objective(db, user_id, **kw):
+        seen.update(kw)
+        return {"title": "Keeping your pieces safe"}
+
+    monkeypatch.setattr(co, "lead_objective", lead_objective)
+    assert asyncio.run(hd._lead(None, "u1"))["title"] == "Keeping your pieces safe"
+    assert seen.get("write") in (None, False)
+
+
+def test_lead_unread_is_none_not_an_error(monkeypatch):
+    from services import coaching_objective as co
+
+    async def broken(*a, **k):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(co, "lead_objective", broken)
+    assert asyncio.run(hd._lead(None, "u1")) is None
+
+
+def test_headline_says_an_activity_title_as_what_we_work_on():
+    assert hd.headline_of("Keeping your pieces safe") == "Let’s work on keeping your pieces safe."
+    assert hd.headline_of("Calculate before you commit") == "Calculate before you commit."
+
+
+def test_what_he_said_explains_the_practice():
+    from services.coaching_objective import METHOD_REASONS
+
+    lead = {"topic_key": "piece_safety", "title": "Keeping your pieces safe", "status": "seen",
+            "what_to_do": "Before you move, check which of your pieces are not protected",
+            "activity": {"kind": "develop", "method": "miscalculated"}}
+    out = hd.coach_reading(lead, [])
+    assert out["headline"] == "Let’s work on keeping your pieces safe."
+    assert out["body"] == METHOD_REASONS["miscalculated"]
+    assert out["focus"] == {"title": "Keeping your pieces safe", "status": "Working on it",
+                            "line": "Before you move, check which of your pieces are not protected."}
+
+
+def test_without_what_he_said_the_coach_says_what_to_do():
+    lead = {"topic_key": "king_safety", "title": "Answering threats to your king",
+            "what_to_do": "Look for the check or capture coming at your king first.", "status": "suspected"}
+    out = hd.coach_reading(lead, [])
+    assert out["body"] == "Look for the check or capture coming at your king first."
+    # Not said twice on one page.
+    assert out["focus"] == {"title": "Answering threats to your king", "status": "Checking", "line": None}
+
+
+def test_focus_shows_what_this_weeks_games_showed_for_the_same_topic():
+    lead = {"topic_key": "piece_safety", "title": "Keeping your pieces safe", "what_to_do": "x"}
+    watched = [{"key": "king_safety", "line": "other"},
+               {"key": "piece_safety", "line": hd.WATCH_WORDS["applied"], "shows": "applied"}]
+    assert hd.coach_reading(lead, watched)["focus"]["line"] == hd.WATCH_WORDS["applied"]
+
+
+def test_no_lead_no_reading():
+    assert hd.coach_reading(None) is None
+    assert hd.coach_reading({"title": "  "}) is None
 
 
 class _Users:
@@ -212,8 +278,10 @@ def test_watchlist_is_game_topics_only_in_memorys_order(monkeypatch):
                                    "missed_tactic": "Seeing tactics"}.get(k))
     out = asyncio.run(hd.watchlist(None, "u1", NOW))
     assert out == [
-        {"key": "piece_safety", "title": "Keeping your pieces safe", "line": hd.WATCH_WORDS["applied"]},
-        {"key": "missed_tactic", "title": "Seeing tactics", "line": hd.WATCH_WORDS["mixed"]},
+        {"key": "piece_safety", "title": "Keeping your pieces safe", "line": hd.WATCH_WORDS["applied"],
+         "shows": "applied"},
+        {"key": "missed_tactic", "title": "Seeing tactics", "line": hd.WATCH_WORDS["mixed"],
+         "shows": None},
     ]
 
 
