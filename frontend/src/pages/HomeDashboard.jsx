@@ -21,6 +21,11 @@
  *              passed carry_verdict's rules (`shows`), so "going better" is
  *              said only where the week line would say it.
  *   watch      GET /coach/watch/games: the newest game ready to watch.
+ *   reading    behind COACH_READING_CARD: when a model has read about ten of
+ *              his whole games and every fact checked out, the coach card
+ *              speaks the reading's words, and its teaching moment is a board
+ *              he answers here (POST /home-dashboard/reading/answer: the
+ *              engine judges the move, the reading's own lines answer).
  *
  * A new route beside /home; /home is not touched. Behind the page-2 gate:
  * the server answers 404 outside it.
@@ -34,6 +39,7 @@ import {
 } from "lucide-react";
 
 import Layout from "@/components/Layout";
+import LichessBoard from "@/components/LichessBoard";
 import CoachPlanCard from "@/components/Home/CoachPlanCard";
 import AskYourCoach from "@/components/Home/AskYourCoach";
 import { API } from "@/App";
@@ -203,8 +209,93 @@ function Since({ since, wins }) {
   );
 }
 
+/** The reading's teaching moment: the position from his game, the coach's
+ *  question, and the coach's answer once he moves. One more try after a
+ *  wrong move; then the better move and the one question to carry. */
+export function ReadingTalk({ reading }) {
+  const [attempt, setAttempt] = useState(1);
+  const [reply, setReply] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [boardKey, setBoardKey] = useState(0);
+  const done = Boolean(reply?.done);
+  const side = reading.orientation === "black" ? "black" : "white";
+
+  const onMove = useCallback(async (move) => {
+    if (busy || done || !move?.san) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/home-dashboard/reading/answer`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ san: move.san, attempt }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const out = await res.json();
+      setReply(out);
+      if (!out.done) setAttempt(2);
+    } catch {
+      setReply({ failed: true });
+    } finally {
+      setBusy(false);
+      // Back to the position: for the second try, or to look at it again.
+      setBoardKey((k) => k + 1);
+    }
+  }, [attempt, busy, done]);
+
+  return (
+    <div className="mt-5" id="coach-reading" data-testid="home-dash-reading">
+      <div className="mx-auto w-full max-w-[22rem] sm:mx-0">
+        <LichessBoard
+          key={boardKey}
+          fen={reading.fen}
+          orientation={side}
+          showCoordinates={false}
+          edgeCoordinates
+          interactive={!done && !busy}
+          viewOnly={done || busy}
+          showDests={!done && !busy}
+          movableColor={!done && !busy ? side : null}
+          onMove={!done && !busy ? onMove : undefined}
+        />
+      </div>
+      {reading.note && <p className="mt-2 text-note text-muted-foreground" data-testid="home-dash-reading-note">{reading.note}</p>}
+      {reading.question && !done && (
+        <p className="mt-3 text-body font-semibold text-foreground" data-testid="home-dash-reading-question">{reading.question}</p>
+      )}
+      {busy && <p className="mt-3 text-note text-muted-foreground">Your coach is looking at your move{"…"}</p>}
+      {reply?.failed && (
+        <p className="mt-3 text-note text-muted-foreground" data-testid="home-dash-reading-failed">
+          Your coach could not read that move just now. Try it again.
+        </p>
+      )}
+      {reply && !reply.failed && (
+        <div className="mt-3 space-y-2" data-testid="home-dash-reading-reply">
+          {reply.say && <p className="text-body text-foreground">{reply.say}</p>}
+          {reply.check && <p className="text-note text-muted-foreground">{reply.check}</p>}
+          {!reply.done && <p className="text-note font-semibold text-foreground">Have one more try.</p>}
+          {reply.done && !reply.good && reply.best_san && (
+            <p className="text-note text-foreground" data-testid="home-dash-reading-best">The move I was looking for is {reply.best_san}.</p>
+          )}
+          {reply.done && reply.takeaway && (
+            <p className="text-body font-semibold text-foreground" data-testid="home-dash-reading-takeaway">
+              For your next game: {reply.takeaway}
+            </p>
+          )}
+        </div>
+      )}
+      {reading.letter && (
+        <details className="mt-4" data-testid="home-dash-letter">
+          <summary className="cursor-pointer text-note font-semibold text-primary">Read my letter about your games</summary>
+          <p className="mt-2 whitespace-pre-line text-note leading-relaxed text-foreground/85">{reading.letter}</p>
+        </details>
+      )}
+    </div>
+  );
+}
+
 /** Your coach: the reading, one button, and what changed since last time. */
-function CoachCard({ coach, since, wins, showSince, hasDay, state, building, onStart, className }) {
+function CoachCard({ coach, reading, since, wins, showSince, hasDay, state, building, onStart, className }) {
   const headline = coach?.headline
     || (building ? "I am still reading your games." : hasDay ? "Today’s coaching is ready." : null);
   return (
@@ -218,6 +309,7 @@ function CoachCard({ coach, since, wins, showSince, hasDay, state, building, onS
       {coach?.body && (
         <p className="mt-3 max-w-[42rem] text-body leading-relaxed text-foreground/85" data-testid="home-dash-body">{coach.body}</p>
       )}
+      {reading?.fen && <ReadingTalk reading={reading} />}
       {hasDay && (state === "done" ? (
         <p className="mt-5 text-body font-semibold text-foreground" data-testid="home-dash-done">
           Done for today.{" "}
@@ -506,7 +598,7 @@ export default function HomeDashboard({ user }) {
 
           {state === "ready" && (
             <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-5">
-              <CoachCard coach={coach} since={data.since} wins={wins} showSince={!coach?.focus} hasDay={showToday} state={dayState(steps)}
+              <CoachCard coach={coach} reading={data.reading} since={data.since} wins={wins} showSince={!coach?.focus} hasDay={showToday} state={dayState(steps)}
                 building={building && !learn} onStart={onStart} className="lg:col-start-1 lg:row-start-1" />
 
               {showToday && (

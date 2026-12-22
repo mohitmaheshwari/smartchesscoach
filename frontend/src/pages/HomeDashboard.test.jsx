@@ -12,13 +12,19 @@ jest.mock("@/components/review/WatchWithCoach", () => ({
   WatchOverlay: ({ gameId }) => <div data-testid="overlay">{gameId}</div>,
 }), { virtual: true });
 jest.mock("@/App", () => ({ API: "/api" }), { virtual: true });
+// The board: a button that plays the move the test names.
+let mockBoardMove = { from: "e4", to: "f3", san: "Bxf3+" };
+jest.mock("@/components/LichessBoard", () => (props) => (
+  <button type="button" data-testid="board" data-interactive={String(Boolean(props.interactive))}
+    onClick={() => props.onMove && props.onMove(mockBoardMove)} />
+), { virtual: true });
 const mockNavigate = jest.fn();
 jest.mock("react-router-dom", () => ({
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => mockNavigate,
 }), { virtual: true });
 
-import HomeDashboard, { dayOf, dayState, gameToWatch, playUrl, stepsOf } from "./HomeDashboard";
+import HomeDashboard, { ReadingTalk, dayOf, dayState, gameToWatch, playUrl, stepsOf } from "./HomeDashboard";
 
 const acts = (doneNew = false) => [
   { slot: "fix", id: "talk", label: "Fix", title: "Talk through a move from your last game.", anchor: "coach-message", lead: true, done: false },
@@ -215,5 +221,75 @@ describe("the page", () => {
   test("outside the gate the page says nothing is here", async () => {
     await open({}, 404);
     expect(host.textContent).toMatch(/nothing here/);
+  });
+});
+
+
+describe("the coach's reading of his games", () => {
+  let host;
+  let root;
+  const READING = {
+    fen: "5k2/p1p2ppp/8/4P3/2P1bP2/P3PN2/r6P/5R1K b - - 7 29", orientation: "black",
+    note: "You are Black; White has just moved the knight to f3.",
+    question: "Which move would you choose here?", letter: "I have read ten of your games.",
+  };
+  beforeEach(() => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    mockBoardMove = { from: "e4", to: "f3", san: "Bxf3+" };
+  });
+  afterEach(() => { act(() => root.unmount()); host.remove(); });
+  const byId = (id) => host.querySelector(`[data-testid="${id}"]`);
+  const answers = (...replies) => {
+    global.fetch = jest.fn(() => Promise.resolve(
+      { ok: true, status: 200, json: () => Promise.resolve(replies.shift()) }));
+  };
+  const play = async () => {
+    await act(async () => { byId("board").click(); });
+    await act(async () => { await Promise.resolve(); });
+  };
+
+  test("the board, the line under it, the question and the letter, from the page", async () => {
+    await act(async () => { root.render(<ReadingTalk reading={READING} />); });
+    expect(byId("home-dash-reading-note").textContent).toBe(READING.note);
+    expect(byId("home-dash-reading-question").textContent).toBe(READING.question);
+    expect(byId("home-dash-letter").textContent).toContain("Read my letter");
+    expect(byId("board").dataset.interactive).toBe("true");
+  });
+
+  test("a wrong move gets the hint and one more try, then the better move and the takeaway", async () => {
+    answers({ good: false, done: false, say: "Follow the reply first." },
+            { good: false, done: true, say: "Follow the reply first.", best_san: "Ke7",
+              takeaway: "What question will this minute answer?" });
+    await act(async () => { root.render(<ReadingTalk reading={READING} />); });
+    await play();
+    const first = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(String(global.fetch.mock.calls[0][0])).toBe("/api/home-dashboard/reading/answer");
+    expect(first).toEqual({ san: "Bxf3+", attempt: 1 });
+    expect(byId("home-dash-reading-reply").textContent).toContain("Have one more try.");
+    expect(byId("home-dash-reading-best")).toBeNull();
+    await play();
+    expect(JSON.parse(global.fetch.mock.calls[1][1].body).attempt).toBe(2);
+    expect(byId("home-dash-reading-best").textContent).toContain("Ke7");
+    expect(byId("home-dash-reading-takeaway").textContent).toContain("What question will this minute answer?");
+    expect(byId("board").dataset.interactive).toBe("false");
+  });
+
+  test("a good move first time ends it with no better move shown", async () => {
+    answers({ good: true, done: true, say: "Good.", takeaway: "Carry this." });
+    await act(async () => { root.render(<ReadingTalk reading={READING} />); });
+    await play();
+    expect(byId("home-dash-reading-best")).toBeNull();
+    expect(byId("home-dash-reading-takeaway").textContent).toContain("Carry this.");
+  });
+
+  test("a failed call says so and lets him try again", async () => {
+    global.fetch = jest.fn(() => Promise.resolve({ ok: false, status: 504, json: () => Promise.resolve({}) }));
+    await act(async () => { root.render(<ReadingTalk reading={READING} />); });
+    await play();
+    expect(byId("home-dash-reading-failed")).not.toBeNull();
+    expect(byId("board").dataset.interactive).toBe("true");
   });
 });
