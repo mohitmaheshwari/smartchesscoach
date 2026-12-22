@@ -39,7 +39,7 @@ import chess.engine
 import chess.pgn
 
 from coach_play.coach_blunder_guard import see_gain
-from services.watch_session.lines import (best, branch, clip, cost_reasons, loss_shows_early, named, quiet,
+from services.watch_session.lines import (best, branch, clip, cost_reasons, gain_shows_at, loss_shows_early, named, quiet,
                                           score_move)
 
 SCREEN_DEPTH = 14
@@ -59,6 +59,16 @@ FAIL = 150
 CLEARLY_BETTER = 150
 SILENT_LOSS = 100
 LOST_ALREADY = -500
+# A chance the opponent handed over (Mohit, 2026-12-22, his game move 20, Bxd5: "watch should
+# teach this that there was a chance in the game that we didn't see"). Counted by what the
+# opponent's move cost them, with the viewer at least level afterwards; was: only when the
+# viewer stood HANDED_CLEAR (1.5 pawns) or more ahead.
+HANDED_FLOOR = 0
+HANDED_CLEAR = 150
+# Below HANDED_CLEAR the chance is told as a chance only when a 600-1500 player can see it:
+# one move, and the line shows the gain by FINDABLE_LAST_PLY (0 = that move, 1 = their reply,
+# 2 = the viewer's next move). Otherwise the stop stays "a stronger move" as before.
+FINDABLE_LAST_PLY = 2
 MIN_GAP = 4            # only between the opening-slot stop and a game stop (__init__.py)
 # No cap on game stops (Mohit, 2026-12-08: "it should show up everything ... a game
 # that has most teaching should have most things to teach"). Every costly move of
@@ -175,7 +185,10 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             if not (r["best_cp"] >= 700 and r["best_cp"] - lm >= 500):
                 costly.append({**r, "kinds": ["their_gift"], "good_move": r["B"], "good_label": "best",
                                "weight": lm - L.get(r["B"], 0)})
-                continue
+                if r["best_cp"] >= HANDED_CLEAR:
+                    continue
+                # Below HANDED_CLEAR the chance must still pass the findable test at line
+                # depth; the usual stop for this move stays behind it as the fallback.
         good, label = (H, "stronger") if lh <= GOOD else (r["B"], "best")
         # Both sides (Mohit, 2026-12-09: "coach should watch all the mistakes and
         # blunders, both sides"). Was: the viewer's moves only.
@@ -185,10 +198,11 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             costly.append({**r, "kinds": ["played_vs_stronger"], "good_move": good, "good_label": label,
                            "weight": lm - L.get(good, 0)})
     # One stop for one chance: the viewer's own chair, not also the opponent's move before it.
-    gifts = {c["ply"] for c in costly if c["kinds"] == ["their_gift"]}
+    # (A chance below HANDED_CLEAR folds the opponent's stop only once it survives: pick_stops.)
+    gifts = {c["ply"] for c in costly if c["kinds"] == ["their_gift"] and c["best_cp"] >= HANDED_CLEAR}
     costly = [c for c in costly if c["kinds"] == ["their_gift"] or c["ply"] + 1 not in gifts]
     free_rows.sort(key=lambda r: -r["weight"])
-    costly.sort(key=lambda r: -r["weight"])
+    costly.sort(key=lambda r: (-r["weight"], r["kinds"] != ["their_gift"]))
     # A good move is judged too where another candidate sits on the same position: that one may
     # not survive the deeper look (G-S10-11 ply 55). pick_stops keeps one stop per position.
     return free_rows + costly + _good_finds(rows)
@@ -333,7 +347,7 @@ def _handed(prev: Optional[Dict[str, Any]], r: Dict[str, Any]) -> bool:
     """The opponent's move just before r cost them, and r's side to move now has a real chance."""
     if not prev or prev["is_user"] or prev["ply"] != r["ply"] - 1:
         return False
-    return clip(prev["loss"].get(prev["played"], 0)) >= FAIL and r["best_cp"] >= FAIL
+    return clip(prev["loss"].get(prev["played"], 0)) >= FAIL and r["best_cp"] >= HANDED_FLOOR
 
 
 def their_move(game: Sequence[chess.Move], ply: int) -> Optional[Dict[str, Any]]:
@@ -374,6 +388,11 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Opti
     for k, x in judged:                      # candidates come in priority order: first stop per ply wins
         if k == "stop" and all(s["ply"] != x["ply"] for s in stops):
             stops.append(x)
+    gift_plies = {s["ply"] for s in stops if s["kinds"] == ["their_gift"]}
+    folded = [s for s in stops if not s["is_user"] and s["ply"] + 1 in gift_plies]
+    stops = [s for s in stops if s not in folded]
+    dropped += [{"ply": s["ply"], "kind": s["kinds"][0], "why": "told at the next move, as the chance it gave"}
+                for s in folded]
     stops, over = teach_once(stops, memory)
     dropped += [{"ply": s["ply"], "move_number": s["move_number"], "kind": s["kinds"][0], "is_user": s["is_user"],
                  "topic": s["topic"], "why": s["over_why"]}
@@ -462,6 +481,11 @@ def _judge(eng: chess.engine.SimpleEngine, r: Dict[str, Any], game: Sequence[che
     # A costly move with no capture, check or fork in either line is still a stop
     # (was dropped as "nothing the board can name"): the words then say only
     # which move was better and who stands better at the end of each line.
+    gain_ply = None
+    if kind == "their_gift" and why is None and r["best_cp"] < HANDED_CLEAR:
+        gain_ply = gain_shows_at(alt, board.turn)
+        if gain_ply is None or gain_ply > FINDABLE_LAST_PLY:
+            why = "a chance a 600-1500 player would not see by their next move"
     if why:
         return "drop", {"ply": r["ply"], "kind": kind, "why": why, "alt": alt["san"], "alt_label": other[1],
                         "loss_played": loss_played, "loss_alt": loss_alt, "deep_best": deep_best}
@@ -469,6 +493,7 @@ def _judge(eng: chess.engine.SimpleEngine, r: Dict[str, Any], game: Sequence[che
         "ply": r["ply"], "move_number": r["ply"] // 2 + 1, "fen": r["fen"], "mover": r["mover"],
         "is_user": r["is_user"], "kinds": [kind], "weight": r["weight"], "levels": r["levels"],
         "best_san": board.san(chess.Move.from_uci(r["B"])) if r["B"] else None,
+        **({"gain_ply": gain_ply} if gain_ply is not None else {}),
         "branches": [played, alt], "trap": None,
         **({"their_move": their_move(game, r["ply"])} if kind == "their_gift" or r.get("took_chance") else {}),
         **({"took_chance": bool(r.get("took_chance"))} if kind == "good_find" else {}),
