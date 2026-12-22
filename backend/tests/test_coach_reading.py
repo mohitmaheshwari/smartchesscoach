@@ -854,9 +854,9 @@ def test_the_instructions_number_games_from_one_like_the_pack():
     when read one game later."""
     import re
 
-    told = cr.instructions()
-    assert not re.search(r'"game":\s*0\b', told)
-    assert "never game 0" in told
+    for told in (cr.instructions(), cr.CRITIC):
+        assert not re.search(r'"game":\s*0\b', told)
+        assert "never game 0" in told
 
 
 def test_a_mate_said_without_its_mark_is_the_move_played():

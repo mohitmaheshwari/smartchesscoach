@@ -283,13 +283,32 @@ def reading_view(read: Mapping[str, Any]) -> Dict[str, Any]:
     question, and the letter (folded). What the coach says AFTER he moves
     comes from POST /reading/answer, so the answer is never in the page."""
     talk = read.get("talk") or {}
+    lesson = lesson_of(read)
     return {
+        "lesson": lesson,
+        # A habit lesson asks for his question before his move.
+        "ask": HABIT_ASK if lesson == "habit" else None,
         "fen": read.get("fen_before"),
         "orientation": "black" if read.get("side") == "black" else "white",
         "note": " ".join(_lines(talk.get("note"))) or None,
         "question": " ".join(_lines(talk.get("question"))) or None,
         "letter": str(read.get("letter") or "").strip() or None,
     }
+
+
+# A lesson is a MOVE to find, or a HABIT of thinking (or of the clock). The
+# engine can judge a move; it cannot judge a reason. So for a habit he names
+# the one question his thinking must answer, and the engine checks only that
+# his move is safe: the coach never praises a reason nobody checked
+# (coordinator, 22 Dec). A reading that does not say is a habit, the kind
+# that claims less.
+HABIT_ASK = "Before you move: what is the one question your thinking here must answer?"
+HABIT_SAFE = "That move is safe here."
+QUESTION_MAX = 200
+
+
+def lesson_of(read: Mapping[str, Any]) -> str:
+    return "move" if read.get("lesson") == "move" else "habit"
 
 
 # His move at the reading's position: judged by the engine with Watch's own
@@ -311,12 +330,33 @@ def _judge_sync(fen: str, san: str) -> Dict[str, Any]:
         return judge_try(eng, fen, san, True)
 
 
-def answer_words(read: Mapping[str, Any], judged: Mapping[str, Any], attempt: int) -> Dict[str, Any]:
+SAFE_TIERS = ("best", "good", "playable")
+
+
+def answer_words(read: Mapping[str, Any], judged: Mapping[str, Any], attempt: int,
+                 question: Optional[str] = None) -> Dict[str, Any]:
     """The coach's reply to his move. First try wrong: the reading's hint
-    (if_not) and one more try. Right, or a second try: the reading's if_good
-    or if_not, the engine's own sentence, and the takeaway; the better move
-    only after a second wrong try."""
+    (if_not) and one more try. Right, or a second try: the engine's own
+    sentence, the takeaway, and the better move only after a second wrong
+    try. A MOVE lesson also gets the reading's if_good / if_not. A HABIT
+    lesson gets no if_good (it praises a reason): only "safe" when the
+    engine's judge does not call the move a mistake, and his own question
+    said back to him."""
     talk = read.get("talk") or {}
+    if lesson_of(read) == "habit":
+        safe = judged.get("tier") in SAFE_TIERS
+        done = safe or attempt >= 2
+        out = {"good": safe, "done": done, "lesson": "habit",
+               "say": HABIT_SAFE if safe else (" ".join(_lines(talk.get("if_not"))) or None),
+               "check": judged.get("say") or None}
+        asked = " ".join(str(question or "").split())[:QUESTION_MAX]
+        if asked:
+            out["your_question"] = asked
+        if done:
+            out["takeaway"] = " ".join(_lines(talk.get("takeaway"))) or None
+        if done and not safe:
+            out["best_san"] = judged.get("best_san")
+        return out
     good = judged.get("tier") in GOOD_TIERS
     done = good or attempt >= 2
     out = {"good": good, "done": done,
@@ -330,7 +370,7 @@ def answer_words(read: Mapping[str, Any], judged: Mapping[str, Any], attempt: in
 
 
 async def answer_reading(db, user_id: str, san: str, attempt: int,
-                         store: bool = True) -> Optional[Dict[str, Any]]:
+                         store: bool = True, question: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """None when there is no reading to answer (the route says 404). Raises
     ValueError for an illegal move, asyncio.TimeoutError for a slow engine.
     His answer is kept in coach memory as an answer to the reading's checking
@@ -342,7 +382,7 @@ async def answer_reading(db, user_id: str, san: str, attempt: int,
         return None
     judged = await asyncio.wait_for(asyncio.to_thread(_judge_sync, read["fen_before"], san[:12]),
                                     timeout=ANSWER_TIMEOUT_S)
-    out = answer_words(read, judged, attempt)
+    out = answer_words(read, judged, attempt, question)
     if store and attempt == 1:
         try:
             from services import coach_reading as cr_read
@@ -351,7 +391,9 @@ async def answer_reading(db, user_id: str, san: str, attempt: int,
             item = read.get("item_id")
             topic = await cr_read.reading_topic(db, user_id, item)
             if item and topic:
-                await record_answer(db, user_id, topic, item_id=item, correct=out["good"],
+                # A habit counts as right only with his question AND a safe move.
+                right = out["good"] and (lesson_of(read) == "move" or bool(out.get("your_question")))
+                await record_answer(db, user_id, topic, item_id=item, correct=right,
                                     help_state="none", surface=SURFACE, ref_kind="game_move")
         except Exception as exc:                               # noqa: BLE001
             logger.warning("home_dashboard: reading answer not kept (%s)", str(exc)[:160])

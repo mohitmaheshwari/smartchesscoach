@@ -75,6 +75,8 @@ The student also meets you on their home page, with the board in front of them. 
 
 Call the other player "they", or by colour. You won't know which move they played, so write nothing that's only true of one move. Same rules as the letter: short, simple, one lesson.
 
+Say in teach_first which kind of lesson it is. "move": the lesson is finding a better move in this position. "habit": the lesson is a way of thinking or of using the clock. For a habit, the student is asked to name the one question their thinking must answer, and a program only checks that the move they play is safe, so nothing in the talk may praise their reason.
+
 The position is the one in teach_first: the moment before the student's own move. Choose one where the right move is clear once you see the idea, and that teaches what the letter is about.
 
 ## What must be true
@@ -94,7 +96,7 @@ JSON only:
                 "game_to_game": "...", "opinions": [{"opinion": "...", "fits": "...", "does_not_fit": "..."}]},
       "letter": "...",
       "connection": "They ___, and that is also why they ___.",
-      "teach_first": {"idea": "...", "game": 1, "move": 1, "side": "white or black"},
+      "teach_first": {"idea": "...", "game": 1, "move": 1, "side": "white or black", "lesson": "move or habit"},
       "talk": {"say": ["..."], "note": "...", "question": "...", "if_good": "...", "if_not": "...", "takeaway": "..."},
       "argues_against": [{"game": 1, "why": "...", "what_i_did_about_it": "..."}],
       "would_change_my_mind": "what the student could say or do that would change this",

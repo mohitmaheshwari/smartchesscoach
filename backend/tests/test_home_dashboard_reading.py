@@ -34,7 +34,8 @@ READ = {"connection": "They attack fast, and that is also why they miss threats.
         "letter": "I have read ten of your games.", "talk": TALK, "game_id": "G1",
         "fen_before": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
         "side": "white", "played_san": "Bc4", "played_uci": "f1c4", "idea": "check their threat",
-        "move_number": 3, "item_id": "G1:m3w"}
+        "move_number": 3, "item_id": "G1:m3w", "lesson": "move"}
+HABIT = {**READ, "lesson": "habit"}
 LEAD_COACH = {"headline": "Let’s work on keeping your pieces safe.", "body": "B",
               "focus": {"title": "Keeping your pieces safe", "status": "Working on it", "line": None}}
 
@@ -145,6 +146,37 @@ def test_a_good_tier_counts_as_good():
     assert hd.answer_words(READ, {"tier": "good"}, 1)["good"] is True
 
 
+# A habit lesson (coordinator, 22 Dec): the engine judges only that the move
+# is safe; nothing praises a reason nobody checked.
+def test_a_habit_lesson_asks_for_his_question_first(monkeypatch):
+    view = hd.reading_view(HABIT)
+    assert view["lesson"] == "habit" and view["ask"] == hd.HABIT_ASK
+    assert hd.reading_view(READ)["ask"] is None
+
+
+def test_a_reading_that_does_not_say_is_a_habit():
+    assert hd.lesson_of({**READ, "lesson": None}) == "habit"
+    assert hd.lesson_of({**READ, "lesson": "tactic"}) == "habit"
+
+
+def test_a_safe_move_in_a_habit_lesson_is_called_safe_and_never_praised():
+    out = hd.answer_words(HABIT, {"tier": "playable", "say": "Rd8 is playable, but there is a stronger move.",
+                                  "best_san": "Ke7"}, 1, "  What does their knight threaten? ")
+    assert out["good"] is True and out["done"] is True
+    assert out["say"] == hd.HABIT_SAFE
+    assert TALK["if_good"] not in repr(out)
+    assert out["your_question"] == "What does their knight threaten?"
+    assert out["takeaway"] == TALK["takeaway"] and "best_san" not in out
+
+
+def test_a_mistake_in_a_habit_lesson_gets_the_hint_then_the_better_move():
+    judged = {"tier": "mistake", "say": "There is a much stronger move than Bxf3+ here.", "best_san": "Ke7"}
+    first = hd.answer_words(HABIT, judged, 1, "q")
+    assert first["good"] is False and first["done"] is False and first["say"] == TALK["if_not"]
+    second = hd.answer_words(HABIT, judged, 2, "q")
+    assert second["done"] is True and second["best_san"] == "Ke7"
+
+
 def test_the_route_says_404_without_a_reading(monkeypatch):
     async def none(*a, **k):
         return None
@@ -160,15 +192,16 @@ def test_the_route_says_404_without_a_reading(monkeypatch):
 def test_view_as_keeps_nothing(monkeypatch):
     seen = {}
 
-    async def answer(db, user_id, san, attempt, store=True):
-        seen.update(store=store, attempt=attempt)
+    async def answer(db, user_id, san, attempt, store=True, question=None):
+        seen.update(store=store, attempt=attempt, question=question)
         return {"good": True}
 
     monkeypatch.setattr(hd, "answer_reading", answer)
     user = types.SimpleNamespace(user_id="u1")
     req = types.SimpleNamespace(state=types.SimpleNamespace(view_as="admin"))
-    asyncio.run(route.reading_answer(route.ReadingMove(san="d4", attempt=7), req, user))
-    assert seen == {"store": False, "attempt": 2}
+    asyncio.run(route.reading_answer(route.ReadingMove(san="d4", attempt=7, question="What do they threaten?"),
+                                     req, user))
+    assert seen == {"store": False, "attempt": 2, "question": "What do they threaten?"}
 
 
 # ------------------------------------------------- the reading sets the lead

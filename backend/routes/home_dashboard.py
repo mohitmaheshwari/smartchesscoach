@@ -35,6 +35,8 @@ class ReadingMove(BaseModel):
     san: str
     # 2: the second try, after the coach's hint.
     attempt: int = 1
+    # A habit lesson: the one question his thinking must answer, in his words.
+    question: Optional[str] = None
 
 
 @router.post("/reading/answer")
@@ -47,7 +49,8 @@ async def reading_answer(body: ReadingMove, request: Request,
     try:
         out = await home_dashboard.answer_reading(db, user.user_id, body.san,
                                                   max(1, min(int(body.attempt), 2)),
-                                                  store=not viewing_as)
+                                                  store=not viewing_as,
+                                                  question=(body.question or "")[:200] or None)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except asyncio.TimeoutError as exc:

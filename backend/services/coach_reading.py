@@ -97,9 +97,10 @@ One warning from a real case today: a letter said a student's eyes were fine whe
 
 Answer with JSON only:
 {
-  "against": [{"game": 0, "what": "what happens in this game that the letter cannot explain"}],
+  "against": [{"game": 1, "what": "what happens in this game that the letter cannot explain"}],
   "verdict": "fits" or "contradicted"
 }
+Games are numbered from 1, as in their GAME headings: the first game is game 1, never game 0.
 Put a game on the list only if you can say what in it contradicts the letter. An empty list is a real answer."""
 
 REQUIRED = ("letter", "connection", "teach_first", "facts")
@@ -367,6 +368,9 @@ def the_moment(teach_first: Any,
             "played_uci": row.get("uci"),
             "move_number": move_number,
             "idea": teach_first.get("idea"),
+            # "move" or "habit" (instructions, 22 Dec); anything else is read
+            # as a habit by the page, which then claims only what it checked.
+            "lesson": str(teach_first.get("lesson") or "").strip().lower() or None,
         }
     return None
 
@@ -834,6 +838,7 @@ async def coach_reading_for(db, user_id: str) -> Optional[Dict[str, Any]]:
         "played_uci": moment.get("played_uci"),
         "idea": moment.get("idea"),
         "move_number": moment.get("move_number"),
+        "lesson": moment.get("lesson"),
         "item_id": move_item_id(moment),
         "built_at": reading.get("built_at"),
     }
