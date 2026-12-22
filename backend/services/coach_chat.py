@@ -641,7 +641,14 @@ def describe_move(facts: MomentFacts, subject: Subject,
         shown += [o for o in facts.options if o.is_engine_best and not o.is_played]
     for option in shown:
         if option.is_engine_best and not option.is_played:
-            lines.append(f"The strongest move was {option.san}.")
+            # Whose move it is, written here rather than left to be worked out.
+            # "The strongest move was a3." said nothing about ownership, and
+            # the model filled the gap wrongly: four answers in the 22 December
+            # rerun and three in the one before called the student's OWN best
+            # move "your opponent's strongest move" (#5, #15, #66, #96, and
+            # #84, #86, #110). It is his move: it is his turn.
+            lines.append(f"HIS strongest move was {option.san} -- his own move, "
+                         f"not his opponent's. It is his turn in this position.")
         # A good move needs no line recited, and the better move is for him to
         # look at again, not to be lectured on. The line belongs to the move
         # that went wrong, up to the point where he can see it.
@@ -1155,14 +1162,16 @@ _BACK_PIECE_RX = re.compile(
     r"\b(king|queen|rook|bishop|knight|pawn)s?\b", re.I)
 
 
-def _recapture_claim(sentence: str, facts: MomentFacts) -> Optional[Dict[str, str]]:
+def _recapture_claim(sentence: str, facts: MomentFacts,
+                     subject: Optional[MoveOption] = None
+                     ) -> Optional[Dict[str, str]]:
     """A "they take back" sentence, checked on the board for legality and worth."""
     takes_back = [m for m in _BACK_VERB_RX.finditer(sentence)
                   if m.group(0).lower().startswith("recaptur")
                   or re.match(r"[^.;!?]{0,30}?\bback\b", sentence[m.end():], re.I)]
     if not takes_back:
         return None
-    option = _sentence_subject(sentence, facts)
+    option = _sentence_subject(sentence, facts) or subject
     if option is None:
         # "You take the pawn, and your opponent's king can take back, so it's
         # an even trade." names no move at all, so the subject is the move the
@@ -1353,6 +1362,147 @@ def cut_to_the_list(text: str, flist: FactList) -> Tuple[str, List[Dict[str, str
     return " ".join(kept), cut
 
 
+# A move belongs to one side. Four answers on 22 December and three on the run
+# before gave the student's OWN best move to his opponent -- "your opponent's
+# strongest move was c5" in a position where it is HIS turn, so his opponent
+# cannot play c5 at all. The board knows whose move it is; nothing else needs
+# to work it out.
+_THEIRS_RX = re.compile(r"\byour opponent(?:'s|\u2019s)?\b|\bthey\b", re.I)
+_YOURS_RX = re.compile(r"\byou\b(?!r opponent)|\byour\b(?! opponent)", re.I)
+
+# A square-shaped token after one of these is a SQUARE, not a pawn move: "the
+# knight comes back to d4", "the pawn on h2". Pawn moves are spelled exactly
+# like squares, so the preposition is the only thing that separates them.
+_PREPOSITION_END_RX = re.compile(
+    r"\b(?:on|to|from|at|into|onto|along|towards?|across|near|over|under|"
+    r"behind|beside|around|past|off|via|through)$", re.I)
+# The best move on a review card is the student's, always. Giving it to the
+# opponent is wrong whatever the move is called.
+_OPPONENTS_BEST_RX = re.compile(
+    r"\byour opponent(?:'s|\u2019s)?\b[^.;!?]{0,24}?\b"
+    r"(?:strongest|stronger|best)\s+(?:move|choice|option)\b"
+    r"|\byour opponent had the (?:strongest|stronger|best)\b", re.I)
+
+
+def _wrong_side_owns_the_move(sentence: str, facts: MomentFacts,
+                              subject: Optional[MoveOption] = None
+                              ) -> Optional[Dict[str, str]]:
+    """Does the side the words name actually have that move to play?
+
+    `subject` is the move this sentence is about, which may have been named in
+    an earlier sentence: "You should have been looking at d6. If your opponent
+    takes the knight on d4 with Nxd4..." is about d6, and after d6 the opponent
+    has no Nxd4 at all (#81, 22 December).
+    """
+    option = subject or facts.played
+    start = chess.Board(facts.fen_before)
+    after = chess.Board(facts.fen_before)
+    try:
+        after.push_san(str(option.san))
+    except Exception:                                      # noqa: BLE001
+        return None
+    his = {start.san(m).rstrip("+#") for m in start.legal_moves}
+    theirs = {after.san(m).rstrip("+#") for m in after.legal_moves}
+
+    def named(marker_rx, other_rx):
+        """Every move the clause after `marker_rx` hands to that side.
+
+        Scanned over the whole clause, not matched once. A single regex with
+        one SAN group stops at the FIRST move-shaped token, and in "your
+        opponent takes the knight on d4 with Nxd4" that token is the square
+        d4 -- thrown out as the square idiom -- so Nxd4 was never reached and
+        #81 passed (22 December).
+
+        The clause ends where the OTHER side is named, because that is where
+        the attribution changes hands: in "Nxh7 costs you a pawn: they take
+        the knight on h7 with Qxh7" a window that runs past "they" hands the
+        opponent's move to the student and refuses a true sentence.
+
+        A pawn move is spelled exactly like a square, and four of the eight
+        ownership cases were pawn moves (a3, c5, g3, e5), so square-shaped
+        tokens cannot be thrown out wholesale -- only those a preposition
+        marks as a square.
+        """
+        out = set()
+        for m in marker_rx.finditer(sentence):
+            rest = sentence[m.end():]
+            ends = [i for i in (rest.find(c) for c in ".;!?:,") if i >= 0]
+            flip = other_rx.search(rest)
+            if flip is not None:
+                ends.append(flip.start())
+            clause = rest[:min(ends + [60])]
+            for hit in _SAN_RX.finditer(clause):
+                token = hit.group(0).rstrip("+#")
+                if _SQUARE_RX.fullmatch(token) and _PREPOSITION_END_RX.search(
+                        clause[:hit.start()].rstrip()):
+                    continue
+                out.add(token)
+        return out
+
+    # Settled by the frame, not the notation. "The strongest move" in a card is
+    # always HIS: it is his turn, and the engine picked it for him. #5 said
+    # "Your opponent had the stronger move, a3" in a position where a3 is legal
+    # for BOTH sides -- a black pawn on a4 and a white one on a2 -- so no
+    # reading of the notation can catch it, and it needs no reading.
+    if _OPPONENTS_BEST_RX.search(sentence):
+        return _violation(
+            "wrong_side_owns_the_move",
+            "calls the strongest move his opponent's. The strongest move here "
+            "is his own: it is his turn, and it was picked for him.")
+    # Anywhere in the subject's own line counts: "they take back and then play
+    # X" is a claim about a later ply, not about the immediate reply.
+    deeper = {str(s).rstrip("+#") for s in (option.line_san or ())}
+    for san in named(_THEIRS_RX, _YOURS_RX):
+        # Only when the board is sure: a move that is legal for him and not for
+        # them cannot be theirs. A move legal for both sides says nothing.
+        if san in his and san not in theirs:
+            return _violation(
+                "wrong_side_owns_the_move",
+                f"gives {san} to his opponent. It is his own move -- it is his "
+                "turn, and his opponent cannot play it here.")
+        if san not in theirs and san not in his and san not in deeper:
+            return _violation(
+                "opponent_cannot_play_it",
+                f"has his opponent playing {san} after {option.san}, and that "
+                "move is not legal there for either side.")
+    for san in named(_YOURS_RX, _THEIRS_RX):
+        if san in theirs and san not in his:
+            return _violation(
+                "wrong_side_owns_the_move",
+                f"gives {san} to him. It is his opponent's move, not his.")
+    return None
+
+
+# "Rf1 was the strongest move, and you found it" -- he played Kd1. Telling a
+# student he found a move he did not play is a plain falsehood about his own
+# game, and it reached one on 22 December (#38).
+_HE_PLAYED_RX = re.compile(
+    rf"\byou\s+(?:found|played|chose|picked|went\s+with)\s+(?:it|that|"
+    rf"(?P<san>{_SAN_RX.pattern}))", re.I)
+
+
+def _says_he_played_what_he_did_not(sentence: str, facts: MomentFacts
+                                    ) -> Optional[Dict[str, str]]:
+    played = str(facts.played.san).rstrip("+#")
+    for m in _HE_PLAYED_RX.finditer(sentence):
+        san = (m.group("san") or "").rstrip("+#")
+        if san:
+            if san != played:
+                return _violation(
+                    "says_he_played_what_he_did_not",
+                    f"says he played {san}. He played {played}.")
+            continue
+        # "you found it": whatever move the sentence last named is the "it".
+        before = [x.group(0).rstrip("+#")
+                  for x in _SAN_RX.finditer(sentence[:m.start()])
+                  if not _SQUARE_RX.fullmatch(x.group(0).rstrip("+#"))]
+        if before and before[-1] != played:
+            return _violation(
+                "says_he_played_what_he_did_not",
+                f"says he found {before[-1]}. He played {played}.")
+    return None
+
+
 def _is_a_trade(san: str, facts: MomentFacts) -> bool:
     """Is `san` a capture in evidence that is taken straight back, like for like?"""
     for option in facts.options:
@@ -1409,8 +1559,24 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
                 and _mate_is_on_the_board(text, facts)):
             out = [v for v in out if v.get("check") != "mate_direction"]
         out += _claims_belong_to_the_move(text, facts)
+        # The move a sentence is about is often named in the sentence before
+        # ("You should have been looking at d6. If your opponent takes ..."),
+        # so it is carried forward. Both false claims left after the 22
+        # December rerun were a claim parted from its move by a full stop.
+        carried: Optional[MoveOption] = None
         for sentence in _sentences(text):
-            bad = _recapture_claim(sentence, facts)
+            here = _sentence_subject(sentence, facts)
+            if here is not None:
+                carried = here
+            subject = here or carried
+            bad = _recapture_claim(sentence, facts, subject)
+            if bad is not None:
+                out.append(bad)
+            for check in (_wrong_side_owns_the_move,):
+                bad = check(sentence, facts, subject)
+                if bad is not None:
+                    out.append(bad)
+            bad = _says_he_played_what_he_did_not(sentence, facts)
             if bad is not None:
                 out.append(bad)
         for m in _TAKES_RX.finditer(text):
