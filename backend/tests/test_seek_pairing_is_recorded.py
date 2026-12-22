@@ -104,7 +104,14 @@ def test_it_is_append_only_so_a_distribution_can_be_built():
         )
     rows = db[PAIRINGS].rows
     assert len(rows) == 3
-    assert sorted(round(r["waited_seconds"]) for r in rows) == [0, 9, 31]
+    # Each wait is kept as its own row. NOT round(): a_seek() reads the real
+    # clock, so a 0.5 s wait is really 0.5 plus however long the call took,
+    # and round() turns that into 1 as soon as the machine is busy -- while a
+    # clean 0.5 rounds to 0. The point here is three rows that were not
+    # overwritten, so the check is nearness, not a rounded number.
+    for got, asked in zip(sorted(r["waited_seconds"] for r in rows),
+                          (0.5, 8.8, 31.0)):
+        assert abs(got - asked) < 1.0, (got, asked)
 
 
 def test_the_casual_and_rated_pools_are_told_apart():
