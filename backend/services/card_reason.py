@@ -805,11 +805,17 @@ _WHOLE_LINES: contextvars.ContextVar = contextvars.ContextVar("card_reason_whole
 
 def proved_reason(fen_before: str, played_san: str, best_san: Optional[str],
                   pv_after_played: Sequence[str], pv_after_best: Sequence[str],
-                  last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
+                  last_capture: Optional[str] = None,
+                  only_better: bool = False) -> Optional[Dict[str, Any]]:
     """real_reason, held over the whole stored line: a reason that says a piece
     is taken is used only when the line leaves it lost. One the line gives back
     is passed over for the next reason; one the line cannot settle ends the
-    search, and the card asks instead (a51c794e 16.Rxc5)."""
+    search, and the card asks instead (a51c794e 16.Rxc5).
+
+    `only_better`: the first reason that says what the BETTER move does,
+    skipping the ones about his move. The talk names the better move only
+    with its proved why (22 Dec: "h3 was better." after Be6+, no reason,
+    because the move's reason was about the bishop he left)."""
     from services.piece_claims import OK, reason_holds
     from services.line_balance import CANNOT_TELL
 
@@ -821,6 +827,8 @@ def proved_reason(fen_before: str, played_san: str, best_san: Optional[str],
     try:
         for reason in reasons(fen_before, played_san, best_san, pv_after_played,
                               pv_after_best, last_capture):
+            if only_better and not reason.get("better"):
+                continue
             word = reason_holds(fen_before=fen_before, played_san=played_san,
                                 best_san=str(best_san), pv_after_played=full_played,
                                 pv_after_best=full_best, reason=reason)

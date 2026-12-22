@@ -82,6 +82,16 @@ HEARD = {
 # 18 Dec: the follow-up offered only aims and "not sure"). Read as
 # "miscalculated" (objective_reading._MISCALC_ANSWERS).
 MISJUDGED = {"id": "saw_misjudged", "label": "I saw it, but I judged it wrong"}
+
+
+def missed_heard(them: Mapping[str, Any]) -> str:
+    """"I did not see my bishop could be taken", said back with the piece the
+    board names as the taker (taker()), then the same kindness as before. The
+    fixed line alone read the same for any answer (22 Dec)."""
+    theirs, his = them.get("theirs"), them.get("his")
+    if not theirs or not his:
+        return HEARD["missed"]
+    return f"You did not see that their {theirs} could take your {his}. {HEARD['missed']}"
 _SAW_IT_IDS = ("saw", "considered", "saw_misjudged")
 # A typed answer said back after a reload. His words are not kept (Ask your
 # coach, Home 1, signed by Mohit 17 Dec: keep only the reading), so they are
@@ -330,19 +340,25 @@ def _shaped(one: Optional[Mapping[str, Any]], turn_id: str,
                           only a game
       play_out_the_line   the better line is played on the board in the reply
                           to his first answer, when it was not already
+
+    Under the first two, the rule stays when nothing else in the reply says
+    why (gives_why): a reply is never left with no teaching in it.
     """
     method = method_of(one)
     if not method or not turns:
         return turns
     rule = habit(one)
+    kept = [t for t in turns if not (method == "own_game_positions" and t.get("id") == LESSON)]
+    # The rule is not said again only when something else in the reply says
+    # why. Dropped with nothing in its place, the reply was "That happens to
+    # all of us. h3 was better." and no teaching at all (22 Dec).
+    drop_rule = gives_why(kept, rule)
     out: List[Dict[str, Any]] = []
-    for t in turns:
-        if method == "own_game_positions" and t.get("id") == LESSON:
-            continue
+    for t in kept:
         if t.get("id") == "s1r" and method in ("own_game_positions", "training_game"):
-            lines = [x for x in t.get("lines") or [] if x != rule]
+            lines = [x for x in t.get("lines") or [] if x != rule or not drop_rule]
             if method == "training_game":
-                lines.append(f"{looked_before((one or {}).get('talked_before'))} This time, let us try it in a game.")
+                lines.append(f"{looked_before((one or {}).get('talked_before'))} {TRY_IN_GAME}")
             t = dict(t, lines=lines)
         if t.get("id") == PLAY and method in ("own_game_positions", "training_game"):
             t = dict(t, choices=[c for c in t.get("choices") or [] if c.get("id") == "play"])
@@ -675,14 +691,37 @@ def habit(one: Optional[Mapping[str, Any]]) -> str:
 
 
 def better(one: Optional[Mapping[str, Any]]) -> str:
-    """The better move and its line in words, for the replies whose board
+    """The better move with what it does, for the replies whose board
     already shows something else (their capture). Empty when nothing is
-    proved for this move."""
+    proved for this move, and empty when what the better move does is not
+    proved: never a bare "h3 was better." (22 Dec, Mohit's Be6+: the move was
+    named and nothing said why; the habit says the why instead)."""
     reason = (one or {}).get("reason") or None
     if not reason or (one or {}).get("mate"):
         return ""
-    # No bare list of moves after it (the 2 Oct rule): the lesson board plays the line.
-    return reason.get("better_words") or f"{reason['best_san']} was better."  # allow-noncentral-caption
+    san = str(reason.get("best_san") or "")
+    words = str(reason.get("better_words") or "")
+    bare = f"{san} was better."  # allow-noncentral-caption
+    if words and words != bare:
+        return words                 # the trade, said with its take-back (better_words)
+    why = str(reason.get("better_why") or "").strip().rstrip(".")
+    if san and why:
+        # No bare list of moves after it (the 2 Oct rule): the lesson board plays the line.
+        return f"{san} was better: {why}."  # allow-noncentral-caption
+    return ""
+
+
+def gives_why(turns: Sequence[Mapping[str, Any]], rule: str) -> bool:
+    """The reply already says why, other than the habit: the lesson board (the
+    better move with its proved sentence) or a better move said with what it
+    does. Their capture shown on the board is what happened, not a why."""
+    for t in turns:
+        if t.get("id") == LESSON:
+            return True
+        if t.get("id") == "s1r" and any(
+                x and x != rule and " was better" in x for x in t.get("lines") or []):
+            return True
+    return False
 
 
 def _lesson(one: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -941,8 +980,9 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
     if choice == "missed" and them:
         # He did not see it, so it is shown rather than described: the arrow
         # is their piece and the square it can take on, both off the board.
+        # What he said is said back first, with the pieces the board names.
         return [mine,
-                {"id": "s1h", "kind": "say", "lines": [HEARD["missed"]]},
+                {"id": "s1h", "kind": "say", "lines": [missed_heard(them)]},
                 _taker_board(one, them)] + _then_a_game([better(one), habit(one)], one)
 
     look = threat_target(one) if choice == "unsure" else None
@@ -1737,7 +1777,8 @@ def replayed(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> Li
     mine = _you(turn_id, OWN_WORDS)
     mine["read"] = code or "unread"
     settled = (_tapped_ids(one) - {"unsure"}) | {"missed_threat"}
-    return _shaped(one, turn_id, _replayed_turns(one, turn_id, code, mine, settled))
+    return with_method_line(_shaped(one, turn_id, _replayed_turns(one, turn_id, code, mine, settled)),
+                            payload.get(METHOD_CHANGED))
 
 
 def _replayed_turns(one: Optional[Mapping[str, Any]], turn_id: str, code: str,
@@ -1773,11 +1814,46 @@ def _reply(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> List
         return praise_talk.reply(one, str(payload.get("choice") or ""),
                                  str(payload.get("said") or "").strip(), turn_id)
     if turn_id == ASK:
-        return _shaped(one, turn_id, reply_turns(one, str(payload.get("choice") or ""),
-                                                 str(payload.get("said") or "").strip()))
-    # The second step of the two replies that have one. Nothing to say to an
-    # answer that did not arrive, so the talk waits rather than moving on.
-    return _shaped(one, turn_id, after_the_second_question(one, turn_id, payload) or [])
+        turns = _shaped(one, turn_id, reply_turns(one, str(payload.get("choice") or ""),
+                                                  str(payload.get("said") or "").strip()))
+    else:
+        # The second step of the two replies that have one. Nothing to say to an
+        # answer that did not arrive, so the talk waits rather than moving on.
+        turns = _shaped(one, turn_id, after_the_second_question(one, turn_id, payload) or [])
+    return with_method_line(turns, payload.get(METHOD_CHANGED))
+
+
+# On a kept answer: the teaching method this answer changed (set by
+# coaching_relationship.home_answered once read_explanation really changed
+# it), so a reload says the same thing the first reply did.
+METHOD_CHANGED = "method_changed"
+SAID_METHODS = ("did_not_see", "miscalculated")
+TRY_IN_GAME = "This time, let us try it in a game."
+
+
+def with_method_line(turns: List[Dict[str, Any]], method: Any) -> List[Dict[str, Any]]:
+    """The practice change his answer made, said to him (coaching_objective.
+    METHOD_REASONS, the words the day card uses). Only for a method that
+    changes the practice: the clock's practice may not be ready, and then
+    nothing changed for him to hear (22 Dec: "my coach took up my
+    reflection, but what does it do with it?")."""
+    if method not in SAID_METHODS or not turns:
+        return turns
+    from services.coaching_objective import METHOD_REASONS
+
+    line = METHOD_REASONS[method]
+    out = [dict(t) for t in turns]
+    at = next((i for i, t in enumerate(out) if t.get("id") == "s1r"), None)
+    if at is not None:
+        lines = [x for x in out[at].get("lines") or [] if x != line]
+        # Before "This time, let us try it in a game.", which leads to the game.
+        end = next((k for k, x in enumerate(lines) if str(x).endswith(TRY_IN_GAME)), len(lines))
+        out[at]["lines"] = lines[:end] + [line] + lines[end:]
+        return out
+    said = {"id": "s1m", "kind": "say", "lines": [line]}
+    if out[-1].get("kind") == "ask":
+        return out[:-1] + [said, out[-1]]
+    return out + [said]
 
 
 def _mate_answer(one: Mapping[str, Any], mate: Mapping[str, Any],

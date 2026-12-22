@@ -63,9 +63,11 @@ async def post_answer(payload: Dict[str, Any] = Body(...), user: User = Depends(
     if home_two_student.is_mine(payload.get("conversation_id")):
         out = await home_two_student.answer(db, user.user_id, payload)
         # Home 3 answers through this same endpoint and says so.
-        await coaching_relationship.home_answered(db, user.user_id, payload, out.get("turns") or [],
-                                                  surface=payload.get("surface"))
-        return out
+        changed = await coaching_relationship.home_answered(db, user.user_id, payload,
+                                                            out.get("turns") or [],
+                                                            surface=payload.get("surface"))
+        # What his answer changed in his practice, said to him (22 Dec).
+        return {**out, "turns": home_two_student.with_method_line(out.get("turns") or [], changed)}
     try:
         return home_talk.answer(payload)
     except home_talk.CannotAnswer as exc:
@@ -103,6 +105,7 @@ async def post_move_talk_answer(payload: Dict[str, Any] = Body(...),
     if not home_two_student.is_mine(payload.get("conversation_id")):
         raise HTTPException(409, "not a talk about one of your moves")
     out = await home_two_student.answer(db, user.user_id, payload, keep_words=False)
-    await coaching_relationship.home_answered(db, user.user_id, payload, out.get("turns") or [],
-                                              surface=coaching_relationship.HOME_CHAT)
-    return out
+    changed = await coaching_relationship.home_answered(db, user.user_id, payload,
+                                                        out.get("turns") or [],
+                                                        surface=coaching_relationship.HOME_CHAT)
+    return {**out, "turns": home_two_student.with_method_line(out.get("turns") or [], changed)}

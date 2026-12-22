@@ -189,6 +189,17 @@ def reason_for(one: Mapping[str, Any], entry: Mapping[str, Any]) -> Optional[Dic
     except ValueError:
         reply = None
     better = better_words(board, best, best_line)
+    # What the better move itself does, proved: the reason when it is about
+    # the better move, else the first better-move reason that holds. Empty
+    # when none does, and then the talk does not name the better move bare.
+    better_why = str(reason.get("better") or "")
+    if not better_why:
+        try:
+            other = proved_reason(fen, san, best_san, played_line, best_line, only_better=True)
+        except Exception as exc:                               # noqa: BLE001
+            logger.info("moment_reason: better prover failed (%s)", str(exc)[:120])
+            other = None
+        better_why = str((other or {}).get("better") or "")
     if reason.get("played"):
         said = _their_answer(board, after, reply, san, str(reason["played"]))
         said += f" {better}"
@@ -204,6 +215,7 @@ def reason_for(one: Mapping[str, Any], entry: Mapping[str, Any]) -> Optional[Dic
         "said": said,
         "best_san": board.san(best),
         "better_words": better,
+        "better_why": better_why,
         "best_uci": best.uci(),
         "line": line,
         "arrows": arrows,

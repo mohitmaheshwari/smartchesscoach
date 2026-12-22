@@ -80,7 +80,8 @@ def test_when_their_capture_is_shown_the_better_move_is_still_named():
                                        "last_move": ["d2", "f1"]}):
         turns = h2.reply_turns(one, "missed", "")
     closing = next(t for t in turns if t.get("id") == "s1r")
-    assert closing["lines"][0] == "Nxe4 was better."      # no bare move list (18 Dec)
+    # No bare move list (18 Dec), and never the move bare: what it does, proved (22 Dec).
+    assert closing["lines"][0] == "Nxe4 was better: it takes the bishop on e4 and comes out ahead."
 
 
 def test_nothing_is_claimed_when_the_prover_stands_behind_nothing():
