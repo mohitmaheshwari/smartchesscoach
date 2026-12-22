@@ -196,18 +196,43 @@ def ratings_printed(letter: Any, talk: Any,
     return out
 
 
+#: A bare square after one of these words names where a piece STANDS, not a
+#: pawn move: "the knight on f3", "the queen went to h4". 22 Dec, first real
+#: run: "Bxf3+ captured White's knight on f3" and "Black's queen was on h4"
+#: were refused as the pawn moves f3 and h4, so true facts sank the reading.
+_SQUARE_WORDS = frozenset(("on", "to", "from", "at", "onto", "toward", "towards",
+                           "square", "squares", "via"))
+_BARE_SQUARE = re.compile(r"^[a-h][1-8][+#]?$")
+
+
+def bare(move: Any) -> str:
+    """A move without its check or mate mark: "Qg4#" and "Qg4" are one move.
+    22 Dec, first real run: "White mated with Qg4" was refused because the
+    row says Qg4#, while the row itself proved the claim."""
+    return str(move or "").rstrip("+#")
+
+
 def san_in(claim: str) -> List[str]:
-    """Every move written in notation in this claim.
+    """Every move written in notation in this claim, without + or #.
 
     Deliberately conservative. A word like "Be" or "e4" is matched, "fast" is
     not, and anything we cannot recognise as a move simply is not checked --
     an over-eager pattern would reject true facts, which is worse than
-    letting an unverifiable sentence through to a human reader.
+    letting an unverifiable sentence through to a human reader. So a bare
+    square after "on", "to", "from", "at" (_SQUARE_WORDS) is a square, not a
+    pawn move, and is not checked.
     """
+    text = str(claim or "")
     out: List[str] = []
-    for found in _SAN.findall(str(claim or "")):
-        if found not in out:
-            out.append(found)
+    for found in _SAN.finditer(text):
+        token = found.group(0)
+        if _BARE_SQUARE.match(token):
+            before = re.findall(r"[A-Za-z]+", text[:found.start()])
+            if before and before[-1].lower() in _SQUARE_WORDS:
+                continue
+        move = bare(token)
+        if move not in out:
+            out.append(move)
     return out
 
 
@@ -263,7 +288,7 @@ def check_fact(fact: Mapping[str, Any],
             return {"claim": claim, "verdict": "right"}
         return {"claim": claim, "verdict": "unverified",
                 "why": "no move written in notation to check"}
-    played = {str(r.get("san")) for r in rows}
+    played = {bare(r.get("san")) for r in rows}
     for move in named:
         if move not in played:
             return {"claim": claim, "verdict": "wrong",
@@ -277,7 +302,7 @@ def check_fact(fact: Mapping[str, Any],
     student_white = game.get("student_is_white")
     if student_white is not None:
         for row in rows:
-            if str(row.get("san")) not in named:
+            if bare(row.get("san")) not in named:
                 continue
             by_student = bool(row.get("white")) == bool(student_white)
             about_them = any(word in claim.lower() for word in _THEIRS)
@@ -374,11 +399,11 @@ def check_the_answer_lines(talk: Any,
                  if str(g.get("game_id")) == str(moment.get("game_id"))), None)
     if game is None:
         return []
-    allowed = {str(moment.get("played_san"))}
+    allowed = {bare(moment.get("played_san"))}
     after = False
     for row in (game.get("moves") or []):
         if after:
-            allowed.add(str(row.get("san")))
+            allowed.add(bare(row.get("san")))
         if (int(row.get("move_number") or 0) == moment["move_number"]
                 and str(row.get("san")) == moment.get("played_san")):
             after = True
@@ -469,11 +494,11 @@ def check_letter(letter: Any, games: Sequence[Mapping[str, Any]],
     played = set()
     for game in games or []:
         for row in (game.get("moves") or []):
-            played.add(str(row.get("san")))
+            played.add(bare(row.get("san")))
         # The engine's own suggestions count as real moves to mention: a
         # letter saying "Nxe5 would have won it back" is quoting the better
         # move we gave the coach, not inventing one (ad, 2026-12-10).
-        played.update(str(m) for m in (game.get("engine_moves") or []))
+        played.update(bare(m) for m in (game.get("engine_moves") or []))
     out: List[Dict[str, Any]] = []
     for move in san_in(letter):
         if move in on_the_list or move in played:

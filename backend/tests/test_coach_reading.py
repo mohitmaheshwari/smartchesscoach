@@ -79,7 +79,18 @@ def fake_ai(*answers):
 def test_a_move_in_notation_is_recognised():
     assert cr.san_in("They played Ng5 too early") == ["Ng5"]
     assert cr.san_in("after exd5 and O-O") == ["exd5", "O-O"]
-    assert cr.san_in("Qxh7+ ends it") == ["Qxh7+"]
+    # Recognised whole, and kept without its check mark: "Qxh7+" and "Qxh7"
+    # are one move to the checker (22 Dec, first real run).
+    assert cr.san_in("Qxh7+ ends it") == ["Qxh7"]
+
+
+def test_a_square_where_a_piece_stands_is_not_a_pawn_move():
+    """22 Dec, first real run: true facts were refused because "on f3" and
+    "on h4" read as the pawn moves f3 and h4."""
+    assert cr.san_in("Bxf3+ captured White's knight on f3") == ["Bxf3"]
+    assert cr.san_in("Black's queen was on h4 and the knight went to g5") == []
+    # A pawn move said as a move is still read, and still checked.
+    assert cr.san_in("then e4 opened the centre") == ["e4"]
 
 
 def test_prose_with_no_move_in_it_names_nothing():
@@ -846,3 +857,12 @@ def test_the_instructions_number_games_from_one_like_the_pack():
     told = cr.instructions()
     assert not re.search(r'"game":\s*0\b', told)
     assert "never game 0" in told
+
+
+def test_a_mate_said_without_its_mark_is_the_move_played():
+    """22 Dec, first real run: "White mated with Qg4" was refused because the
+    row says Qg4#. The move named must still be the move played there."""
+    games = [{"game_id": "g1", "student_is_white": True, "moves": [
+        {"move_number": 42, "white": True, "san": "Qg4#", "uci": "d1g4", "fen_before": "x"}]}]
+    assert cr.check_fact({"claim": "White mated with Qg4", "game": 1, "move": 42}, games)["verdict"] == "right"
+    assert cr.check_fact({"claim": "White mated with Qh4", "game": 1, "move": 42}, games)["verdict"] == "wrong"
