@@ -206,8 +206,13 @@ def ratings_printed(letter: Any, talk: Any,
 #: pawn move: "the knight on f3", "the queen went to h4". 22 Dec, first real
 #: run: "Bxf3+ captured White's knight on f3" and "Black's queen was on h4"
 #: were refused as the pawn moves f3 and h4, so true facts sank the reading.
+#: Trial 5 (22 Dec): "Black's queen took h3 with check" was refused as the pawn
+#: move h3, so a capture verb names a square too. A pawn capture is written
+#: with an x (gxh3), which is still checked.
 _SQUARE_WORDS = frozenset(("on", "to", "from", "at", "onto", "toward", "towards",
-                           "square", "squares", "via"))
+                           "square", "squares", "via",
+                           "took", "takes", "take", "taking",
+                           "captured", "captures", "capture", "capturing"))
 _BARE_SQUARE = re.compile(r"^[a-h][1-8][+#]?$")
 
 
@@ -295,7 +300,17 @@ def check_fact(fact: Mapping[str, Any],
         return {"claim": claim, "verdict": "unverified",
                 "why": "no move written in notation to check"}
     played = {bare(r.get("san")) for r in rows}
+    # "After ...Bxf3+, Black had almost no clock left" is about the move AFTER
+    # Bxf3+, and trial 5 cited it there (move 30), so a true fact was refused.
+    # A move written straight after "after" may be one move earlier than the
+    # cited one -- one move, and only that move, still checked against the row.
+    before = {bare(r.get("san")) for r in (game.get("moves") or [])
+              if int(r.get("move_number") or 0) == move_number - 1}
     for move in named:
+        if move not in played and move in before and re.search(
+                r"\bafter\s+(?:\d+\.+\s*|\.\.\.\s*)?" + re.escape(move),
+                claim, re.I):
+            continue
         if move not in played:
             return {"claim": claim, "verdict": "wrong",
                     "why": (f"move {move_number} of game {number} was "

@@ -93,6 +93,39 @@ def test_a_square_where_a_piece_stands_is_not_a_pawn_move():
     assert cr.san_in("then e4 opened the centre") == ["e4"]
 
 
+def test_a_square_after_a_capture_verb_is_not_a_pawn_move():
+    """Trial 5: "Black's queen took h3 with check" was refused as the pawn
+    move h3, though ...Qxh3+ was played."""
+    assert cr.san_in("Black's queen took h3 with check") == []
+    assert cr.san_in("the knight captured e4") == []
+    # A pawn capture in notation is still read and checked.
+    assert cr.san_in("then gxh3 opened the king") == ["gxh3"]
+
+
+def test_a_move_after_after_may_be_one_move_back():
+    """Trial 5: "After ...Bxf3+, Black had almost no clock left" was cited at
+    the move after Bxf3+, where the clock ran low, and refused."""
+    games = pack_games()
+    # Bb5 was move 3; the fact is cited at move 4.
+    assert cr.check_fact({"claim": "After Bb5, they had little time left", "game": 1,
+                          "move": 4}, games)["verdict"] == "right"
+    assert cr.check_fact({"claim": "After 3.Bb5, they had little time left", "game": 1,
+                          "move": 4}, games)["verdict"] == "right"
+
+
+def test_after_does_not_reach_two_moves_back_or_excuse_a_wrong_move():
+    games = pack_games()
+    # Nf3 was move 2: two back is still wrong.
+    assert cr.check_fact({"claim": "After Nf3, they had little time", "game": 1,
+                          "move": 4}, games)["verdict"] == "wrong"
+    # Without "after", one back is still wrong.
+    assert cr.check_fact({"claim": "They played Bb5 here", "game": 1,
+                          "move": 4}, games)["verdict"] == "wrong"
+    # A move never played is wrong whatever word comes before it.
+    assert cr.check_fact({"claim": "After Bc4, they had little time", "game": 1,
+                          "move": 4}, games)["verdict"] == "wrong"
+
+
 def test_prose_with_no_move_in_it_names_nothing():
     assert cr.san_in("They attack early and lose material") == []
     assert cr.san_in("") == []
