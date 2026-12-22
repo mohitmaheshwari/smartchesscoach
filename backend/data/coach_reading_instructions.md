@@ -83,6 +83,8 @@ Opinions are yours. Facts are not. Before you write any move, clock or score, go
 
 Every fact in the letter also goes on the fact list with its game and move number. A program checks the list. The student never sees it.
 
+Games are numbered from 1, as in their GAME headings: the first game is game 1, never game 0. Move numbers are the move numbers in that game.
+
 ## What to return
 
 JSON only:
@@ -92,9 +94,9 @@ JSON only:
                 "game_to_game": "...", "opinions": [{"opinion": "...", "fits": "...", "does_not_fit": "..."}]},
       "letter": "...",
       "connection": "They ___, and that is also why they ___.",
-      "teach_first": {"idea": "...", "game": 0, "move": 0, "side": "white or black"},
+      "teach_first": {"idea": "...", "game": 1, "move": 1, "side": "white or black"},
       "talk": {"say": ["..."], "note": "...", "question": "...", "if_good": "...", "if_not": "...", "takeaway": "..."},
-      "argues_against": [{"game": 0, "why": "...", "what_i_did_about_it": "..."}],
+      "argues_against": [{"game": 1, "why": "...", "what_i_did_about_it": "..."}],
       "would_change_my_mind": "what the student could say or do that would change this",
-      "facts": [{"claim": "...", "game": 0, "move": 0}]
+      "facts": [{"claim": "...", "game": 1, "move": 1}]
     }

@@ -834,3 +834,15 @@ def test_the_model_is_told_to_leave_ratings_out():
     # The one word 93 added to draft 6. If the instruction goes, the report
     # above is measuring nothing.
     assert "ratings" in cr.instructions()
+
+
+def test_the_instructions_number_games_from_one_like_the_pack():
+    """22 Dec, first real run: the template showed "game": 0, the model
+    numbered every fact from 0, and the checker (which counts from 1, as the
+    GAME headings do) refused true facts twice. All seven claims checked out
+    when read one game later."""
+    import re
+
+    told = cr.instructions()
+    assert not re.search(r'"game":\s*0\b', told)
+    assert "never game 0" in told

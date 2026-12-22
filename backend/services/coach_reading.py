@@ -51,7 +51,10 @@ DEFAULT_MODEL = os.environ.get("COACHING_CONVERSATION_MODEL", "gpt-6-luna")
 #: AND whatever thinking the model charges for, and a cut-off answer reads as
 #: a failed reading rather than as a budget we set too low. 8,000, and a
 #: truncated answer is reported as truncated, never as a refusal.
-MAX_TOKENS = 8000
+#: 22 Dec, first real run (Mohit's account, gpt-6-luna): 8,000 was spent
+#: entirely on thinking on a retry, and a first answer used 7,776 of it.
+#: The second run, at 16,000, used up to 14,011. Hence 16,000.
+MAX_TOKENS = 16000
 
 #: One retry after a failed fact check, then the old reading stands.
 MAX_ATTEMPTS = 2
