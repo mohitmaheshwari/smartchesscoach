@@ -56,6 +56,11 @@ DEFAULT_MODEL = os.environ.get("COACHING_CONVERSATION_MODEL", "gpt-6-luna")
 #: The second run, at 16,000, used up to 14,011. Hence 16,000.
 MAX_TOKENS = 16000
 
+#: The critic's budget. 22 Dec, fourth real run: at 1,500 gpt-6-luna spent
+#: all of it thinking and wrote nothing, so the critic never ran. Thinking is
+#: billed as output on these models, so the budget is for both.
+CRITIC_MAX_TOKENS = 8000
+
 #: One retry after a failed fact check, then the old reading stands.
 MAX_ATTEMPTS = 2
 
@@ -552,7 +557,7 @@ async def ask_the_critic(llm, games_text: str, letter: str, *,
     """
     prompt = f"{games_text}\n\nTHE LETTER A COLLEAGUE WROTE:\n{letter}"
     try:
-        answer = await llm(CRITIC, prompt, model=model, max_tokens=1500)
+        answer = await llm(CRITIC, prompt, model=model, max_tokens=CRITIC_MAX_TOKENS)
     except Exception as exc:                               # noqa: BLE001
         logger.warning("coach reading: the critic did not answer: %s", exc)
         return {"asked": False, "against": [], "verdict": ""}
@@ -828,5 +833,109 @@ async def coach_reading_for(db, user_id: str) -> Optional[Dict[str, Any]]:
         "played_san": moment.get("played_san"),
         "played_uci": moment.get("played_uci"),
         "idea": moment.get("idea"),
+        "move_number": moment.get("move_number"),
+        "item_id": move_item_id(moment),
         "built_at": reading.get("built_at"),
     }
+
+
+
+# ------------------------------------------------------ the reading sets the lead
+# The coordinator, 22 Dec: the letter's teach_first goes through
+# write_objective, the one writer and its board checks, so the letter sets the
+# lead. How, within the rules the writer already has (9C, signed 17 Dec):
+#
+#   - an AI reading only ever proposes a SUSPECTED objective (proposed_by
+#     "ai_reading"), marked as the proposer's lead (lead=True);
+#   - its topic is "need:<the idea>": the reading's idea is the coach's own
+#     words, which no catalogue topic or detector names;
+#   - its one checking item is the reading's teaching moment, served on the
+#     Home dashboard (READING_ITEM_URL). A suspected objective with a ready
+#     checking item has a built activity, so choose_lead can make it the lead
+#     (unless another lead was named less than a week ago: LEAD_HOLD);
+#   - his first answer there decides it (decide 1 and 1): a wrong move
+#     confirms the suspicion, a good one drops it. Answers vote only on a
+#     does_not_know objective (answer_voted), so that is its kind.
+#
+# Limits, stated rather than hidden: once he has answered, the item is no
+# longer ready, so the reading stops leading and the lead goes back to
+# today's answer. A confirmed ("seen") objective keeps the lead only with a
+# teach pointer (a lesson idea or a Develop kind), and the reading does not
+# name one yet.
+READING_ITEM_URL = "/home-dashboard?reading=1"
+READING_TITLE_MAX = 80
+
+
+def move_item_id(moment: Any) -> Optional[str]:
+    """The teaching moment as a game_move id in the one form ("G:m32w")."""
+    if not isinstance(moment, Mapping):
+        return None
+    gid, number = moment.get("game_id"), moment.get("move_number")
+    side = moment.get("side")
+    if not gid or not isinstance(number, int) or side not in ("white", "black"):
+        return None
+    return f"{gid}:m{number}{'w' if side == 'white' else 'b'}"
+
+
+def need_topic(idea: Any) -> Optional[str]:
+    """"need:<slug>" from the reading's idea, or None without words."""
+    slug = re.sub(r"[^a-z0-9]+", "_", str(idea or "").lower()).strip("_")[:60].strip("_")
+    return f"need:{slug}" if slug else None
+
+
+def objective_words(reading: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """The words to try, best first: the idea as the title and the talk's
+    takeaway as what to do, then the title alone (the writer refuses words
+    that name a move no checked claim plays, or carry a score)."""
+    idea = " ".join(str((reading.get("teach_first") or {}).get("idea") or "").split())
+    if not idea:
+        return []
+    title = idea[:1].upper() + idea[1:]
+    if len(title) > READING_TITLE_MAX:
+        title = title[:READING_TITLE_MAX].rsplit(" ", 1)[0]
+    takeaway = " ".join(str((reading.get("talk") or {}).get("takeaway") or "").split())
+    tries = [{"title": title, "what_to_do": takeaway}] if takeaway else []
+    return tries + [{"title": title, "what_to_do": ""}]
+
+
+async def lead_from_reading(db, user_id: str, reading: Mapping[str, Any],
+                            now: Optional[datetime] = None) -> Optional[str]:
+    """Propose the reading's teach_first as the lead objective. Returns the
+    topic written, or None (nothing to propose, or the writer refused every
+    wording: logged, never shown). Never raises."""
+    from services import coaching_objective as co
+
+    try:
+        item = move_item_id(reading.get("moment"))
+        topic = need_topic((reading.get("teach_first") or {}).get("idea"))
+        if not item or not topic:
+            return None
+        ref = {"kind": "game_move", "id": item}
+        for words in objective_words(reading):
+            try:
+                await co.write_objective(
+                    db, user_id, topic, strand="repair", status="suspected",
+                    kind="does_not_know", words=words, proposed_by="ai_reading",
+                    evidence=[ref],
+                    investigate=[{"ref": ref, "if_right": "drop", "if_wrong": "confirm",
+                                  "url": READING_ITEM_URL}],
+                    decide={"confirm_at": 1, "drop_at": 1}, lead=True, now=now)
+                return topic
+            except co.ObjectiveRefused as exc:
+                logger.info("coach reading: lead refused for %s (%s)", user_id, exc)
+        return None
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach reading: lead not proposed for %s (%s)", user_id, str(exc)[:160])
+        return None
+
+
+async def reading_topic(db, user_id: str, item_id: Optional[str]) -> Optional[str]:
+    """The objective whose checking item is this moment: one indexed match on
+    objective_plan.investigate_ids. None when the reading proposed none."""
+    if not item_id:
+        return None
+    from services.coaching_relationship import COLLECTION
+
+    doc = await db[COLLECTION].find_one(
+        {"user_id": user_id, "objective_plan.investigate_ids": item_id}, {"_id": 0, "topic_key": 1})
+    return (doc or {}).get("topic_key")
