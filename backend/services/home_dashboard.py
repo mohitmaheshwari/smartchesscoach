@@ -35,7 +35,80 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
     out.pop("conversation", None)
     out["clock_advice"] = await clock_line(db, user_id)
     out["watchlist"] = await watchlist(db, user_id)
+    out["coach"] = coach_reading(await _lead(db, user_id), out["watchlist"])
     return out
+
+
+# --------------------------------------------------------------------------
+# The coach's reading: the top of the page (Mohit's mockup, 22 Dec)
+# --------------------------------------------------------------------------
+# One answer for "what are we working on": the week's lead objective, the same
+# one the day card's steps come from (daily_plan.objective_task). The strip's
+# "working on" is the coach file's plan step, a second source that can name
+# something else, so this page does not show it.
+FOCUS_STATUS = {"seen": "Working on it", "suspected": "Checking"}
+
+
+async def _lead(db, user_id: str) -> Optional[Dict[str, Any]]:
+    """The week's lead, read only (write=False: a page that shows the lead
+    does not move it). None when unread."""
+    try:
+        from services.coaching_objective import lead_objective
+
+        return await lead_objective(db, user_id)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("home_dashboard: lead unread (%s)", str(exc)[:160])
+        return None
+
+
+def _sentence(text: Any) -> str:
+    words = " ".join(str(text or "").split())
+    if words and words[-1] not in ".!?":
+        words += "."
+    return words
+
+
+def headline_of(title: str) -> str:
+    """"Let's work on keeping your pieces safe." for a title that reads as an
+    activity ("Keeping ..."); any other title is said as it is."""
+    first = title.split(" ", 1)[0]
+    if first.lower().endswith("ing"):
+        return f"Let{chr(8217)}s work on {title[:1].lower()}{title[1:]}."
+    return _sentence(title)
+
+
+def coach_reading(lead: Optional[Mapping[str, Any]],
+                  watched: Sequence[Mapping[str, Any]] = ()) -> Optional[Dict[str, Any]]:
+    """The coach's message and the focus card, from the lead objective only.
+
+    headline  the lead, said as what we work on
+    body      why the practice is what it is: what he told the coach about
+              how it goes wrong (METHOD_REASONS), else the coach's own why,
+              else what to do. Words the objective already carries; nothing
+              new is claimed here.
+    focus     title, status words, and the watchlist's evidence line for the
+              same topic (what this week's games showed), else what to do.
+    None without a lead with a title."""
+    from services import coaching_relationship as cr
+    from services.coaching_objective import METHOD_REASONS, METHOD_REASONS_READY
+
+    title = " ".join(str((lead or {}).get("title") or "").split())
+    if not title:
+        return None
+    act = lead.get("activity") or {}
+    method = act.get("method")
+    reasons = METHOD_REASONS_READY if act.get("kind") == "clock_practice" else METHOD_REASONS
+    what_to_do = _sentence(lead.get("what_to_do"))
+    body = _sentence(reasons.get(method) or lead.get("why")) or what_to_do
+    seen = next((w for w in watched or ()
+                 if cr.same_topic(w.get("key"), lead.get("topic_key"))), None)
+    line = (seen or {}).get("line") or (what_to_do if what_to_do != body else "")
+    return {
+        "headline": headline_of(title),
+        "body": body or None,
+        "focus": {"title": title, "status": FOCUS_STATUS.get(lead.get("status") or "seen"),
+                  "line": line or None},
+    }
 
 
 # --------------------------------------------------------------------------
@@ -128,7 +201,11 @@ async def watchlist(db, user_id: str, now: Optional[datetime] = None) -> List[Di
             if not title:
                 continue
             verdict = await home_three.carry_verdict(db, user_id, item, topics, now)
-            out.append({"key": str(item["key"]), "title": title, "line": watch_words(item, verdict)})
+            # `shows`: carry_verdict's own word, only when it passed its rules
+            # ("applied" / "repeated"), so "Since we last met" can say "going
+            # better" only where the week line would.
+            out.append({"key": str(item["key"]), "title": title, "line": watch_words(item, verdict),
+                        "shows": verdict if verdict in ("applied", "repeated") else None})
         return out
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("home_dashboard: watchlist unread (%s)", str(exc)[:160])
