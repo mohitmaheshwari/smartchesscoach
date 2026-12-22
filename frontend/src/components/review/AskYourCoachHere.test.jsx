@@ -8,7 +8,12 @@ import { createRoot } from "react-dom/client";
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => () => null }), { virtual: true });
+// A NORMAL fake, never { virtual: true }: lucide-react is installed, and jest
+// 27 gives a virtual fake a different module id from a normal one. Whichever
+// file a worker reaches first fixes that id for the rest, so faking one
+// package both ways across files flakes late in a full run and passes alone.
+// See noVirtualMockOfInstalledPackage.test.js.
+jest.mock("lucide-react", () => new Proxy({}, { get: () => () => null }));
 
 const AskYourCoachHere = require("./AskYourCoachHere").default;
 const { aboutLine, readyQuestions, WHY_BAD, WHAT_INSTEAD, THEIR_THREAT, PLAN, WHOLE_GAME } =

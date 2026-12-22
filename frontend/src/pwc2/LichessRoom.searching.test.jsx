@@ -40,7 +40,11 @@ jest.mock("./LichessBoard", () => {
   const { forwardRef } = require("react");
   return forwardRef(() => null);
 });
-jest.mock("sonner", () => ({ toast: { dismiss: jest.fn() } }), { virtual: true });
+// A NORMAL fake, never { virtual: true }: sonner is installed, and jest 27
+// gives a virtual fake a different module id from a normal one, so faking one
+// package both ways across files flakes late in a full run and passes alone.
+// See noVirtualMockOfInstalledPackage.test.js.
+jest.mock("sonner", () => ({ toast: { dismiss: jest.fn() } }));
 
 const LOBBY = {
   options: ["10+0", "10+5", "15+10"], default: "10+0", default_rated: true,
