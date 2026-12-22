@@ -221,6 +221,34 @@ def test_the_answers_from_the_run(fen, played, said, expected):
         assert held is not None and held["check"] == expected
 
 
+def test_the_claim_is_caught_with_the_move_in_the_sentence_before():
+    """#75 kept the same false sentence through the 22 December rerun.
+
+    "No, Nxf7 was as good as anything else on the board. You take the pawn, and
+    your opponent's king can take back, so it's an even trade." The move sits
+    in the first sentence and the false claim in the second, so the check -- run
+    sentence by sentence -- found no move to attach the claim to and let it
+    pass. #52, the same claim with the move named beside it, was caught. A
+    check that a line break slips is not a check.
+    """
+    fen = ("r1bqk2r/ppp2ppp/3p1n2/4N3/1bBnP3/2NP4/PPP2PPP/R1BQK2R w KQkq - 0 7")
+    facts = _facts(fen, "Nxf7", [])
+    split = ("You take the pawn, and your opponent's king can take back, so "
+             "it's an even trade.")
+    held = _recapture_claim(split, facts)
+    assert held is not None
+    assert held["check"] == "recapture_is_not_legal"
+
+
+def test_a_claim_about_some_other_named_move_is_still_left_alone():
+    # The fallback must only apply when NO move is named. A sentence about a
+    # different move keeps its own subject, or none.
+    fen = "r1bqk2r/ppp2ppp/3p1n2/4N3/1bBnP3/2NP4/PPP2PPP/R1BQK2R w KQkq - 0 7"
+    facts = _facts(fen, "Nxf7", [])
+    said = "After Nc6 their king can take back, so it's an even trade."
+    assert _recapture_claim(said, facts) is None
+
+
 def test_the_rook_really_is_on_f7_in_that_position():
     # The fixture is only worth something if the piece taken is a rook.
     board = chess.Board(FROM_THE_RUN[0][0])

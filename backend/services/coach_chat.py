@@ -1164,7 +1164,16 @@ def _recapture_claim(sentence: str, facts: MomentFacts) -> Optional[Dict[str, st
         return None
     option = _sentence_subject(sentence, facts)
     if option is None:
-        return None
+        # "You take the pawn, and your opponent's king can take back, so it's
+        # an even trade." names no move at all, so the subject is the move the
+        # answer is about. Without this the whole check is slipped by putting
+        # the move in the sentence before: that is how #75 kept the same false
+        # sentence through the 22 December rerun while #52, the same claim with
+        # the move named beside it, was caught.
+        if [m for m in _SAN_RX.finditer(sentence)
+                if not _SQUARE_RX.fullmatch(m.group(0).rstrip("+#"))]:
+            return None
+        option = facts.played
     board = chess.Board(facts.fen_before)
     try:
         move = board.parse_san(str(option.san))
