@@ -19,7 +19,7 @@ jest.mock("react-router-dom", () => ({
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("framer-motion", () => ({
   motion: new Proxy({}, { get: () => ({ children, ...p }) => <div {...{}}>{children}</div> }),
-}), { virtual: true });
+}));
 jest.mock("@/lib/analytics", () => ({
   ANALYTICS_EVENTS: {}, track: () => {}, trackCurriculum: () => {},
 }), { virtual: true });
@@ -35,7 +35,7 @@ jest.mock("@/components/coach/CoachMovements", () => ({ children }) => <div>{chi
 jest.mock("@/components/experience/CanonicalFocusRail", () => () => <div />, { virtual: true });
 jest.mock("@/components/curriculum/CurriculumHome", () => () => <div />, { virtual: true });
 jest.mock("@/components/HomeLoadingSkeleton", () => () => <div />, { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }), { virtual: true });
+jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }));
 
 // The card itself is a sentinel here: this test is about where it is mounted.
 jest.mock("@/components/Home/LastGameCard", () => () => (

@@ -16,7 +16,7 @@ import { createRoot } from "react-dom/client";
 import ThinkingScoreCard from "./ThinkingScoreCard";
 
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
-jest.mock("lucide-react", () => ({ Loader2: () => null }), { virtual: true });
+jest.mock("lucide-react", () => ({ Loader2: () => null }));
 
 let container;
 let root;

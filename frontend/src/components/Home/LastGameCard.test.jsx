@@ -13,7 +13,7 @@ jest.mock("react-router-dom", () => ({ useNavigate: () => mockNavigate }), { vir
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("lucide-react", () => ({
   ChevronRight: () => <span />, Clock3: () => <span data-testid="clock-icon" />,
-}), { virtual: true });
+}));
 
 // The board is the product's own LichessBoard, so the test records what the
 // card ASKS it to draw rather than counting squares.

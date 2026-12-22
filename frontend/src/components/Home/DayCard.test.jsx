@@ -22,7 +22,7 @@ jest.mock("react-router-dom", () => ({
   Link: ({ to, children, onClick, ...rest }) => <a href={to} onClick={(e) => { e.preventDefault(); onClick && onClick(e); }} {...rest}>{children}</a>,
   useNavigate: () => jest.fn(),
 }), { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => (props) => <span aria-label={props["aria-label"]} /> }), { virtual: true });
+jest.mock("lucide-react", () => new Proxy({}, { get: () => (props) => <span aria-label={props["aria-label"]} /> }));
 
 const DAY = {
   enabled: true, state: "ready", day: "2026-11-18", size: "normal", sizes: ["short", "normal", "long"], all_done: false,

@@ -28,10 +28,10 @@ jest.mock("react-router-dom", () => ({
   Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a>,
 }), { virtual: true });
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }), { virtual: true });
+jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }));
 jest.mock("framer-motion", () => ({
   motion: new Proxy({}, { get: () => ({ children, ...p }) => <div {...p}>{children}</div> }),
-}), { virtual: true });
+}));
 jest.mock("@/components/Layout", () => ({ children }) => <div>{children}</div>, { virtual: true });
 jest.mock("@/components/coachfile/CoachFileBlocks", () => ({
   HabitMoments: () => <div data-testid="habit-moments" />,

@@ -9,7 +9,7 @@ jest.mock("lucide-react", () => ({
   MessageCircle: () => null,
   Send: () => null,
   X: () => null,
-}), { virtual: true });
+}));
 jest.mock("@/components/ui/button", () => ({
   Button: ({ children, size, variant, ...rest }) => <button {...rest}>{children}</button>,
 }), { virtual: true });

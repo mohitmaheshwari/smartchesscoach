@@ -9,7 +9,7 @@ jest.mock("@/lib/analytics", () => ({ resetAnalyticsContext: () => mockReset() }
 jest.mock("@/components/Layout", () => ({ children }) => <div>{children}</div>, { virtual: true });
 jest.mock("@/components/ui/switch", () => ({ Switch: () => null }), { virtual: true });
 jest.mock("@/context/ThemeContext", () => ({ useTheme: () => ({ theme: "dark", toggleTheme: () => {} }) }), { virtual: true });
-jest.mock("sonner", () => ({ toast: { success: () => {}, error: () => {} } }), { virtual: true });
+jest.mock("sonner", () => ({ toast: { success: () => {}, error: () => {} } }));
 jest.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => false } }), { virtual: true });
 
 describe("sign out of all devices", () => {

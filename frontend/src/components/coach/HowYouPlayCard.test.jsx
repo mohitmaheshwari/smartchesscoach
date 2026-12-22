@@ -16,7 +16,7 @@ jest.mock("@/components/ui/card", () => ({
   CardHeader: ({ children }) => <div>{children}</div>,
   CardTitle: ({ children }) => <div>{children}</div>,
 }), { virtual: true });
-jest.mock("lucide-react", () => ({ Loader2: () => null }), { virtual: true });
+jest.mock("lucide-react", () => ({ Loader2: () => null }));
 
 const HowYouPlayCard = require("./HowYouPlayCard").default;
 

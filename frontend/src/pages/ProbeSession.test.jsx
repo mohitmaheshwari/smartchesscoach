@@ -33,7 +33,7 @@ jest.mock("@/components/ui/button", () => ({
 }), { virtual: true });
 jest.mock("lucide-react", () => new Proxy({}, {
   get: () => () => null,
-}), { virtual: true });
+}));
 
 const ProbeSession = require("./ProbeSession").default;
 

@@ -12,7 +12,7 @@ jest.mock("framer-motion", () => ({
     div: ({ children, className }) => <div className={className}>{children}</div>,
   },
   useReducedMotion: () => true,
-}), { virtual: true });
+}));
 jest.mock("@/components/LichessBoard", () => ({ fen, interactive, onMove }) => (
   <button type="button" data-testid="board" data-fen={fen} data-live={interactive ? "yes" : "no"}
     onClick={() => onMove && onMove({ from: "d8", to: "d4", san: "Qxd4" })} />

@@ -11,7 +11,7 @@ jest.mock("react-router-dom", () => ({ useNavigate: () => jest.fn() }), { virtua
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("lucide-react", () => ({
   ArrowLeft: () => <span />, Clock: () => <span />, Loader2: () => <span />,
-}), { virtual: true });
+}));
 
 // An eligible profile always carries its sentences: the server sets
 // profile["words"] on every eligible reply (time_management_service.py), and

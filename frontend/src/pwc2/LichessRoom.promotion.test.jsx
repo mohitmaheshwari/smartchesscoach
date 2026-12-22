@@ -38,7 +38,7 @@ jest.mock("@/components/BoardSoundToggle", () => ({
 jest.mock("@/components/BoardCoordinates", () => () => null, { virtual: true });
 jest.mock("./CoachPlay2", () => () => null);
 jest.mock("./UnifiedCoachPanel", () => ({ Speech: () => null }));
-jest.mock("sonner", () => ({ toast: { dismiss: jest.fn() } }), { virtual: true });
+jest.mock("sonner", () => ({ toast: { dismiss: jest.fn() } }));
 
 // This project runs with resetMocks on, which wipes a factory's implementation
 // before every test -- hence the install in beforeEach.

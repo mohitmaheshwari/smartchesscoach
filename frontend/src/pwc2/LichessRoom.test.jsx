@@ -40,7 +40,7 @@ jest.mock("./LichessBoard", () => {
     return null;
   });
 });
-jest.mock("sonner", () => ({ toast: { dismiss: jest.fn() } }), { virtual: true });
+jest.mock("sonner", () => ({ toast: { dismiss: jest.fn() } }));
 
 const { toast } = require("sonner");
 const GAME = {

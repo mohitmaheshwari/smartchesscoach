@@ -13,7 +13,7 @@ jest.mock("@/App", () => ({ API: "/api" }), { virtual: true });
 jest.mock("react-router-dom", () => ({
   Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a>,
 }), { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }), { virtual: true });
+jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }));
 
 async function render(body, ok = true) {
   global.fetch = jest.fn(() => Promise.resolve({ ok, json: () => Promise.resolve(body) }));
