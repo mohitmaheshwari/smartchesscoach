@@ -411,7 +411,8 @@ def game_line(one: Mapping[str, Any]) -> str:
     ago = day_words(one.get("played_at"), one.get("tz"))
     whose = "your game with me" if one.get("with_me") else "your game"
     if ago:
-        return f"I have just been through {whose} from {ago}."
+        played = "the game you played with me" if one.get("with_me") else "the game you played"
+        return f"I have just been through {played} {ago}."
     return f"I have just been through {whose.replace('your game', 'your newest game')}."
 
 

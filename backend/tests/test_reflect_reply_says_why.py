@@ -247,7 +247,10 @@ def test_the_opening_names_no_date():
     from datetime import datetime, timedelta, timezone
     played = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
     line = h2.game_line({"played_at": played, "when": "22 December"})
-    assert line in ("I have just been through your game from today.",
-                    "I have just been through your game from yesterday.")
+    assert line in ("I have just been through the game you played today.",
+                    "I have just been through the game you played yesterday.")
+    with_me = h2.game_line({"played_at": played, "with_me": True})
+    assert with_me in ("I have just been through the game you played with me today.",
+                       "I have just been through the game you played with me yesterday.")
     assert not any(ch.isdigit() for ch in line)
     assert h2.game_line({"when": "22 December"}) == "I have just been through your newest game."
