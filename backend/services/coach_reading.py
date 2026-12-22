@@ -868,7 +868,7 @@ async def coach_reading_for(db, user_id: str) -> Optional[Dict[str, Any]]:
 # teach pointer (a lesson idea or a Develop kind), and the reading does not
 # name one yet.
 READING_ITEM_URL = "/home-dashboard?reading=1"
-READING_TITLE_MAX = 80
+READING_TITLE_MAX = 160
 
 
 def move_item_id(moment: Any) -> Optional[str]:
@@ -895,9 +895,11 @@ def objective_words(reading: Mapping[str, Any]) -> List[Dict[str, str]]:
     idea = " ".join(str((reading.get("teach_first") or {}).get("idea") or "").split())
     if not idea:
         return []
-    title = idea[:1].upper() + idea[1:]
+    title = (idea[:1].upper() + idea[1:]).rstrip(".")
     if len(title) > READING_TITLE_MAX:
-        title = title[:READING_TITLE_MAX].rsplit(" ", 1)[0]
+        # Cut on a word and say so: a title cut silently reads as a broken
+        # sentence ("...the one question that calculation", 22 Dec fixture).
+        title = title[:READING_TITLE_MAX].rsplit(" ", 1)[0].rstrip(",;:") + "\u2026"
     takeaway = " ".join(str((reading.get("talk") or {}).get("takeaway") or "").split())
     tries = [{"title": title, "what_to_do": takeaway}] if takeaway else []
     return tries + [{"title": title, "what_to_do": ""}]

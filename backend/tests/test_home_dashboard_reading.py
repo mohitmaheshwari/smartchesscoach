@@ -283,3 +283,11 @@ async def test_words_the_writer_refuses_fall_back_to_the_title_alone():
 @pytest.mark.asyncio
 async def test_nothing_to_propose_without_a_resolved_moment():
     assert await cr_read.lead_from_reading(_DB(), UID, {**STORED, "moment": None}, now=T0) is None
+
+
+def test_the_title_is_the_whole_idea_or_says_it_was_cut():
+    idea = "Before spending a long time calculating, name the one question that calculation must answer."
+    got = cr_read.objective_words({"teach_first": {"idea": idea}, "talk": {}})[0]["title"]
+    assert got == idea.rstrip(".")
+    long = cr_read.objective_words({"teach_first": {"idea": "word " * 60}, "talk": {}})[0]["title"]
+    assert long.endswith("\u2026") and len(long) <= cr_read.READING_TITLE_MAX + 1
