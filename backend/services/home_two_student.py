@@ -376,13 +376,42 @@ def _shaped(one: Optional[Mapping[str, Any]], turn_id: str,
     return out
 
 
+def day_words(played_at: Any, tz: Optional[str] = None, now: Optional[Any] = None) -> Optional[str]:
+    """How long ago a game was, in words and in his own day: today, yesterday,
+    a few days ago, last week, a while ago. None without a time. No date: a
+    date is a number on the page (coordinator, 22 Dec)."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    from services.progress_two import _when
+
+    played = _when(played_at)
+    if not played:
+        return None
+    try:
+        zone = ZoneInfo(tz) if tz else timezone.utc
+    except Exception:                                          # noqa: BLE001
+        zone = timezone.utc
+    now = _when(now) if now is not None else datetime.now(timezone.utc)
+    days = (now.astimezone(zone).date() - played.astimezone(zone).date()).days
+    if days <= 0:
+        return "today"
+    if days == 1:
+        return "yesterday"
+    if days < 7:
+        return "a few days ago"
+    if days < 14:
+        return "last week"
+    return "a while ago"
+
+
 def game_line(one: Mapping[str, Any]) -> str:
     """Which game the talk is about. A game played here against the coach is
-    said to be one (coordinator, 14 Dec)."""
-    when = one.get("when")
+    said to be one (coordinator, 14 Dec). When, in words (day_words)."""
+    ago = day_words(one.get("played_at"), one.get("tz"))
     whose = "your game with me" if one.get("with_me") else "your game"
-    if when:
-        return f"I have just been through {whose} on {when}."
+    if ago:
+        return f"I have just been through {whose} from {ago}."
     return f"I have just been through {whose.replace('your game', 'your newest game')}."
 
 
@@ -696,19 +725,15 @@ def better(one: Optional[Mapping[str, Any]]) -> str:
     proved for this move, and empty when what the better move does is not
     proved: never a bare "h3 was better." (22 Dec, Mohit's Be6+: the move was
     named and nothing said why; the habit says the why instead)."""
+    from services.moment_reason import better_sentence
+
     reason = (one or {}).get("reason") or None
     if not reason or (one or {}).get("mate"):
         return ""
-    san = str(reason.get("best_san") or "")
-    words = str(reason.get("better_words") or "")
-    bare = f"{san} was better."  # allow-noncentral-caption
-    if words and words != bare:
-        return words                 # the trade, said with its take-back (better_words)
-    why = str(reason.get("better_why") or "").strip().rstrip(".")
-    if san and why:
-        # No bare list of moves after it (the 2 Oct rule): the lesson board plays the line.
-        return f"{san} was better: {why}."  # allow-noncentral-caption
-    return ""
+    # No bare list of moves after it (the 2 Oct rule): the lesson board plays the line.
+    return better_sentence(san=str(reason.get("best_san") or ""),
+                           words=str(reason.get("better_words") or ""),
+                           why=str(reason.get("better_why") or ""))
 
 
 def gives_why(turns: Sequence[Mapping[str, Any]], rule: str) -> bool:
@@ -732,7 +757,14 @@ def _lesson(one: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
     if not one or one.get("mate"):
         return []
     shown = lesson_board(one, LESSON)
-    return [shown] if shown else []
+    if not shown:
+        return []
+    their = str(((one.get("reason") or {}).get("their_said")) or "")
+    if their:
+        # Their answer, then the better move with what it does, or this talk's
+        # one rule when nothing about the better move is proved (22 Dec).
+        shown = dict(shown, note=f"{their} {better(one) or habit(one)}")
+    return [shown]
 
 
 # Every lesson Home 2 can teach, under the short key its "Play a game" link
@@ -1514,6 +1546,7 @@ async def talk(db: Any, user_id: str, write: bool = True,
             logger.info("home_two_student: %s for %s has no miss to talk about",
                         nxt.get("pick"), user_id)
         return _no_move(nxt) if with_day else None
+    one = {**one, "tz": tz}        # "today" in his own day (game_line)
     if one.get("praise"):
         from services import praise_talk
         turns = praise_talk.turns(one)
@@ -1777,8 +1810,8 @@ def replayed(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> Li
     mine = _you(turn_id, OWN_WORDS)
     mine["read"] = code or "unread"
     settled = (_tapped_ids(one) - {"unsure"}) | {"missed_threat"}
-    return with_method_line(_shaped(one, turn_id, _replayed_turns(one, turn_id, code, mine, settled)),
-                            payload.get(METHOD_CHANGED))
+    return with_method_line(said_once(_shaped(one, turn_id, _replayed_turns(one, turn_id, code, mine, settled)),
+                                      one), payload.get(METHOD_CHANGED))
 
 
 def _replayed_turns(one: Optional[Mapping[str, Any]], turn_id: str, code: str,
@@ -1820,7 +1853,19 @@ def _reply(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> List
         # The second step of the two replies that have one. Nothing to say to an
         # answer that did not arrive, so the talk waits rather than moving on.
         turns = _shaped(one, turn_id, after_the_second_question(one, turn_id, payload) or [])
-    return with_method_line(turns, payload.get(METHOD_CHANGED))
+    return with_method_line(said_once(turns, one), payload.get(METHOD_CHANGED))
+
+
+def said_once(turns: List[Dict[str, Any]], one: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """The habit is said once: when the lesson board's note already ends on it
+    (nothing about the better move was proved, moment_reason.reason_for), the
+    closing words do not say it again."""
+    rule = habit(one)
+    if not rule or not any(t.get("id") == LESSON and str(t.get("note") or "").endswith(rule)
+                           for t in turns):
+        return turns
+    return [dict(t, lines=[x for x in t.get("lines") or [] if x != rule]) if t.get("id") == "s1r" else t
+            for t in turns]
 
 
 # On a kept answer: the teaching method this answer changed (set by

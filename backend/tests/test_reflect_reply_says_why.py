@@ -190,3 +190,64 @@ def test_home_answered_says_nothing_changed_when_nothing_did():
     changed, sets = _answered({"code": "did_not_see", "clock_record": None, "method_changed": []})
     assert changed is None
     assert "payload.method_changed" not in sets[-1][1]["$set"]
+
+
+# -- follow-up 1: the lesson board's note is never a bare better move -------
+def test_the_lesson_board_ends_on_the_proved_why_or_the_talks_rule():
+    their = "After your Be6+, their knight takes your bishop on e6."
+    bare = {**BARE, "their_said": their, "said": f"{their} {mr.PIECE_HABIT}"}
+    with mock.patch.object(h2, "taker", return_value=THEM):
+        turns = h2._reply(_one(bare), {"turn_id": h2.ASK, "choice": "considered"})
+    board = next(t for t in turns if t.get("id") == h2.LESSON)
+    assert board["note"] == f"{their} {h2.habit(_one(bare))}"
+    assert "was better" not in board["note"]
+    # The rule is on the board, so the closing words do not say it again.
+    assert h2.habit(_one(bare)) not in _said(turns)
+    why = {**WHY, "their_said": their}
+    with mock.patch.object(h2, "taker", return_value=THEM):
+        turns = h2._reply(_one(why), {"turn_id": h2.ASK, "choice": "considered"})
+    board = next(t for t in turns if t.get("id") == h2.LESSON)
+    assert board["note"] == f"{their} Bg5 was better: it pins the knight on f6 to their queen."
+
+
+def test_reason_for_never_ends_on_a_bare_better_move():
+    from datetime import datetime, timezone
+    from services import progress_two as p2
+    fen = FEN
+    game = {"game_id": "g1", "user_color": "white", "platform": "lichess",
+            "played_at_utc": datetime(2026, 12, 22, 9, tzinfo=timezone.utc)}
+    row = {"game_id": "g1", "ply": 19, "move_number": 10, "color": "white", "fen_before": fen,
+           "move_uci": "h3e6", "missed_pattern": "piece_safety", "subtype": "destination_safety_exact",
+           "severity": "critical", "cp_loss": 300}
+    one = p2.moments_from([game], [row], most=1, order="age")[0]
+    entry = {"fen_before": fen, "move": "Be6+", "best_move": "Bg5", "cp_loss": 300,
+             "pv_after_played": ["Nxe6", "Qb3", "Kh8", "Qxb7"],
+             "pv_after_best": ["Nxf3+", "Qxf3", "c6", "Rad1"]}
+    reason = mr.reason_for(one, entry)
+    assert reason and reason["their_said"]
+    assert not reason["said"].endswith("Bg5 was better.")
+    assert one["played_at"].startswith("2026-12-22")
+
+
+# -- follow-up 2: the day in words, never a date -----------------------------
+def test_the_day_is_said_in_words():
+    now = "2026-12-22T18:00:00+00:00"
+    assert h2.day_words("2026-12-22T09:00:00+00:00", None, now) == "today"
+    assert h2.day_words("2026-12-21T09:00:00+00:00", None, now) == "yesterday"
+    assert h2.day_words("2026-12-18T09:00:00+00:00", None, now) == "a few days ago"
+    assert h2.day_words("2026-12-12T09:00:00+00:00", None, now) == "last week"
+    assert h2.day_words("2026-11-01T09:00:00+00:00", None, now) == "a while ago"
+    assert h2.day_words(None, None, now) is None
+    # In his own day: 22:00 UTC on the 21st is the 22nd in India.
+    assert h2.day_words("2026-12-21T22:00:00+00:00", "Asia/Kolkata", now) == "today"
+    assert h2.day_words("2026-12-21T22:00:00+00:00", "Not/AZone", now) == "yesterday"
+
+
+def test_the_opening_names_no_date():
+    from datetime import datetime, timedelta, timezone
+    played = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    line = h2.game_line({"played_at": played, "when": "22 December"})
+    assert line in ("I have just been through your game from today.",
+                    "I have just been through your game from yesterday.")
+    assert not any(ch.isdigit() for ch in line)
+    assert h2.game_line({"when": "22 December"}) == "I have just been through your newest game."

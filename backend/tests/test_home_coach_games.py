@@ -87,13 +87,13 @@ def test_homes_talk_reads_them_and_says_whose_game():
     one = p2.moments_from(games, rows, most=1, order="age")[0]
     assert one["with_me"] is True
     opening = h2.turns_for(one)[0]["lines"][0]
-    assert opening == "I have just been through your game with me on 8 December."
+    assert opening == "I have just been through your game with me from a while ago."  # no date (22 Dec)
 
 
 def test_a_game_from_elsewhere_is_still_just_your_game():
     one = p2.moments_from([LICHESS_GAME], [dict(MISS, game_id="g1")], most=1, order="age")[0]
     assert one["with_me"] is False
-    assert h2.turns_for(one)[0]["lines"][0] == "I have just been through your game on 8 December."
+    assert h2.turns_for(one)[0]["lines"][0] == "I have just been through your game from a while ago."
 
 
 def test_the_picked_coach_game_move_is_found_again(monkeypatch):
@@ -143,7 +143,7 @@ def test_a_kept_chance_in_a_coach_game_is_praised_as_a_game_with_me(engine_agree
     db = _Db([COACH_GAME], PRAISE_ROWS)
     one = asyncio.run(pt.good_move_at(db, "u1", "c1", 13))
     assert one["kind"] == "responded_to_threat" and one["with_me"] is True
-    assert pt.turns(one)[0]["lines"][0] == "I have just been through your game with me on 8 December."
+    assert pt.turns(one)[0]["lines"][0] == "I have just been through your game with me from a while ago."
 
 
 def test_taking_a_piece_in_a_game_from_elsewhere_is_still_praised(engine_agrees):

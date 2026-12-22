@@ -114,7 +114,11 @@ def test_their_answer_is_marked_as_theirs():
                                   "arrows": []}):
         reason = mr.reason_for(one, NXF1)
     # Qh4+ is not a capture, so the card's words are kept, led in after his.
-    assert reason["said"] == "After your Nxf1, Qh4+ takes your bishop on g8. Nxe4 was better."
+    # Nothing about Nxe4 is proved here, so the sentence ends on the habit,
+    # never on a bare "Nxe4 was better." (22 Dec).
+    assert reason["said"] == ("After your Nxf1, Qh4+ takes your bishop on g8. "
+                              "Before you move, look at every check they get next.")
+    assert reason["their_said"] == "After your Nxf1, Qh4+ takes your bishop on g8."
 
 
 def test_their_take_back_is_said_as_theirs():

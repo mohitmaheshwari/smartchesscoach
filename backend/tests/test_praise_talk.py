@@ -116,7 +116,7 @@ def test_only_the_new_games(engine_agrees):
 def test_the_talk_and_its_reply(engine_agrees):
     one = asyncio.run(pt.good_move_at(_Db(ROWS), "u1", "g1", "35"))
     turns = pt.turns(one)
-    assert turns[0]["lines"][0] == "I have just been through your game on 7 December."
+    assert turns[0]["lines"][0] == "I have just been through your game from a while ago."  # no date (22 Dec)
     assert turns[1]["last_move"] == ["g5", "d8"]
     assert turns[2]["lines"] == [one["why"]]
     assert turns[3]["id"] == pt.ASK and [c["id"] for c in turns[3]["choices"]] == [
