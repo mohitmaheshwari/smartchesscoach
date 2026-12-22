@@ -12,6 +12,7 @@ import {
 } from "@/components/coach/LiveGameSurfaces";
 import useLiveLichessGame, { API, boardView } from "@/components/coach/useLiveLichessGame";
 import LichessBoard from "./LichessBoard";
+import SearchingStage from "./SearchingStage";
 import { Speech } from "./UnifiedCoachPanel";
 import useRoomFonts from "./useRoomFonts";
 import "@/styles/pwc-theme.css";
@@ -132,6 +133,14 @@ const Lobby = ({ user, live, onExit }) => {
                     fen={START_FEN} orientation="white" interactive={false} viewOnly sound={false}
                     showCoordinates={false} disableArrows
                   />
+                  {seeking && (
+                    <SearchingStage
+                      rated={poolRated}
+                      timeControl={minutes(pool.time_control || chosen)}
+                      opponent={state?.opponent || null}
+                      waited={waited}
+                    />
+                  )}
                 </div>
                 <div className="pwc-room-bar mt-2">
                   <div className="pwc-room-who" data-testid="lichess-me">
