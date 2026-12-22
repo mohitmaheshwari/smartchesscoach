@@ -231,7 +231,9 @@ def test_read_but_nothing_picked_out_is_said_as_it_is():
     out = ask("What should I work on?", student=read, llm=says(TimeoutError()))
     # nothing counted, and it points on: the page adds the step (after_home_answer)
     assert "nothing stands out yet as the one thing" in out["text"]
-    assert "Here's how we find it." in out["text"] and "10" not in out["text"]
+    # Was "Here's how we find it." -- a promise of a next step the page
+    # never shows: the chat renders no link (21 Dec).
+    assert "Ask me about any move" in out["text"] and "10" not in out["text"]
     assert checks(out["text"], student=read) == []
 
 

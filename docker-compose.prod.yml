@@ -77,6 +77,11 @@ services:
       # thin-history fallback even when a verified active focus exists.
       - COACHING_CONTEXT_V1_ENABLED=${COACHING_CONTEXT_V1_ENABLED:-false}
       - COACHING_CONTEXT_V1_ROLES=${COACHING_CONTEXT_V1_ROLES:-admin,super_admin}
+      # "Ask your coach" on the GAME REVIEW page. OFF until its answers pass
+      # the bar (7 wrong in 110 on the last measured run; rerun not done).
+      # Off, the route answers 404 and the page renders no chat. Play with
+      # Coach's own chat is a different path and is not gated by this.
+      - ASK_YOUR_COACH_REVIEW_ENABLED=${ASK_YOUR_COACH_REVIEW_ENABLED:-0}
       # The Game Review coaching conversation. The live containers come from
       # docker-compose.yml, not this file (verified 2026-12-08 via the
       # com.docker.compose.project.config_files label), so these are here only

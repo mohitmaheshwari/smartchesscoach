@@ -53,8 +53,16 @@ def move_verdict(facts: MomentFacts) -> str:
 # "Can you show me one game where that happened?"
 SHOW_A_GAME_RX = re.compile(
     r"\b(?:show|give|find|which|what)\b[^.?!]*\bgames?\b|\bone of my games\b", re.I)
+# "What are we working on?", "What should I work on?" -- a question about his
+# training. `work\w*` was the pattern until 21 Dec, and it also matched the
+# commonest question on a review card: "Why does this move WORK?" That one
+# word turned a question about the move in front of him into a question about
+# his plan, at all seven places this gate is read -- which is how an example
+# from another game ended up bolted onto 9 of the 110 answers in that run, and
+# how the objective sentence arrived on move questions. The verb needs its
+# preposition; "does this move work" has none.
 HIS_WORK_RX = re.compile(
-    r"\b(?:work\w*|focus|rule|improve|practi[cs]e|goal|weakness\w*)\b", re.I)
+    r"\b(?:work(?:ing)? on|focus|rule|improve|practi[cs]e|goal|weakness\w*)\b", re.I)
 # What he is working on, as something a board can show. The same join the
 # review's moment selector uses (coaching_conversation_runtime).
 _OBJECTIVE_KIND = {"piece_safety": "safety", "missed_tactic": "shot"}
@@ -272,8 +280,14 @@ def for_this_question(student: StudentContext, question: str = "",
     if losses:
         read["losses"] = losses
     mine = own_games.get(_topic((objective or {}).get("topic_key")))
+    # A move from ANOTHER game comes in when he asks for it, and that is the
+    # same question in a game and in a review. `not in_a_game` used to let it
+    # through unasked on a review card, so "Why does this move work?" came back
+    # with "in one of your games, your rook on b3 could be taken" bolted on --
+    # 9 answers of the 110 in the 21 Dec run. The topic already matches his
+    # objective here; matching the topic is not the same as being asked.
     if mine and not losses and (
-            not in_a_game or HIS_WORK_RX.search(question) or asked_why
+            HIS_WORK_RX.search(question) or asked_why
             or SHOW_A_GAME_RX.search(question)):
         read["own_game"] = mine
         if read.get("habit"):              # the same thing, counted once

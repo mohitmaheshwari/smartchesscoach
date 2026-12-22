@@ -25,6 +25,7 @@ import { CheckCircle2, ChevronLeft, ChevronRight } from "lucide-react";
 
 import Layout from "@/components/Layout";
 import HomeConversation from "@/components/Home/conversation/HomeConversation";
+import NoticedCard from "@/components/coach/NoticedCard";
 import { useTalkMemory } from "@/components/Home/conversation/coachMemory";
 import { API } from "@/App";
 import { playFrom } from "@/lib/coachFile";
@@ -289,6 +290,18 @@ export default function MyCoach({ user }) {
     remember(keyOf(task), ticks ? keyOf(task) : undefined);
     if (ticks) post("/home-3/tick", { task_id: task.id });
   };
+  /* "That's not me": the card is already off screen, so a lost answer costs
+     the student nothing and is simply not recorded. View-as stores nothing. */
+  const notMe = useCallback(async () => {
+    if (data?.view_as) return;
+    try {
+      await fetch(`${API}/my-coach/noticed/not-me`, {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch { /* it stays hidden for this visit either way */ }
+  }, [data]);
+
   const onSize = async (size) => {
     if (size === today?.size) return;
     if (await post("/home-3/size", { size })) { setAt(null); load(); }
@@ -320,6 +333,12 @@ export default function MyCoach({ user }) {
           )}
           {!(state === "ready" && steps.length > 0) && (
             <h1 className="font-heading text-title font-semibold text-foreground">My Coach</h1>
+          )}
+
+          {/* K16: one true thing about how they play, above today's work and
+              shown even on a day with no activities. At most one. */}
+          {state === "ready" && data?.noticed && (
+            <NoticedCard noticed={data.noticed} onNotMe={notMe} />
           )}
 
           {state === "loading" && <p className="mt-10 text-body text-muted-foreground">Getting your coach{"…"}</p>}

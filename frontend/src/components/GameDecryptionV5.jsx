@@ -23,6 +23,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Chess } from "chess.js";
 import LichessBoard from "@/components/LichessBoard";
 import WatchWithCoach from "@/components/review/WatchWithCoach";
+import AskYourCoachHere from "@/components/review/AskYourCoachHere";
 import EvalBar from "@/components/EvalBar";
 import EvalGraph from "@/components/EvalGraph";
 import ClickableLine, { extractMovesFromText } from "@/components/ClickableLine";
@@ -216,6 +217,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   
   const boardRef = useRef(null);
   const containerRef = useRef(null);
+  /* The block the board sits in, so the phone sheet can bring it back into
+     view before it opens over the bottom of the screen. Not boardRef --
+     that one carries the chessboard's own playVariation/setPosition API. */
+  const boardBlockRef = useRef(null);
   const decryptionLoadRef = useRef({ generation: 0, retryTimer: null, gameId: null });
   const gameActionOwnerRef = useRef({ generation: 0, gameId: null });
   const fetchDecryptionDataRef = useRef(null);
@@ -1543,6 +1548,30 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           />
         );
 
+  /* "Ask your coach" (ASK_YOUR_COACH_GAME_REVIEW.md, 20 Dec). It follows the
+     board: it is handed the move he is looking at, and the server builds the
+     position from the game's own PGN. Mounted on BOTH paths -- a student with
+     a personalized review is still a student who may want to ask. */
+  const askCoach = (
+    <AskYourCoachHere
+      gameId={gameId}
+      move={currentMove ? {
+        move_number: Number(currentMove.move_number),
+        move_san: currentMove.move_san,
+        is_user_move: Boolean(currentMove.is_user_move),
+      } : null}
+      userWhite={String(userColor || "white").toLowerCase() !== "black"}
+      faulted={Boolean(currentMove && isFaultedCard(currentMove))}
+      /* The same condition that puts the card's own why button on the page
+         (see WhyThisWasBad below). One why question, in one place. */
+      cardAsksWhy={Boolean(currentMove && isFaultedCard(currentMove)
+                           && !isCoachStudyCard(currentMove))}
+      /* On a phone it opens as a sheet over the bottom, so the board he is
+         asking about stays on the screen while he reads the answer. */
+      boardRef={boardBlockRef}
+    />
+  );
+
   const coachCard = hasPersonalizedReview ? (
           <PersonalizedReviewCoach
             gameId={gameId}
@@ -2004,7 +2033,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
          className={wide
            ? "mx-auto grid max-w-[1240px] gap-6 p-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]"
            : "scroll-mt-14 space-y-3 p-4 pt-3"}>
-      <div className={`min-w-0 space-y-3 ${wide ? "lg:sticky lg:top-5 lg:self-start" : ""}`}>
+      <div ref={boardBlockRef} data-testid="review-board-block"
+           className={`min-w-0 space-y-3 ${wide ? "lg:sticky lg:top-5 lg:self-start" : ""}`}>
         {board}
         {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
         {wide && evalGraph}
@@ -2046,6 +2076,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           )}
           {conversation}
           {coachCard}
+          {askCoach}
           {feedbackPanel}
           {!wide && evalGraph}
           {moveList}
@@ -2094,7 +2125,12 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
 
     <div ref={containerRef} className="flex flex-col lg:flex-row gap-4 p-4" data-testid="game-decryption-v5">
       {/* LEFT: Board + Controls */}
-      <div className="lg:w-1/2 space-y-4">
+      {/* The phone sheet scrolls this block back into view, so the answer is
+          read with the board still on screen. The ref was on the new
+          review's board block only, and this is the layout the game page
+          actually renders (shot run, 20 Dec). */}
+      <div ref={boardBlockRef} data-testid="review-board-block"
+           className="lg:w-1/2 space-y-4">
         {/* Watch with coach (docs/coach_session_engine_scope.md): open to every
             student since 2026-12-09; renders nothing if availability says no. */}
         {!phoneTwo && <WatchWithCoach gameId={gameId} userColor={userColor} navigate={navigate} />}
@@ -2135,6 +2171,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         {conversation}
 
         {coachCard}
+
+        {askCoach}
 
         {reviewExtras}
 

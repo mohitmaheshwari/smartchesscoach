@@ -348,6 +348,64 @@ def test_the_durable_row_is_consulted_before_the_set_is_warm():
     assert asyncio.run(guard.user_has_live_lichess_game(db, BYSTANDER)) is False
 
 
+# --------------------------------- asking the coach, while a game is running
+
+CHAT_PATH = "/api/coach/play/chat"
+
+
+def _chat(token=None, body=b'{"message":"why was this bad?","game_id":"G-1"}'):
+    """The real shape of an Ask-your-coach request: POST, with a game_id."""
+    spy = Spy()
+    middleware = guard.LivePlayGuardMiddleware(spy)
+    headers = [(b"content-type", b"application/json")]
+    if token:
+        headers.append((b"cookie", f"session_token={token}".encode()))
+    scope = {"type": "http", "method": "POST", "path": CHAT_PATH, "headers": headers}
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(middleware(scope, receive, send))
+    status = next((m["status"] for m in sent if m["type"] == "http.response.start"), 0)
+    return spy, status
+
+
+def test_the_chat_is_refused_while_the_player_is_in_a_live_game():
+    """Ask your coach reads the engine. During a Lichess game that is cheating.
+
+    Game Review is putting Lichess games into Play with Coach 2 (pwc2-lichess,
+    20 Dec), so the chat and a live game can now be on screen together. The
+    chat is not on PLAY_ALLOWLIST, so the guard refuses it -- this proves the
+    refusal for the real request, with a game_id, rather than trusting that.
+    """
+    arm()
+    spy, status = _chat(token="tok-player")
+    assert status == 403, f"the chat answered during a live game (status {status})"
+    assert not spy.called, "the request reached the handler"
+
+
+def test_the_chat_path_is_not_on_the_play_allowlist():
+    """If anyone ever adds it, this fails before the behaviour test does."""
+    assert CHAT_PATH not in guard.PLAY_ALLOWLIST
+    assert guard.is_blocked_during_live_game(CHAT_PATH) is True
+    assert guard.is_blocked_during_live_game(CHAT_PATH + "/") is True
+
+
+def test_the_chat_still_answers_everybody_else():
+    """A guard that takes the chat away from bystanders is its own outage."""
+    arm()
+    spy, status = _chat(token="tok-bystander")
+    assert spy.called and status == 200, "a bystander lost the chat"
+
+    guard._LIVE_PLAYERS.clear()
+    spy, status = _chat(token="tok-player")
+    assert spy.called and status == 200, "the chat stayed blocked after the game"
+
+
 # ---------------------------------------------------------------------------
 # Signing in and out is not help in a game.
 #

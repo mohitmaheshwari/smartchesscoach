@@ -28,6 +28,7 @@ he is considering it says whether that move holds up, and never names another.
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import os
 import re
@@ -38,6 +39,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import chess
+import chess.pgn
 
 from services.coaching_conversation import (
     _ENGINE_NUMBER_RX,
@@ -49,6 +51,7 @@ from services.coaching_conversation import (
 )
 from services.coaching_moment_facts import (
     MomentFacts,
+    MoveOption,
     build_moment_facts,
     material_balance_cp,
 )
@@ -109,6 +112,14 @@ class ChatMove:
     san: str
     fen_before: str
     cost_cp: int = 0
+    # What the review measured for this move, when it measured one. Separate
+    # from cost_cp because cost_cp falls back to 0, and 0 is "good": a move
+    # nobody graded would otherwise be handed to the student as a fine move.
+    stored_cp: Optional[int] = None
+    # The move number as the board counts it. LAST on purpose: callers pass
+    # the first five positionally, and inserting a field above stored_cp
+    # silently shifted every one of them.
+    move_number: int = 0
 
 
 @dataclass(frozen=True)
@@ -167,6 +178,69 @@ def position_from_session(doc: Optional[Mapping[str, Any]]) -> Optional[ChatPosi
     return ChatPosition(board.fen(), white, tuple(moves), over)
 
 
+def position_from_game(
+    game: Optional[Mapping[str, Any]],
+    *,
+    ply: Optional[int] = None,
+    costs: Optional[Mapping[str, int]] = None,
+    tried: Sequence[str] = (),
+) -> Optional[ChatPosition]:
+    """A game he has finished, read off its own PGN.
+
+    The page sends a move number, never a position: the board is walked here
+    from the stored game, so a page that asks about a position this student
+    never reached gets nothing to talk about. `ply` is the half-move he is
+    looking at, counted from 1, and the board is the one AFTER it -- what he
+    sees. `costs` is cp_loss by fen_before, from the stored analysis, so a
+    position out of his own game needs no fresh engine run. `tried` are moves
+    he has pushed on the board himself, each checked as legal here.
+
+    `over` is always True: the game is finished, so the coach may name the
+    best move, which in a live game it must not.
+    """
+    pgn = str((game or {}).get("pgn") or "").strip()
+    if not pgn:
+        return None
+    try:
+        parsed = chess.pgn.read_game(io.StringIO(pgn))
+    except Exception:                                      # noqa: BLE001
+        return None
+    if parsed is None:
+        return None
+    white = str((game or {}).get("user_color") or "white").lower() != "black"
+    costs = costs or {}
+    board = parsed.board()
+    moves: List[ChatMove] = []
+    for node in parsed.mainline():
+        if ply is not None and len(moves) >= max(0, int(ply)):
+            break
+        try:
+            san = board.san(node.move)
+        except Exception:                                  # noqa: BLE001
+            break
+        before = board.fen()
+        stored = costs.get(before)
+        stored = int(stored) if isinstance(stored, (int, float)) else None
+        moves.append(ChatMove((board.turn == chess.WHITE) == white, san, before,
+                              max(0, stored or 0), stored,
+                              move_number=int(board.fullmove_number)))
+        board.push(node.move)
+    if not moves:
+        return None
+    # Moves he pushed on the board himself. They are his, whatever the turn:
+    # he is the one asking. An illegal one ends the walk rather than being
+    # skipped, so what follows it is never read onto the wrong position.
+    for token in tried:
+        try:
+            move = board.parse_san(str(token))
+            san = board.san(move)
+        except Exception:                                  # noqa: BLE001
+            break
+        moves.append(ChatMove(True, san, board.fen(), 0))
+        board.push(move)
+    return ChatPosition(board.fen(), white, tuple(moves), True)
+
+
 # -------------------------------------------------------- what he is asking about
 
 _MOVE_TOKEN_RX = re.compile(
@@ -191,6 +265,8 @@ class Subject:
     kind: str                     # "played" | "considering" | "board" | "none"
     fen: str = ""
     san: str = ""
+    move_number: int = 0
+    by_student: bool = True
 
 
 def _moves_in(question: str) -> List[str]:
@@ -231,7 +307,8 @@ def subject_of(question: str, pos: Optional[ChatPosition]) -> Subject:
         wanted = {t.rstrip("+#") for t in named}
         for m in reversed(his):
             if m.san.rstrip("+#") in wanted:
-                return Subject("played", m.fen_before, m.san)
+                return Subject("played", m.fen_before, m.san, m.move_number,
+                               m.by_student)
         return None
 
     for look in ((played, considering) if past or not pos.his_turn
@@ -243,9 +320,11 @@ def subject_of(question: str, pos: Optional[ChatPosition]) -> Subject:
         if _WHOLE_GAME_RX.search(question) and (pos.over or past):
             worst = max(his, key=lambda m: m.cost_cp)
             if worst.cost_cp >= 100:
-                return Subject("played", worst.fen_before, worst.san)
+                return Subject("played", worst.fen_before, worst.san,
+                               worst.move_number, worst.by_student)
         if _LAST_MOVE_RX.search(question):
-            return Subject("played", his[-1].fen_before, his[-1].san)
+            return Subject("played", his[-1].fen_before, his[-1].san,
+                           his[-1].move_number, his[-1].by_student)
     return Subject("board", pos.fen)
 
 
@@ -260,6 +339,10 @@ class BoardRead:
     over: bool = False
     in_check: bool = False
     mine_loose: Tuple[Tuple[str, str], ...] = ()      # (piece, square)
+    # Of those, the squares something of his DOES guard. Loose here means
+    # the exchange wins material, which it can with a guard on it, so the
+    # words have to tell the two apart.
+    mine_guarded: Tuple[str, ...] = ()
     theirs_loose: Tuple[Tuple[str, str], ...] = ()
     checks: int = 0
     captures: int = 0
@@ -300,7 +383,10 @@ def read_board(pos: ChatPosition) -> BoardRead:
         hits = any(chess.parse_square(sq) in board.attacks(landed) for _, sq in mine)
     return BoardRead(
         pos.student_white, his, in_check=board.is_check() and his,
-        mine_loose=mine, theirs_loose=_loose(board, not me), material=material,
+        mine_loose=mine,
+        mine_guarded=tuple(sq for _p, sq in mine
+                           if board.attackers(me, chess.parse_square(sq))),
+        theirs_loose=_loose(board, not me), material=material,
         checks=sum(board.gives_check(m) for m in board.legal_moves) if his else 0,
         captures=sum(board.is_capture(m) for m in board.legal_moves) if his else 0,
         last_theirs=said, last_theirs_hits=hits)
@@ -400,20 +486,30 @@ def _material_when_told(sentence: str, facts: MomentFacts) -> Optional[int]:
 
     "After Kxd8 you're a pawn down" is wrong when the pawn goes a move later.
     """
-    settled = settled_material(facts)
-    if settled is None:
-        return None
     claim = _MATERIAL_RX.search(sentence)
-    named = {m.group(0).rstrip("+#")
-             for m in _SAN_RX.finditer(sentence[:claim.start()] if claim else "")}
-    board, count = chess.Board(facts.fen_before), settled
-    last = facts.played.san.rstrip("+#")
+    played = facts.played.san.rstrip("+#")
+    # The ply the claim hangs off is the move named NEAREST to it, reading
+    # left to right -- "...they take back; after Nxe5, you're a pawn down" is
+    # about Nxe5, not about the first move the sentence mentions.
+    nearest = None
+    for found in _SAN_RX.finditer(sentence[:claim.start()] if claim else ""):
+        bare = found.group(0).rstrip("+#")
+        if bare != played and not _SQUARE_RX.fullmatch(bare):
+            nearest = bare
+    if nearest is None:
+        return settled_material(facts)
+    board = chess.Board(facts.fen_before)
     for step in facts.played.line_san:
-        board.push_san(str(step))
-        bare = str(step).rstrip("+#")
-        if bare in named and bare != last:
-            count = round(material_balance_cp(board, facts.mover_is_white) / 100)
-    return count if (count > 0) - (count < 0) == (settled > 0) - (settled < 0) else None
+        try:
+            board.push_san(str(step))
+        except Exception:                                  # noqa: BLE001
+            return None
+        # The FIRST time the line reaches that move: an engine line can name
+        # the same move twice (this row's own line plays cxb4 at ply 5 and
+        # again at ply 8), and the student reads it in order.
+        if str(step).rstrip("+#") == nearest:
+            return round(material_balance_cp(board, facts.mover_is_white) / 100)
+    return None               # it names a move this line never reaches
 
 
 _VERDICT_WORDS = {
@@ -423,11 +519,118 @@ _VERDICT_WORDS = {
     "unknown": "The engine could not settle this move. Do not judge it.",
 }
 
+# The card's five tiers, in the three words this answer speaks in.
+_TIER_VERDICT = {"best": "near_best", "excellent": "near_best",
+                 "good": "near_best", "inaccuracy": "a_bit_worse",
+                 "mistake": "much_worse", "serious": "much_worse",
+                 "blunder": "much_worse"}
+
+
+def stored_verdict(cost_cp: Optional[int],
+                   graded: Optional[str] = None,
+                   *,
+                   card_best: Optional[str] = None,
+                   played_san: Optional[str] = None,
+                   card_text: Optional[str] = None) -> Optional[str]:
+    """How the review already graded this move, in the chat's own words.
+
+    The card is written from the analysis, which scores the played move and
+    the best move in one search at its own depth. The chat runs a fresh,
+    shallower search. Two searches of one position disagree, and when they
+    do the student reads a card calling his move a blunder next to a coach
+    calling it playable. Severity already exists to stop exactly that
+    (services/severity.py, after 574 of 10,557 cards contradicted their own
+    caption), so a move out of his own game is graded there, not here.
+
+    `graded` is the grade THE CARD shows, off the card record he is looking
+    at. The student reads the card and the chat side by side, so the chat
+    must not be a third grader (coordinator, 20 Dec). Not the analysis row's
+    own `evaluation`, which disagrees with the card both ways: G-S03-28 m24
+    is 49cp / "blunder" on the row and 9039cp / "blunder" on the card, and
+    G-S10-12 m33 is 397cp / "inaccuracy" on the row where the card says
+    blunder and its text says "allows a forced mate".
+
+    `card_best` and `played_san` settle what the word cannot. The card's
+    severity says "good" over text that names a better move -- G-S01-26 m5
+    d3, 85cp, severity "good", "You played d3; Nd3 was stronger" -- and the
+    chat then said "d3 was a good move" and stopped, the opposite of the card
+    he is reading (coordinator, 20 Dec). So: a card that names a better move
+    is at least a bit worse, and the word may only raise it from there. The
+    other way round too -- G-S11-27 m4 fxe5 is the engine's OWN best move at
+    31cp and its card says "a small mistake" -- a move that IS the best move
+    is never called worse, whatever the card says. That card is wrong and is
+    with Game Review.
+
+    None when there is no grade to read: a live game, or a move he tried on
+    the board. Those are the engine's to judge, as before.
+    """
+    bare_best = str(card_best or "").rstrip("+#")
+    bare_played = str(played_san or "").rstrip("+#")
+    # The card put forward the move he played: nothing was better.
+    if bare_best and bare_played and bare_best == bare_played:
+        return "near_best"
+    word = str(graded or "").strip().lower()
+    # The worker writes this as an Enum, so a stored row can read back
+    # "Evaluation.BLUNDER" instead of "blunder".
+    if "." in word:
+        word = word.rsplit(".", 1)[-1]
+    # A card that names a better move cannot leave the move called good.
+    floor = ("a_bit_worse" if bare_best and bare_played
+             and bare_best != bare_played else "near_best")
+    # ...but "names a better move" has to mean the CARD says so, not just that
+    # the engine's pick differs. Reading the 110-answer run of 21 Dec, 9 answers
+    # argued with a card that was praising him -- "Nice move. You bring your
+    # knight out with Nc3" answered by "Nf3 was a little better", at move 3,
+    # where that is not a correction a coach would make. The floor stays
+    # wherever anything else says the move was worse: the card's own text
+    # putting a move forward ("Nd3 was stronger", "instead"), or a grade or a
+    # cost that is not quiet. All three have to be quiet to let praise stand.
+    if floor == "a_bit_worse" and _TIER_VERDICT.get(word) == "near_best" \
+            and not _CARD_PUTS_FORWARD.search(str(card_text or "")):
+        quiet = cost_cp is None
+        if not quiet and isinstance(cost_cp, (int, float)):
+            from services.severity import classify_severity
+            quiet = _TIER_VERDICT.get(classify_severity(
+                int(cost_cp), mover_is_user=True).tier) == "near_best"
+        if quiet:
+            floor = "near_best"
+    order = ["near_best", "a_bit_worse", "much_worse"]
+    said = _TIER_VERDICT.get(word)
+    if said is None and isinstance(cost_cp, (int, float)):
+        # No card for this move: the cost answers, as it did before any card.
+        from services.severity import classify_severity
+        said = _TIER_VERDICT.get(
+            classify_severity(int(cost_cp), mover_is_user=True).tier)
+    if said is None:
+        return floor if floor != "near_best" else None
+    return max(said, floor, key=order.index)
+
+
+def _stored_cost(pos: Optional[ChatPosition],
+                 subject: Subject) -> Optional[int]:
+    """The cp_loss the review already measured for the move he asked about.
+
+    Matched on the position it was played in AND the move, never on the move
+    alone: Nf3 twice in a game is two moves.
+    """
+    if pos is None or subject.kind != "played" or not subject.san:
+        return None
+    want = subject.san.rstrip("+#")
+    for move in pos.moves:
+        if (move.by_student and move.fen_before == subject.fen
+                and move.san.rstrip("+#") == want):
+            # 0 is a real grade ("good"); None means nobody graded it.
+            return move.stored_cp
+    return None
+
+
 
 def describe_move(facts: MomentFacts, subject: Subject,
-                  student: StudentContext = StudentContext()) -> str:
+                  student: StudentContext = StudentContext(),
+                  graded: Optional[str] = None,
+                  card: Optional[str] = None) -> str:
     played = facts.played
-    verdict = move_verdict(facts)
+    verdict = graded or move_verdict(facts)
     considering = subject.kind == "considering"
     lines = [f"He is asking about his move {played.san}"
              + (" in a game still going on. He has NOT played it yet."
@@ -438,7 +641,14 @@ def describe_move(facts: MomentFacts, subject: Subject,
         shown += [o for o in facts.options if o.is_engine_best and not o.is_played]
     for option in shown:
         if option.is_engine_best and not option.is_played:
-            lines.append(f"The strongest move was {option.san}.")
+            # Whose move it is, written here rather than left to be worked out.
+            # "The strongest move was a3." said nothing about ownership, and
+            # the model filled the gap wrongly: four answers in the 22 December
+            # rerun and three in the one before called the student's OWN best
+            # move "your opponent's strongest move" (#5, #15, #66, #96, and
+            # #84, #86, #110). It is his move: it is his turn.
+            lines.append(f"HIS strongest move was {option.san} -- his own move, "
+                         f"not his opponent's. It is his turn in this position.")
         # A good move needs no line recited, and the better move is for him to
         # look at again, not to be lectured on. The line belongs to the move
         # that went wrong, up to the point where he can see it.
@@ -459,10 +669,18 @@ def describe_move(facts: MomentFacts, subject: Subject,
                      "is or hint at the square: it is his game. Tell him what is "
                      "wrong with this one, if the line above shows it.")
     lines += filter(None, [TOUCH_WORDS[touches_objective(facts, student)]])
+    if card:
+        # The card on the page beside him, in its own words. It is written and
+        # checked, so a tactic or an attacked piece named HERE may be repeated
+        # -- the sentence below forbids inventing one, not quoting this.
+        lines.append(f"The card he is looking at says: \"{card}\" You may say "
+                     "that back to him in your own words, but change no square, "
+                     "no piece and no move in it.")
     lines.append("Name at most two moves, only from above, each given to the side "
                  "that plays it, and put the stronger move in a sentence of its "
                  "own. Do not name a tactic, and do not say a piece is attacked, "
-                 "defended, weak or safe: none of that was looked at.")
+                 "defended, weak or safe unless the card above says it: nothing "
+                 "else of that kind was looked at.")
     return "\n".join(lines)
 
 
@@ -501,6 +719,85 @@ def _move_facts_blocking(fen: str, san: str) -> Optional[MomentFacts]:
     while len(_facts_cache) > 128:
         _facts_cache.popitem(last=False)
     return facts
+
+
+def facts_from_stored(row: Mapping[str, Any]) -> Optional[MomentFacts]:
+    """The move as the REVIEW saw it: its grade, its best move and both lines.
+
+    The grade alone was not enough. The card and the chat agreed on how bad
+    the move was while still naming two different best moves, because only
+    the number came from the analysis and the move came from a fresh,
+    shallower search. Everything the answer says about his own game now
+    comes from the one search the card was written from.
+
+    None when the row is not usable; the caller then runs the engine, as it
+    does for a live game and for a move he tries on the board.
+    """
+    fen, san = str(row.get("fen_before") or ""), str(row.get("move") or "")
+    best = str(row.get("best_move") or "")
+    if not fen or not san:
+        return None
+    try:
+        board = chess.Board(fen)
+        played = board.san(board.parse_san(san))
+    except Exception:                                      # noqa: BLE001
+        return None
+    evals = {str(c.get("move_san")): c.get("eval_cp")
+             for c in (row.get("candidates") or [])
+             if isinstance(c.get("eval_cp"), (int, float))}
+    replies = _replies_after(board, played)
+
+    def option(move: str, line_key: str, is_played: bool) -> Optional[MoveOption]:
+        try:
+            move = board.san(board.parse_san(move))
+        except Exception:                                  # noqa: BLE001
+            return None
+        line = [move] + [str(s) for s in (row.get(line_key) or [])]
+        return MoveOption(san=move, eval_cp=_as_cp(evals.get(move)),
+                          line_san=tuple(_legal_prefix(fen, line)),
+                          legal_replies=replies if is_played
+                          else _replies_after(board, move),
+                          is_played=is_played, is_engine_best=not is_played)
+
+    options = [option(played, "pv_after_played", True)]
+    if best and best.rstrip("+#") != played.rstrip("+#"):
+        options.append(option(best, "pv_after_best", False))
+    options = [o for o in options if o is not None]
+    if not options or not options[0].is_played:
+        return None
+    return MomentFacts(
+        fen_before=board.fen(), played_san=played,
+        mover_is_white=board.turn == chess.WHITE,
+        move_number=int(row.get("move_number") or board.fullmove_number),
+        options=tuple(options), engine={"source": "stored_analysis"},
+        stored=dict(row))
+
+
+def _as_cp(value: Any) -> Optional[int]:
+    return int(value) if isinstance(value, (int, float)) else None
+
+
+def _replies_after(board: chess.Board, san: str) -> Tuple[str, ...]:
+    """Every legal answer to a move. The rules, not the engine."""
+    try:
+        after = board.copy(stack=False)
+        after.push_san(san)
+    except Exception:                                      # noqa: BLE001
+        return ()
+    return tuple(after.san(m) for m in after.legal_moves)
+
+
+def _legal_prefix(fen: str, line: Sequence[str]) -> List[str]:
+    """The part of a stored line the board still accepts, and no more."""
+    board, out = chess.Board(fen), []
+    for san in line:
+        try:
+            move = board.parse_san(str(san))
+        except Exception:                                  # noqa: BLE001
+            break
+        out.append(board.san(move))
+        board.push(move)
+    return out
 
 
 async def _move_facts(subject: Subject) -> Optional[MomentFacts]:
@@ -579,6 +876,156 @@ _TRADE_RX = re.compile(
 _PUSH_RX = re.compile(r"\b(?:play|push|try|consider|go)\s+[a-h][1-8]\b", re.I)
 
 
+# ------------------------------------- a claim belongs to the move it is about
+#
+# Both false claims in the 21 Dec run on real games were the same fault, and it
+# is not "names a move from the middle of the line": a claim that is TRUE
+# somewhere was re-attached to a move or a moment where it is not true. The
+# checks above ask "is this true?" and never "true of the move this sentence is
+# about?" -- #3 offered Rb3+, right at ply 5, as the reply to the move he had
+# just played; #102 took "they take the knight on h7 with Qxh7", true after the
+# move he played, and glued it to the better move, after which that knight is
+# White's own and Qxh7 is not legal at all.
+_OPP_WORD = r"(?:they|your opponent|the opponent|black|white)"
+_OPP_REPLY_RX = re.compile(
+    rf"\b{_OPP_WORD}\b"
+    r"(?:\s+(?:can|could|will|would|may|might|then|simply|just|still|now|also))*"
+    r"\s+(?:plays?|played|answers?\s+with|replies?\s+with|responds?\s+with)\s+"
+    rf"(?P<san>{_SAN_RX.pattern})", re.I)
+# A move named as the one he did NOT play is not what the sentence is about.
+_INSTEAD_RX = re.compile(
+    r"\b(?:instead of|rather than|better than|in place of|not|you played|"
+    r"he played|you chose)\s+$", re.I)
+
+
+def _sentence_subject(sentence: str, facts: MomentFacts) -> Optional[MoveOption]:
+    """The move this sentence is about: the first one of ours it names."""
+    by_san = {o.san.rstrip("+#"): o for o in facts.options}
+    for found in _SAN_RX.finditer(sentence):
+        option = by_san.get(found.group(0).rstrip("+#"))
+        if option is not None and not _INSTEAD_RX.search(sentence[:found.start()]):
+            return option
+    return None
+
+
+def _board_after(facts: MomentFacts, option: MoveOption) -> Optional[chess.Board]:
+    board = chess.Board(facts.fen_before)
+    try:
+        board.push_san(str(option.san))
+    except Exception:                                      # noqa: BLE001
+        return None
+    return board
+
+
+# "forks the rook on a1 and the bishop on e3", "threatens the knight on e4".
+# The board settles these outright, so they are not guesses -- they were held
+# as guesses anyway, 28 of the 37 cards the checker and the card disagreed on
+# in the 110-answer run of 21 Dec.
+_PROVABLE_CLAIM_RX = re.compile(
+    r"\b(?:forks?|forking|forked|attacks?|attacking|threatens?|threatening|"
+    r"hits?|hitting)\b", re.I)
+_ON_SQUARE_RX = re.compile(
+    rf"\b(?P<whose>your|their|his|its|the|an?)?\s*"
+    rf"(?P<piece>{_PIECE_WORDS})\s+on\s+(?P<sq>[a-h][1-8])\b", re.I)
+
+
+def _geometry_proved(sentence: str, facts: MomentFacts) -> Optional[bool]:
+    """Does the board prove this fork or attack? None when it cannot say.
+
+    Only claims of the shape "<our move> attacks <their piece> on <square>"
+    are answered. A claim about what the OPPONENT's move does to US --
+    "O-O allows Bxe2 forking your queen on d1" -- names a move that is not
+    ours, so the piece that does the attacking is not the one this would put
+    on the board. Those return None and are judged as before.
+
+    KNOWN LIMIT, left in deliberately (coordinator, 21 Dec): only the attacks
+    of the piece that MOVED are read. A discovered attack is the other case --
+    the move steps out of the way and a piece behind it does the hitting -- so
+    a true discovered-attack claim comes back False and is refused. That is the
+    safe direction to be wrong in, and it is a refusal rather than a false
+    claim reaching a student, but it IS wrong. How often it happens is being
+    counted on the next 110-answer run before anything is built for it.
+    """
+    if not facts.options or not _PROVABLE_CLAIM_RX.search(sentence):
+        return None
+    targets = [(m.group("piece").lower().rstrip("s"), m.group("sq"))
+               for m in _ON_SQUARE_RX.finditer(sentence)
+               if (m.group("whose") or "").lower() != "your"]
+    if not targets or len(targets) != len(_ON_SQUARE_RX.findall(sentence)):
+        return None
+    option = _sentence_subject(sentence, facts)
+    if option is None:
+        return None
+    board = chess.Board(facts.fen_before)
+    try:
+        move = board.parse_san(str(option.san))
+    except Exception:                                      # noqa: BLE001
+        return None
+    board.push(move)
+    mover = not board.turn
+    landed = board.piece_at(move.to_square)
+    if landed is None or landed.color != mover:
+        return None
+    attacked = board.attacks(move.to_square)
+    for word, square in targets:
+        victim = board.piece_at(chess.parse_square(square))
+        if victim is None or victim.color == mover:
+            return False              # nothing of theirs stands there
+        if chess.parse_square(square) not in attacked:
+            return False              # the piece that moved does not hit it
+        if word != "piece" and chess.piece_name(victim.piece_type) != word:
+            return False              # it is there, but it is not that piece
+    return True
+
+
+def _claims_belong_to_the_move(text: str, facts: MomentFacts) -> List[Dict[str, str]]:
+    """Every claim checked against the board its own move makes."""
+    out: List[Dict[str, str]] = []
+    if not facts.options:
+        return out
+    subject = facts.played
+    for sentence in _sentences(text):
+        # The move under discussion carries over: "Ng4 was better. Then they
+        # play ..." is two sentences about one move.
+        subject = _sentence_subject(sentence, facts) or subject
+        line = [str(s).rstrip("+#") for s in (subject.line_san or ())]
+        reply = line[1] if len(line) > 1 else None
+        for found in _OPP_REPLY_RX.finditer(sentence):
+            said = found.group("san")
+            if reply and said.rstrip("+#") != reply:
+                out.append(_violation(
+                    "not_the_reply",
+                    f"offers {said} as the answer to {subject.san}. The answer "
+                    f"is {reply}. {said} comes later in the line, if at all, "
+                    "and by then the board is not this one."))
+        named = {m.group("san") for rx in (_TAKES_RX, _TAKES_WITH_RX)
+                 for m in rx.finditer(sentence)}
+        named = {s for s in named if s.rstrip("+#") not in line}
+        if not named:
+            continue
+        board = _board_after(facts, subject)
+        if board is None:
+            continue
+        legal = {board.san(m).rstrip("+#") for m in board.legal_moves}
+        # One ply further down the real line too: "they take back, you recapture
+        # with Nxd5" is a fair two-move claim, and the recapture is not legal
+        # until the taking back has happened.
+        if reply:
+            try:
+                board.push_san(reply)
+                legal |= {board.san(m).rstrip("+#") for m in board.legal_moves}
+            except Exception:                              # noqa: BLE001
+                pass
+        for said in sorted(named):
+            if said.rstrip("+#") not in legal:
+                out.append(_violation(
+                    "claim_on_another_board",
+                    f"says {said} where the sentence is about {subject.san}. "
+                    f"After {subject.san}, {said} cannot be played at all, so "
+                    "that is true of some other move, not this one."))
+    return out
+
+
 def _captured_by(san: str, facts: MomentFacts) -> set:
     """The kinds of piece `san` takes, anywhere in the lines in evidence."""
     out: set = set()
@@ -598,6 +1045,30 @@ def _captured_by(san: str, facts: MomentFacts) -> set:
     return out
 
 
+_COUNT_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4}
+_WORTH = {"pawn": 1, "knight": 3, "bishop": 3, "piece": 3,
+          "rook": 5, "queen": 9, "exchange": 2}
+_AMOUNT_RX = re.compile(
+    r"\b(?:(?P<count>an?|one|two|three|four)\s+)?"
+    r"(?P<piece>pawn|knight|bishop|rook|queen|piece|exchange)s?\b", re.I)
+
+
+def _claimed_amount(sentence: str, claim: "re.Match") -> Optional[int]:
+    """How much the sentence says he is up or down, in pawns.
+
+    None when it names no amount -- "well behind", "a lot worse" -- which is
+    a direction and nothing more, and is judged as one.
+    """
+    around = sentence[max(0, claim.start() - 14):claim.end()]
+    found = _AMOUNT_RX.search(around)
+    if not found:
+        return None
+    worth = _WORTH.get(found.group("piece").lower())
+    if worth is None:
+        return None
+    return _COUNT_WORDS.get((found.group("count") or "a").lower(), 1) * worth
+
+
 def _material_claim_is_true(sentence: str, read: BoardRead) -> bool:
     # "ended up behind", "even after": neither is about the count
     sentence = re.sub(r"\bend(?:s|ed|ing)? up\b|\beven (?:after|though|if|when|with)\b",
@@ -607,14 +1078,429 @@ def _material_claim_is_true(sentence: str, read: BoardRead) -> bool:
     level = re.search(r"\b(?:level|equal|even|same)\b", sentence, re.I)
     if bool(ahead) + bool(behind) + bool(level) != 1:
         return False
-    return (read.material > 0 if ahead else
-            read.material < 0 if behind else read.material == 0)
+    if not (read.material > 0 if ahead else
+            read.material < 0 if behind else read.material == 0):
+        return False
+    # The direction was the whole test until 21 Dec, so "you're a pawn down"
+    # passed on a board where he was a PIECE down -- answer #32 of the 110-run,
+    # which said it after Nxe5, where the count is -3. The amount has to be
+    # read too. One pawn of slack, because the count is rounded and a swap can
+    # sit beside the piece the sentence is about.
+    claim = _MATERIAL_RX.search(sentence)
+    said = _claimed_amount(sentence, claim) if claim else None
+    if said is None or level:
+        return True
+    return abs(said - abs(read.material)) <= 1
 
 
 def _material_words_are_true(sentence: str, pawns: Optional[int]) -> bool:
     if pawns is None:
         return False
     return _material_claim_is_true(sentence, BoardRead(True, False, material=pawns))
+
+
+def _mate_is_on_the_board(text: str, facts: MomentFacts) -> bool:
+    """Does the board itself show the mate the words name?
+
+    The chat's verifier packet carries no mate branches (`evidence_lines` is
+    empty), so under strict_v2 every mate sentence comes back held for want of
+    "branch-owned transition evidence" -- including a mate that is simply
+    there. Measured on the 22 Dec rerun: #21 said "your opponent has mate with
+    Qxh2#" after dxc6, and python-chess agrees it is mate. A true mate is the
+    one thing a student must be told, so it is proved here rather than
+    believed, and the shared caption verifier is left alone.
+    """
+    named = [m.group(0) for m in _SAN_RX.finditer(text)
+             if not _SQUARE_RX.fullmatch(m.group(0).rstrip("+#"))]
+    if not named:
+        return False
+    bare = {s.rstrip("+#") for s in named}
+    board = chess.Board(facts.fen_before)
+    try:
+        board.push_san(str(facts.played.san))
+    except Exception:                                      # noqa: BLE001
+        return False
+    # The mate as the immediate reply to the move he played.
+    for san in bare:
+        after = board.copy(stack=False)
+        try:
+            after.push_san(san)
+        except Exception:                                  # noqa: BLE001
+            continue
+        if after.is_checkmate():
+            return True
+    # Or further down the line the engine stored.
+    walk = board.copy(stack=False)
+    for step in facts.played.line_san:
+        try:
+            walk.push_san(str(step))
+        except Exception:                                  # noqa: BLE001
+            break
+        if walk.is_checkmate() and str(step).rstrip("+#") in bare:
+            return True
+    # Or the move he played is the mate ("Qe1# was a good move").
+    done = chess.Board(facts.fen_before)
+    try:
+        done.push_san(str(facts.played.san))
+    except Exception:                                      # noqa: BLE001
+        return False
+    return done.is_checkmate() and facts.played.san.rstrip("+#") in bare
+
+
+# A recapture the words promise -- "their king can take back" -- is a move, and
+# a move is legal or it is not. Three of the 110 answers on 22 Dec named one
+# that cannot be played: #52 and #75 both said the king takes back on f7 when
+# the knight there was defended and Kxf7 was not legal at all, and #12 called a
+# rook won for a bishop "an even trade". The claim is read off the board here.
+_BACK_VERB_RX = re.compile(
+    r"\b(?:tak(?:e|es|ing)|captur(?:e|es|ing)|recaptur(?:e|es|ing))\b", re.I)
+_EVEN_TRADE_RX = re.compile(
+    r"\b(?:even|equal|level)\s+(?:trade|exchange|swap)\b"
+    r"|\btrade\s+is\s+(?:even|equal|level)\b"
+    r"|\bso\s+it(?:'s| is)\s+(?:an?\s+)?(?:even|equal|level)\b", re.I)
+_BACK_PIECE_RX = re.compile(
+    r"\b(king|queen|rook|bishop|knight|pawn)s?\b", re.I)
+
+
+def _recapture_claim(sentence: str, facts: MomentFacts,
+                     subject: Optional[MoveOption] = None
+                     ) -> Optional[Dict[str, str]]:
+    """A "they take back" sentence, checked on the board for legality and worth."""
+    takes_back = [m for m in _BACK_VERB_RX.finditer(sentence)
+                  if m.group(0).lower().startswith("recaptur")
+                  or re.match(r"[^.;!?]{0,30}?\bback\b", sentence[m.end():], re.I)]
+    if not takes_back:
+        return None
+    option = _sentence_subject(sentence, facts) or subject
+    if option is None:
+        # "You take the pawn, and your opponent's king can take back, so it's
+        # an even trade." names no move at all, so the subject is the move the
+        # answer is about. Without this the whole check is slipped by putting
+        # the move in the sentence before: that is how #75 kept the same false
+        # sentence through the 22 December rerun while #52, the same claim with
+        # the move named beside it, was caught.
+        if [m for m in _SAN_RX.finditer(sentence)
+                if not _SQUARE_RX.fullmatch(m.group(0).rstrip("+#"))]:
+            return None
+        option = facts.played
+    board = chess.Board(facts.fen_before)
+    try:
+        move = board.parse_san(str(option.san))
+    except Exception:                                      # noqa: BLE001
+        return None
+    if not board.is_capture(move):
+        return None
+    before = round(material_balance_cp(board, facts.mover_is_white) / 100)
+    board.push(move)
+    backs = [m for m in board.legal_moves if m.to_square == move.to_square]
+    can = {chess.piece_name(board.piece_at(m.from_square).piece_type) for m in backs
+           if board.piece_at(m.from_square) is not None}
+    # Whose piece the words put on the job: only the clause the verb sits in,
+    # so the piece he just TOOK ("you take their bishop, and their knight and
+    # pawn can take back") is not mistaken for the one taking back.
+    told: set = set()
+    for verb in takes_back:
+        start = max((sentence.rfind(c, 0, verb.start()) for c in ",;"), default=-1)
+        told |= {w.lower().rstrip("s")
+                 for w in _BACK_PIECE_RX.findall(sentence[start + 1:verb.start()])}
+    missing = sorted(told - can)
+    if missing:
+        return _violation(
+            "recapture_is_not_legal",
+            f"says their {' and '.join(missing)} takes back on "
+            f"{chess.square_name(move.to_square)}, and that move is not legal"
+            + (f" (only their {' or '.join(sorted(can))} can)" if can
+               else " (nothing of theirs can take back there)") + ".")
+    if not can and not told:
+        return _violation(
+            "recapture_is_not_legal",
+            f"says the piece on {chess.square_name(move.to_square)} is taken "
+            "back, and nothing of theirs can take there.")
+    if _EVEN_TRADE_RX.search(sentence) and backs:
+        evens = []
+        for back in backs:
+            after = board.copy(stack=False)
+            after.push(back)
+            evens.append(round(material_balance_cp(after, facts.mover_is_white) / 100))
+        if all(abs(end - before) > 1 for end in evens):
+            end = min(evens, key=lambda v: abs(v - before))
+            return _violation(
+                "trade_is_not_even",
+                f"calls {option.san} an even trade. Counting the pieces, he goes "
+                f"from {before:+d} to {end:+d} once it is taken back, so it is "
+                "not even.")
+    return None
+
+
+# ------------------------------------------- the closed list of proved facts
+#
+# docs/chat_closed_fact_list_scope.md, signed 22 December. Four rounds of
+# per-fault checks and the coach still invented chess -- it told a student the
+# opponent's king could take a piece back on a square where that move was not
+# legal, in two different games. Each check was written after a false sentence
+# had already reached someone, which means the next false sentence is always a
+# shape nobody has written a check for yet.
+#
+# So the order is turned round. The board writes down every fact first; the
+# coach writes English about those facts; and a move or a square in the answer
+# that is not on the list is cut before any check runs. The checks stay behind
+# the cut as the second net.
+#
+# This is not a gag. Measured on the same 110 real positions, 22 December: the
+# list holds 66 facts at the median position and 18 at the thinnest, and not
+# one of the 110 came out with fewer than three.
+#
+# What the list deliberately does NOT hold: the best move and the grade. Those
+# stay with the card. A fresh search named a different best move in 25 of 110,
+# but 16 of those were ties inside 20cp and only 7 were real, all of them late
+# endgames -- so the honest reading is that a second opinion is not needed and
+# is not wanted, because the student reads the card and the chat side by side.
+@dataclass(frozen=True)
+class FactList:
+    """Every chess fact the answer may use, settled before a word is written."""
+
+    moves: frozenset = frozenset()      # SAN the answer is allowed to name
+    squares: frozenset = frozenset()    # squares it is allowed to point at
+    counts: frozenset = frozenset()     # material readings, his side, in pawns
+    mates: frozenset = frozenset()      # SAN that is mate on the board
+
+    def __bool__(self) -> bool:
+        return bool(self.moves or self.squares)
+
+
+def build_fact_list(facts: Optional[MomentFacts],
+                    pos: Optional[ChatPosition]) -> FactList:
+    """Read the whole list off the board. No engine call, no model, no store."""
+    moves, squares, counts, mates = set(), set(), set(), set()
+    # What really happened in his game is a fact: he may ask about any of it.
+    for done in (pos.moves if pos else ()):
+        moves.add(str(done.san).rstrip("+#"))
+    fen = facts.fen_before if facts is not None else (pos.fen if pos else "")
+    if fen:
+        try:
+            start = chess.Board(fen)
+        except Exception:                                  # noqa: BLE001
+            start = None
+        if start is not None:
+            # A square with something standing on it can be pointed at. What is
+            # claimed about the piece there is still the checks' business.
+            squares |= {chess.square_name(sq) for sq in start.piece_map()}
+    if facts is None:
+        return FactList(frozenset(moves), frozenset(squares),
+                        frozenset(counts), frozenset(mates))
+    counts.add(round(material_balance_cp(chess.Board(facts.fen_before),
+                                         facts.mover_is_white) / 100))
+    for option in facts.options:
+        board = chess.Board(facts.fen_before)
+        for step in (option.line_san or (option.san,)):
+            try:
+                move = board.parse_san(str(step))
+            except Exception:                              # noqa: BLE001
+                break
+            bare = str(step).rstrip("+#")
+            moves.add(bare)
+            squares.add(chess.square_name(move.from_square))
+            squares.add(chess.square_name(move.to_square))
+            board.push(move)
+            counts.add(round(
+                material_balance_cp(board, facts.mover_is_white) / 100))
+            if board.is_checkmate():
+                mates.add(bare)
+    return FactList(frozenset(moves), frozenset(squares),
+                    frozenset(counts), frozenset(mates))
+
+
+def cut_to_the_list(text: str, flist: FactList) -> Tuple[str, List[Dict[str, str]]]:
+    """What is left of the answer once everything off the list is taken out.
+
+    A sentence is dropped whole rather than patched: half a chess sentence is
+    not a smaller claim, it is a vaguer one. If every sentence goes, the caller
+    is left with nothing and tells him so.
+    """
+    if not flist:
+        return text, []
+    kept: List[str] = []
+    cut: List[Dict[str, str]] = []
+    for sentence in _sentences(text):
+        named = {m.group(0).rstrip("+#") for m in _SAN_RX.finditer(sentence)
+                 if not _SQUARE_RX.fullmatch(m.group(0).rstrip("+#"))}
+        off = sorted(named - flist.moves)
+        if off:
+            cut.append(_violation(
+                "move_is_not_on_the_list",
+                f"names {', '.join(off)}, which is not among the moves anything "
+                "here has looked at."))
+            continue
+        stray = sorted(set(_SQUARE_RX.findall(sentence)) - flist.squares)
+        if stray:
+            cut.append(_violation(
+                "square_is_not_on_the_list",
+                f"points at {', '.join(stray)}, where nothing stands and no "
+                "move we looked at goes."))
+            continue
+        claim = _MATERIAL_RX.search(sentence)
+        said = _claimed_amount(sentence, claim) if claim else None
+        if said is not None and flist.counts:
+            # Signed, not just the size. Comparing magnitudes let "three pawns
+            # down" pass against a line where he was two pawns UP, which is the
+            # same mistake the material checks were written for.
+            behind = re.search(r"\b(?:down|behind|lost|losing)\b", sentence, re.I)
+            ahead = re.search(r"\b(?:up|ahead|winning)\b", sentence, re.I)
+            if behind and not ahead:
+                wants = [-said]
+            elif ahead and not behind:
+                wants = [said]
+            else:
+                wants = [said, -said]        # direction not stated: allow either
+            if not any(abs(w - c) <= 1 for w in wants for c in flist.counts):
+                cut.append(_violation(
+                    "amount_is_not_on_the_list",
+                    f"puts the count at {wants[0]:+d}, and no point in any line "
+                    "we looked at reads that way."))
+                continue
+        kept.append(sentence)
+    return " ".join(kept), cut
+
+
+# A move belongs to one side. Four answers on 22 December and three on the run
+# before gave the student's OWN best move to his opponent -- "your opponent's
+# strongest move was c5" in a position where it is HIS turn, so his opponent
+# cannot play c5 at all. The board knows whose move it is; nothing else needs
+# to work it out.
+_THEIRS_RX = re.compile(r"\byour opponent(?:'s|\u2019s)?\b|\bthey\b", re.I)
+_YOURS_RX = re.compile(r"\byou\b(?!r opponent)|\byour\b(?! opponent)", re.I)
+
+# A square-shaped token after one of these is a SQUARE, not a pawn move: "the
+# knight comes back to d4", "the pawn on h2". Pawn moves are spelled exactly
+# like squares, so the preposition is the only thing that separates them.
+_PREPOSITION_END_RX = re.compile(
+    r"\b(?:on|to|from|at|into|onto|along|towards?|across|near|over|under|"
+    r"behind|beside|around|past|off|via|through)$", re.I)
+# The best move on a review card is the student's, always. Giving it to the
+# opponent is wrong whatever the move is called.
+_OPPONENTS_BEST_RX = re.compile(
+    r"\byour opponent(?:'s|\u2019s)?\b[^.;!?]{0,24}?\b"
+    r"(?:strongest|stronger|best)\s+(?:move|choice|option)\b"
+    r"|\byour opponent had the (?:strongest|stronger|best)\b", re.I)
+
+
+def _wrong_side_owns_the_move(sentence: str, facts: MomentFacts,
+                              subject: Optional[MoveOption] = None
+                              ) -> Optional[Dict[str, str]]:
+    """Does the side the words name actually have that move to play?
+
+    `subject` is the move this sentence is about, which may have been named in
+    an earlier sentence: "You should have been looking at d6. If your opponent
+    takes the knight on d4 with Nxd4..." is about d6, and after d6 the opponent
+    has no Nxd4 at all (#81, 22 December).
+    """
+    option = subject or facts.played
+    start = chess.Board(facts.fen_before)
+    after = chess.Board(facts.fen_before)
+    try:
+        after.push_san(str(option.san))
+    except Exception:                                      # noqa: BLE001
+        return None
+    his = {start.san(m).rstrip("+#") for m in start.legal_moves}
+    theirs = {after.san(m).rstrip("+#") for m in after.legal_moves}
+
+    def named(marker_rx, other_rx):
+        """Every move the clause after `marker_rx` hands to that side.
+
+        Scanned over the whole clause, not matched once. A single regex with
+        one SAN group stops at the FIRST move-shaped token, and in "your
+        opponent takes the knight on d4 with Nxd4" that token is the square
+        d4 -- thrown out as the square idiom -- so Nxd4 was never reached and
+        #81 passed (22 December).
+
+        The clause ends where the OTHER side is named, because that is where
+        the attribution changes hands: in "Nxh7 costs you a pawn: they take
+        the knight on h7 with Qxh7" a window that runs past "they" hands the
+        opponent's move to the student and refuses a true sentence.
+
+        A pawn move is spelled exactly like a square, and four of the eight
+        ownership cases were pawn moves (a3, c5, g3, e5), so square-shaped
+        tokens cannot be thrown out wholesale -- only those a preposition
+        marks as a square.
+        """
+        out = set()
+        for m in marker_rx.finditer(sentence):
+            rest = sentence[m.end():]
+            ends = [i for i in (rest.find(c) for c in ".;!?:,") if i >= 0]
+            flip = other_rx.search(rest)
+            if flip is not None:
+                ends.append(flip.start())
+            clause = rest[:min(ends + [60])]
+            for hit in _SAN_RX.finditer(clause):
+                token = hit.group(0).rstrip("+#")
+                if _SQUARE_RX.fullmatch(token) and _PREPOSITION_END_RX.search(
+                        clause[:hit.start()].rstrip()):
+                    continue
+                out.add(token)
+        return out
+
+    # Settled by the frame, not the notation. "The strongest move" in a card is
+    # always HIS: it is his turn, and the engine picked it for him. #5 said
+    # "Your opponent had the stronger move, a3" in a position where a3 is legal
+    # for BOTH sides -- a black pawn on a4 and a white one on a2 -- so no
+    # reading of the notation can catch it, and it needs no reading.
+    if _OPPONENTS_BEST_RX.search(sentence):
+        return _violation(
+            "wrong_side_owns_the_move",
+            "calls the strongest move his opponent's. The strongest move here "
+            "is his own: it is his turn, and it was picked for him.")
+    # Anywhere in the subject's own line counts: "they take back and then play
+    # X" is a claim about a later ply, not about the immediate reply.
+    deeper = {str(s).rstrip("+#") for s in (option.line_san or ())}
+    for san in named(_THEIRS_RX, _YOURS_RX):
+        # Only when the board is sure: a move that is legal for him and not for
+        # them cannot be theirs. A move legal for both sides says nothing.
+        if san in his and san not in theirs:
+            return _violation(
+                "wrong_side_owns_the_move",
+                f"gives {san} to his opponent. It is his own move -- it is his "
+                "turn, and his opponent cannot play it here.")
+        if san not in theirs and san not in his and san not in deeper:
+            return _violation(
+                "opponent_cannot_play_it",
+                f"has his opponent playing {san} after {option.san}, and that "
+                "move is not legal there for either side.")
+    for san in named(_YOURS_RX, _THEIRS_RX):
+        if san in theirs and san not in his:
+            return _violation(
+                "wrong_side_owns_the_move",
+                f"gives {san} to him. It is his opponent's move, not his.")
+    return None
+
+
+# "Rf1 was the strongest move, and you found it" -- he played Kd1. Telling a
+# student he found a move he did not play is a plain falsehood about his own
+# game, and it reached one on 22 December (#38).
+_HE_PLAYED_RX = re.compile(
+    rf"\byou\s+(?:found|played|chose|picked|went\s+with)\s+(?:it|that|"
+    rf"(?P<san>{_SAN_RX.pattern}))", re.I)
+
+
+def _says_he_played_what_he_did_not(sentence: str, facts: MomentFacts
+                                    ) -> Optional[Dict[str, str]]:
+    played = str(facts.played.san).rstrip("+#")
+    for m in _HE_PLAYED_RX.finditer(sentence):
+        san = (m.group("san") or "").rstrip("+#")
+        if san:
+            if san != played:
+                return _violation(
+                    "says_he_played_what_he_did_not",
+                    f"says he played {san}. He played {played}.")
+            continue
+        # "you found it": whatever move the sentence last named is the "it".
+        before = [x.group(0).rstrip("+#")
+                  for x in _SAN_RX.finditer(sentence[:m.start()])
+                  if not _SQUARE_RX.fullmatch(x.group(0).rstrip("+#"))]
+        if before and before[-1] != played:
+            return _violation(
+                "says_he_played_what_he_did_not",
+                f"says he found {before[-1]}. He played {played}.")
+    return None
 
 
 def _is_a_trade(san: str, facts: MomentFacts) -> bool:
@@ -668,6 +1554,31 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
     if facts is not None:
         out += verify_act_text({"text": text}, facts,
                                moves_played=pos.moves_played() if pos else None)
+        # A mate the board shows is not a guess, whatever the packet carries.
+        if (any(v.get("check") == "mate_direction" for v in out)
+                and _mate_is_on_the_board(text, facts)):
+            out = [v for v in out if v.get("check") != "mate_direction"]
+        out += _claims_belong_to_the_move(text, facts)
+        # The move a sentence is about is often named in the sentence before
+        # ("You should have been looking at d6. If your opponent takes ..."),
+        # so it is carried forward. Both false claims left after the 22
+        # December rerun were a claim parted from its move by a full stop.
+        carried: Optional[MoveOption] = None
+        for sentence in _sentences(text):
+            here = _sentence_subject(sentence, facts)
+            if here is not None:
+                carried = here
+            subject = here or carried
+            bad = _recapture_claim(sentence, facts, subject)
+            if bad is not None:
+                out.append(bad)
+            for check in (_wrong_side_owns_the_move,):
+                bad = check(sentence, facts, subject)
+                if bad is not None:
+                    out.append(bad)
+            bad = _says_he_played_what_he_did_not(sentence, facts)
+            if bad is not None:
+                out.append(bad)
         for m in _TAKES_RX.finditer(text):
             taken = _captured_by(m.group("san"), facts)
             if taken and m.group("piece").lower() not in taken:
@@ -759,7 +1670,23 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
                                       "is not so after the moves it names."))
                 continue
         if facts is None and read is not None:
-            if _MATERIAL_RX.search(sentence):
+            claim = _MATERIAL_RX.search(sentence)
+            if claim:
+                # "After Nxe5, you're a pawn down" is a count at a LATER board.
+                # With no engine line there is nothing to play out, so that board
+                # was never looked at -- and `read` describes the board as it
+                # stands, where the claim can be true while the sentence is
+                # false. Answer #32 of the 110-run passed exactly this way.
+                later = [m.group(0) for m in _SAN_RX.finditer(sentence[:claim.start()])
+                         if not _SQUARE_RX.fullmatch(m.group(0).rstrip("+#"))
+                         and m.group(0).rstrip("+#") not in happened]
+                if later:
+                    out.append(_violation(
+                        "count_at_a_ply_we_cannot_see",
+                        f"counts the material after {later[-1]}, and nobody has "
+                        "played the board out that far. Count where the board is, "
+                        "or say you have not checked."))
+                    continue
                 if not _material_claim_is_true(sentence, read):
                     out.append(_violation("material_count_is_wrong",
                                           "gets the count of the pieces wrong."))
@@ -777,6 +1704,16 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
             continue              # no board, so no square: nothing to be wrong about
         hit = unproved.search(sentence)
         if hit and (has_square or _ABOUT_HERE_RX.search(sentence)):
+            proved = _geometry_proved(sentence, facts) if facts is not None else None
+            if proved is True:
+                continue              # the board says it, so it is not a guess
+            if proved is False:
+                out.append(_violation(
+                    "geometry_is_refuted",
+                    f"says \"{hit.group(0)}\" and names the square. Played out on "
+                    "the board, the piece it names is not there, is not theirs, or "
+                    "is not attacked from where the move lands."))
+                continue
             out.append(_violation(
                 "unproved_position_claim",
                 f"says \"{hit.group(0)}\" about this position, and nothing you were "
@@ -1099,6 +2036,19 @@ SHOWN_GAME_NOTE = (
     "Do not give the game's id or its date.")
 
 
+# Our workings, spoken out loud to the student. Two reached real students in
+# the 110-answer run of 21 Dec: "your opponent's position after Be4 hasn't been
+# checked" and "I can't show you from here what goes wrong after it". The
+# impersonal passive is the tell -- a coach who has not worked something out
+# says so in the first person, and "I have not checked that" stays allowed.
+_INSIDE_WORDS_RX = re.compile(
+    r"\b(?:has|have|had|is|are|was|were)(?:n't| not)\s+been\s+"
+    r"(?:checked|looked at|worked out|verified|confirmed|proved|proven)\b"
+    r"|\bnobody (?:has )?(?:checked|looked|worked)\b"
+    r"|\bcan(?:'t|not) show you from here\b"
+    r"|\bnothing (?:I|you) (?:was|were) given\b", re.I)
+
+
 def voice_violations(text: str, *, student: StudentContext, question: str = "",
                      in_a_game: bool = False) -> List[Dict[str, str]]:
     """One objective, in his coach's own words."""
@@ -1126,6 +2076,12 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
             "reads your note out, or quotes it, or calls it a rule. Say the idea "
             "the way you would say it to him across the board: no quotation marks."))
     plain = text.replace("\u2019", "'")
+    if _INSIDE_WORDS_RX.search(plain):
+        out.append(_violation(
+            "inside_words_not_his_chess",
+            "tells him something \"has not been checked\" or that you cannot "
+            "show him from here. That is about our workings. Say it as a "
+            "person: \"I have not worked that out yet.\""))
     if not in_a_game and _COST_A_PIECE_RX.search(plain):
         out.append(_violation("mistake_called_a_lost_piece",
                               "says it cost him a piece. What is known is that the "
@@ -1199,6 +2155,847 @@ def _to_him(text: str) -> str:
     return text
 
 
+def what_goes_wrong(facts: MomentFacts) -> Optional[str]:
+    """Why the move costs him, proved on the board. None when nothing is.
+
+    "Why is this bad?" asked for a reason. The first version answered with
+    the first reply in the line, which is not a reason and can be false
+    teaching: after Bxd4, "Then exd4 takes your bishop" calls an even trade
+    a loss, and "Then they play Kg1." says nothing at all.
+
+    The provers are the ones Watch already uses, services/watch_session/
+    lines.cost_reasons, fed by walk() -- both of which read the board and
+    need no engine.
+
+    The MATERIAL claim is this file's own, and deliberately. cost_reasons
+    counts over the few plies walk() shows, so a loss the same line wins
+    back a few moves later still read as "you lose a pawn and get nothing".
+    Measured on 27 reasons from real games: 5 said that about a pawn the
+    line gave straight back. A student reads "and get nothing" as final. So
+    the claim here is made from the end of the whole stored line, it is not
+    made at all while a recapture is waiting, and its words come from the
+    numbers with equal pieces cancelled -- not from a list of everything
+    that was taken on the way.
+    """
+    for reason in _cost_reasons(facts):
+        return reason
+    return None
+
+
+_COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five"}
+# A square on its own ("on d4") or inside a move ("Bf4" -- the f4 there has no
+# word boundary in front of it, so a bare square pattern misses every SAN).
+_NAMES_A_SQUARE = re.compile(
+    r"\b[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?\b|\bO-O(?:-O)?\b")
+
+
+# Only moves that cannot be read as a bare square: a piece move, a capture or
+# castling. "the pawn on e5" and "comes to d8" name squares, not moves, and a
+# pattern that took them for pawn pushes threw away good sentences.
+_SAN_IN_TEXT = re.compile(
+    r"\b(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8])"
+    r"(?:=[QRBN])?[+#]?\b|\bO-O(?:-O)?\b")
+# "You play 1.e4 and, after 1...e5, ..." is the opening book, not this move.
+_NUMBERED_MOVE = re.compile(r"\b\d+\s*\.")
+
+# A card sentence that claims material, and the pieces it names. Counted the
+# same way our own sentences are: a claim the board does not back goes, even
+# in a card. Stored cards on prod are old until they are re-rendered, and the
+# old text called a rook TRADE "a free piece" (G-S10-28 m24, 20 Dec).
+_PIECE_WORD = r"(?:pawn|knight|bishop|rook|queen)"
+# "a free piece" names no piece, and the control run on 20 Dec showed it
+# went through unchecked: a card calling a rook TRADE "a free piece" was
+# never tested against the board. With no piece named, the capture the
+# sentence points at carries the claim.
+_CARD_FREE = re.compile(rf"\bfree\s+(?:{_PIECE_WORD}|piece)\b"
+                        rf"|\bnothing guarding it\b|\bhanging\b", re.I)
+_CARD_WINS = re.compile(rf"\bwins?\s+(?:a|an|the|two|three)?\s*{_PIECE_WORD}s?\b"
+                        rf"|\bwinning\s+(?:a|an)\s+{_PIECE_WORD}\b", re.I)
+_CARD_LOSES = re.compile(
+    rf"\blos(?:e|es|ing)\s+(?:a|an|the|your|two|three)?\s*{_PIECE_WORD}s?\b"
+    rf"|\bdrops?\s+(?:a|an|the|your)\s+{_PIECE_WORD}\b", re.I)
+# A sentence that only says the move was fine is not a reason it was worse.
+_CARD_PRAISE = re.compile(
+    r"\b(?:is|was)\s+(?:the\s+)?(?:calm|strong|best|right|good|solid|natural|"
+    r"correct)\b|\bkeeps you winning\b|\bgood (?:move|choice)\b", re.I)
+_PIECES_NAMED = re.compile(
+    rf"\b(a|an|the|your|two|three)\s+({_PIECE_WORD}s?)\b", re.I)
+_HOW_MANY = {"a": 1, "an": 1, "the": 1, "your": 1, "two": 2, "three": 3}
+
+
+# The piece DOING the taking is not the piece taken. Both callers below read
+# the pieces a sentence names as the material the claim is about -- the victim
+# -- so a sentence that also names the taker was being read as a claim about
+# the wrong piece. "You missed a free piece: with Bxe4, their knight on e4 has
+# nothing guarding it, and your bishop takes it" (G-S03-15 m6, 21 Dec) is true
+# in every word; it was thrown away because "your bishop" made the filter look
+# for a captured bishop, and Bxe4's victim is a knight.
+#
+# The verb is what tells them apart. A victim is named and then something is
+# said ABOUT it -- "your rook on d1 has nothing guarding it", "it wins a rook";
+# a taker is named and then TAKES. So only a piece followed by a taking verb is
+# dropped, and nothing else about how a sentence is read changes.
+#
+# The determiners here are deliberately wider than _PIECES_NAMED's, which reads
+# only "a/an/the/your/two/three" and so never counts "their knight" at all. The
+# extra ones change nothing about what _pieces_named drops -- it can only drop
+# a span _PIECES_NAMED itself produced -- but they make _takers_named true to
+# its name for any other reader.
+# "taking" needs an object of its own, and the other verbs do not. A bare
+# gerund right after a piece is usually a participle describing it, not a
+# capture -- "the knight taking aim at your queen" would otherwise drop the
+# knight and read the sentence as a claim about the queen alone (coordinator,
+# 21 Dec). Requiring "it", "them", "back", a square or another piece after it
+# keeps "your rook taking on d5" and "taking the bishop" while letting
+# "taking aim", "taking over" and "taking control" alone.
+_TAKES = (r"(?:takes?|took|captur(?:e|es|ed)|recaptur(?:e|es|ed)"
+          rf"|(?:taking|capturing|recapturing)\s+(?:it|them|back|on\s+[a-h][1-8]"
+          rf"|(?:a|an|the|your|their|his|her)\s+{_PIECE_WORD}s?))")
+_TAKER_RX = re.compile(
+    rf"\b(?:a|an|the|your|their|his|her|its|two|three)\s+({_PIECE_WORD}s?)\b"
+    r"(?:\s+on\s+[a-h][1-8])?"
+    r"(?:\s+(?:simply|just|then|also|still|can|could|will|would|may|might))*"
+    rf"\s+{_TAKES}\b", re.I)
+
+
+def _takers_named(said: str) -> List[str]:
+    """The pieces a sentence says do the taking, as "your bishop takes it"."""
+    return [m.group(1).lower().rstrip("s") for m in _TAKER_RX.finditer(said)]
+
+
+def _pieces_named(said: str) -> List[str]:
+    """Every piece a sentence names as the one something happens TO.
+
+    "two pawns" -> [pawn, pawn]. A piece the sentence says does the taking is
+    not one of these -- see _TAKER_RX above.
+    """
+    takers = {(m.start(1), m.end(1)) for m in _TAKER_RX.finditer(said)}
+    out: List[str] = []
+    for found in _PIECES_NAMED.finditer(said):
+        if (found.start(2), found.end(2)) in takers:
+            continue
+        count, piece = found.group(1), found.group(2)
+        out += [piece.lower().rstrip("s")] * _HOW_MANY[count.lower()]
+    return out
+
+
+def _captures_in(board: chess.Board, moves: Sequence[chess.Move],
+                 mover: chess.Color) -> List[Dict[str, Any]]:
+    """Every capture in the line, and whether it was PAID FOR next ply.
+
+    A card names one capture -- "their rook takes it", "Nxe5 wins it" -- and
+    that capture is what its claim is about. Cancelling the whole line hides
+    it: G-S02-17 m18 loses a rook on d1 at ply 2 and later captures net it
+    out, so "a free piece" read as false (coordinator, 20 Dec).
+    """
+    from services.watch_session.lines import NAME
+
+    out: List[Dict[str, Any]] = []
+    replay = board.copy(stack=False)
+    for i, move in enumerate(moves):
+        if not replay.is_capture(move):
+            replay.push(move)
+            continue
+        square = move.to_square
+        if replay.is_en_passant(move):
+            square += -8 if replay.turn == chess.WHITE else 8
+        victim = replay.piece_at(square)
+        san = replay.san(move)
+        taker = "mover" if replay.turn == mover else "other"
+        replay.push(move)
+        # Paid for if the line takes back on that square.
+        answered = bool(i + 1 < len(moves)
+                        and moves[i + 1].to_square == move.to_square
+                        and replay.is_capture(moves[i + 1]))
+        # This capture IS the taking back, so it is one half of a trade. A
+        # trade is not by itself a free piece -- but it is not by itself
+        # harmless either: he can take back and still come out down. So a
+        # trade DECIDES NOTHING here; the net count below rules on it.
+        # (Calling it answered rejected "Nxc2+ leaves your knight with
+        # nothing guarding it" on a line where he really loses the knight --
+        # 21 Dec, hand-reading the filter's own reject list.)
+        traded = bool(i and moves[i - 1].to_square == move.to_square)
+        if victim is not None:
+            out.append({"ply": i + 1, "by": taker, "san": san,
+                        "square": chess.square_name(move.to_square),
+                        "victim": NAME.get(victim.piece_type) or "",
+                        "answered": answered, "traded": traded})
+    return out
+
+
+def _card_shows_loss(said: str, material: Optional[Mapping[str, Any]]) -> bool:
+    """The sentence names a capture of HIS that the line never pays back.
+
+    A sentence can say what goes wrong without any of the usual words: "Nc5
+    moves the knight that was guarding your pawn on e5, and Nxe5 wins it"
+    (G-S10-28 m12). The board says it plainly, so the board may vouch for it.
+    """
+    if not material or not re.search(r"\byour\b", said, re.I):
+        return False
+    named = _pieces_named(said)
+    squares = set(re.findall(r"\b([a-h][1-8])\b", said))
+    sans = {m.rstrip("+#") for m in _SAN_IN_TEXT.findall(said)}
+    return any(c["by"] == "other" and not c["answered"]
+               and not c.get("traded")
+               and (c["square"] in squares or c["san"].rstrip("+#") in sans)
+               and (not named or c["victim"] in named)
+               for c in (material.get("captures") or ()))
+
+
+def card_is_about(card_move: Optional[str], san: Optional[str],
+                  card_number: Optional[int] = None,
+                  card_is_his: Optional[bool] = None,
+                  subject: Optional[Subject] = None) -> bool:
+    """Is the card we were handed about the move we are answering about?
+
+    Name, number and side. A SAN alone is not an identity: Rd1 can be played
+    at move 12 and again at move 20, and matching on the name alone takes the
+    wrong card (coordinator, 21 Dec). With nothing to go on the old behaviour
+    stands -- the caller had no card, or no move to compare.
+    """
+    if not card_move or not san:
+        return True
+    if str(card_move).rstrip("+#") != str(san).rstrip("+#"):
+        return False
+    if subject is None:
+        return True
+    if card_number is not None and subject.move_number:
+        if int(card_number) != int(subject.move_number):
+            return False
+    if card_is_his is not None:
+        return bool(card_is_his) == bool(subject.by_student)
+    return True
+
+
+# Who OWNS the piece the sentence says goes: the possessive attached to the
+# piece that is unguarded or taken. Reading "your" anywhere as his loss took
+# the wrong side on every sentence that says both, and most of them do:
+# "Qa5 allows a free piece: your queen on a5 has nothing guarding it, and
+# their knight takes it" and "with Bxe4, their knight on e4 has nothing
+# guarding it, and your bishop takes it" are opposite claims (21 Dec).
+_VICTIM_OWNER = re.compile(
+    r"\b(your|their)\s+(?:\w+\s+)?"
+    rf"(?:{_PIECE_WORD}|piece)\b"
+    r"(?=[^.]*?(?:nothing\s+(?:guard|defend)|hanging|unprotected|undefended"
+    r"|can be taken|takes? it|wins? it|is lost|drops?))",
+    re.I)
+
+
+def _whose_loss(said: str) -> bool:
+    """Is this sentence about HIS material going, or about theirs?"""
+    owner = _VICTIM_OWNER.search(said)
+    if owner:
+        return owner.group(1).lower() == "your"
+    if _CARD_LOSES.search(said):
+        return True
+    return bool(re.search(r"\byour\b", said, re.I))
+
+
+def _card_claim_holds(said: str, material: Optional[Mapping[str, Any]]) -> bool:
+    """Does our own count back what this card sentence claims?
+
+    True when the sentence claims nothing about material, or when it does and
+    the count agrees. `material` carries both the raw capture lists and the
+    cancelled ones, because a TRADE is not a free piece and cancelling hides
+    it.
+    """
+    if not material:
+        return True
+    named = _pieces_named(said)
+    if not (_CARD_FREE.search(said) or _CARD_WINS.search(said)
+            or _CARD_LOSES.search(said)):
+        return True
+
+    # The capture the sentence is ABOUT: the one it names, by its move, its
+    # square or the piece it takes. A capture the line never pays for is what
+    # "free", "wins" and "loses" all mean, and it is judged at that moment,
+    # not against everything taken later.
+    squares = set(re.findall(r"\b([a-h][1-8])\b", said))
+    sans = {m.rstrip("+#") for m in _SAN_IN_TEXT.findall(said)}
+    # Whose material the sentence is about. "your rook on d1 has nothing
+    # guarding it" and anything that says loses is HIS loss, so only captures
+    # BY the opponent can bear it out; "wins a bishop" is his gain. Without
+    # this, "Rxf5 loses a rook" was borne out by Rxf5 taking a bishop.
+    his_loss = _whose_loss(said)
+    side = "other" if his_loss else "mover"
+    about = [c for c in (material.get("captures") or ())
+             if c["by"] == side
+             and (c["square"] in squares or c["san"].rstrip("+#") in sans
+                  or (named and c["victim"] in named))
+             and (not named or c["victim"] in named)]
+    settled = [c for c in about if not c.get("traded")]
+    if settled:
+        return any(not c["answered"] for c in settled)
+
+    # It names no capture the board settles on its own -- it names none at
+    # all, or only halves of trades: fall back to the leftover count.
+    if his_loss:
+        if not material["down"] and material["net"] >= 0:
+            return False
+        # The sentence pointed at a trade and nothing else. A trade he comes
+        # out level on is not a piece left with nothing guarding it, however
+        # the card words it: he has to be DOWN on it.
+        if about and material["net"] >= 0:
+            return False
+        return all(n in material["down"] for n in named)
+    pool = material["up"] if material["net"] >= material["best_net"] \
+        else material["best_up"]
+    if max(material["net"], material["best_net"]) <= 0:
+        return False
+    return all(n in pool for n in named)
+
+
+# What a sentence has to say if it is ONLY about the move he played: that
+# something went wrong. A sentence that names a better move may explain that
+# move instead, which is why the test is not applied to those -- an allow-list
+# over everything dropped 58 good explanations like "Bd3 was better -- it
+# attacks the knight on e4", measured on the 123 faults.
+_CARD_WENT_WRONG = re.compile(
+    # Plain "lets": a card says "Nxe4 lets Bc2 attack the knight on e4" as
+    # often as "lets them". None of the three sentences this filter is for
+    # uses the word at all.
+    r"\ballows?\b|\blets?\b|\blos(?:e|es|ing)\b"
+    r"|\bdrops?\b|\bhang(?:s|ing)?\b|\bfree\s+(?:pawn|knight|bishop|rook|queen)\b"
+    r"|\bno(?:thing)? (?:guard|defend)(?:ing|er)?\b|\bunprotected\b|\bundefended\b"
+    r"|\balone\b|\b(?:can |could )?takes? your\b|\battacks? your\b"
+    r"|\bcan (?:hit|take|capture|win)\b"
+    r"|\btraps? your\b|\bpins? your\b|\bforks?\b|\bmate\b|\bcheckmate\b"
+    r"|\bwalks? into\b|\bruns? into\b|\bmiss(?:es|ed)\b|\bweak(?:ens|ened)?\b"
+    r"|\bleaves? your\b|\bnot safe\b|\bin danger\b|\bout of (?:play|the game)\b"
+    r"|\bcannot be stopped\b|\bgives? (?:them|your opponent)\b", re.I)
+
+
+# "Nf3 was better - it attacks the pawn on e5": a sentence that puts a move
+# forward may explain THAT move. Recognised from its own shape as well as
+# from best_move, because the shape is what the card actually writes.
+_CARD_PUTS_FORWARD = re.compile(
+    r"\b(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|O-O(?:-O)?)\s+"
+    r"(?:was|is)\s+(?:better|stronger|the stronger|the better)\b"
+    r"|\binstead\b", re.I)
+
+
+# "You were still winning after both moves, so this changed little." The
+# card already says how little a slip changed; the chat repeats that rather
+# than saying it cannot show him anything.
+_STILL_STANDING = re.compile(
+    r"(?:^|\s)(You were (?:still )?(?:winning|losing|fine|better|worse)[^.!?]*)",
+    re.I)
+
+
+def _opens_upper(said: str) -> str:
+    """A capital on the first word, unless that word is a move's name.
+
+    "a5 was better" is a pawn move; "A5 was better" renames it, and the
+    no-repeat check then misses it and says "a5 was the move" after it.
+    Every SAN but castling carries a digit, so a first word with a digit is
+    left exactly as the card wrote it.
+    """
+    head = said.split(" ", 1)[0] if said else ""
+    if not said or any(c.isdigit() for c in head) or head.startswith("O-O"):
+        return said
+    return said[:1].upper() + said[1:]
+
+
+def _still_standing(caption: Optional[str]) -> Optional[str]:
+    """What the card says about how little the move changed, if it says it."""
+    found = _STILL_STANDING.search(str(caption or ""))
+    if not found:
+        return None
+    said = found.group(1).strip().rstrip(".")
+    return f"{said[:1].upper()}{said[1:]}, so this changed little."
+
+
+def card_reason(caption: Optional[str],
+                allowed: Optional[Sequence[str]] = None,
+                rule_name: Optional[str] = None,
+                material: Optional[Mapping[str, Any]] = None,
+                best_move: Optional[str] = None) -> Optional[str]:
+    """The part of the review card that is a REASON about this move.
+
+    The card beside the chat is the written, checked explanation, and the
+    student is reading it: where the board proves no material reason, the
+    card is a better answer than "I can't show you". Asked for by the
+    coordinator on 20 Dec after reading all 27 proved reasons.
+
+    card_parts.gives_a_reason already knows which sentences only grade the
+    move or name the better one. It is not enough on its own: on 3 of the
+    20 real mistakes in the sample the only surviving sentence was general
+    advice -- "Before any tactical move, count attackers and defenders on
+    every key square", "7 of your pieces are still on your side of the
+    board" -- which is not why THIS move was bad. A sentence that names no
+    square and no move is that kind, so it is dropped too. Read by hand
+    against all 20: this keeps 15 and drops 5, with no disagreement.
+
+    Reading the other 36 answers the card gave found one more kind, in 4 of
+    them: the opening curriculum's lecture. "You play 1.e4 and, after 1...e5,
+    you bring the queen's knight out first with 2.Nc3" is not why this move
+    was bad, and twice it recommended a move the engine did not pick -- the
+    card said "Bc4 is the calm, strong choice" while the answer went on to
+    say Nf3 was better. So a sentence quoting numbered theory goes, a card
+    the pipeline itself labelled an opening lecture goes whole, and
+    `allowed` -- the moves the engine actually looked at, with their lines --
+    drops any sentence that puts forward a move from nowhere else.
+
+    `material`, last, is our own count of the two lines. A card sentence that
+    says free, wins or loses has to agree with it, piece for piece, or it
+    goes -- the same bar our own sentences meet. Asked for by the coordinator
+    on 20 Dec: stored cards on prod stay old until they are re-rendered, and
+    old text called a rook trade "a free piece". A sentence that only praises
+    the move he played goes too: it is not a reason it was worse.
+    """
+    from services.card_parts import _BARE, _sentences
+
+    if "R_PROMOTED_opening:" in str(rule_name or ""):
+        return None
+    bare_allowed = {m.rstrip("+#") for m in (allowed or ())}
+    better = str(best_move or "").rstrip("+#") or None
+    kept = []
+    for said in _sentences(caption):
+        if _BARE.match(said.rstrip(".!?")) or not _NAMES_A_SQUARE.search(said):
+            continue
+        if _NUMBERED_MOVE.search(said):
+            continue
+        if bare_allowed and any(m.rstrip("+#") not in bare_allowed
+                                for m in _SAN_IN_TEXT.findall(said)):
+            continue
+        if _CARD_PRAISE.search(said):
+            continue
+        # A sentence only about the move he played has to say what went
+        # wrong. "Rxd4 trades rooks" says what the move does; "Ng3 uncovers
+        # the bishop hitting the knight on g6" is a good point about it; "f4
+        # here is the Vienna Gambit, which needs homework" is the
+        # curriculum. None of the three is why the move was worse
+        # (coordinator, 20 Dec). One that names a better move is left alone.
+        names_better = bool(_CARD_PUTS_FORWARD.search(said)) or bool(
+            better and re.search(rf"(?<![\w]){re.escape(better)}(?![\w])", said))
+        if (not names_better and not _CARD_WENT_WRONG.search(said)
+                and not _card_shows_loss(said, material)):
+            continue
+        if not _card_claim_holds(said, material):
+            continue
+        kept.append(said)
+    return " ".join(kept) if kept else None
+
+
+def card_says_what_it_did(caption: Optional[str],
+                          allowed: Optional[Sequence[str]] = None,
+                          rule_name: Optional[str] = None,
+                          material: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+    """The card's own sentence about a move the engine LIKED.
+
+    `card_reason` is built for a mistake: it demands that a sentence say what
+    went wrong, which is the right bar there and the wrong one here. A good
+    move has nothing that went wrong, so that gate dropped every sentence and
+    the chat fell back to "Nxd5 was a good move." and stopped -- the whole
+    answer, three times in the 110 answers measured on 21 Dec, each time with
+    a card beside it that said what the move actually did ("Nxd5 takes the
+    pawn back to level the material -- an even trade").
+
+    Every other gate card_reason applies is kept, because each is about
+    whether a sentence is TRUE or is about THIS move: it must name a square or
+    a move, it may not number its moves, it may not put forward a move the
+    engine never looked at, and any material claim in it must agree with our
+    own count. Pure praise goes too -- "Nice move", "Good job" -- since it
+    tells him nothing he did not already read on the card.
+    """
+    from services.card_parts import _BARE, _sentences
+
+    if "R_PROMOTED_opening:" in str(rule_name or ""):
+        return None
+    bare_allowed = {m.rstrip("+#") for m in (allowed or ())}
+    kept = []
+    for said in _sentences(caption):
+        if _BARE.match(said.rstrip(".!?")) or not _NAMES_A_SQUARE.search(said):
+            continue
+        if _NUMBERED_MOVE.search(said):
+            continue
+        if bare_allowed and any(m.rstrip("+#") not in bare_allowed
+                                for m in _SAN_IN_TEXT.findall(said)):
+            continue
+        if _CARD_PRAISE.search(said):
+            continue
+        if not _card_claim_holds(said, material):
+            continue
+        kept.append(said)
+    return " ".join(kept) if kept else None
+
+
+def _left_over(mine: Sequence[str], theirs: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """What is left once equal pieces cancel on both sides.
+
+    "You lose pawn, queen, pawn and get pawn, queen" is a queen trade and a
+    pawn. True, and no coach would say it.
+    """
+    mine, theirs = list(mine), list(theirs)
+    for name in list(mine):
+        if name in theirs:
+            mine.remove(name)
+            theirs.remove(name)
+    return mine, theirs
+
+
+def _in_words(names: Sequence[str]) -> str:
+    """['rook', 'knight'] -> "a rook and a knight"; ['pawn', 'pawn'] -> "two pawns"."""
+    if not names:
+        return ""
+    counted: "OrderedDict[str, int]" = OrderedDict()
+    for name in names:
+        counted[name] = counted.get(name, 0) + 1
+    bits = [(f"{_COUNT_WORDS.get(n, n)} {name}s" if n > 1
+             else f"{'an' if name[0] in 'aeiou' else 'a'} {name}")
+            for name, n in counted.items()]
+    return bits[0] if len(bits) == 1 else ", ".join(bits[:-1]) + " and " + bits[-1]
+
+
+def _settled_walk(board: chess.Board, moves: Sequence[chess.Move],
+                  mover: chess.Color) -> Optional[Tuple[Dict[str, Any], int]]:
+    """walk() the line as far as the material SETTLES, the way Watch does.
+
+    A bare walk() stops after a few quiet plies, so a pawn the same line wins
+    back five plies later still counted as lost: measured on 27 reasons from
+    real games, 5 said "you lose a pawn and get nothing" about a pawn that
+    came straight back (G-S10-28 move 22 Re7, the pawn returns with Rxc5).
+
+    The rule for this is already written -- lines.settles_at, which Watch's
+    own branch() calls for exactly this reason (18 Dec, "the loss comes after
+    the shown line ends", 7 of 32). Game Review owns it and asked us to call
+    it rather than keep a second copy, so this is their two lines, not ours.
+
+    Returns the walk and the ply the line settles at -- which can be LATER
+    than the walk shows, because walk() also stops at its own cut (a prover
+    names a tactic at ply i, and it breaks at i+3). The material is counted
+    to the settle ply by lines.py's own walk, with whole=True.
+    """
+    from services.watch_session.lines import settles_at, walk
+
+    if len(moves) < 2:
+        return None
+    walked = walk(board, moves, mover)
+    shown = int(walked.get("shown_plies") or 0)
+    settle = settles_at(board, moves, shown)
+    if settle is not None:
+        walked = walk(board, moves[:settle], mover, max_plain=settle)
+        shown = max(int(walked.get("shown_plies") or 0), settle)
+    return walked, shown
+
+
+def _ends_down(board: chess.Board, moves: Sequence[chess.Move],
+               mover: chess.Color) -> Optional[Dict[str, Any]]:
+    """What the line really costs him once it settles, or None if nothing.
+
+    None while a recapture is waiting on the last square taken: the stored
+    line is cut at 14 half-moves before settles_at sees it, so it can still
+    end mid-trade (...Nxc3 with bxc3 to come), and there this refuses to
+    make a claim rather than make a wrong one.
+    """
+    settled = _settled_walk(board, moves, mover)
+    if settled is None:
+        return None
+    walked, shown = settled
+    shown = min(shown, len(moves))
+    end = board.copy(stack=False)
+    for mv in moves[:shown]:
+        end.push(mv)
+    if shown:
+        # Whoever took last: if the other side can take back on that square,
+        # the trade is unfinished and nothing about it is settled. Both ways
+        # round -- checking only his own recapture let "a5 would have won a
+        # pawn" stand on a capture the line never answered (G-S10-28 m22).
+        last = moves[shown - 1]
+        replay = board.copy(stack=False)
+        for mv in moves[:shown - 1]:
+            replay.push(mv)
+        if replay.is_capture(last) and any(
+                m.to_square == last.to_square for m in end.legal_moves
+                if end.is_capture(m)):
+            return None
+    # Counted to the settle ply, by lines.py's own walk. whole=True lifts
+    # both of its cuts (R152, lines.py:128), so our own capture count is
+    # gone: one copy of the rule, theirs.
+    from services.watch_session.lines import walk
+    counted = walk(board, moves[:shown], mover, whole=True)
+    mine, theirs = _left_over(counted["mover_lost"], counted["other_lost"])
+    from services.watch_session.lines import VALUE
+    net = sum(VALUE.get(n, 0) for n in theirs) - sum(VALUE.get(n, 0) for n in mine)
+    return {"down": mine, "up": theirs, "net": net,
+            "mated": bool(walked["ends_in_mate"]) and end.turn == mover}
+
+
+def _mate_in_one(facts: MomentFacts) -> Optional[str]:
+    """The mate he had in one, if the engine named it. Proved on the board.
+
+    The stored cost cannot say it: a mate scores at the cap, so G-S03-28 m24
+    came back 49cp and the answer opened "Rad1 was playable" when Rd8# was
+    mate in one (Game Review, 20 Dec).
+    """
+    board = chess.Board(facts.fen_before)
+    for option in facts.options:
+        if option.is_played:
+            continue
+        try:
+            move = board.parse_san(str(option.san))
+        except Exception:                                  # noqa: BLE001
+            continue
+        after = board.copy(stack=False)
+        after.push(move)
+        if after.is_checkmate():
+            return board.san(move)
+    return None
+
+
+# A mate score, as the analysis stores it (99999 for mate, counting down).
+_MATE_SCORE = 90000
+
+
+def _missed_mate(facts: MomentFacts) -> Optional[str]:
+    """What to say about a mate he had, or None. Longest claim first.
+
+    Mate in one is proved here on the board. A longer one is the engine's
+    own verdict -- it scores the move at the cap -- and is said as such,
+    without naming moves we cannot prove: G-S01-26 m18 Rxd8+ scores 99998
+    (mate in two) and the answer talked about material instead.
+    """
+    # Did the move he played KEEP the mate? mate_info is White-relative and
+    # signed, so a mate for him is positive as White and negative as Black.
+    # Across the local games 211 of 309 moves that gave up the stored best
+    # move still mated by force, and calling those a mistake is wrong
+    # (coordinator, 20 Dec).
+    mate = facts.stored.get("mate_info") or {}
+    after = mate.get("after")
+    sign = 1 if facts.mover_is_white else -1
+    still = isinstance(after, (int, float)) and after * sign > 0
+
+    one = _mate_in_one(facts)
+    if one:
+        return (f"This still wins. {one} was checkmate at once."
+                if still else f"You had checkmate: {one}.")
+    if still:
+        # Longer mates: he kept one, so there is nothing to say about mate.
+        return None
+    for option in facts.options:
+        if option.is_played or option.eval_cp is None:
+            continue
+        if int(option.eval_cp) >= _MATE_SCORE:
+            return (f"You had a forced mate here, starting with "
+                    f"{option.san}.")
+    return None
+
+
+def _kept_the_mate(facts: MomentFacts) -> bool:
+    """He gave up the stored best move but still mates by force."""
+    mate = facts.stored.get("mate_info") or {}
+    after = mate.get("after")
+    sign = 1 if facts.mover_is_white else -1
+    return isinstance(after, (int, float)) and after * sign > 0
+
+
+def _card_material(facts: MomentFacts) -> Optional[Dict[str, Any]]:
+    """Our own count of both lines, for checking what a card sentence claims.
+
+    Raw AND cancelled: a rook trade cancels to nothing, so only the raw lists
+    can tell a trade from a free piece.
+    """
+    from services.watch_session.lines import VALUE
+
+    board = chess.Board(facts.fen_before)
+    mover = board.turn
+
+    def plies(option: Optional[MoveOption]) -> List[chess.Move]:
+        moves: List[chess.Move] = []
+        replay = board.copy(stack=False)
+        for san in (option.line_san if option else ()) or ():
+            try:
+                move = replay.parse_san(str(san))
+            except Exception:                              # noqa: BLE001
+                break
+            moves.append(move)
+            replay.push(move)
+        return moves
+
+    best = next((o for o in facts.options
+                 if o.is_engine_best and not o.is_played), None)
+    from services.watch_session.lines import walk as _walk
+    played_w = _walk(board, plies(facts.played), mover, whole=True)
+    best_w = _walk(board, plies(best), mover, whole=True)
+    raw_lost, raw_took = played_w["mover_lost"], played_w["other_lost"]
+    best_lost, best_took = best_w["mover_lost"], best_w["other_lost"]
+    down, up = _left_over(raw_lost, raw_took)
+    bdown, bup = _left_over(best_lost, best_took)
+
+    def worth(names: Sequence[str]) -> int:
+        return sum(VALUE.get(n, 0) for n in names)
+
+    return {"captures": (_captures_in(board, plies(facts.played), mover)
+                         + _captures_in(board, plies(best), mover)),
+            "raw_lost": raw_lost, "raw_took": raw_took,
+            "best_lost": best_lost, "best_took": best_took,
+            "down": down, "up": up, "best_down": bdown, "best_up": bup,
+            "net": worth(up) - worth(down),
+            "best_net": worth(bup) - worth(bdown)}
+
+
+def _cost_reasons(facts: MomentFacts) -> List[str]:
+    """Every reason the board proves, worst first, said to him."""
+    from services.watch_session.lines import (
+        EARLY_PLIES, cost_reasons, loss_shows_early, walk)
+
+    board = chess.Board(facts.fen_before)
+    mover = board.turn
+
+    def branch(option: Optional[MoveOption]) -> Optional[Dict[str, Any]]:
+        if option is None or not option.line_san:
+            return None
+        moves: List[chess.Move] = []
+        walked = board.copy(stack=False)
+        for san in option.line_san:
+            try:
+                move = walked.parse_san(str(san))
+            except Exception:                              # noqa: BLE001
+                break
+            moves.append(move)
+            walked.push(move)
+        if len(moves) < 2:          # his move alone proves nothing
+            return None
+        # Settled, not bare: cost_reasons counts material off this walk, so a
+        # bare one hands it a mid-trade number (see _settled_walk).
+        settled = _settled_walk(board, moves, mover)
+        walked = settled[0] if settled else walk(board, moves, mover)
+        shown = int(walked.get("shown_plies") or len(moves))
+        return {**walked, "san": option.san, "moves": moves,
+                "line_san": [str(s) for s in option.line_san[:shown]]}
+
+    bad = branch(facts.played)
+    if bad is None:
+        return []
+    better = branch(next((o for o in facts.options
+                          if o.is_engine_best and not o.is_played), None))
+    played_san = facts.played.san
+    out: List[str] = []
+
+    # Checkmate comes before everything. Nothing else about the move matters
+    # next to a mate he had in one.
+    mate = _missed_mate(facts)
+    if mate:
+        out.append(mate)
+
+    # What the whole line costs him. A reason that he came off worse cannot
+    # stand in a line he ends up ahead in. Said only when the line SHOWS it
+    # early -- lines.loss_shows_early, Game Review's own rule: mated, or two
+    # pawns down inside the opponent's first three replies and still down
+    # after the next move. G-S10-26 m14 "a rook for only a pawn" needs ten
+    # more half-moves to see, and the fork beside it is the lesson
+    # (coordinator, 20 Dec). Kept in a list so the tactic can go first.
+    cost = _ends_down(board, bad["moves"], mover)
+    # The loss is SAID from the early window, not from the end of the line.
+    # On G-S10-26 m14 the settled total is a rook for a pawn, which takes ten
+    # more half-moves to see; the first six show a knight for a pawn, which
+    # is what he can check himself (coordinator, 20 Dec).
+    early_cost = _ends_down(board, bad["moves"][:EARLY_PLIES], mover)
+    losses: List[str] = []
+    # Only ever said when he comes off WORSE. "You give up a bishop for a
+    # rook" is him winning material, and reads as a loss.
+    try:
+        early = loss_shows_early(bad, mover)
+    except Exception:                                      # noqa: BLE001
+        early = False
+    # A loss is said only when the early window and the settled end of the
+    # line AGREE. The two reviews pull opposite ways on a line that is still
+    # resolving: Game Review want the pawn that comes back nine plies in
+    # counted (G-S10-26 m39, "a bishop for a pawn", not "a bishop down"), and
+    # the coordinator wants nothing said that he cannot see in the first few
+    # moves. Both are right, and where they differ the line has not settled
+    # where he can see it, so we say nothing and the tactic carries the
+    # answer. Measured: this is what drops the "rook for a pawn" on m14 and
+    # the "bishop down" on m39, and it keeps every loss that is both early
+    # and final.
+    shown = None
+    if early and early_cost and cost and (
+            sorted(early_cost["down"]) == sorted(cost["down"])
+            and sorted(early_cost["up"]) == sorted(cost["up"])):
+        shown = early_cost
+    if cost and cost["mated"]:
+        losses.append(f"After {played_san}, you get mated.")
+    elif shown and shown["net"] < 0 and shown["down"] and not shown["up"]:
+        losses.append(f"After {played_san}, you end up "
+                      f"{_in_words(shown['down'])} down.")
+    elif shown and shown["net"] < 0 and shown["down"] and shown["up"]:
+        losses.append(f"After {played_san}, you give up "
+                      f"{_in_words(shown['down'])} for only "
+                      f"{_in_words(shown['up'])}.")
+    ahead = bool(cost) and not cost["mated"] and cost["net"] > 0
+
+    try:
+        proved = cost_reasons(bad, better, mover="you", other="your opponent")
+    except Exception as exc:                               # noqa: BLE001
+        logger.warning("coach chat: cost_reasons unavailable: %s", type(exc).__name__)
+        proved = []
+    tactics: List[str] = []
+    for reason in proved:
+        why = str(reason.get("why") or "").strip()
+        # Its own material sentence is counted over the few plies walk()
+        # shows, so it called a pawn lost that the same line won back. The
+        # one above is made from the end of the line instead.
+        if not why or "lose more than you get" in why:
+            continue
+        # Every sentence about the better move is said from my own count
+        # below instead. Its own better-move arms claim a take on a weak gate
+        # -- "Rb8 instead leads to Qxa3 by you, which takes a free knight"
+        # where the line is Bxb2+ Rxb2 Qxa3, a bishop for a pawn and a knight
+        # (G-S04-24 m15, Game Review, 20 Dec). Nothing unchecked ships.
+        if better is not None and why.lstrip().startswith(better["san"]):
+            continue
+        if "instead leaves you with more" in why:
+            continue                      # said from the numbers below
+        if ahead:
+            continue                      # he ends the line ahead; nothing here stands
+        # These all open "it lets ..." or "it allows ...", which after
+        # "After Qxd6," reads "After Qxd6, lets your opponent play Qxb2+".
+        # Give the clause its own subject instead.
+        if why.startswith("in its line "):
+            why = why[len("in its line "):]
+        elif why.startswith("it allows mate: "):
+            rest = why[len("it allows mate: "):]
+            why = ("your opponent has mate with "
+                   + rest.replace(" by your opponent", ""))
+        elif why.startswith("it lets your opponent "):
+            why = "your opponent can " + why[len("it lets your opponent "):]
+        elif why.startswith("it "):
+            why = why[len("it "):]
+        # Never recase it: these sentences can open on a move's name, and
+        # lowercasing turned "Rxd8+ instead leaves you with more" into
+        # "rxd8+", a move that does not exist.
+        tactics.append(f"After {played_san}, {why}.")
+
+    # Tactic first -- it is the lesson -- then at most one loss. More than one
+    # of each reads as a list, and the second is never the reason he lost.
+    out += tactics[:1] + losses[:1]
+
+    # "After Rf4, you get mated" next to "your opponent has mate with Qxg7#"
+    # is the same fact twice. The one that names the move stays.
+    if any("has mate with" in line for line in out):
+        out = [line for line in out if not line.endswith("you get mated.")]
+
+    # What the better move would have left him, said as the DIFFERENCE from
+    # what he really got. The total was wrong where the move he played won
+    # the same piece: "Bxf5 would have won a bishop" on G-S11-27 m24, where
+    # Rxf5 took that bishop too and the whole difference was a pawn (Game
+    # Review, 20 Dec). A pawn is not worth a sentence; a piece is.
+    if better is not None and not mate:
+        gain = _ends_down(board, better["moves"], mover)
+        if gain and cost:
+            extra, given = _left_over(gain["up"] + cost["down"],
+                                      cost["up"] + gain["down"])
+        elif gain:
+            extra, given = gain["up"], gain["down"]
+        else:
+            extra, given = [], []
+        from services.watch_session.lines import VALUE
+        if extra and not given and sum(VALUE.get(n, 0) for n in extra) >= 3:
+            out.append(f"{better['san']} would have left you "
+                       f"{_in_words(extra)} better off.")
+    return out
+
+
 def _why_he_loses(why: Mapping[str, Any], how: str) -> str:
     cause = why["cause"]
     how = how or _SPOKEN.get(cause["topic"], ("", ""))[1]
@@ -1225,34 +3022,205 @@ def game_link(student: StudentContext) -> Optional[str]:
     return f"/game/{game_id}" + (f"?move={move}" if move else "")
 
 
+def _objective_tail(student: StudentContext, facts: MomentFacts,
+                    question: str = "") -> Optional[str]:
+    """What he is working on, when this move IS that work -- or he asked.
+
+    The scope asks for it ("If the mistake matches what they are working
+    on, it says so"). It asks for it there and where he asks for it, and
+    nowhere else: a tail on every answer is what turned "Why is this move
+    bad?" into a sentence about having read a little of his chess, which
+    answers nothing and leads nowhere.
+    """
+    # The question is read first, and `facts` guarded: touches_objective reads
+    # facts.played, so with no engine line (which happens) and an objective set,
+    # asking the board first threw AttributeError instead of answering.
+    asked = bool(HIS_WORK_RX.search(question or ""))
+    if not asked and (facts is None or not touches_objective(facts, student)):
+        return None
+    objective = student.current_objective or {}
+    about, _how = _SPOKEN.get(_topic(objective.get("topic_key")), ("", ""))
+    if not about and objective.get("title"):
+        title = str(objective["title"])
+        about = title[:1].lower() + title[1:]
+    if not about:
+        return None
+    # "This is the {about} we are working on" was the sentence until 21 Dec,
+    # and every objective name is a doing-phrase, so all four read broken:
+    # "This is the spotting what you can win we are working on." It reached
+    # students 5 times in the 110-answer run. The colon form takes any phrase,
+    # and is already the wording curriculum_map.py ships.
+    return f"This is part of what we are working on: {about.rstrip('.')}."
+
+
+def _without_the_move(said: Optional[str], san: str) -> Optional[str]:
+    """The card's sentence with its opening naming of the move taken off.
+
+    Cards open three ways -- "Nxd5 - takes the pawn", "You played Nxd5; ...",
+    or straight into the sentence -- and the answer has already said the move's
+    name in its first words. "It" carries the rest where the name was doing the
+    work; where the name is gone entirely the sentence stands as written.
+    """
+    text = str(said or "").strip()
+    if not text:
+        return None
+    text = re.sub(rf"^You played {re.escape(san)}[;,]\s*", "", text)
+    stripped = re.sub(rf"^{re.escape(san)}\s*(?:[-\u2013\u2014:,]\s*)?", "", text)
+    if stripped != text:
+        # "takes the pawn" on its own is a fragment; "It takes the pawn" is not.
+        text = f"It {stripped[:1].lower()}{stripped[1:]}" if stripped else ""
+    return _opens_upper(text.strip()) or None
+
+
+def _only_what_passes(text: str, *, question: str, briefing: str,
+                      facts: Optional[MomentFacts], read: Optional[BoardRead],
+                      pos: Optional[ChatPosition], reveal: bool,
+                      who: StudentContext) -> str:
+    """Whatever is left of `text` once the checker has had it, sentence by sentence.
+
+    Checked whole first: several checks read the whole answer (a trade named in
+    one sentence is told in the next), so splitting a clean answer would hold
+    sentences that are fine together.
+    """
+    def bad(part: str) -> List[Dict[str, str]]:
+        return (violations_in(part, question=question, briefing=briefing,
+                              facts=facts, read=read, pos=pos, reveal=reveal)
+                + voice_violations(part, student=who, question=question,
+                                   in_a_game=pos is not None))
+
+    whole = bad(text)
+    if not whole:
+        return text
+    logger.warning("coach chat: the fallback itself was held for %s",
+                   [v["check"] for v in whole])
+    kept = [s for s in _sentences(text) if not bad(s)]
+    return " ".join(kept) if kept else "I don't know that yet."
+
+
 def plain_answer(*, student: StudentContext, subject: Subject,
                  facts: Optional[MomentFacts], read: Optional[BoardRead],
-                 question: str = "") -> str:
+                 question: str = "", graded: Optional[str] = None,
+                 card: Optional[str] = None,
+                 card_did: Optional[str] = None) -> str:
     """What can be said with no model at all. True, and still worth reading."""
     parts: List[str] = []
     if facts is not None:
         san = facts.played.san
-        verdict = move_verdict(facts)
+        verdict = graded or move_verdict(facts)
         considering = subject.kind == "considering"
         best = next((o.san for o in facts.options
                      if o.is_engine_best and not o.is_played), "")
         if verdict == "near_best":
             parts.append(f"{san} {'is' if considering else 'was'} a good move.")
+            # And then what it DID, in the card's own checked words. On its
+            # own the line above was the entire answer -- "Nxd5 was a good
+            # move." and nothing else, three times in the 110 answers read on
+            # 21 Dec, each with a card beside it that said what the move did.
+            # The move is named once: a card that opens with its own name
+            # ("Nxd5 - takes the pawn") has that name taken off, since the
+            # lead has just said it.
+            did = None if considering else _without_the_move(card_did, san)
+            if did:
+                parts.append(did)
         elif verdict != "unknown" and considering:
             parts.append(f"I'd look again before playing {san}. There is something "
                          "stronger here.")
-        elif verdict == "a_bit_worse":
-            parts.append(f"{san} was playable, but "
-                         + (f"{best} was a little better." if best
-                            else "there was something a little better."))
-        elif verdict == "much_worse":
-            parts.append(f"{san} was a mistake."
-                         + (f" {best} was the move." if best else ""))
+        elif verdict in ("a_bit_worse", "much_worse"):
+            little = verdict == "a_bit_worse"
+            # The reason comes BEFORE the better move. "Nxd5 was a mistake.
+            # b5 was the move. Then Nxf7 takes your pawn." reads as if Nxf7
+            # answers b5 -- a line he never played and nobody checked.
+            # The board first; the card's own words where the board proves
+            # nothing. Measured on 78 answers that said nothing: the card
+            # carries a reason for 51 of them, and for 15 of the 20 real
+            # mistakes (20 Dec, read by hand).
+            why = None if considering else (what_goes_wrong(facts) or card)
+            # Said once. With a reason following, "but there was better"
+            # repeats what the reason is about to say, and the card's own
+            # "You played d3; Nd3 was stronger" repeated the move's name a
+            # third time (coordinator, 20 Dec).
+            # The move is named once. The card can open with "You played
+            # d3; Nd3 was stronger" or with the move itself -- "Rb4 allows a
+            # free piece" -- and either way the lead said it already.
+            if why:
+                # Our own proved reason opens "After Nxc3, ..." and the lead
+                # has just said Nxc3. Said once (coordinator, 20 Dec).
+                why = re.sub(rf"^After {re.escape(san)}, ", "Then ", why)
+                short = re.sub(rf"^You played {re.escape(san)}[;,]\s*", "", why)
+                if short != why:
+                    why = _opens_upper(short)
+            names_it = bool(why) and bool(
+                re.match(rf"{re.escape(san)}(?![\w])", why))
+            subject = "That" if names_it else san
+            lead = ((f"{subject} was playable." if why
+                     else f"{san} was playable, but there was better.")
+                    if little else f"{subject} was a mistake.")
+            instead = (f"{best} was {'a little better' if little else 'the move'}."
+                       if best else "")
+            # A reason that already works through the better move has named
+            # it: "Rxd8+ instead leaves you with more. ... Rxd8+ was the
+            # move." said it twice in 6 of the 27 reasons we could prove.
+            # No \b after the move: a SAN can end in "+" or "#", which is not
+            # a word character, so "Rxd8+\b" never matches.
+            if why and best and re.search(rf"(?<![\w]){re.escape(best)}(?![\w])", why):
+                instead = ""
+            if why:
+                parts += [lead, why] + ([instead] if instead else [])
+            else:
+                parts.append(
+                    (f"{san} was playable, but "
+                     + (f"{best} was a little better." if best
+                        else "there was something a little better."))
+                    if little else
+                    f"{san} was a mistake." + (f" {best} was the move." if best else ""))
+                if not considering:
+                    # "I can't show you from here what goes wrong after it"
+                    # came 53 times of 122, and on a small slip it reads as
+                    # the coach failing rather than as honesty. The card
+                    # usually says how little it changed; where it does not,
+                    # a small difference is said as one. The honest sentence
+                    # stays for a real mistake (coordinator, 20 Dec).
+                    stood = _still_standing(card)
+                    if stood:
+                        parts.append(stood)
+                    elif little:
+                        parts.append("It is a small difference.")
+                    else:
+                        # "from here" means "from the rows I was handed", which
+                        # is our plumbing, not his chess. Same honesty, said by
+                        # a person (21 Dec, from reading the 110-answer run).
+                        parts.append("I have not worked out what goes wrong "
+                                     "after it yet.")
+        if parts:
+            # A question about a move is answered about that move. What he is
+            # working on comes in only where this move is that work
+            # (touches_objective), never as a tail on every answer.
+            tail = _objective_tail(student, facts, question)
+            return " ".join(parts + ([tail] if tail else []))
     elif read is not None and read.in_check:
         parts.append("You're in check, so start with that.")
     elif read is not None and read.mine_loose:
         piece, square = read.mine_loose[0]
-        parts.append(f"Look at your {piece} on {square} first: it can be taken.")
+        said = f"Look at your {piece} on {square} first: it can be taken."
+        if read.last_theirs and read.last_theirs_hits:
+            # "Nothing is guarding it" only where nothing is. is_hanging
+            # means the exchange WINS material, which it does with a guard
+            # on it too -- a pawn takes a defended knight and comes out
+            # ahead. Checked on the board: 15 of 108 board claims said
+            # nothing was guarding a square that was guarded (21 Dec).
+            said = (f"{read.last_theirs} attacks your {piece} on {square}, "
+                    + ("and taking it wins material for them, even after "
+                       "you take back." if square in read.mine_guarded
+                       else "and nothing is guarding it."))
+        parts.append(said)
+    elif read is not None and read.theirs_loose:
+        # Nothing of his is loose, so the useful true thing is what of THEIRS
+        # is. Both come from the rules alone, no engine.
+        piece, square = read.theirs_loose[0]
+        parts.append(f"Their {piece} on {square} can be taken.")
+    elif read is not None and read.last_theirs and not read.over:
+        parts.append(f"{read.last_theirs} does not leave anything of yours "
+                     "to be taken. Look for your own best square.")
     objective = student.current_objective or {}
     about, how = _SPOKEN.get(_topic(objective.get("topic_key")), ("", ""))
     if not about and objective.get("title"):
@@ -1267,7 +3235,9 @@ def plain_answer(*, student: StudentContext, subject: Subject,
     if not parts and game_link(student) and SHOW_A_GAME_RX.search(question):
         # The game opens under this answer: never deny it.
         parts.append("Here is one of those games.")
+    said_nothing = False
     if not parts and not (about and (HIS_WORK_RX.search(question) or first_fix)):
+        said_nothing = True
         parts.append("I can't be sure about that one, so I won't guess."
                      + ("" if subject.kind == "none" else
                         " Ask me about a move and I'll check it."))
@@ -1278,11 +3248,21 @@ def plain_answer(*, student: StudentContext, subject: Subject,
             _to_him(((student.game_read or {}).get("own_game") or {}).get("detail") or "")
         ) if p))
     elif student.game_read and HIS_WORK_RX.search(question):
+        # "Here's how we find it" promised a next step that never comes:
+        # the route returns a link, and AskYourCoachHere renders no link at
+        # all (checked 21 Dec). What the box CAN do is the honest offer.
         parts = ["I've seen some of your chess, and nothing stands out yet as the one "
-                 "thing to fix. Here's how we find it."]
-    elif not student.game_read:
+                 "thing to fix. Ask me about any move and I'll check it with you."]
+    elif not student.game_read and (HIS_WORK_RX.search(question)
+                                    or not parts or said_nothing):
+        # Only where he asked what to work on, or where the answer would
+        # otherwise be empty. On the end of a board answer it answers
+        # nothing and leads nowhere -- "Re8 attacks your knight on e5...
+        # I've only seen a little of your chess so far" was 108 of the 288
+        # answers on the sheet (coordinator, 21 Dec).
         parts.append("I've only seen a little of your chess so far, so I haven't picked "
-                     "one thing for you yet. Here's how we find it.")
+                     "one thing for you yet. Ask me about any move and I'll "
+                     "check it with you.")
     return " ".join(parts)
 
 
@@ -1448,6 +3428,20 @@ async def answer_student(
     user_id: str,
     question: str,
     session: Optional[Mapping[str, Any]] = None,
+    position: Optional[ChatPosition] = None,
+    reviewed: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    card: Optional[str] = None,
+    card_rule: Optional[str] = None,
+    card_grade: Optional[str] = None,
+    card_move: Optional[str] = None,
+    card_number: Optional[int] = None,
+    card_is_his: Optional[bool] = None,
+    # The move the WHOLE game turned on, read from every move of it, not from
+    # the plies before the one on screen. None where the game was not lost.
+    turning: Optional[Mapping[str, Any]] = None,
+    turning_known: bool = False,
+    game_lost: Optional[bool] = None,
+    card_best: Optional[str] = None,
     history: Sequence[Mapping[str, Any]] = (),
     llm: Optional[Callable[..., Awaitable[str]]] = None,
     model: str = CHAT_MODEL,
@@ -1456,8 +3450,56 @@ async def answer_student(
     """Answer one question. A model or engine failure is an answer, not an error."""
     started = time.perf_counter()
     question = " ".join(str(question or "").split())[:MAX_QUESTION]
-    pos = position_from_session(session)
+    # A reviewed game comes already built (position_from_game walked its PGN);
+    # a live game is read off its session document. One coach either way.
+    pos = position if position is not None else position_from_session(session)
     subject = subject_of(question, pos)
+    # On the review page the question is about the move he is looking at,
+    # even when he does not name it. The page says so above the box ("About
+    # 24.Rad1"), and two of the three questions it offers -- "What should I
+    # play here?" and "What is the plan here?" -- came back "I can't be sure
+    # about that one" because nothing tied them to that move (shot run, 20
+    # Dec). A live game keeps the board as its subject: there "here" really
+    # is the position in front of him.
+    # "Where did I lose this game?" is about the GAME. Reading it off the
+    # position on screen made the answer change with the ply -- Nxe5 at move
+    # 4, Nxf7 at move 5 (coordinator, 21 Dec). The turning move comes from
+    # the same reader the story and the pick use, over every move of the
+    # game, so all three name one move.
+    whole_game = bool(turning_known and position is not None
+                      and _WHOLE_GAME_RX.search(question))
+    if whole_game and turning and turning.get("fen_before") and turning.get("move"):
+        subject = Subject("played", str(turning["fen_before"]),
+                          str(turning["move"]),
+                          int(turning.get("move_number") or 0), True)
+    elif whole_game:
+        # It did not turn on one move, and saying so is the true answer.
+        text = ("You did not lose this game, so it did not turn on one move."
+                if game_lost is False else
+                "I can't point at one move where this game was lost.")
+        return {"text": text + " Ask me about any move and I'll check it.",
+                "source": "checked_facts", "subject": "board",
+                "subject_san": "", "subject_fen": pos.fen if pos else "",
+                "attempts": 0, "held": [],
+                "timing": {"context_ms": 0, "model_ms": 0, "total_ms": 0},
+                "link": None, "link_label": None, "topic": None}
+    if not whole_game and position is not None and pos and pos.moves:
+        on_screen = pos.moves[-1]
+        named_a_move = bool(_moves_in(question))
+        if not named_a_move:
+            # A question that names no move is about the board in front of
+            # him. It must never reach back past it: "Why is this move bad?"
+            # with the opponent's e5 on screen was answered about his own e4
+            # from the ply before, and "What are they threatening?" about a
+            # move of his from earlier still (coordinator, 21 Dec).
+            if on_screen.by_student:
+                subject = Subject("played", on_screen.fen_before, on_screen.san,
+                                  on_screen.move_number, True)
+            else:
+                # The opponent just moved. There is no engine truth of his to
+                # read here, so the answer is about the position and the move
+                # he has to find.
+                subject = Subject("board", pos.fen)
     if pos is None:
         own = await _own_move_answer(db, user_id, question)
         if own is not None:
@@ -1471,6 +3513,14 @@ async def answer_student(
     async def _facts() -> Optional[MomentFacts]:
         if subject.kind not in ("played", "considering"):
             return None
+        # A move out of his own reviewed game: the card's own search, not a
+        # fresh shallower one. Both must name one best move.
+        row = (reviewed or {}).get(subject.fen)
+        if row is not None and subject.kind == "played":
+            stored = facts_from_stored(row)
+            if stored is not None and stored.played.san.rstrip("+#") == \
+                    subject.san.rstrip("+#"):
+                return stored
         return await _move_facts(subject)
 
     async def _student() -> StudentContext:
@@ -1484,7 +3534,16 @@ async def answer_student(
 
     who, facts = await asyncio.gather(_student(), _facts())
     prepared = time.perf_counter()
-    read = read_board(pos) if pos else None
+    # A review position carries over=True so the coach may name the best
+    # move. read_board takes that to mean the game ENDED here and returns an
+    # empty read, which is why every question on an opponent's move came back
+    # "I can't be sure about that one" (coordinator, 21 Dec). The position in
+    # a review is mid-game, so it is read as one.
+    read = None
+    if pos:
+        read = read_board(
+            replace(pos, over=False) if position is not None and
+            any(pos.board.legal_moves) else pos)
     # A move the board says has nothing to do with his objective is answered
     # without it: a coach who has been handed it hangs it on the end.
     who = for_this_question(
@@ -1494,8 +3553,56 @@ async def answer_student(
         in_a_game=pos is not None and not pos.over)
     briefing = student_briefing(who)
 
+    # The card travels with the move it is about. The chat can land on
+    # ANOTHER move of the same game -- "Where did I lose this game?" named
+    # Bf4 while holding move 24's card, and offered Rd8#, a mate that does
+    # not exist there (shot run, 20 Dec). A card about a different move is
+    # not this move's evidence, in its grade or in its words.
+    if not card_is_about(card_move, subject.san, card_number, card_is_his,
+                         subject):
+        card = card_grade = card_best = None
+    # A move out of his own reviewed game keeps the grade the review gave it.
+    cost = _stored_cost(pos, subject)
+    if cost is None and facts is not None and facts.stored:
+        # The walked position only reaches the ply on screen, so a move
+        # further on -- the move the game turned on -- had no cost and came
+        # out "unknown", which is the refusal. Its own review row carries
+        # the number: 106 of 130 lost games answered "I can't be sure about
+        # that one" for want of it (21 Dec, over the local games).
+        raw = facts.stored.get("cp_loss")
+        if isinstance(raw, (int, float)):
+            cost = int(raw)
+    graded = stored_verdict(cost, card_grade,
+                            card_best=card_best,
+                            played_san=subject.san if subject.kind == "played" else None,
+                            card_text=card)
+    # A mate he had in one is never "playable", whatever the cost says: a
+    # mate scores at the cap, so the cost comes back small. The card's own
+    # severity has mate sentinels for this (caption_pipeline.py:1074); here
+    # the board settles it, and only where the board settles it.
+    if (facts is not None and subject.kind == "played"
+            and graded != "much_worse" and _missed_mate(facts)):
+        graded = "much_worse"
+    # The card beside him on the page, where it carries a reason about this
+    # move. It is the written, checked explanation and he is looking at it.
+    # The moves the engine actually looked at, so the card cannot put forward
+    # one from nowhere ("Bc4 is the calm, strong choice" where Nf3 was best).
+    looked_at = [o.san for o in (facts.options if facts else ())]
+    looked_at += [s for o in (facts.options if facts else ())
+                  for s in (o.line_san or ())]
+    said_on_the_card = (
+        card_reason(card, looked_at, card_rule,
+                    _card_material(facts) if facts else None, card_best)
+        if subject.kind == "played" else None)
+    # The same card read the other way, for a move the engine liked: what it
+    # DID, rather than what went wrong. Only the fallback uses it, so a move
+    # the review graded well is not answered with four words and nothing else.
+    did_on_the_card = (
+        card_says_what_it_did(card, looked_at, card_rule,
+                              _card_material(facts) if facts else None)
+        if subject.kind == "played" else None)
     if facts is not None:
-        chess_part = describe_move(facts, subject, who)
+        chess_part = describe_move(facts, subject, who, graded, said_on_the_card)
     elif read is not None:
         chess_part = describe_board(read)
     else:
@@ -1520,6 +3627,36 @@ async def answer_student(
                                   reasoning_effort=CHAT_EFFORT)
 
     reveal = subject.kind != "considering"
+    # Anything the chat says passes the same checker, whoever wrote it. The card
+    # is written and verified elsewhere, and that is not enough: two cards found
+    # on 21 Dec disagreed with themselves, and the chat must not repeat a false
+    # card in its own voice. Held means one of two bugs -- a wrong card, or a
+    # check too strict -- so it is logged with everything needed to find it.
+    # Both halves of the card, not just one. `did_on_the_card` was gated here
+    # and `said_on_the_card` was not, and the fallback reads both.
+    for which in ("did", "said"):
+        line = did_on_the_card if which == "did" else said_on_the_card
+        if not line:
+            continue
+        card_held = violations_in(line, question=question, briefing=briefing,
+                                  facts=facts, read=read, pos=pos, reveal=reveal)
+        card_held += voice_violations(line, student=who, question=question,
+                                      in_a_game=pos is not None)
+        if card_held:
+            logger.warning("coach chat: the card and the checker disagree: "
+                           "user=%s move=%s %s sentence=%r checks=%s", user_id,
+                           card_number, subject.san, line,
+                           [v["check"] for v in card_held])
+            if which == "did":
+                did_on_the_card = None
+            else:
+                said_on_the_card = None
+    # Read off the board before the coach is asked anything, so the answer is
+    # written about facts rather than checked against them afterwards.
+    the_list = build_fact_list(facts, pos)
+    logger.info("coach chat: fact list moves=%d squares=%d counts=%d mates=%d",
+                len(the_list.moves), len(the_list.squares),
+                len(the_list.counts), len(the_list.mates))
     text, attempts = "", 0
     held: List[Dict[str, str]] = []
     correction = ""
@@ -1547,6 +3684,26 @@ async def answer_student(
                 said = said[1:-1].strip()
             if not said:
                 continue
+            # The cut comes first: a move or a square the board never put on
+            # the list leaves the answer before any check reads it. What is
+            # left is then checked exactly as before.
+            whole, cut = said, []
+            if the_list:
+                said, cut = cut_to_the_list(said, the_list)
+                if cut:
+                    logger.warning("coach chat: cut to the list: user=%s move=%s "
+                                   "%s cut=%s from=%r", user_id, card_number,
+                                   subject.san, [v["check"] for v in cut], whole)
+            if not said:
+                # Everything he wrote was off the list. Asking again with the
+                # reason is worth one try; the fallback catches the second.
+                held = cut
+                correction = (
+                    "\n--- you answered:\n" + whole + "\nNone of that can be sent:\n"
+                    + "\n".join(f"  - it {v['detail']}" for v in cut[:5])
+                    + "\nAnswer again using only the chess above. If that leaves "
+                      "nothing on the question, say you don't know that yet. ---\n")
+                continue
             held = violations_in(said, question=question, briefing=briefing,
                                  facts=facts, read=read, pos=pos, reveal=reveal)
             held += voice_violations(said, student=who, question=question,
@@ -1555,8 +3712,8 @@ async def answer_student(
                 text = said
                 break
             correction = (
-                "\n--- you answered:\n" + said + "\nThat cannot be sent:\n"
-                + "\n".join(f"  - it {v['detail']}" for v in held[:5])
+                "\n--- you answered:\n" + whole + "\nThat cannot be sent:\n"
+                + "\n".join(f"  - it {v['detail']}" for v in (cut + held)[:5])
                 + "\nAnswer again without it. If that leaves nothing on the "
                   "question, say you don't know that yet. ---\n")
             logger.info("coach chat: refused %r for %s", said,
@@ -1565,7 +3722,23 @@ async def answer_student(
     source = "coach" if text else "checked_facts"
     if not text:
         text = plain_answer(student=who, subject=subject, facts=facts, read=read,
-                            question=question)
+                            question=question, graded=graded,
+                            card=said_on_the_card, card_did=did_on_the_card)
+        # The fallback goes through the same checker as the model's words. It
+        # did not, and that was the leak: `card_did` is held above and dropped,
+        # but `said_on_the_card` was handed straight to plain_answer unchecked,
+        # so 5 of 28 held card sentences reached the student word for word on
+        # the 22 Dec rerun (#11, #23, #40, #81, #103). The bar is none.
+        # The cut runs on every answer, this one included: the fallback is
+        # built from the card, and a card can be wrong about its own game.
+        if the_list:
+            text, fell = cut_to_the_list(text, the_list)
+            if fell:
+                logger.warning("coach chat: cut the fallback to the list: %s",
+                               [v["check"] for v in fell])
+        text = _only_what_passes(text, question=question, briefing=briefing,
+                                 facts=facts, read=read, pos=pos, reveal=reveal,
+                                 who=who) if text else "I don't know that yet."
     done = time.perf_counter()
     timing = {"context_ms": int((prepared - started) * 1000),
               "model_ms": int((done - prepared) * 1000),
@@ -1573,6 +3746,9 @@ async def answer_student(
     logger.info("coach chat: %s subject=%s attempts=%d held=%s %s", source,
                 subject.kind, attempts, [v["check"] for v in held], timing)
     return {"text": text, "source": source, "subject": subject.kind,
+            # The move the answer is about, so the page can say "About 14...Nxe4"
+            # instead of leaving him to guess which position he just asked about.
+            "subject_san": subject.san, "subject_fen": subject.fen,
             "attempts": attempts, "held": [v["check"] for v in held],
             "timing": timing, "link": game_link(who), "topic": named_weakness(text, who)}
 

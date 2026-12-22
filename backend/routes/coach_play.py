@@ -2619,6 +2619,137 @@ async def get_coach_reflection_feedback(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+#: Ask your coach, on the GAME REVIEW page only. Off unless the environment
+#: says otherwise, and the default is the "off" string so a missing variable
+#: can never turn it on. Play with Coach's own chat (`session_id`) is a
+#: different path and is NOT gated by this.
+ASK_YOUR_COACH_FLAG = "ASK_YOUR_COACH_REVIEW_ENABLED"
+_ON = ("1", "true", "yes", "on")
+
+
+def ask_your_coach_on() -> bool:
+    """Read at call time, never at import, so a test and a restart agree."""
+    return str(os.environ.get(ASK_YOUR_COACH_FLAG, "0")).strip().lower() in _ON
+
+
+@router.get("/chat/available")
+async def coach_chat_available(user: User = Depends(get_current_user)):
+    """Is "Ask your coach" open on the game-review page?
+
+    404 when it is off, so the page can treat it exactly like any other thing
+    that is not there and render no chat at all. A GET, so the page can ask
+    without saying anything to the coach.
+    """
+    if not ask_your_coach_on():
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"available": True}
+
+
+async def _reviewed_position(db, user: User, request: Dict):
+    """The board on the game-review page, built from the student's own game.
+
+    The page sends `game_id`, `move_number` (the full move, as the move list
+    on the page numbers it), `is_user_move`, and any `tried` moves. It does
+    NOT send a position: a page that could name its own FEN could ask the
+    coach about a game this student never played. The half-move is worked out
+    here, from the game's own `user_color`, because the page's move list does
+    not always carry the opponent's plies and so cannot be counted.
+
+    The cp_loss already stored for the game comes along by fen_before, so a
+    position out of his own game costs no engine run.
+    """
+    from services import coach_chat
+    from services.access_scope import user_scope_filter
+
+    game = await db.games.find_one(
+        {"game_id": str(request.get("game_id")), **user_scope_filter(user)},
+        {"_id": 0, "pgn": 1, "user_color": 1, "result": 1, "user_result": 1})
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+
+    full = request.get("move_number")
+    ply = None
+    if isinstance(full, (int, float)) and full >= 1:
+        white_moved = (str(game.get("user_color") or "white").lower() != "black"
+                       ) == bool(request.get("is_user_move", True))
+        ply = (int(full) - 1) * 2 + (1 if white_moved else 2)
+    tried = [str(t) for t in (request.get("tried") or [])][:8]
+
+    # The grade, the best move and both lines, as the card itself was written
+    # from. Named fields only: a whole game_analyses document is ~300 KB and
+    # no request reads one. Never a find() over the collection.
+    #
+    # The ONE card he is looking at rides along in the same read: $elemMatch
+    # returns a single record, not the whole decryption_v5_data array. The
+    # card is the written, checked explanation, and where the board proves no
+    # reason it is a better answer than "I can't show you" (20 Dec).
+    rows: Dict[str, Dict[str, Any]] = {}
+    costs: Dict[str, int] = {}
+    fields: Dict[str, Any] = {
+        "_id": 0, **{f"stockfish_analysis.move_evaluations.{f}": 1 for f in (
+            "fen_before", "move", "move_number", "cp_loss", "is_opponent_move",
+            "best_move", "candidates", "pv_after_played", "pv_after_best",
+            # eval_before: the turning-move reader needs it, and it is read
+            # over the whole game, not the plies before the one on screen.
+            "eval_before")}}
+    if isinstance(full, (int, float)) and full >= 1:
+        fields["decryption_v5_data"] = {"$elemMatch": {
+            "move_number": int(full),
+            "is_user_move": bool(request.get("is_user_move", True))}}
+    doc = await db.game_analyses.find_one(
+        {"game_id": str(request.get("game_id"))}, fields)
+    for m in ((doc or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []:
+        # Opponent moves carry no engine truth of his to read.
+        if m.get("is_opponent_move") or not m.get("fen_before"):
+            continue
+        rows[str(m["fen_before"])] = m
+        if isinstance(m.get("cp_loss"), (int, float)):
+            costs[str(m["fen_before"])] = int(m["cp_loss"])
+
+    # What the WHOLE game turned on. The same reader the story and the pick
+    # use (student_evidence.turning_move), so all three name one move, and it
+    # does not change with the ply on screen (coordinator, 21 Dec).
+    every = ((doc or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []
+    colour = str(game.get("user_color") or "white")
+    outcome = str(game.get("user_result") or game.get("result") or "")
+    turning = None
+    lost = None
+    try:
+        from services.student_evidence import turning_move, user_lost
+
+        lost = user_lost({"user_color": colour, "result": outcome})
+        turning = turning_move(every, colour, outcome)
+    except Exception as exc:                               # noqa: BLE001
+        logger.warning("coach chat: turning move unavailable: %s", exc)
+
+    one = ((doc or {}).get("decryption_v5_data") or [None])[0] or {}
+    card = one.get("caption")
+    card_rule = one.get("rule_name")
+    # The grade the CARD shows, so the chat is not a third grader. The word
+    # in its own text first, then the tier it was built with. The analysis
+    # row's `evaluation` is not used: it disagrees with the card both ways
+    # (G-S03-28 m24 row 49cp "blunder" vs card 9039cp; G-S10-12 m33 row
+    # "inaccuracy" where the card says blunder and mate).
+    card_grade = (one.get("caption_severity_word") or one.get("severity")
+                  or one.get("severity_canonical"))
+    # The better move the card itself puts forward. A card that names one
+    # cannot leave the chat calling the move good, and a card whose "better"
+    # move is the move he played cannot make it worse.
+    card_best = one.get("best_move_san")
+    # Which move the card is ABOUT. The chat can land on another move of the
+    # same game -- "Where did I lose this game?" answered about Bf4 while
+    # holding move 24's card, and offered a mate that is not there (shot run,
+    # 20 Dec) -- so the card travels with its own move's name.
+    card_san = one.get("move_san")
+
+    pos = coach_chat.position_from_game(game, ply=ply, costs=costs, tried=tried)
+    if pos is None:
+        raise HTTPException(status_code=404, detail="No moves to talk about")
+    return (pos, rows, card, card_rule, card_grade, card_best, card_san,
+            int(one.get("move_number") or 0) or None,
+            one.get("is_user_move"), turning, lost)
+
+
 @router.post("/chat")
 @_trace_pwc_endpoint("POST /coach/play/chat", _pwc_get_db)
 async def coach_chat_message(
@@ -2627,9 +2758,13 @@ async def coach_chat_message(
 ):
     """The student asks the coach something. services/coach_chat.py answers.
 
-    `session_id` is optional: with one, the answer knows the board he is
-    looking at; without one it is the same coach and no board. `history` is
-    this conversation so far, [{"role": "user"|"coach", "content": "..."}].
+    Three boards, one coach. `session_id` is a game he is playing. `game_id`
+    with `move_number` is a game he has finished and is reviewing: the board
+    is walked here from the stored PGN, never taken from the page, and the
+    game must be his. `tried` are moves he has pushed on the review board
+    himself, each checked as legal. With none of them it is the same coach and
+    no board. `history` is this conversation so far,
+    [{"role": "user"|"coach", "content": "..."}].
     """
     global db
     if db is None:
@@ -2638,12 +2773,29 @@ async def coach_chat_message(
     from services import coach_chat
 
     session_id = request.get("session_id")
+    game_id = request.get("game_id")
     message = str(request.get("message") or "").strip()
     if not message:
         raise HTTPException(status_code=400, detail="message is required")
     history = request.get("history")
     if not isinstance(history, list):
         history = []
+
+    reviewed = reviewed_rows = card = card_rule = None
+    card_grade = card_best = card_san = None
+    card_number = card_is_his = turning = game_lost = None
+    turning_known = False
+    if game_id and not session_id:
+        # Ask your coach on the game-review page is OFF until its answers pass
+        # the bar (coordinator, 22 Dec: run 4 was 7 wrong in 110, and rerun 5
+        # has not been run). 404, not 403: the page treats "not found" as
+        # "this does not exist here" and renders nothing at all.
+        if not ask_your_coach_on():
+            raise HTTPException(status_code=404, detail="Not found")
+        (reviewed, reviewed_rows, card, card_rule, card_grade, card_best,
+         card_san, card_number, card_is_his, turning,
+         game_lost) = await _reviewed_position(db, user, request)
+        turning_known = True
 
     session_doc = None
     if session_id:
@@ -2663,16 +2815,23 @@ async def coach_chat_message(
     if coach_chat.too_many(user.user_id):
         # With no game on the board, "play a few moves" is the wrong advice.
         return {"success": True, "source": "limit",
-                "response": coach_chat.limit_words(in_a_game=session_doc is not None)}
+                "response": coach_chat.limit_words(
+                    in_a_game=session_doc is not None or reviewed is not None)}
     try:
         answer = await coach_chat.answer_student(
             db, user_id=user.user_id, question=message,
-            session=session_doc, history=history)
+            session=session_doc, position=reviewed, reviewed=reviewed_rows,
+            card=card, card_rule=card_rule, card_grade=card_grade,
+            card_best=card_best, card_move=card_san,
+            card_number=card_number, card_is_his=card_is_his,
+            turning=turning, turning_known=turning_known,
+            game_lost=game_lost, history=history)
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")
     out = {"success": True, "response": answer["text"],
            "source": answer["source"], "subject": answer["subject"],
+           "subject_san": answer.get("subject_san") or "",
            "link": answer.get("link")}
     if answer.get("link_label"):
         # The link is not a game ("Which game was it?" links his games list).
