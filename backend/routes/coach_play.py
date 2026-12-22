@@ -2619,6 +2619,32 @@ async def get_coach_reflection_feedback(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+#: Ask your coach, on the GAME REVIEW page only. Off unless the environment
+#: says otherwise, and the default is the "off" string so a missing variable
+#: can never turn it on. Play with Coach's own chat (`session_id`) is a
+#: different path and is NOT gated by this.
+ASK_YOUR_COACH_FLAG = "ASK_YOUR_COACH_REVIEW_ENABLED"
+_ON = ("1", "true", "yes", "on")
+
+
+def ask_your_coach_on() -> bool:
+    """Read at call time, never at import, so a test and a restart agree."""
+    return str(os.environ.get(ASK_YOUR_COACH_FLAG, "0")).strip().lower() in _ON
+
+
+@router.get("/chat/available")
+async def coach_chat_available(user: User = Depends(get_current_user)):
+    """Is "Ask your coach" open on the game-review page?
+
+    404 when it is off, so the page can treat it exactly like any other thing
+    that is not there and render no chat at all. A GET, so the page can ask
+    without saying anything to the coach.
+    """
+    if not ask_your_coach_on():
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"available": True}
+
+
 async def _reviewed_position(db, user: User, request: Dict):
     """The board on the game-review page, built from the student's own game.
 
@@ -2760,6 +2786,12 @@ async def coach_chat_message(
     card_number = card_is_his = turning = game_lost = None
     turning_known = False
     if game_id and not session_id:
+        # Ask your coach on the game-review page is OFF until its answers pass
+        # the bar (coordinator, 22 Dec: run 4 was 7 wrong in 110, and rerun 5
+        # has not been run). 404, not 403: the page treats "not found" as
+        # "this does not exist here" and renders nothing at all.
+        if not ask_your_coach_on():
+            raise HTTPException(status_code=404, detail="Not found")
         (reviewed, reviewed_rows, card, card_rule, card_grade, card_best,
          card_san, card_number, card_is_his, turning,
          game_lost) = await _reviewed_position(db, user, request)

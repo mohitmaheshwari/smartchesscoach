@@ -76,6 +76,26 @@ export default function AskYourCoachHere({
   const [open, setOpen] = useState(false);
   const inFlight = useRef(false);
 
+  /* Is this open at all? Asked once, with a GET that says nothing to the
+     coach. Until the answer comes back, and for ever if it is 404, this
+     renders nothing: the student is never shown a coach that cannot answer.
+     Closed is the default, so a failed check hides it too. */
+  const [available, setAvailable] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`${API}/coach/play/chat/available`, {
+          credentials: "include",
+        });
+        if (alive) setAvailable(res.ok);
+      } catch {
+        if (alive) setAvailable(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
+
   const about = aboutLine(move, userWhite);
   const [narrow, setNarrow] = useState(
     () => (typeof window !== "undefined" && window.matchMedia
@@ -152,6 +172,12 @@ export default function AskYourCoachHere({
     },
     [turns, gameId, move, about]
   );
+
+  /* Nothing at all until the route says it is open. Below every hook, so the
+     hook order never changes when the answer arrives. Closed is the default
+     and a failed check counts as closed, so the student is never shown a
+     coach that cannot answer. */
+  if (available !== true) return null;
 
   /* On a phone, before the sheet is open: the label and the ready questions,
      and nothing else. Tapping one opens the sheet and asks it, so he never

@@ -28,6 +28,11 @@ beforeEach(() => {
   fail = false;
   reply = { success: true, response: "That knight had nothing holding it.", subject_san: "Nxe4" };
   global.fetch = jest.fn((url, options = {}) => {
+    // The gate check is not something said to the coach, so it stays out of
+    // `sent`: every count below is about what reached the coach.
+    if (String(url).includes("/chat/available")) {
+      return Promise.resolve({ ok: true, json: async () => ({ available: true }) });
+    }
     sent.push({ url: String(url), body: options.body ? JSON.parse(options.body) : null });
     return fail ? Promise.reject(new Error("down"))
                 : Promise.resolve({ ok: true, json: async () => reply });
@@ -169,6 +174,10 @@ test("it asks about the move he has stepped to, not the one he opened on", async
 test("it does not ask twice while the coach is still answering", async () => {
   let release;
   global.fetch = jest.fn((url, options = {}) => {
+    // The gate answers at once; only the coach's reply is held open.
+    if (String(url).includes("/chat/available")) {
+      return Promise.resolve({ ok: true, json: async () => ({ available: true }) });
+    }
     sent.push({ url: String(url), body: JSON.parse(options.body) });
     return new Promise((resolve) => {
       release = () => resolve({ ok: true, json: async () => reply });
@@ -316,4 +325,42 @@ it("the typing box comes before the ready questions, so it is never the part cut
   expect(box && first).toBeTruthy();
   expect(box.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
+});
+
+/* The switch. "Ask your coach" is off on the game-review page until its
+   answers pass the bar, so the page must show nothing rather than a coach
+   that cannot answer (coordinator, 22 Dec). */
+
+it("renders nothing at all when the route is off", async () => {
+  global.fetch = jest.fn((url) => {
+    sent.push({ url: String(url), body: null });
+    // The gate's own answer: 404, the same as anything that is not there.
+    return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+  });
+  await mount({ move: HIS_MISTAKE, faulted: true });
+  expect(container.textContent).toBe("");
+  expect(q("review-ask-coach")).toBeNull();
+});
+
+it("asks whether it is open before it says anything to the coach", async () => {
+  global.fetch = jest.fn((url) => {
+    sent.push({ url: String(url), body: null });
+    return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+  });
+  await mount({ move: HIS_MISTAKE, faulted: true });
+  // One GET to the gate, and no chat call at all.
+  expect(sent).toHaveLength(1);
+  expect(sent[0].url).toContain("/coach/play/chat/available");
+  expect(sent.some((s) => s.url.endsWith("/coach/play/chat"))).toBe(false);
+});
+
+it("a failed check counts as off, so it fails closed", async () => {
+  global.fetch = jest.fn(() => Promise.reject(new Error("down")));
+  await mount({ move: HIS_MISTAKE, faulted: true });
+  expect(container.textContent).toBe("");
+});
+
+it("shows up as usual when the route is open", async () => {
+  await mount({ move: HIS_MISTAKE, faulted: true });
+  expect(q("review-ask-coach")).not.toBeNull();
 });

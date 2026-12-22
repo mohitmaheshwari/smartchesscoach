@@ -199,6 +199,12 @@ services:
       # disease ("no focus could ever finish"), so default-off perpetuates it.
       # On, closing is additionally gated on the lock having expired.
       - FOCUS_OUTCOME_RENDER_ENABLED=${FOCUS_OUTCOME_RENDER_ENABLED:-false}
+      # "Ask your coach" on the GAME REVIEW page. OFF until its answers pass
+      # the bar: the last measured run was 7 wrong in 110 and the rerun has
+      # not been done. Off, the route answers 404 and the page renders no
+      # chat at all. This does NOT gate Play with Coach's own chat, which is
+      # a different path (session_id) and stays on.
+      - ASK_YOUR_COACH_REVIEW_ENABLED=${ASK_YOUR_COACH_REVIEW_ENABLED:-0}
       # Open to every student (Mohit, 14 Dec 2026, through the coordinator).
       # Written as plain values, not ${VAR:-default}, so a deploy turns it on
       # whatever the server's .env says. To close it again, revert this
