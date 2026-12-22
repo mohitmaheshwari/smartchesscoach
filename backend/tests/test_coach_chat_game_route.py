@@ -62,6 +62,11 @@ def _post(monkeypatch, body, game=_DEFAULT, analysis=None):
                 "subject_san": "Nxd5"}
 
     db = _DB({**GAME} if game is _DEFAULT else game, analysis)
+    # Every test below is about how the route behaves when Ask your coach is
+    # OPEN. It ships closed, so the switch is turned on here deliberately;
+    # test_the_route_is_closed_unless_the_switch_is_on covers the other side,
+    # and test_ask_your_coach_review_switch.py covers the switch itself.
+    monkeypatch.setenv(coach_play.ASK_YOUR_COACH_FLAG, "1")
     monkeypatch.setattr(coach_play, "db", db)
     monkeypatch.setattr(cc, "too_many", lambda user_id: False)
     monkeypatch.setattr(cc, "answer_student", answer)
@@ -168,6 +173,7 @@ def test_the_move_the_answer_is_about_comes_back_to_the_page(monkeypatch):
 def test_the_hourly_limit_knows_he_has_a_board(monkeypatch):
     from routes import coach_play
 
+    monkeypatch.setenv(coach_play.ASK_YOUR_COACH_FLAG, "1")   # open; see _post
     monkeypatch.setattr(coach_play, "db", _DB({**GAME}))
     monkeypatch.setattr(cc, "too_many", lambda user_id: True)
     handler = getattr(coach_play.coach_chat_message, "__wrapped__",
@@ -274,3 +280,23 @@ def test_the_chat_drops_a_card_whose_move_is_not_the_subject():
     assert card_is_about("Rd8+", "Rd8") is True          # a card may write "+"
     assert card_is_about("Rad1", "Bf4") is False         # the shot-run bug
     assert card_is_about(None, "Bf4") is True            # nothing to go on
+
+
+def test_the_route_is_closed_unless_the_switch_is_on(monkeypatch):
+    """The other side of `_post`'s switch: shipped as it stands, a student
+    asking about a game review is answered 404 and the page shows no chat."""
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from routes import coach_play
+
+    monkeypatch.delenv(coach_play.ASK_YOUR_COACH_FLAG, raising=False)
+    monkeypatch.setattr(coach_play, "db", _DB({**GAME}, None))
+    handler = getattr(coach_play.coach_chat_message, "__wrapped__",
+                      coach_play.coach_chat_message)
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(handler(request={"message": "Why is this move bad?",
+                                     "game_id": "g1", "move_number": 5},
+                            user=_User()))
+    assert caught.value.status_code == 404
