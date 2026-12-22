@@ -594,6 +594,64 @@ def test_a_reading_with_a_bad_talk_is_not_stored():
     assert not out["ok"] and db._file.updates == []
 
 
+# --- a time is never a number (coordinator, 22 Dec, from run 4) --------------
+
+RUN4_LETTER = ("You have a real feel for building an attack: in the long game as White, "
+               "you kept asking the king questions and finished with mate, even after "
+               "spending four and a half minutes on one rook move. As Black in another "
+               "game, you spent 114 seconds on ...Bxf3+; your clock was down to eleven "
+               "seconds on your next move, and you eventually lost on time.")
+
+
+def test_run_4s_three_times_are_all_refused():
+    said = [item["claim"] for item in cr.times_said(RUN4_LETTER)]
+    assert said == ['the letter says "four and a half minutes"',
+                    'the letter says "114 seconds"',
+                    'the letter says "eleven seconds"']
+
+
+@pytest.mark.parametrize("text", [
+    "You had 11s left.", "Your clock showed 1:54.", "You spent two minutes on it.",
+    "You took twenty-five seconds.", "Half a minute went on one move.", "It took 3 mins."])
+def test_a_time_in_figures_or_words_is_refused(text):
+    assert cr.times_said(text) != []
+
+
+@pytest.mark.parametrize("text", [
+    "You had a very long think on Bxf3+, and almost nothing left on your clock.",
+    "You spent most of your time on one move.",
+    "Two pieces were hanging, and a minute later you had none left.",
+    "In the last minute you played Qh5.",
+    "Nf3 was the second move."])
+def test_time_in_words_and_moves_are_fine(text):
+    assert cr.times_said(text) == []
+
+
+def test_a_time_in_the_talk_or_the_lesson_is_refused_too():
+    out = cr.times_said("", {"say": ["You used 114 seconds here."], "if_not": "Ten seconds."},
+                        {"idea": "Spend no more than two minutes."})
+    assert [o["claim"].split(" says")[0] for o in out] == [
+        "the talk say", "the talk if_not", "teach_first idea"]
+
+
+def test_a_reading_that_numbers_a_time_twice_is_not_stored():
+    db = FakeDB()
+    bad = answer(letter="You spent 114 seconds on one move.")
+    ai = fake_ai(bad, bad)
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert not out["ok"] and db._file.updates == []
+
+
+def test_the_retry_is_told_to_say_the_time_in_words():
+    db = FakeDB()
+    bad = answer(letter="You spent 114 seconds on one move.")
+    ai = fake_ai(bad, answer(), critic_says())
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert out["ok"]
+    retry = ai.calls[1]["prompt"]
+    assert "a very long think" in retry and "114 seconds" in retry
+
+
 def test_the_pages_get_the_pieces_they_asked_for():
     db = FakeDB()
     ai = fake_ai(answer(talk=TALK), critic_says())

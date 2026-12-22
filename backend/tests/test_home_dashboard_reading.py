@@ -154,6 +154,13 @@ def test_a_habit_lesson_asks_for_his_question_first(monkeypatch):
     assert hd.reading_view(READ)["ask"] is None
 
 
+def test_a_card_asks_one_question_only():
+    """Habit: our ask, not the model's question. Move: the model's question."""
+    assert hd.reading_view(HABIT)["question"] is None
+    assert TALK["question"] not in repr(hd.reading_view(HABIT))
+    assert hd.reading_view(READ)["question"] == TALK["question"]
+
+
 def test_a_reading_that_does_not_say_is_a_habit():
     assert hd.lesson_of({**READ, "lesson": None}) == "habit"
     assert hd.lesson_of({**READ, "lesson": "tactic"}) == "habit"

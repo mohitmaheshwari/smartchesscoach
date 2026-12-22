@@ -33,7 +33,7 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from services import coach_game_pack as pack
 from services.player_coach_file import COLLECTION as COACH_FILE
@@ -517,6 +517,73 @@ def check_letter(letter: Any, games: Sequence[Mapping[str, Any]],
     return out
 
 
+#: A time said as a number is refused in what the student reads (coordinator,
+#: 22 Dec, from run 4: "114 seconds", "eleven seconds", "four and a half
+#: minutes"). Player text carries no numbers; a time is said in words a player
+#: feels: "a very long think", "almost nothing left on your clock".
+_TIME_UNIT = re.compile(r"\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b", re.I)
+_TIME_GLUED = re.compile(r"\b\d+(?:[.,]\d+)?(?:s|m|min|sec)\b|\b\d{1,2}:\d{2}\b", re.I)
+_NUMBER_WORDS = frozenset((
+    "zero one two three four five six seven eight nine ten eleven twelve "
+    "thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty "
+    "thirty forty fifty sixty seventy eighty ninety hundred half quarter "
+    "dozen").split())
+#: How many words before the unit may carry its number: "four and a half
+#: minutes" puts "four" four words back. Kept short, and cut at the end of a
+#: clause, so a number earlier in the sentence is not blamed on the time.
+_TIME_REACH = 4
+
+
+def _is_number(token: str) -> bool:
+    word = token.strip("\"'“”‘’()…").lower()
+    if not word:
+        return False
+    if re.fullmatch(r"\d+(?:[.,]\d+)?", word):
+        return True
+    return all(part in _NUMBER_WORDS for part in word.split("-"))
+
+
+def _student_text(letter: Any, talk: Any, teach_first: Any) -> List[Tuple[str, str]]:
+    """(where, text) for everything the student reads from a reading."""
+    out: List[Tuple[str, str]] = []
+    if isinstance(letter, str):
+        out.append(("the letter", letter))
+    for where, part in (("the talk", talk), ("teach_first", teach_first)):
+        if not isinstance(part, Mapping):
+            continue
+        for key, value in part.items():
+            values = value if isinstance(value, (list, tuple)) else [value]
+            out.extend((f"{where} {key}", v) for v in values if isinstance(v, str))
+    return out
+
+
+def times_said(letter: Any, talk: Any = None,
+               teach_first: Any = None) -> List[Dict[str, Any]]:
+    """Every time written as a number in what the student reads. BLOCKING.
+
+    Refused the same way an invented move is, so the model is told and writes
+    the answer again, and a reading that still says "114 seconds" is never
+    stored. A digit and a number word count alike: "eleven seconds" is the
+    same number as "11 seconds". A move such as Bxf3+ is not a number."""
+    out: List[Dict[str, Any]] = []
+    for where, text in _student_text(letter, talk, teach_first):
+        found: List[str] = []
+        for glued in _TIME_GLUED.finditer(text):
+            found.append(glued.group(0))
+        for unit in _TIME_UNIT.finditer(text):
+            clause = re.split(r"[.;!?,()\n]", text[:unit.start()])[-1]
+            words = clause.split()[-_TIME_REACH:]
+            hit = next((i for i, w in enumerate(words) if _is_number(w)), None)
+            if hit is not None:
+                found.append(" ".join(words[hit:] + [unit.group(0)]))
+        for said in found:
+            out.append({"claim": f"{where} says \"{said}\"", "verdict": "wrong",
+                        "why": ("a time is never a number for the student; say "
+                                "it in words, such as \"a very long think\" or "
+                                "\"almost nothing left on your clock\"")})
+    return out
+
+
 def _parse(answer: Any) -> Optional[Dict[str, Any]]:
     """The model's JSON, or None. A malformed answer is never half-used."""
     text = str(answer or "").strip()
@@ -535,9 +602,9 @@ def _parse(answer: Any) -> Optional[Dict[str, Any]]:
 
 def _again(wrong: Sequence[Mapping[str, Any]]) -> str:
     """What the second attempt is told. The failures, named, and nothing else."""
-    lines = ["Your fact list did not check out against the games. These are "
-             "wrong -- not matters of opinion, but moves that are not in the "
-             "games you were given:"]
+    lines = ["Your answer did not check out. These are wrong -- not matters "
+             "of opinion, but moves that are not in the games you were given, "
+             "or times written as numbers:"]
     for item in wrong:
         lines.append(f"- \"{item.get('claim')}\": {item.get('why')}")
     lines.append("Read those moves again in the games above. Write the whole "
@@ -673,6 +740,8 @@ async def write_reading(
                                  out.get("facts"))
         in_letter += check_talk(out.get("talk"), bundle.get("games") or [],
                                 out.get("facts"), out.get("teach_first"))
+        in_letter += times_said(out.get("letter"), out.get("talk"),
+                                out.get("teach_first"))
         if in_letter:
             facts["checked"] = list(facts["checked"]) + in_letter
             facts["wrong"] = list(facts["wrong"]) + in_letter
@@ -708,6 +777,9 @@ async def write_reading(
                         again_letter += check_talk(out_again.get("talk"),
                                                    bundle.get("games") or [],
                                                    out_again.get("facts"),
+                                                   out_again.get("teach_first"))
+                        again_letter += times_said(out_again.get("letter"),
+                                                   out_again.get("talk"),
                                                    out_again.get("teach_first"))
                         if again["ok"] and not again_letter:
                             out, facts = out_again, again

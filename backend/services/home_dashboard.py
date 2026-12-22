@@ -291,7 +291,11 @@ def reading_view(read: Mapping[str, Any]) -> Dict[str, Any]:
         "fen": read.get("fen_before"),
         "orientation": "black" if read.get("side") == "black" else "white",
         "note": " ".join(_lines(talk.get("note"))) or None,
-        "question": " ".join(_lines(talk.get("question"))) or None,
+        # One question on the card (coordinator, 22 Dec): a habit lesson asks
+        # ours, so the model's own question is not sent; a move lesson asks
+        # the model's.
+        "question": (None if lesson == "habit"
+                     else " ".join(_lines(talk.get("question"))) or None),
         "letter": str(read.get("letter") or "").strip() or None,
     }
 
