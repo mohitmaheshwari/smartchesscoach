@@ -217,8 +217,13 @@ export function ReadingTalk({ reading }) {
   const [reply, setReply] = useState(null);
   const [busy, setBusy] = useState(false);
   const [boardKey, setBoardKey] = useState(0);
+  // A habit lesson: his question first, then the board (coordinator, 22 Dec).
+  const habit = reading.lesson === "habit";
+  const [draft, setDraft] = useState("");
+  const [question, setQuestion] = useState(habit ? "" : null);
   const done = Boolean(reply?.done);
   const side = reading.orientation === "black" ? "black" : "white";
+  const canMove = !done && !busy && (!habit || Boolean(question));
 
   const onMove = useCallback(async (move) => {
     if (busy || done || !move?.san) return;
@@ -228,7 +233,7 @@ export function ReadingTalk({ reading }) {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ san: move.san, attempt }),
+        body: JSON.stringify({ san: move.san, attempt, ...(question ? { question } : {}) }),
       });
       if (!res.ok) throw new Error(String(res.status));
       const out = await res.json();
@@ -241,7 +246,7 @@ export function ReadingTalk({ reading }) {
       // Back to the position: for the second try, or to look at it again.
       setBoardKey((k) => k + 1);
     }
-  }, [attempt, busy, done]);
+  }, [attempt, busy, done, question]);
 
   return (
     <div className="mt-5" id="coach-reading" data-testid="home-dash-reading">
@@ -252,16 +257,41 @@ export function ReadingTalk({ reading }) {
           orientation={side}
           showCoordinates={false}
           edgeCoordinates
-          interactive={!done && !busy}
-          viewOnly={done || busy}
-          showDests={!done && !busy}
-          movableColor={!done && !busy ? side : null}
-          onMove={!done && !busy ? onMove : undefined}
+          interactive={canMove}
+          viewOnly={!canMove}
+          showDests={canMove}
+          movableColor={canMove ? side : null}
+          onMove={canMove ? onMove : undefined}
         />
       </div>
       {reading.note && <p className="mt-2 text-note text-muted-foreground" data-testid="home-dash-reading-note">{reading.note}</p>}
       {reading.question && !done && (
         <p className="mt-3 text-body font-semibold text-foreground" data-testid="home-dash-reading-question">{reading.question}</p>
+      )}
+      {habit && !question && (
+        <form className="mt-3" data-testid="home-dash-reading-ask"
+          onSubmit={(e) => { e.preventDefault(); if (draft.trim()) setQuestion(draft.trim()); }}>
+          <label htmlFor="reading-question" className="text-note text-foreground">{reading.ask}</label>
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+            <input id="reading-question" type="text" value={draft} maxLength={200}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Type your question"
+              className="min-h-[44px] flex-1 rounded-control border border-border bg-background px-3 text-body text-foreground" />
+            <button type="submit" disabled={!draft.trim()}
+              className="min-h-[44px] rounded-card bg-primary px-4 text-note font-semibold text-primary-foreground disabled:opacity-50">
+              Now play your move
+            </button>
+          </div>
+          <button type="button" onClick={() => setQuestion("I am not sure")}
+            className="mt-2 text-note font-semibold text-primary underline underline-offset-4">
+            I am not sure
+          </button>
+        </form>
+      )}
+      {habit && question && !reply && (
+        <p className="mt-3 text-note text-muted-foreground" data-testid="home-dash-reading-yours">
+          Your question: {"\u201c"}{question}{"\u201d"} Now play your move on the board.
+        </p>
       )}
       {busy && <p className="mt-3 text-note text-muted-foreground">Your coach is looking at your move{"…"}</p>}
       {reply?.failed && (
@@ -271,6 +301,7 @@ export function ReadingTalk({ reading }) {
       )}
       {reply && !reply.failed && (
         <div className="mt-3 space-y-2" data-testid="home-dash-reading-reply">
+          {reply.your_question && <p className="text-note text-muted-foreground">Your question: {"\u201c"}{reply.your_question}{"\u201d"}</p>}
           {reply.say && <p className="text-body text-foreground">{reply.say}</p>}
           {reply.check && <p className="text-note text-muted-foreground">{reply.check}</p>}
           {!reply.done && <p className="text-note font-semibold text-foreground">Have one more try.</p>}

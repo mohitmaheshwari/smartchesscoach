@@ -293,3 +293,54 @@ describe("the coach's reading of his games", () => {
     expect(byId("board").dataset.interactive).toBe("true");
   });
 });
+
+
+describe("a habit lesson", () => {
+  let host;
+  let root;
+  const HABIT = {
+    lesson: "habit", ask: "Before you move: what is the one question your thinking here must answer?",
+    fen: "5k2/p1p2ppp/8/4P3/2P1bP2/P3PN2/r6P/5R1K b - - 7 29", orientation: "black",
+    note: "You are Black.", question: "Which move would you choose here?", letter: null,
+  };
+  beforeEach(() => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    mockBoardMove = { from: "e4", to: "f3", san: "Bxf3+" };
+  });
+  afterEach(() => { act(() => root.unmount()); host.remove(); });
+  const byId = (id) => host.querySelector(`[data-testid="${id}"]`);
+
+  test("his question comes first; the board waits for it, and the move carries it", async () => {
+    global.fetch = jest.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(
+      { good: true, done: true, lesson: "habit", say: "That move is safe here.",
+        your_question: "What does their knight do?", takeaway: "Carry this." }) }));
+    await act(async () => { root.render(<ReadingTalk reading={HABIT} />); });
+    expect(byId("board").dataset.interactive).toBe("false");
+    expect(byId("home-dash-reading-ask").textContent).toContain(HABIT.ask);
+    const input = host.querySelector("#reading-question");
+    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    await act(async () => {
+      setValue.call(input, "What does their knight do?");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { host.querySelector("#reading-question").form.requestSubmit(); });
+    expect(byId("home-dash-reading-yours").textContent).toContain("What does their knight do?");
+    expect(byId("board").dataset.interactive).toBe("true");
+    await act(async () => { byId("board").click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body))
+      .toEqual({ san: "Bxf3+", attempt: 1, question: "What does their knight do?" });
+    expect(byId("home-dash-reading-reply").textContent).toContain("That move is safe here.");
+    expect(byId("home-dash-reading-takeaway").textContent).toContain("Carry this.");
+  });
+
+  test("I am not sure is an answer too", async () => {
+    await act(async () => { root.render(<ReadingTalk reading={HABIT} />); });
+    const notSure = [...host.querySelectorAll("button")].find((b) => b.textContent === "I am not sure");
+    await act(async () => { notSure.click(); });
+    expect(byId("board").dataset.interactive).toBe("true");
+  });
+});
