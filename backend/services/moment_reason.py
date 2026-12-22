@@ -189,9 +189,24 @@ def reason_for(one: Mapping[str, Any], entry: Mapping[str, Any]) -> Optional[Dic
     except ValueError:
         reply = None
     better = better_words(board, best, best_line)
+    # What the better move itself does, proved: the reason when it is about
+    # the better move, else the first better-move reason that holds. Empty
+    # when none does, and then the talk does not name the better move bare.
+    better_why = str(reason.get("better") or "")
+    if not better_why:
+        try:
+            other = proved_reason(fen, san, best_san, played_line, best_line, only_better=True)
+        except Exception as exc:                               # noqa: BLE001
+            logger.info("moment_reason: better prover failed (%s)", str(exc)[:120])
+            other = None
+        better_why = str((other or {}).get("better") or "")
+    habit = _habit(board, {**reason, "_played_san": san}, best, reply)
+    their = ""
     if reason.get("played"):
-        said = _their_answer(board, after, reply, san, str(reason["played"]))
-        said += f" {better}"
+        their = said = _their_answer(board, after, reply, san, str(reason["played"]))
+        # The better move with what it does, or the habit when nothing about
+        # it is proved: never a bare "Bg5 was better." under the board (22 Dec).
+        said += " " + (better_sentence(san=board.san(best), words=better, why=better_why) or habit)
     else:
         # The card's own proved clause, said the way the card says it.
         said = f"{better} " + _sentence(str(reason["better"]))
@@ -202,13 +217,29 @@ def reason_for(one: Mapping[str, Any], entry: Mapping[str, Any]) -> Optional[Dic
     return {
         "kind": str(reason.get("kind") or ""),
         "said": said,
+        # The sentence about their answer alone, so a talk can end the note
+        # on its own one rule (home_two_student._lesson). "" for a reason
+        # about the better move.
+        "their_said": their,
         "best_san": board.san(best),
         "better_words": better,
+        "better_why": better_why,
         "best_uci": best.uci(),
         "line": line,
         "arrows": arrows,
-        "habit": _habit(board, {**reason, "_played_san": san}, best, reply),
+        "habit": habit,
     }
+
+
+def better_sentence(*, san: str, words: str, why: str) -> str:
+    """The better move said with what it does, or "": the trade said with its
+    take-back (better_words), else "<san> was better: <proved clause>.". Never
+    the move bare: named with nothing after it, it told him nothing (22 Dec)."""
+    bare = f"{san} was better."  # allow-noncentral-caption
+    if words and words != bare:
+        return words
+    why = str(why or "").strip().rstrip(".")
+    return f"{san} was better: {why}." if san and why else ""  # allow-noncentral-caption
 
 
 async def attach(db: Any, moments: Sequence[Dict[str, Any]]) -> None:

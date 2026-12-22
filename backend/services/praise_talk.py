@@ -147,7 +147,8 @@ async def _as_moment(db, kind: str, row: Mapping[str, Any]) -> Optional[Dict[str
         return None
     board = chess.Board(str(row["fen_before"]))
     move = chess.Move.from_uci(str(row["move_uci"]).lower())
-    when = _day(_when(game.get("played_at_utc")))
+    played_at = _when(game.get("played_at_utc"))
+    when = _day(played_at)
     number = row.get("move_number")
     return {
         "praise": True, "kind": kind, "topic_key": TOPIC_OF[kind],
@@ -158,6 +159,8 @@ async def _as_moment(db, kind: str, row: Mapping[str, Any]) -> Optional[Dict[str
         "orientation": "white" if board.turn == chess.WHITE else "black",
         "why": why, "habit": habit_of(kind),
         "when": when, "with_me": with_me,
+        # When it was played, so the talk can say "today" rather than a date.
+        "played_at": played_at.isoformat() if played_at else None,
         "href": f"/game/{row['game_id']}" + (f"?move={number}" if number else ""),
     }
 

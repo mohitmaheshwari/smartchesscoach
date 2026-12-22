@@ -305,7 +305,8 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
         # exactly went wrong is not something this line may claim.
         note = GENERAL
 
-    when = _day(_when(game.get("played_at_utc")))
+    played_at = _when(game.get("played_at_utc"))
+    when = _day(played_at)
     number = row.get("move_number")
     href = f"/game/{game['game_id']}" + (f"?move={number}" if number else "")
     return {
@@ -327,6 +328,8 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
         "mate": mate,
         "topic": _topic_of(row),
         "when": when,
+        # When it was played, so Home's talk can say "today" rather than a date.
+        "played_at": played_at.isoformat() if played_at else None,
         # A game played here against the coach (Home's talk only reads these).
         "with_me": game.get("platform") in COACH_PLATFORMS,
         "words": f"your game on {when}" if when else "one of your games",
