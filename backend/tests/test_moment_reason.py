@@ -80,7 +80,8 @@ def test_when_their_capture_is_shown_the_better_move_is_still_named():
                                        "last_move": ["d2", "f1"]}):
         turns = h2.reply_turns(one, "missed", "")
     closing = next(t for t in turns if t.get("id") == "s1r")
-    assert closing["lines"][0] == "Nxe4 was better."      # no bare move list (18 Dec)
+    # No bare move list (18 Dec), and never the move bare: what it does, proved (22 Dec).
+    assert closing["lines"][0] == "Nxe4 was better: it takes the bishop on e4 and comes out ahead."
 
 
 def test_nothing_is_claimed_when_the_prover_stands_behind_nothing():
@@ -113,7 +114,11 @@ def test_their_answer_is_marked_as_theirs():
                                   "arrows": []}):
         reason = mr.reason_for(one, NXF1)
     # Qh4+ is not a capture, so the card's words are kept, led in after his.
-    assert reason["said"] == "After your Nxf1, Qh4+ takes your bishop on g8. Nxe4 was better."
+    # Nothing about Nxe4 is proved here, so the sentence ends on the habit,
+    # never on a bare "Nxe4 was better." (22 Dec).
+    assert reason["said"] == ("After your Nxf1, Qh4+ takes your bishop on g8. "
+                              "Before you move, look at every check they get next.")
+    assert reason["their_said"] == "After your Nxf1, Qh4+ takes your bishop on g8."
 
 
 def test_their_take_back_is_said_as_theirs():

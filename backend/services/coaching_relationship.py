@@ -1079,8 +1079,10 @@ async def home_presented(db, user_id: str, conversation: Optional[Mapping[str, A
 
 async def home_answered(db, user_id: str, payload: Mapping[str, Any],
                         turns: Sequence[Mapping[str, Any]],
-                        now: Optional[datetime] = None, surface: str = _HOME) -> None:
-    """What the answer endpoint actually did, as events:
+                        now: Optional[datetime] = None, surface: str = _HOME) -> Optional[str]:
+    """What the answer endpoint actually did, as events, and the teaching
+    method his explanation changed (None when it changed nothing), so the
+    reply can tell him (home_two_student.with_method_line):
       responded           always, pointing at the reflection_sessions row
       discussed           the coach replied
       advice_given        the reply said the habit (turn s1r)
@@ -1139,12 +1141,20 @@ async def home_answered(db, user_id: str, payload: Mapping[str, Any],
             # The reading, not his words, on the row the talk already wrote
             # (home_two_student._remember), so the next chat or talk can say
             # "last time you told me ..." (student_briefing.explanation_reading).
+            changed = next((str(m.get("method")) for m in reading.get("method_changed") or []
+                            if m.get("method")), None)
+            fields: Dict[str, Any] = {"coaching.explanation": {
+                "code": reading["code"], "clock_record": reading.get("clock_record")}}
+            if changed:
+                # The reply said so (routes/home_two.py); a reload says it again
+                # (home_two_student.with_method_line reads it off the payload).
+                fields["payload.method_changed"] = changed
             await db.reflection_sessions.update_one(
-                {"reflection_id": f"{_HOME}_{cid}_{turn_id}_{user_id}"},
-                {"$set": {"coaching.explanation": {
-                    "code": reading["code"], "clock_record": reading.get("clock_record")}}})
+                {"reflection_id": f"{_HOME}_{cid}_{turn_id}_{user_id}"}, {"$set": fields})
+            return changed
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("coaching_relationship: answer not kept (%s)", str(exc)[:160])
+    return None
 
 
 # --------------------------------------------------------------------------

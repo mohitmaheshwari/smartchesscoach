@@ -58,7 +58,10 @@ def test_the_board_is_turned_the_way_he_saw_it():
 def test_it_is_the_newest_game_not_the_worst_one():
     one = _newest()
     assert one["game_id"] == "g1"
-    assert "8 December" in h2.turns_for(one)[0]["lines"][0]
+    assert one["when"] == "8 December"
+    # Said in words from when it was played, never as a date (22 Dec).
+    assert h2.turns_for(one)[0]["lines"][0] == h2.game_line(one)
+    assert one["played_at"] and "December" not in h2.game_line(one)
 
 
 def test_the_question_names_the_move_he_played():
