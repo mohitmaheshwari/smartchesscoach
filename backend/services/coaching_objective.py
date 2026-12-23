@@ -386,7 +386,23 @@ _VOTES = ("confirm", "drop")
 # stored objective shows right with no write, and when they are written
 # (coach_reading.objective_words).
 # A title of one sentence is left as it is: there is nothing to choose from.
+#
+# Only for the words the whole-game letter wrote (coordinator, 23 Dec):
+# objective_of runs for every student, and a catalogue or detector objective's
+# what_to_do can rightly name a square ("Before you move, check what defends
+# f7."). "ai_reading" alone is not enough: objective_reading.PROPOSER is also
+# "ai_reading", with code-written words for many students. The letter's
+# objectives are the only ones with a "need:" topic (coach_reading.need_topic,
+# its one maker), so both must hold.
 # --------------------------------------------------------------------------
+LETTER_PROPOSER = "ai_reading"
+LETTER_TOPIC_PREFIX = "need:"
+
+
+def from_a_letter(topic_key: Any, plan: Mapping[str, Any]) -> bool:
+    """The objective came from the whole-game letter (coach_reading.lead_from_reading)."""
+    return (str(topic_key or "").startswith(LETTER_TOPIC_PREFIX)
+            and (plan or {}).get("proposed_by") == LETTER_PROPOSER)
 _SENTENCE_END_RX = re.compile(r"(?<=[.!?\u2026])\s+")
 _AT_THE_BOARD_RX = re.compile(r"\b(?:in this position|this position|here|this move|that move|this square|"
                               r"right now|on the board)\b", re.I)
@@ -455,8 +471,10 @@ def objective_of(doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     if not plan or plan.get("strand") not in STRANDS or status is None:
         return None
     words = doc.get("objective_words") or {}
-    # Read as words shown away from the board; the stored words are not changed.
-    title, what_to_do = away_from_board(words.get("title"), words.get("what_to_do"))
+    title, what_to_do = words.get("title"), words.get("what_to_do")
+    if from_a_letter(doc.get("topic_key"), plan):
+        # Read as words shown away from the board; the stored words are not changed.
+        title, what_to_do = away_from_board(title, what_to_do)
     return {
         "topic_key": doc.get("topic_key"), "strand": plan["strand"], "status": status,
         "kind": plan.get("kind"), "title": title, "why": words.get("why"),

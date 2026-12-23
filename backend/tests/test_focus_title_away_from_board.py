@@ -104,6 +104,35 @@ async def test_the_focus_card_the_next_game_card_and_the_day_step_say_the_short_
         assert not any(w in shown for w in BOARD_WORDS), shown
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("proposer,topic", [
+    ("code", "piece_safety"), ("coach_pass", "piece_safety"),
+    # objective_reading's PROPOSER is "ai_reading" too, on catalogue topics.
+    ("ai_reading", "piece_safety"),
+    # A coach's own need: topic.
+    ("coach_pass", "need:check_their_threat")])
+async def test_words_the_letter_did_not_write_are_read_as_they_were_written(proposer, topic):
+    """objective_of runs for every student; only the letter's words are
+    shortened (coordinator, 23 Dec)."""
+    words = {"title": "Spotting what you can win. Here the knight is loose.",
+             "what_to_do": "Before you move, check what defends f7. Then look again right now."}
+    db = _DB()
+    await co.write_objective(db, UID, topic, strand="repair", status="suspected",
+                             kind="does_not_know", words=words, proposed_by=proposer, now=T0)
+    doc = next(d for d in await cr.read_topics(db, UID) if d["topic_key"] == topic)
+    assert not co.from_a_letter(doc["topic_key"], doc["objective_plan"])
+    obj = co.objective_of(doc)
+    assert (obj["title"], obj["what_to_do"]) == (words["title"], words["what_to_do"])
+
+
+@pytest.mark.asyncio
+async def test_the_same_words_from_a_reading_are_shortened():
+    db, topic = await _stored_old_row()
+    doc = next(d for d in await cr.read_topics(db, UID) if d["topic_key"] == topic)
+    assert doc["objective_plan"]["proposed_by"] == "ai_reading"
+    assert co.objective_of(doc)["title"] == SHORT
+
+
 # -------------------------------------------- today's card, built before
 @pytest.mark.asyncio
 async def test_an_untouched_step_built_with_the_old_words_takes_the_new_ones():
