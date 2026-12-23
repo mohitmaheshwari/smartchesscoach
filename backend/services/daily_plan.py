@@ -2730,6 +2730,8 @@ def touched_ids(doc: Mapping[str, Any], started: Iterable[str] = ()) -> set:
 # What says why a row is on the card: a re-pick with the same id but another
 # of these takes the fresh row (its words follow its reason).
 REPICK_WHY = ("reason_code", "after", "retry", "lesson")
+# The words of a lead's step that come from the objective (objective_task).
+OBJECTIVE_WORD_KEYS = ("title", "text")
 
 
 def merge_tasks(stored: Sequence[Mapping[str, Any]], fresh: Sequence[Mapping[str, Any]], keep: set,
@@ -2761,6 +2763,13 @@ def merge_tasks(stored: Sequence[Mapping[str, Any]], fresh: Sequence[Mapping[str
             # new words, never the old ones (coordinator, 17 Dec).
             same = None
         row = dict(same) if same is not None else dict(pick)
+        if same is not None and pick.get("reason_code") == "objective":
+            # The lead's step says the objective in its words as they read
+            # now (coaching_objective.away_from_board), not the copy made
+            # when the day was built: R170, a cut title stayed on the card.
+            for key in OBJECTIVE_WORD_KEYS:
+                if key in pick:
+                    row[key] = pick[key]
         # Whether it is the lead's step follows today's pick (shown never cuts it).
         row.pop("lead", None)
         if pick.get("lead"):

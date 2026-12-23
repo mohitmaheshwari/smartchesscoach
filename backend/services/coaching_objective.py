@@ -373,6 +373,66 @@ _GAMES_VOTE_FOR = ("does_not_notice", "does_not_apply")
 _VOTES = ("confirm", "drop")
 
 
+# --------------------------------------------------------------------------
+# Words read away from the board (coordinator, 23 Dec, R170 live check)
+#
+# A title is shown where no board is: the focus card, the day card's step and
+# its reason, "Before your next game", the coach's chat. An AI reading's title
+# was its whole idea, cut at READING_TITLE_MAX, so Home said "...In this
+# position, the king is vulnerable and a clear defensive move is…" in three
+# places. A sentence that only makes sense at the board ("this position",
+# "here", "this move", a square) never goes into a title, and neither does a
+# sentence that was cut. Done when the words are READ (objective_of), so a
+# stored objective shows right with no write, and when they are written
+# (coach_reading.objective_words).
+# A title of one sentence is left as it is: there is nothing to choose from.
+# --------------------------------------------------------------------------
+_SENTENCE_END_RX = re.compile(r"(?<=[.!?\u2026])\s+")
+_AT_THE_BOARD_RX = re.compile(r"\b(?:in this position|this position|here|this move|that move|this square|"
+                              r"right now|on the board)\b", re.I)
+_SQUARE_RX = re.compile(r"(?<![\w])[a-h][1-8](?![\w])")
+
+
+def sentences(text: Any) -> List[str]:
+    """The text's sentences, spaces normalised."""
+    words = " ".join(str(text or "").split())
+    return [s for s in _SENTENCE_END_RX.split(words) if s] if words else []
+
+
+def is_cut(sentence: str) -> bool:
+    return sentence.rstrip().endswith(("\u2026", "..."))
+
+
+def needs_the_board(sentence: str) -> bool:
+    """A sentence that only makes sense next to a position."""
+    return bool(_AT_THE_BOARD_RX.search(sentence) or _SQUARE_RX.search(sentence) or _SAN_RX.search(sentence))
+
+
+def away_from_board(title: Any, what_to_do: Any = None) -> Tuple[Optional[str], Optional[str]]:
+    """(title, what_to_do) as words read where no board is.
+
+    title       its first whole sentence that does not need the board, with
+                no closing full stop (titles never carry one: headline_of and
+                "remember our focus: ...." add their own). One sentence, or
+                none that qualifies: the title as it is.
+    what_to_do  the title's other whole sentences that do not need the board,
+                then what_to_do's own, with board-only and cut sentences left
+                out when it has more than one sentence. None when nothing is
+                left."""
+    raw_title = " ".join(str(title or "").split()) or None
+    parts = sentences(raw_title)
+    keep = [s for s in parts if not is_cut(s) and not needs_the_board(s)]
+    if len(parts) > 1 and keep:
+        new_title, rest = keep[0].rstrip(".").rstrip(), keep[1:]
+    else:
+        new_title, rest = raw_title, []
+    todo = sentences(what_to_do)
+    if len(todo) > 1:
+        todo = [s for s in todo if not is_cut(s) and not needs_the_board(s)]
+    out = " ".join(rest + todo).strip()
+    return new_title, (out or None)
+
+
 def objective_status(events: Any) -> Optional[str]:
     """seen / suspected / dropped: the newest objective event, or None."""
     for ev in reversed(list(events or [])):
@@ -395,10 +455,12 @@ def objective_of(doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     if not plan or plan.get("strand") not in STRANDS or status is None:
         return None
     words = doc.get("objective_words") or {}
+    # Read as words shown away from the board; the stored words are not changed.
+    title, what_to_do = away_from_board(words.get("title"), words.get("what_to_do"))
     return {
         "topic_key": doc.get("topic_key"), "strand": plan["strand"], "status": status,
-        "kind": plan.get("kind"), "title": words.get("title"), "why": words.get("why"),
-        "what_to_do": words.get("what_to_do"), "since": _since(events),
+        "kind": plan.get("kind"), "title": title, "why": words.get("why"),
+        "what_to_do": what_to_do, "since": _since(events),
         "evidence": list(plan.get("evidence") or []),
         # Moves in his games where the topic's chance was handled (the
         # coach's reading of new games): progress, never evidence of the gap.

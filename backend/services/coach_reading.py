@@ -1003,16 +1003,23 @@ def objective_words(reading: Mapping[str, Any]) -> List[Dict[str, str]]:
     """The words to try, best first: the idea as the title and the talk's
     takeaway as what to do, then the title alone (the writer refuses words
     that name a move no checked claim plays, or carry a score)."""
+    from services.coaching_objective import away_from_board
+
     idea = " ".join(str((reading.get("teach_first") or {}).get("idea") or "").split())
     if not idea:
         return []
-    title = (idea[:1].upper() + idea[1:]).rstrip(".")
-    if len(title) > READING_TITLE_MAX:
-        # Cut on a word and say so: a title cut silently reads as a broken
-        # sentence ("...the one question that calculation", 22 Dec fixture).
-        title = title[:READING_TITLE_MAX].rsplit(" ", 1)[0].rstrip(",;:") + "\u2026"
     takeaway = " ".join(str((reading.get("talk") or {}).get("takeaway") or "").split())
-    tries = [{"title": title, "what_to_do": takeaway}] if takeaway else []
+    # The title is read where no board is: the idea's first whole sentence
+    # that does not need the board; its other such sentences go before the
+    # takeaway (R170 live check: "...In this position, the king is
+    # vulnerable and a clear defensive move is…" on Home, three times).
+    title, what_to_do = away_from_board(idea[:1].upper() + idea[1:], takeaway)
+    title = (title or "").rstrip(".")
+    if len(title) > READING_TITLE_MAX:
+        # One sentence that is still too long: cut on a word and say so; a
+        # title cut silently reads as a broken sentence (22 Dec fixture).
+        title = title[:READING_TITLE_MAX].rsplit(" ", 1)[0].rstrip(",;:") + "\u2026"
+    tries = [{"title": title, "what_to_do": what_to_do}] if what_to_do else []
     return tries + [{"title": title, "what_to_do": ""}]
 
 
