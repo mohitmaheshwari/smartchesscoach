@@ -366,6 +366,36 @@ def their_move(game: Sequence[chess.Move], ply: int) -> Optional[Dict[str, Any]]
             "took": chess.piece_name(taken.piece_type) if taken else None}
 
 
+NEAR_FAIL = 20
+
+
+def _deep_loss(eng: chess.engine.SimpleEngine, r: Dict[str, Any]) -> int:
+    board = chess.Board(r["fen"])
+    _, top, _ = best(eng, board, LINE_DEPTH)
+    played, _ = score_move(eng, board, chess.Move.from_uci(r["played"]), LINE_DEPTH)
+    return top - played
+
+
+def _rescore_near_fail(rows: List[Dict[str, Any]], eng: Optional[chess.engine.SimpleEngine],
+                       pool=None) -> List[Dict[str, Any]]:
+    """An opponent's move whose screen loss sits within NEAR_FAIL of FAIL is scored again at
+    LINE_DEPTH before it decides whether the student was handed a chance. Mohit's game,
+    20.Bxd5: the screen read 147 to 161 across runs against a hard 150, so the same game
+    had a chance in one run and none in the next. Returns new rows; the input is not changed."""
+    if eng is None and pool is None:
+        return rows
+    by_ply = {r["ply"]: r for r in rows}
+    near = [r for r in rows
+            if not r["is_user"] and by_ply.get(r["ply"] + 1, {}).get("is_user")
+            and abs(clip(r["loss"].get(r["played"], 0)) - FAIL) <= NEAR_FAIL]
+    if not near:
+        return rows
+    deep = pool.map(_deep_loss, near) if pool else [_deep_loss(eng, r) for r in near]
+    again = {r["ply"]: d for r, d in zip(near, deep)}
+    return [{**r, "loss": {**r["loss"], r["played"]: again[r["ply"]]}, "rescored": True}
+            if r["ply"] in again else r for r in rows]
+
+
 _COSTLY = ("played_vs_stronger", "their_gift")
 
 
@@ -411,6 +441,7 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Opti
         if gb.is_capture(mv):
             took[i] = mv.to_square
         gb.push(mv)
+    rows = _rescore_near_fail(rows, eng, pool)
     cands = _candidates(rows)
     judged = (pool.map(lambda e, r: _judge(e, r, game, took), cands) if pool
               else [_judge(eng, r, game, took) for r in cands])

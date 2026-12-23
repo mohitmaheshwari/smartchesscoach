@@ -136,3 +136,30 @@ def test_a_clear_chance_is_taught_as_before_whatever_the_line(monkeypatch):
     # 1.5 pawns or more ahead: the rule from before, no findable test.
     stops = _judge_one(monkeypatch, 300, [_cap(4, "mover", "knight")])
     assert stops[21]["kinds"] == ["their_gift"] and "gain_ply" not in stops[21] and 20 not in stops
+
+
+# --- a loss near the bar is scored again at line depth -------------------------------------
+
+def _near(ply, is_user, loss):
+    return {"ply": ply, "is_user": is_user, "fen": FEN, "played": "f1c4", "loss": {"f1c4": loss}}
+
+
+def test_an_opponent_loss_near_the_bar_is_scored_again(monkeypatch):
+    # Mohit's game, 20.Bxd5: the screen read 147 to 161 across runs against FAIL = 150.
+    seen = []
+    monkeypatch.setattr(picker, "_deep_loss", lambda eng, r: seen.append(r["ply"]) or 175)
+    rows = [_near(38, False, 148), _near(39, True, 0)]
+    out = picker._rescore_near_fail(rows, eng=object())
+    assert seen == [38] and out[0]["loss"]["f1c4"] == 175 and out[0]["rescored"]
+    assert rows[0]["loss"]["f1c4"] == 148          # the input rows are not changed
+
+
+def test_a_loss_far_from_the_bar_or_a_students_move_is_left_alone(monkeypatch):
+    monkeypatch.setattr(picker, "_deep_loss", lambda eng, r: (_ for _ in ()).throw(AssertionError("no search")))
+    rows = [_near(38, False, 100), _near(39, True, 150), _near(40, False, 300), _near(41, True, 0)]
+    assert picker._rescore_near_fail(rows, eng=object()) == rows
+
+
+def test_with_no_engine_the_screen_number_stands():
+    rows = [_near(38, False, 148), _near(39, True, 0)]
+    assert picker._rescore_near_fail(rows, eng=None) == rows
