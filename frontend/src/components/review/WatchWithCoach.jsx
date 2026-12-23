@@ -26,7 +26,7 @@ import { createPortal } from "react-dom";
 import { Chess } from "chess.js";
 import { MotionConfig, motion } from "framer-motion";
 import {
-  ArrowRight, Lightbulb, MessageSquareOff, MessageSquareText, Pause, Play, RotateCcw, SkipForward, X,
+  ArrowLeft, ArrowRight, Lightbulb, MessageSquareOff, MessageSquareText, Pause, Play, RotateCcw, SkipForward, X,
 } from "lucide-react";
 
 import { API } from "@/App";
@@ -40,6 +40,8 @@ import spokenChess from "./spokenChess";
 import EvalBar from "@/components/EvalBar";
 import useBrowserEngine from "@/hooks/useBrowserEngine";
 import useIsPhone from "@/hooks/useIsPhone";
+import useLineBoard from "@/hooks/useLineBoard";
+import LineBoardPanel, { LineBoardButtons, LineBoardHint } from "./LineBoardPanel";
 import PreparingCard from "./watchPreparing";
 import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./watchEffects";
 import { beatPieces, lineAt, planStop, replaySan, stepArrows, stepsOfLine } from "./watchSteps";
@@ -337,9 +339,80 @@ function useScrollLock() {
   }, []);
 }
 
-export default function WatchWithCoach({ gameId, userColor, compact = false }) {
+/** The game page's address with one search parameter taken out (the history entry is kept). */
+function dropParam(name) {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(name)) return;
+    url.searchParams.delete(name);
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    /* The address stays as it is. */
+  }
+}
+
+const SAME_IDEA_KEY = (gameId) => `watch-same-idea:${gameId}`;
+
+/** The "another game" offers this Watch viewing has made: {plies, games}. Kept for the tab so a
+ *  student who opened one and came back is not offered more than two in all (scope part B). */
+export function sameIdeaShown(gameId) {
+  try {
+    const v = JSON.parse(window.sessionStorage.getItem(SAME_IDEA_KEY(gameId)) || "null");
+    if (v && Array.isArray(v.plies) && Array.isArray(v.games)) return v;
+  } catch {
+    /* Nothing kept. */
+  }
+  return { plies: [], games: [] };
+}
+
+function keepSameIdeaShown(gameId, value) {
+  try {
+    if (value) window.sessionStorage.setItem(SAME_IDEA_KEY(gameId), JSON.stringify(value));
+    else window.sessionStorage.removeItem(SAME_IDEA_KEY(gameId));
+  } catch {
+    /* Not kept: at worst the limit counts from zero again. */
+  }
+}
+
+/** Where this game page was opened from: Watch of another game, at a stop (the "Show me" of an
+ *  "another game" card). The ids come from the address, so they are checked before use. */
+function cameFromWatch() {
+  const p = new URLSearchParams(window.location.search);
+  const game = p.get("from_watch");
+  const ply = p.get("from_ply");
+  if (!game || !/^[\w:.-]{1,120}$/.test(game) || !/^\d{1,4}$/.test(ply || "")) return null;
+  return { game, ply: Number(ply) };
+}
+
+export default function WatchWithCoach({ gameId, userColor, compact = false, navigate = null }) {
   const [available, setAvailable] = useState(false);
   const [open, setOpen] = useState(false);
+  // Back from another game: Watch opens again and goes on after the stop it was at.
+  const [resumePly, setResumePly] = useState(null);
+  const [back, setBack] = useState(null);
+
+  // The address keeps ?watch= until Watch is closed: the review page remounts its header while
+  // it loads the game, and a note already taken out of the address would be lost.
+  useEffect(() => {
+    const w = new URLSearchParams(window.location.search).get("watch");
+    if (w && /^\d{1,4}$/.test(w)) {
+      setResumePly(Number(w));
+      setOpen(true);
+    } else {
+      setResumePly(null);
+      setOpen(false);
+    }
+    setBack(cameFromWatch());
+  }, [gameId]);
+
+  const go = useCallback((to) => {
+    if (navigate) navigate(to);
+    else window.location.assign(to);
+  }, [navigate]);
+  const openGame = useCallback((to) => {
+    setOpen(false);
+    go(to);
+  }, [go]);
 
   useEffect(() => {
     let alive = true;
@@ -356,15 +429,32 @@ export default function WatchWithCoach({ gameId, userColor, compact = false }) {
   }, []);
 
   if (!available || !gameId) return null;
+  if (back) {
+    return (
+      <div className={compact ? "ml-auto shrink-0" : "flex justify-center"}>
+        <Button onClick={() => go(`/game/${encodeURIComponent(back.game)}?watch=${back.ply}`)}
+                variant={compact ? "ghost" : "default"}
+                className={compact ? "h-11 gap-2 px-3 text-note font-semibold" : PILL}
+                data-testid="watch-back-to-watch">
+          <ArrowLeft className="w-4 h-4" /> Back to Watch
+        </Button>
+      </div>
+    );
+  }
+  const start = () => {
+    setResumePly(null);
+    setOpen(true);
+  };
   return (
     <div className={compact ? "ml-auto shrink-0" : "flex justify-center"}>
-      <Button onClick={() => setOpen(true)} variant={compact ? "ghost" : "default"}
+      <Button onClick={start} variant={compact ? "ghost" : "default"}
               className={compact ? "h-11 gap-2 px-3 text-note font-semibold" : PILL}
               aria-label="Watch with coach" data-testid="watch-open">
         <Play className="w-4 h-4 fill-current" /> {compact ? "Watch" : "Watch with coach"}
       </Button>
       {open && createPortal(
-        <WatchOverlay gameId={gameId} userColor={userColor} onClose={() => setOpen(false)} />,
+        <WatchOverlay gameId={gameId} userColor={userColor} onClose={() => { setOpen(false); dropParam("watch"); }}
+                      resumePly={resumePly} onOpenGame={openGame} />,
         document.body,
       )}
     </div>
@@ -399,7 +489,8 @@ function cutShort(was) {
   return was.stops.length ? { ...was, partial: false, next_ply: null, cut: true } : null;
 }
 
-export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to the review" }) {
+export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to the review", resumePly = null,
+                              onOpenGame = null }) {
   const [data, setData] = useState(null); // {state, session?}
   const [error, setError] = useState(false);
   // What the student is watching. An answer without a session never takes the board away.
@@ -456,7 +547,8 @@ export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to 
       <MotionConfig reducedMotion="user">
       {session ? (
         <WatchPlayer session={session} userColor={userColor} onClose={onClose} backLabel={backLabel}
-                     followUp={data?.follow_up} offline={data?.progress?.worker_online === false} />
+                     followUp={data?.follow_up} offline={data?.progress?.worker_online === false}
+                     resumePly={resumePly} onOpenGame={onOpenGame} />
       ) : (
         <>
           <TopBar onClose={onClose} />
@@ -608,7 +700,8 @@ function ProgressTrack({ ply, lastPly, stops, stopIdx, phase }) {
   );
 }
 
-function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the review", followUp = null, offline = false }) {
+function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the review", followUp = null, offline = false,
+                      resumePly = null, onOpenGame = null }) {
   const stops = session.stops || [];
   const model = session.model || null;
   const game = useMemo(() => replayUci(null, session.moves || []), [session.moves]);
@@ -617,9 +710,11 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   const holdPly = session.partial && session.next_ply != null ? session.next_ply : null;
 
   const isPhone = useIsPhone();
-  const [ply, setPly] = useState(0);
+  // Back from another game (the "another game" card): the game goes on after the stop it was at.
+  const resumeAt = resumePly != null ? Math.min(Math.max(resumePly, 0), lastPly) : null;
+  const [ply, setPly] = useState(resumeAt ?? 0);
   const [phase, setPhase] = useState("running"); // running | stop | end
-  const [stopIdx, setStopIdx] = useState(0);
+  const [stopIdx, setStopIdx] = useState(() => (resumeAt == null ? 0 : stops.filter((s) => s.ply <= resumeAt).length));
   const [beatIdx, setBeatIdx] = useState(0);
   const [answering, setAnswering] = useState(false);
   const [answer, setAnswer] = useState(null); // {san, key}
@@ -630,6 +725,10 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   const [hint, setHint] = useState(null);
   const answerRef = useRef(null);
   const [paused, setPaused] = useState(false);
+  // Pause and try your own idea (docs/watch_explore_and_other_games_scope.md, phase 2 of
+  // docs/intelligent_watch_scope.md): while the replay is paused, the student's own game takes
+  // moves through the review page's line board. Model games never have session.explore.
+  const lb = useLineBoard(session.game_id, { source: "watch" });
   const [voice, setVoice] = useState(false);
   // How far the beat on screen has got: which piece of its words is out, and how many
   // board steps have been played. `key` says which beat it is for.
@@ -644,7 +743,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   const finished = useRef(false);
   const note = session.opening_note || null;
   const [noteActive, setNoteActive] = useState(false);
-  const noteDone = useRef(false);
+  const noteDone = useRef(resumeAt != null);
   const trapToKnow = session.trap_to_know || null;
   const [trapStep, setTrapStep] = useState(null); // null = not showing the trap line
   const trapFrames = useMemo(
@@ -818,6 +917,42 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
     }
   }
 
+  // The game's own position at the paused move, and whether the student may play from it.
+  const pausedFen = game.fens[Math.min(ply, lastPly)];
+  const canExplore = Boolean(session.explore) && phase === "running" && paused && !noteActive
+    && !(!stop && holdPly != null && ply >= holdPly);
+  if (canExplore && lb.active) {
+    fen = lb.fen;
+    lastMove = lb.lastMove;
+    arrows = lb.arrows;
+    boardLabel = null;
+  }
+  // Play again (or a stop, or the end): the student's line goes, the game goes on from its move.
+  const lbExit = lb.exit;
+  // lb.prefetch is a new function on every render (it closes over the engine object): read it
+  // through a ref so the search below runs once per paused position, not once per render.
+  const lbPrefetch = useRef(lb.prefetch);
+  lbPrefetch.current = lb.prefetch;
+  useEffect(() => {
+    if (!canExplore) lbExit();
+  }, [canExplore, lbExit]);
+  // While paused, the browser engine reads the position so the first reply comes at once.
+  useEffect(() => {
+    if (canExplore) lbPrefetch.current(pausedFen);
+  }, [canExplore, pausedFen]);
+  // On a phone the board is pinned and fills most of the screen: bring the hint, and then each
+  // answer, in under the pinned board with its words first (the margins are the stop lines').
+  // A wide screen has the panel beside the board: only scroll if it is out of view.
+  const exploreRef = useRef(null);
+  const lbSteps = lb.steps || [];
+  const lbStepCount = lbSteps.length;
+  const lbLastWhy = lbStepCount ? lbSteps[lbStepCount - 1].why_state : null;   // the why lands later
+  useEffect(() => {
+    if (!canExplore) return;
+    const wide = typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)")?.matches;
+    exploreRef.current?.scrollIntoView?.({ block: wide ? "nearest" : "start", behavior: "smooth" });
+  }, [canExplore, lb.active, lbStepCount, lbLastWhy]);
+
   const liveEval = useLiveEval(answering && answerFen ? answerFen : fen);
 
   const onAnswer = (m) => {
@@ -913,6 +1048,51 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   };
 
   const lastBeat = phase === "stop" && beatIdx >= beats.length - 1 && beatIdx > 0;
+
+  // Another game with the same idea (scope part B): asked once at the end of the student's own
+  // stop, at most two offers in a viewing. Only the student's own games, never a model game.
+  const [offer, setOffer] = useState(null); // {ply, game_id, move, text}
+  const asked = useRef(new Set());
+  const sameIdeaRef = useRef(null);
+  const ownGame = !model && !String(session.game_id || "").startsWith("model:");
+  useEffect(() => {
+    if (resumeAt == null) keepSameIdeaShown(session.game_id, null);  // a new viewing: its own two offers
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the viewing starts
+  useEffect(() => {
+    if (!lastBeat || !stop?.is_user || !session.same_idea || !ownGame) return undefined;
+    if (asked.current.has(stop.ply)) return undefined;
+    asked.current.add(stop.ply);
+    const shown = sameIdeaShown(session.game_id);
+    if (shown.plies.length >= 2 || shown.plies.includes(stop.ply)) return undefined;
+    let alive = true;
+    const exclude = shown.games.map(encodeURIComponent).join(",");
+    fetch(`${API}/coach/watch/${session.game_id}/same-idea?ply=${stop.ply}${exclude ? `&exclude=${exclude}` : ""}`,
+          { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        const o = body?.offer;
+        if (!alive || !o?.game_id || !Number.isInteger(o.move) || !o.text) return;
+        const now = sameIdeaShown(session.game_id);
+        keepSameIdeaShown(session.game_id, { plies: [...now.plies, stop.ply], games: [...now.games, o.game_id] });
+        setOffer({ ply: stop.ply, game_id: o.game_id, move: o.move, text: o.text });
+        track(ANALYTICS_EVENTS.WATCH_SAME_IDEA_SHOWN, { stop_index: stopIdx + 1 });
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [lastBeat, stop, session.same_idea, session.game_id, ownGame, stopIdx]);
+  const offerHere = lastBeat && offer && offer.ply === stop?.ply ? offer : null;
+  useEffect(() => {
+    if (offerHere) sameIdeaRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [offerHere]);
+  const openOffer = () => {
+    if (!offerHere) return;
+    track(ANALYTICS_EVENTS.WATCH_SAME_IDEA_OPENED, { stop_index: stopIdx + 1 });
+    window.speechSynthesis?.cancel();
+    const to = `/game/${encodeURIComponent(offerHere.game_id)}?move=${offerHere.move}`
+      + `&from_watch=${encodeURIComponent(session.game_id)}&from_ply=${offerHere.ply}`;
+    if (onOpenGame) onOpenGame(to);
+    else window.location.assign(to);
+  };
   const orientation = userColor === "black" ? "black" : "white";
   const toggleVoice = () => {
     if (voice) window.speechSynthesis?.cancel();
@@ -924,7 +1104,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   // The board has reached a stop that is not written yet: there is nothing to press.
   const waiting = phase === "running" && !stop && holdPly != null && ply >= holdPly && !noteActive;
   if (phase === "running" && !waiting) {
-    actions = (
+    const playSkip = (
       <>
         <Button variant="outline" onClick={() => setPaused((p) => !p)} className={`${PILL} flex-1 lg:flex-none`}
                 data-testid="watch-pause">
@@ -936,6 +1116,16 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
         </Button>
       </>
     );
+    // A line is open: on a phone the bar holds the line's own buttons (the panel sits under the
+    // pinned board, too low for them); Back to the game brings Play and Skip back. A wide
+    // screen keeps Play and Skip, and the panel shows the line's buttons.
+    actions = canExplore && lb.active ? (
+      <>
+        <LineBoardButtons lb={lb} gameFen={pausedFen} size="default" className="flex w-full gap-2 lg:hidden"
+                          buttonClassName="h-11 min-w-0 flex-1 rounded-full px-2 text-xs font-semibold leading-tight whitespace-normal" />
+        <div className="hidden lg:contents">{playSkip}</div>
+      </>
+    ) : playSkip;
   } else if (phase === "stop" && stop) {
     if (beatIdx === 0 && tried?.loading) {
       actions = null;
@@ -1040,13 +1230,14 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                 orientation={orientation}
                 arrows={arrows}
                 lastMove={lastMove || (answering ? null : NO_MARKS)}
-                interactive={answering}
-                viewOnly={!answering}
+                interactive={answering || canExplore}
+                viewOnly={answering ? false : canExplore ? lb.busy : true}
                 movableColor={answering ? stop?.mover : null}
                 /* A small board has no room for a name on every square: letters on the edge. */
                 showCoordinates={!isPhone}
                 edgeCoordinates={isPhone}
-                onMove={answering ? onAnswer : undefined}
+                onMove={answering ? onAnswer
+                  : canExplore ? (m) => lb.play(pausedFen, m.from, m.to, m.promotion) : undefined}
               />
             </div>
             {phase === "stop" && stop && (
@@ -1098,6 +1289,12 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                               : stop
                                 ? `Stop ${stopIdx + 1}${session.partial ? "" : ` of ${stops.length}`} is coming up at move ${stop.move_number}.`
                                 : "Playing on to the end of the game."} />
+                  </div>
+                )}
+                {canExplore && (
+                  <div ref={exploreRef} className="scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_26rem)_+_9rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8"
+                       data-testid="watch-explore">
+                    {lb.active ? <LineBoardPanel lb={lb} gameFen={pausedFen} buttonsClassName="hidden lg:flex" /> : <LineBoardHint />}
                   </div>
                 )}
                 {noteActive && note && (
@@ -1191,6 +1388,21 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                     </div>
                     <p className="text-body font-medium">{stop.remember}</p>
                     </GlowCard>
+                  </motion.div>
+                )}
+
+                {offerHere && (
+                  <motion.div ref={sameIdeaRef} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.3, delay: 0.4 }}
+                              className="scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_26rem)_+_9rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8"
+                              data-testid="watch-same-idea">
+                    <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:items-center">
+                      <p className="min-w-0 flex-1 text-body">{offerHere.text}</p>
+                      <Button variant="outline" onClick={openOffer} className={`${PILL} shrink-0`}
+                              data-testid="watch-same-idea-open">
+                        Show me <ArrowRight className="w-4 h-4" />
+                      </Button>
+                    </div>
                   </motion.div>
                 )}
               </motion.div>

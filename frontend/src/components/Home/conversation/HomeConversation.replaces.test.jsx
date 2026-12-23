@@ -19,7 +19,7 @@ jest.mock("framer-motion", () => ({
     ),
   },
   useReducedMotion: () => true,
-}), { virtual: true });
+}));
 jest.mock("@/components/LichessBoard", () => ({ fen, arrows, interactive, movableColor }) => (
   <div
     data-testid="board"

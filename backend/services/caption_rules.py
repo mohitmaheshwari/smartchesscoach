@@ -288,6 +288,50 @@ def swap_for_taker(board, move) -> int:
     return v - _take_while_it_pays(b, move.to_square, 1)
 
 
+def trade_offer(fen_before, played_san):
+    """The even trade a quiet move offers: the other side can take the moved
+    piece with a piece worth the same, the mover takes back, and nobody wins
+    anything. As {moved_piece, taker_piece, take_san, retake_san}, or None
+    for a capture, a king or pawn move, a board that cannot be read, a piece
+    that can be taken for a gain, or no even take.
+
+    The 28 cards that read "A calm move that keeps your position solid."
+    once their pin line was dropped (R158, e.g. G-S10-28 7...Bh6) were all
+    this: Bh6 hitting a bishop is an offer to trade, not calm.
+    """
+    import chess as _chess
+    try:
+        b = _chess.Board(fen_before)
+        m = b.parse_san(str(played_san))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    mover = b.piece_at(m.from_square)
+    if (not mover or mover.piece_type in (_chess.KING, _chess.PAWN)
+            or b.is_capture(m) or m.promotion):
+        return None
+    worth = lambda pt: _SWAP_VALUE[_chess.piece_name(pt)]
+    b.push(m)
+    sq = m.to_square
+    swaps = [(swap_for_taker(b, t), t) for t in b.legal_moves if t.to_square == sq]
+    if not swaps or any(s > 0 for s, _ in swaps):
+        return None
+    even = [t for s, t in swaps
+            if s == 0 and worth(b.piece_at(t.from_square).piece_type) == worth(mover.piece_type)]
+    if not even:
+        return None
+    take = min(even, key=lambda t: t.uci())
+    taker = b.piece_at(take.from_square).piece_type
+    take_san = b.san(take)
+    b.push(take)
+    backs = [x for x in b.legal_moves if x.to_square == sq]
+    if not backs:
+        return None
+    back = min(backs, key=lambda x: (worth(b.piece_at(x.from_square).piece_type), x.uci()))
+    return {"moved_piece": _chess.piece_name(mover.piece_type),
+            "taker_piece": _chess.piece_name(taker),
+            "take_san": take_san, "retake_san": b.san(back)}
+
+
 def _r03_take_back(f, shape):
     """The capture of the pinning piece that does best for the side that
     takes, as (move, swap). None when nothing can take it, or when the

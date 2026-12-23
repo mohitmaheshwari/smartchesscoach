@@ -10,7 +10,7 @@ jest.mock("@/components/coachfile/CoachFileBlocks", () => ({
   PLAYED: "orange", BETTER: "green",
   Board: (props) => { boards.push(props); return null; },
 }), { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => () => null }), { virtual: true });
+jest.mock("lucide-react", () => new Proxy({}, { get: () => () => null }));
 
 const SimilarMoment = require("./SimilarMoment").default;
 

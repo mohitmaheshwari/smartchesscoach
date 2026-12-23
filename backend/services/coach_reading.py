@@ -1,0 +1,1059 @@
+"""The coach reads a student's games and writes to them.
+
+The pack (`coach_game_pack.gather_for_reading`) goes in, 93's instructions go
+with it, our own model answers, and what comes back is checked against the
+pack by code before anyone is allowed to read it.
+
+What is checked, and what is not. Opinions are the coach's and nothing here
+grades them. FACTS are not: every entry on the model's own fact list is
+matched against the exact move rows the pack was rendered from -- the game
+must exist, the move number must exist, any move named in notation must be the
+move played there, and whoever the claim says moved must be the side that did.
+A fact that fails means one more attempt with the failures named, and if the
+second attempt fails too the student keeps the reading they already had. A
+wrong letter is worse than a stale one.
+
+WHERE IT IS STORED, and why no new store. `player_coach_files`, the document
+the coach pages already read, as a `coach_reading` field on it. That file is
+written with `update_one({...}, {"$set": _store_fields(doc)})`
+(`player_coach_file.py:1277` and `:1340`) and `_store_fields` returns only the
+keys the builder produced (`:1200`), so a field this module adds survives
+every rebuild. Checked before writing a line of this: the alternative was a
+ninth understanding store, which Mohit has ruled out.
+
+WHEN IT RUNS. Once, and then only when the student has new analysed games:
+the reading records the games it was built from, and `needs_reading` compares
+that with what is there now. A page opening never pays for a model call.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from services import coach_game_pack as pack
+from services.player_coach_file import COLLECTION as COACH_FILE
+
+logger = logging.getLogger(__name__)
+
+#: The field on the coach file. Not a collection: see the module docstring.
+FIELD = "coach_reading"
+
+#: The same model the coaching conversation already uses, named the same way.
+DEFAULT_MODEL = os.environ.get("COACHING_CONVERSATION_MODEL", "gpt-6-luna")
+
+#: ad, 2026-12-10: 2,000 was too small. The answer carries a line per game,
+#: three opinions with what fits and what does not, the letter, the fact list
+#: AND whatever thinking the model charges for, and a cut-off answer reads as
+#: a failed reading rather than as a budget we set too low. 8,000, and a
+#: truncated answer is reported as truncated, never as a refusal.
+#: 22 Dec, first real run (Mohit's account, gpt-6-luna): 8,000 was spent
+#: entirely on thinking on a retry, and a first answer used 7,776 of it.
+#: The second run, at 16,000, used up to 14,011. Hence 16,000.
+MAX_TOKENS = 16000
+
+#: The critic's budget. 22 Dec, fourth real run: at 1,500 gpt-6-luna spent
+#: all of it thinking and wrote nothing, so the critic never ran. Thinking is
+#: billed as output on these models, so the budget is for both.
+CRITIC_MAX_TOKENS = 8000
+
+#: One retry after a failed fact check, then the old reading stands.
+MAX_ATTEMPTS = 2
+
+READING_VERSION = 1
+
+#: 93's instructions, and the ONE place they live. They are being revised
+#: today, so nothing here holds a copy of the words: the file is read, and a
+#: commit that changes the prompt is a commit that changes this file.
+#: `COACH_READING_INSTRUCTIONS` may point somewhere else for a local run.
+INSTRUCTIONS_FILE = Path(
+    os.environ.get("COACH_READING_INSTRUCTIONS")
+    or Path(__file__).resolve().parents[1] / "data" / "coach_reading_instructions.md")
+
+
+def instructions() -> str:
+    """What the coach is told, read from the file each time it is asked for.
+
+    Not cached: the cost of one small file read is nothing beside a model
+    call, and a cached prompt means a revision does not take effect until the
+    process restarts -- which is exactly the kind of thing nobody notices.
+    Raises if it is missing, because a reading written without the
+    instructions would look like a reading and not be one.
+    """
+    return INSTRUCTIONS_FILE.read_text(encoding="utf-8").strip()
+
+
+#: Asked of a second model call, with the same games and the letter. It gets
+#: one question only, so it cannot be talked into agreeing.
+CRITIC = """You are a chess coach reading a colleague's letter about a student, with the student's own games in front of you.
+
+Your only job is to find the games that ARGUE AGAINST what the letter says. Not to improve the letter, not to agree with it, not to praise it. If the letter says the student does something, look for the games where they did the opposite, and for anything the letter's picture cannot explain.
+
+One warning from a real case today: a letter said a student's eyes were fine when that same student had missed a free rook three turns running. A letter can be well written and still be contradicted by the games.
+
+Answer with JSON only:
+{
+  "against": [{"game": 1, "what": "what happens in this game that the letter cannot explain"}],
+  "verdict": "fits" or "contradicted"
+}
+Games are numbered from 1, as in their GAME headings: the first game is game 1, never game 0.
+Put a game on the list only if you can say what in it contradicts the letter. An empty list is a real answer."""
+
+REQUIRED = ("letter", "connection", "teach_first", "facts")
+
+#: Draft 4 added these. Wanted, but a reading is not thrown away for missing
+#: one: the letter and its facts are what the student and the checker need.
+EXPECTED = ("notes", "argues_against", "would_change_my_mind", "talk")
+
+
+# ------------------------------------------------------------- checking the facts
+
+#: A move in notation: Nf3, exd5, O-O, Qxh7+, e8=Q#, Rad1.
+# A `\b` cannot follow a "+", so the tail is a lookahead instead: without it
+# "Qxh7+" was recognised as "Qxh7" and a correct fact would have been called
+# wrong.
+_SAN = re.compile(r"\b(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|"
+                  r"[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?)"
+                  r"[+#]?(?![\w=])")
+
+#: Words that say whose move a claim is about.
+_THEIRS = ("opponent", "their opponent", "the other player", "white's", "black's")
+
+#: Words that make a number in a claim a rating rather than anything else.
+_RATING_WORDS = ("rated", "rating", "elo")
+
+#: The range a number has to be in before we will treat it as a rating at all.
+#: "200 points higher" and "move 12" fall outside it and are left alone.
+_RATING_RANGE = (400, 3500)
+
+#: How far a named rating may be from the one we hold. 93's call, 2026-12-10:
+#: "about 1700" is how a coach talks, so a rounded number must not bin a
+#: reading. Be clear about the price, because it is the case that prompted
+#: this check: their Sonnet run said "1693 or lower" in a 1704 game, 11 out,
+#: and at 25 that now PASSES. What survives is the rating that is wrong by
+#: more than rounding -- the opponent's quoted as the student's, or a band
+#: invented whole. 93's reason for accepting that: the letter should not be
+#: printing ratings at all.
+_RATING_SLACK = 25
+
+
+def ratings_in(claim: str) -> List[int]:
+    """Every number in this claim that is being used as a rating.
+
+    Only when the claim says so in words. A bare number is left alone --
+    there are game numbers, move numbers and piece counts in this prose, and
+    treating one of those as a rating would reject a true fact.
+    """
+    text = str(claim or "")
+    if not any(word in text.lower() for word in _RATING_WORDS):
+        return []
+    low, high = _RATING_RANGE
+    out: List[int] = []
+    for found in re.findall(r"\b(\d{3,4})\b", text):
+        value = int(found)
+        if low <= value <= high and value not in out:
+            out.append(value)
+    return out
+
+
+def ratings_printed(letter: Any, talk: Any,
+                    games: Sequence[Mapping[str, Any]] = ()) -> List[int]:
+    """Ratings printed in what the student actually reads. REPORTED, NEVER BLOCKING.
+
+    Draft 6 now says to leave ratings out of the letter (93, 2026-12-10). This
+    is mine, and deliberately toothless: a rating the student does not need is
+    a number too many, not a false claim, and binning a whole reading over it
+    would show them nothing at all instead. It exists so the trial run can say
+    whether the instruction is obeyed -- an instruction nobody can see the
+    effect of is a line in a file, not a rule.
+
+    Matched against the ratings we HOLD, not against the word "rated". A
+    letter prints "at 1704", not "rated 1704", so the word gate that
+    `ratings_in` needs for a fact list would have missed the ordinary case and
+    left this reporting nothing. Holding the numbers down to the ones in these
+    games keeps it quiet: a year or a move count has to coincide with the
+    student's own rating to be named, and this blocks nothing when it does.
+    """
+    said = [str(letter or "")]
+    if isinstance(talk, Mapping):
+        for value in talk.values():
+            if isinstance(value, str):
+                said.append(value)
+            elif isinstance(value, (list, tuple)):
+                said.extend(str(v) for v in value if isinstance(v, str))
+    held = [r for game in (games or [])
+            for r in (game.get("student_rating"), game.get("opponent_rating"))
+            if isinstance(r, int)]
+    low, high = _RATING_RANGE
+    out: List[int] = []
+    for text in said:
+        says_so = any(word in text.lower() for word in _RATING_WORDS)
+        for found in re.findall(r"\b(\d{3,4})\b", text):
+            value = int(found)
+            if not low <= value <= high or value in out:
+                continue
+            near = any(abs(value - r) <= _RATING_SLACK for r in held)
+            if near or says_so:
+                out.append(value)
+    return out
+
+
+#: A bare square after one of these words names where a piece STANDS, not a
+#: pawn move: "the knight on f3", "the queen went to h4". 22 Dec, first real
+#: run: "Bxf3+ captured White's knight on f3" and "Black's queen was on h4"
+#: were refused as the pawn moves f3 and h4, so true facts sank the reading.
+#: Trial 5 (22 Dec): "Black's queen took h3 with check" was refused as the pawn
+#: move h3, so a capture verb names a square too. A pawn capture is written
+#: with an x (gxh3), which is still checked.
+_SQUARE_WORDS = frozenset(("on", "to", "from", "at", "onto", "toward", "towards",
+                           "square", "squares", "via",
+                           "took", "takes", "take", "taking",
+                           "captured", "captures", "capture", "capturing"))
+_BARE_SQUARE = re.compile(r"^[a-h][1-8][+#]?$")
+
+
+def bare(move: Any) -> str:
+    """A move without its check or mate mark: "Qg4#" and "Qg4" are one move.
+    22 Dec, first real run: "White mated with Qg4" was refused because the
+    row says Qg4#, while the row itself proved the claim."""
+    return str(move or "").rstrip("+#")
+
+
+def san_in(claim: str) -> List[str]:
+    """Every move written in notation in this claim, without + or #.
+
+    Deliberately conservative. A word like "Be" or "e4" is matched, "fast" is
+    not, and anything we cannot recognise as a move simply is not checked --
+    an over-eager pattern would reject true facts, which is worse than
+    letting an unverifiable sentence through to a human reader. So a bare
+    square after "on", "to", "from", "at" (_SQUARE_WORDS) is a square, not a
+    pawn move, and is not checked.
+    """
+    text = str(claim or "")
+    out: List[str] = []
+    for found in _SAN.finditer(text):
+        token = found.group(0)
+        if _BARE_SQUARE.match(token):
+            before = re.findall(r"[A-Za-z]+", text[:found.start()])
+            if before and before[-1].lower() in _SQUARE_WORDS:
+                continue
+        move = bare(token)
+        if move not in out:
+            out.append(move)
+    return out
+
+
+def check_fact(fact: Mapping[str, Any],
+               games: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """One fact against the pack. "wrong" is the only verdict that blocks.
+
+    Verdicts:
+      wrong      -- the game or move does not exist, or a move named in
+                    notation is not the move played there.
+      unverified -- nothing in it a program can check (an opinion, or prose
+                    with no move in it). Reported, never blocking.
+      right      -- every move named in it is a move played at that number.
+    """
+    claim = str(fact.get("claim") or "")
+    try:
+        number = int(fact.get("game"))
+        move_number = int(fact.get("move"))
+    except (TypeError, ValueError):
+        return {"claim": claim, "verdict": "wrong",
+                "why": "the fact does not say which game and move it came from"}
+    if not 1 <= number <= len(games):
+        return {"claim": claim, "verdict": "wrong",
+                "why": f"there is no game {number} in what you were given"}
+    game = games[number - 1]
+    rows = [r for r in (game.get("moves") or [])
+            if int(r.get("move_number") or 0) == move_number]
+    if not rows:
+        return {"claim": claim, "verdict": "wrong",
+                "why": f"game {number} has no move {move_number}"}
+
+    # A rating, when the claim names one. 93's second Sonnet run called the
+    # student "1693 or lower" in a game whose header says 1704. A rating is
+    # the one number in this prose a program can settle outright, and it has
+    # to be settled: a student who is told their own rating wrongly stops
+    # believing the rest of the letter.
+    held = [r for r in (game.get("student_rating"), game.get("opponent_rating"))
+            if isinstance(r, int)]
+    checked_a_rating = False
+    for value in ratings_in(claim):
+        if not held:
+            continue                     # We hold no rating for this game.
+        if any(abs(value - r) <= _RATING_SLACK for r in held):
+            checked_a_rating = True
+            continue
+        return {"claim": claim, "verdict": "wrong",
+                "why": (f"game {number} was played at "
+                        f"{' and '.join(str(r) for r in held)}, not {value}")}
+
+    named = san_in(claim)
+    if not named:
+        if checked_a_rating:
+            return {"claim": claim, "verdict": "right"}
+        return {"claim": claim, "verdict": "unverified",
+                "why": "no move written in notation to check"}
+    played = {bare(r.get("san")) for r in rows}
+    # "After ...Bxf3+, Black had almost no clock left" is about the move AFTER
+    # Bxf3+, and trial 5 cited it there (move 30), so a true fact was refused.
+    # A move written straight after "after" may be one move earlier than the
+    # cited one -- one move, and only that move, still checked against the row.
+    before = {bare(r.get("san")) for r in (game.get("moves") or [])
+              if int(r.get("move_number") or 0) == move_number - 1}
+    for move in named:
+        if move not in played and move in before and re.search(
+                r"\bafter\s+(?:\d+\.+\s*|\.\.\.\s*)?" + re.escape(move),
+                claim, re.I):
+            continue
+        if move not in played:
+            return {"claim": claim, "verdict": "wrong",
+                    "why": (f"move {move_number} of game {number} was "
+                            f"{' and '.join(sorted(played))}, not {move}")}
+
+    # Whose move it was, and so whose piece it was. 93 made this slip by hand
+    # today, which is the best evidence there is that a model will. The claim
+    # says "the opponent" or "their"; when it does, the move it names must
+    # belong to that side, and the piece that moved is that side's piece.
+    student_white = game.get("student_is_white")
+    if student_white is not None:
+        for row in rows:
+            if bare(row.get("san")) not in named:
+                continue
+            by_student = bool(row.get("white")) == bool(student_white)
+            about_them = any(word in claim.lower() for word in _THEIRS)
+            if by_student and about_them:
+                return {"claim": claim, "verdict": "wrong",
+                        "why": (f"{row.get('san')} was the student's own move, "
+                                f"not the opponent's")}
+    return {"claim": claim, "verdict": "right"}
+
+
+def check_facts(facts: Any, games: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Every fact, and whether the reading may be shown at all."""
+    checked = [check_fact(f, games) for f in (facts or []) if isinstance(f, Mapping)]
+    wrong = [c for c in checked if c["verdict"] == "wrong"]
+    return {
+        "checked": checked,
+        "wrong": wrong,
+        "right": sum(1 for c in checked if c["verdict"] == "right"),
+        "unverified": sum(1 for c in checked if c["verdict"] == "unverified"),
+        "ok": not wrong,
+    }
+
+
+def the_moment(teach_first: Any,
+               games: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The position `teach_first` points at, resolved to something a board can show.
+
+    Resolved at SAVE time and stored, never left as "game 3, move 14": those
+    numbers index the pack that was read, and the next reading is built from a
+    different ten games. A page holding the numbers would quietly start
+    pointing at the wrong game the first time the student plays.
+    """
+    if not isinstance(teach_first, Mapping):
+        return None
+    try:
+        number = int(teach_first.get("game"))
+        move_number = int(teach_first.get("move"))
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= number <= len(games):
+        return None
+    game = games[number - 1]
+    side = str(teach_first.get("side") or "").strip().lower()
+    want_white = game.get("student_is_white")
+    if side in ("white", "black"):
+        want_white = side == "white"
+    for row in (game.get("moves") or []):
+        if int(row.get("move_number") or 0) != move_number:
+            continue
+        if want_white is not None and bool(row.get("white")) != bool(want_white):
+            continue
+        return {
+            "game_id": game.get("game_id"),
+            "fen_before": row.get("fen_before"),
+            "side": "white" if row.get("white") else "black",
+            "played_san": row.get("san"),
+            "played_uci": row.get("uci"),
+            "move_number": move_number,
+            "idea": teach_first.get("idea"),
+            # "move" or "habit" (instructions, 22 Dec); anything else is read
+            # as a habit by the page, which then claims only what it checked.
+            "lesson": str(teach_first.get("lesson") or "").strip().lower() or None,
+        }
+    return None
+
+
+#: The two lines the student hears AFTER they have moved, so written before
+#: we know what they played.
+_AFTER_THEY_MOVE = ("if_good", "if_not")
+
+
+def check_the_answer_lines(talk: Any,
+                           games: Sequence[Mapping[str, Any]],
+                           teach_first: Any) -> List[Dict[str, Any]]:
+    """`if_good` and `if_not` may name only the move the student really played.
+
+    These two are written before the student moves. 93's two Sonnet runs on
+    draft 6 both praised one particular move in `if_good`, and the student may
+    well find a different good one -- then the coach is congratulating them on
+    a move they did not make. Their correction, after the first note: do not
+    refuse every move here, because `if_good` is meant to say what they played
+    in the game. So the move played at the teaching position is allowed, and
+    the moves that followed it in that same game, which is what "what it led
+    to" means.
+
+    What this proves, exactly: these two lines name no move from outside this
+    game's own continuation. It does NOT prove they name no good move -- a
+    good move that happens to be played later in the same game passes, and
+    only a reader or an engine would catch that. Named for what it checks.
+    """
+    if not isinstance(talk, Mapping):
+        return []
+    moment = the_moment(teach_first, games)
+    if moment is None:
+        return []                 # Nothing resolved; the reader bins it anyway.
+    game = next((g for g in games
+                 if str(g.get("game_id")) == str(moment.get("game_id"))), None)
+    if game is None:
+        return []
+    allowed = {bare(moment.get("played_san"))}
+    after = False
+    for row in (game.get("moves") or []):
+        if after:
+            allowed.add(bare(row.get("san")))
+        if (int(row.get("move_number") or 0) == moment["move_number"]
+                and str(row.get("san")) == moment.get("played_san")):
+            after = True
+    wrong: List[Dict[str, Any]] = []
+    for key in _AFTER_THEY_MOVE:
+        for move in san_in(talk.get(key)):
+            if move in allowed:
+                continue
+            wrong.append({
+                "claim": f"{key} says {move}",
+                "verdict": "wrong",
+                "why": (f"{key} is written before the student moves, so it "
+                        f"may name only {moment.get('played_san')}, the move "
+                        f"they played, or what followed it -- not {move}"),
+            })
+    return wrong
+
+
+def check_talk(talk: Any, games: Sequence[Mapping[str, Any]],
+               facts: Any = (), teach_first: Any = None) -> List[Dict[str, Any]]:
+    """The same check over everything in `talk` the student will hear.
+
+    93 asked for this, and it is the right ask: `talk` is spoken to the
+    student move by move, so an invented move there is worse than one in the
+    letter, not better. Every string in it is checked, lists included, and
+    `if_good`/`if_not` get the tighter rule on top.
+    """
+    if not isinstance(talk, Mapping):
+        return []
+    said: List[str] = []
+    for value in talk.values():
+        if isinstance(value, str):
+            said.append(value)
+        elif isinstance(value, (list, tuple)):
+            said.extend(str(v) for v in value if isinstance(v, str))
+    wrong: List[Dict[str, Any]] = []
+    for text in said:
+        for item in check_letter(text, games, facts):
+            item["claim"] = item["claim"].replace("the letter says",
+                                                  "the talk says")
+            wrong.append(item)
+    wrong.extend(check_the_answer_lines(talk, games, teach_first))
+    return wrong
+
+
+# ------------------------------------------------------------------ the model call
+
+def looks_cut_off(answer: Any) -> bool:
+    """True when the answer stops mid-JSON, so it was the budget, not a refusal.
+
+    Worth telling apart: a cut-off answer and a refusal both fail to parse,
+    but one means "ask again with more room" and the other means the model
+    would not do it. Reporting the first as the second hid a budget we set too
+    low (ad, 2026-12-10).
+    """
+    text = str(answer or "").strip()
+    if not text.startswith(("{", "```")):
+        return False
+    body = re.sub(r"^```[a-z]*\s*|\s*```$", "", text).strip()
+    if not body.startswith("{"):
+        return False
+    try:
+        json.loads(body)
+    except Exception:                                      # noqa: BLE001
+        # Unbalanced braces, or a string left open: the shape of a cut-off.
+        return body.count("{") > body.count("}") or body.count('"') % 2 == 1
+    return False
+
+
+def check_letter(letter: Any, games: Sequence[Mapping[str, Any]],
+                 facts: Any = ()) -> List[Dict[str, Any]]:
+    """Moves and squares named in the LETTER but not on the fact list.
+
+    ad, 2026-12-10: the fact list is the model's own homework, so checking
+    only that leaves the one thing the student actually reads unchecked. A
+    move named in the letter must be a move played somewhere in the games the
+    coach was given; if it appears in none of them, we invented it.
+
+    Weaker than the fact-list check on purpose -- the letter does not say
+    which game it means, so this can only ask "was this ever played at all".
+    It still catches the move that exists in no game, which is the invention
+    that would embarrass us.
+    """
+    on_the_list = set()
+    for fact in (facts or []):
+        if isinstance(fact, Mapping):
+            on_the_list.update(san_in(fact.get("claim")))
+    played = set()
+    for game in games or []:
+        for row in (game.get("moves") or []):
+            played.add(bare(row.get("san")))
+        # The engine's own suggestions count as real moves to mention: a
+        # letter saying "Nxe5 would have won it back" is quoting the better
+        # move we gave the coach, not inventing one (ad, 2026-12-10).
+        played.update(bare(m) for m in (game.get("engine_moves") or []))
+    out: List[Dict[str, Any]] = []
+    for move in san_in(letter):
+        if move in on_the_list or move in played:
+            continue
+        out.append({"claim": f"the letter says {move}", "verdict": "wrong",
+                    "why": f"{move} is not a move played in any of these games"})
+    return out
+
+
+#: A time said as a number is refused in what the student reads (coordinator,
+#: 22 Dec, from run 4: "114 seconds", "eleven seconds", "four and a half
+#: minutes"). Player text carries no numbers; a time is said in words a player
+#: feels: "a very long think", "almost nothing left on your clock".
+_TIME_UNIT = re.compile(r"\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b", re.I)
+_TIME_GLUED = re.compile(r"\b\d+(?:[.,]\d+)?(?:s|m|min|sec)\b|\b\d{1,2}:\d{2}\b", re.I)
+_NUMBER_WORDS = frozenset((
+    "zero one two three four five six seven eight nine ten eleven twelve "
+    "thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty "
+    "thirty forty fifty sixty seventy eighty ninety hundred half quarter "
+    "dozen").split())
+#: How many words before the unit may carry its number: "four and a half
+#: minutes" puts "four" four words back. Kept short, and cut at the end of a
+#: clause, so a number earlier in the sentence is not blamed on the time.
+_TIME_REACH = 4
+
+
+def _is_number(token: str) -> bool:
+    word = token.strip("\"'“”‘’()…").lower()
+    if not word:
+        return False
+    if re.fullmatch(r"\d+(?:[.,]\d+)?", word):
+        return True
+    return all(part in _NUMBER_WORDS for part in word.split("-"))
+
+
+def _student_text(letter: Any, talk: Any, teach_first: Any) -> List[Tuple[str, str]]:
+    """(where, text) for everything the student reads from a reading."""
+    out: List[Tuple[str, str]] = []
+    if isinstance(letter, str):
+        out.append(("the letter", letter))
+    for where, part in (("the talk", talk), ("teach_first", teach_first)):
+        if not isinstance(part, Mapping):
+            continue
+        for key, value in part.items():
+            values = value if isinstance(value, (list, tuple)) else [value]
+            out.extend((f"{where} {key}", v) for v in values if isinstance(v, str))
+    return out
+
+
+def times_said(letter: Any, talk: Any = None,
+               teach_first: Any = None) -> List[Dict[str, Any]]:
+    """Every time written as a number in what the student reads. BLOCKING.
+
+    Refused the same way an invented move is, so the model is told and writes
+    the answer again, and a reading that still says "114 seconds" is never
+    stored. A digit and a number word count alike: "eleven seconds" is the
+    same number as "11 seconds". A move such as Bxf3+ is not a number."""
+    out: List[Dict[str, Any]] = []
+    for where, text in _student_text(letter, talk, teach_first):
+        found: List[str] = []
+        for glued in _TIME_GLUED.finditer(text):
+            found.append(glued.group(0))
+        for unit in _TIME_UNIT.finditer(text):
+            clause = re.split(r"[.;!?,()\n]", text[:unit.start()])[-1]
+            words = clause.split()[-_TIME_REACH:]
+            hit = next((i for i, w in enumerate(words) if _is_number(w)), None)
+            if hit is not None:
+                found.append(" ".join(words[hit:] + [unit.group(0)]))
+        for said in found:
+            out.append({"claim": f"{where} says \"{said}\"", "verdict": "wrong",
+                        "why": ("a time is never a number for the student; say "
+                                "it in words, such as \"a very long think\" or "
+                                "\"almost nothing left on your clock\"")})
+    return out
+
+
+def _parse(answer: Any) -> Optional[Dict[str, Any]]:
+    """The model's JSON, or None. A malformed answer is never half-used."""
+    text = str(answer or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-z]*\s*|\s*```$", "", text)
+    try:
+        out = json.loads(text)
+    except Exception:                                      # noqa: BLE001
+        return None
+    if not isinstance(out, dict):
+        return None
+    if any(key not in out for key in REQUIRED):
+        return None
+    return out
+
+
+def _again(wrong: Sequence[Mapping[str, Any]]) -> str:
+    """What the second attempt is told. The failures, named, and nothing else."""
+    lines = ["Your answer did not check out. These are wrong -- not matters "
+             "of opinion, but moves that are not in the games you were given, "
+             "or times written as numbers:"]
+    for item in wrong:
+        lines.append(f"- \"{item.get('claim')}\": {item.get('why')}")
+    lines.append("Read those moves again in the games above. Write the whole "
+                 "answer again, in the same JSON. Keep any opinion you still "
+                 "hold; drop or correct anything you cannot point to.")
+    return "\n".join(lines)
+
+
+async def ask_the_critic(llm, games_text: str, letter: str, *,
+                         model: str) -> Dict[str, Any]:
+    """A second model call that is only allowed to disagree.
+
+    It gets the same games and the letter, and one question: which games
+    argue against this? Separate from the writer on purpose -- a model asked
+    to check its own letter defends it. 4f found the case this exists for by
+    hand today: a letter telling a student their eyes were fine, about a
+    student who had missed a free rook three turns running.
+
+    Games first, so the long part of the prompt is the same text the writer
+    was sent and the cache can carry it.
+    """
+    prompt = f"{games_text}\n\nTHE LETTER A COLLEAGUE WROTE:\n{letter}"
+    try:
+        answer = await llm(CRITIC, prompt, model=model, max_tokens=CRITIC_MAX_TOKENS)
+    except Exception as exc:                               # noqa: BLE001
+        logger.warning("coach reading: the critic did not answer: %s", exc)
+        return {"asked": False, "against": [], "verdict": ""}
+    try:
+        out = json.loads(re.sub(r"^```[a-z]*\s*|\s*```$", "",
+                                str(answer or "").strip()))
+    except Exception:                                      # noqa: BLE001
+        logger.warning("coach reading: the critic's answer could not be read")
+        return {"asked": False, "against": [], "verdict": ""}
+    against = [a for a in (out.get("against") or []) if isinstance(a, Mapping)]
+    return {"asked": True, "against": against,
+            "verdict": str(out.get("verdict") or "")}
+
+
+def _rewrite(against: Sequence[Mapping[str, Any]]) -> str:
+    lines = ["A second coach read the same games and your letter, and found "
+             "games it cannot explain:"]
+    for item in against:
+        lines.append(f"- game {item.get('game')}: {item.get('what') or item.get('why')}")
+    lines.append("They may be right or wrong. Read those games again. If they "
+                 "are right, your picture of this student is too narrow -- "
+                 "write the whole answer again, in the same JSON, with an "
+                 "opinion that explains them too. If you still think you are "
+                 "right, say why in \"argues_against\" and keep your letter.")
+    return "\n".join(lines)
+
+
+async def write_reading(
+    db,
+    user_id: str,
+    llm: Optional[Callable[..., Awaitable[str]]] = None,
+    model: str = DEFAULT_MODEL,
+    limit: int = pack.GAMES_FOR_A_READING,
+    store: bool = True,
+    count_safe: Optional[Callable[[str], Optional[int]]] = None,
+) -> Dict[str, Any]:
+    """Read this student's games and write to them. Never raises.
+
+    `count_safe(fen)`: how many moves are safe at the teaching position
+    (home_dashboard.safe_move_counter). Stored on the moment; without it, or
+    when it fails, the card runs the lesson as a move lesson.
+
+    Returns `{"ok": bool, "reason": str, "reading": dict|None, "attempts": int,
+    "facts": dict, "pack_chars": int}`. `ok` false with a reason is a normal
+    outcome: no games, a model that would not answer, or a fact list that did
+    not check out twice. In every one of those the student keeps whatever
+    reading they already had, which `write_reading` never deletes.
+    """
+    bundle = await pack.gather_for_reading(db, user_id, limit=limit)
+    if not bundle.get("text"):
+        return {"ok": False, "reason": "no analysed games to read",
+                "reading": None, "attempts": 0, "facts": {}, "pack_chars": 0}
+
+    if llm is None:
+        from llm_service import call_llm as llm   # late: tests inject a fake
+
+    told = instructions()
+    prompt = bundle["text"]
+    facts: Dict[str, Any] = {}
+    attempts = 0
+    critic: Dict[str, Any] = {"asked": False, "against": [], "verdict": ""}
+    rewritten = False
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        attempts = attempt
+        try:
+            answer = await llm(told, prompt, model=model, max_tokens=MAX_TOKENS)
+        except Exception as exc:                           # noqa: BLE001
+            logger.warning("coach reading: model call failed: %s", exc)
+            return {"ok": False, "reason": "the model did not answer",
+                    "reading": None, "attempts": attempt, "facts": {},
+                    "pack_chars": bundle["chars"]}
+        out = _parse(answer)
+        if out is None and not str(answer or "").strip():
+            # An EMPTY answer from a reasoning model is the budget, not a
+            # refusal: the thinking is billed as output and can consume the
+            # whole allowance. Measured 2026-10-21, gpt-6-luna spent 2,262 of
+            # 2,413 completion tokens thinking before a 151-token answer
+            # (llm_service.py:193-199), and that first looked like a JSON
+            # parse error to whoever hit it. Named, so it does not again.
+            logger.warning("coach reading: empty answer on attempt %s, "
+                           "probably the whole budget went on thinking", attempt)
+            if attempt >= MAX_ATTEMPTS:
+                return {"ok": False,
+                        "reason": ("the model answered with nothing, most "
+                                   "likely its whole budget went on thinking"),
+                        "reading": None, "attempts": attempt, "facts": {},
+                        "pack_chars": bundle["chars"]}
+            prompt = bundle["text"] + (
+                "\n\nYour last answer was empty. Write the JSON first and "
+                "keep the notes short.")
+            continue
+        if out is None:
+            cut = looks_cut_off(answer)
+            logger.warning("coach reading: %s answer on attempt %s",
+                           "cut-off" if cut else "unreadable", attempt)
+            if attempt >= MAX_ATTEMPTS:
+                return {"ok": False,
+                        "reason": ("the answer was cut off before it finished"
+                                   if cut else
+                                   "the model's answer could not be read"),
+                        "reading": None, "attempts": attempt, "facts": {},
+                        "pack_chars": bundle["chars"]}
+            prompt = bundle["text"] + (
+                "\n\nYour last answer stopped in the middle. Answer again, "
+                "shorter, with complete JSON." if cut else
+                "\n\nYour last answer was not valid JSON. Answer again with "
+                "JSON only.")
+            continue
+        facts = check_facts(out.get("facts"), bundle.get("games") or [])
+        # The letter is the only part the student reads, so it is checked too
+        # (ad, 2026-12-10): a move named there that was never played in any of
+        # these games is an invention, whether or not it reached the list.
+        in_letter = check_letter(out.get("letter"), bundle.get("games") or [],
+                                 out.get("facts"))
+        in_letter += check_talk(out.get("talk"), bundle.get("games") or [],
+                                out.get("facts"), out.get("teach_first"))
+        in_letter += times_said(out.get("letter"), out.get("talk"),
+                                out.get("teach_first"))
+        if in_letter:
+            facts["checked"] = list(facts["checked"]) + in_letter
+            facts["wrong"] = list(facts["wrong"]) + in_letter
+            facts["ok"] = False
+        if facts["ok"]:
+            # One critic pass, and at most one rewrite from it. If the
+            # rewrite fails its own fact check the student gets the letter
+            # that passed, not the one that argued better.
+            if not rewritten:
+                critic = await ask_the_critic(
+                    llm, bundle["text"], str(out.get("letter") or ""),
+                    model=model)
+                if len(critic["against"]) >= 2 and attempt < MAX_ATTEMPTS:
+                    rewritten = True
+                    kept = out
+                    prompt = bundle["text"] + "\n\n" + _rewrite(critic["against"])
+                    out_again = None
+                    try:
+                        out_again = _parse(await llm(told, prompt, model=model,
+                                                     max_tokens=MAX_TOKENS))
+                    except Exception as exc:               # noqa: BLE001
+                        logger.warning("coach reading: rewrite failed: %s", exc)
+                    if out_again is not None:
+                        again = check_facts(out_again.get("facts"),
+                                            bundle.get("games") or [])
+                        again_letter = check_letter(out_again.get("letter"),
+                                                    bundle.get("games") or [],
+                                                    out_again.get("facts"))
+                        # The rewrite has to pass the SAME gate, talk
+                        # included. It did not before, which left the one
+                        # path that can reach the student with an unchecked
+                        # talk -- a hole around the whole check.
+                        again_letter += check_talk(out_again.get("talk"),
+                                                   bundle.get("games") or [],
+                                                   out_again.get("facts"),
+                                                   out_again.get("teach_first"))
+                        again_letter += times_said(out_again.get("letter"),
+                                                   out_again.get("talk"),
+                                                   out_again.get("teach_first"))
+                        if again["ok"] and not again_letter:
+                            out, facts = out_again, again
+                        else:
+                            logger.info("coach reading: the rewrite did not "
+                                        "check out; keeping the first letter")
+                            out = kept
+            reading = {
+                "letter": out.get("letter"),
+                "connection": out.get("connection"),
+                "teach_first": out.get("teach_first"),
+                "would_change_my_mind": out.get("would_change_my_mind"),
+                "notes": out.get("notes"),
+                "argues_against": out.get("argues_against"),
+                "talk": out.get("talk"),
+                "moment": the_moment(out.get("teach_first"),
+                                     bundle.get("games") or []),
+                "critic": critic,
+                "rewritten_after_critic": rewritten,
+                "facts": facts["checked"],
+                "facts_right": facts["right"],
+                "facts_unverified": facts["unverified"],
+                # Draft 6 says leave ratings out of what the student reads.
+                # Reported, never blocking: see ratings_printed.
+                "ratings_printed": ratings_printed(out.get("letter"),
+                                                   out.get("talk"),
+                                                   bundle.get("games") or []),
+                "game_ids": bundle.get("game_ids") or [],
+                "games_read": len(bundle.get("games") or []),
+                "attempts": attempt,
+                "model": model,
+                "pack_chars": bundle["chars"],
+                "version": READING_VERSION,
+                "built_at": datetime.now(timezone.utc),
+            }
+            await add_safe_moves(reading.get("moment"), count_safe)
+            if store:
+                await save_reading(db, user_id, reading)
+            return {"ok": True, "reason": "", "reading": reading,
+                    "attempts": attempt, "facts": facts,
+                    "pack_chars": bundle["chars"]}
+        logger.info("coach reading: %s facts wrong on attempt %s",
+                    len(facts["wrong"]), attempt)
+        prompt = bundle["text"] + "\n\n" + _again(facts["wrong"])
+
+    # Twice wrong. The student keeps the reading they already had.
+    return {"ok": False, "reason": "the facts did not check out",
+            "reading": None, "attempts": attempts, "facts": facts,
+            "pack_chars": bundle["chars"]}
+
+
+# ----------------------------------------------------------- storing and reusing
+
+async def add_safe_moves(moment: Any,
+                         count_safe: Optional[Callable[[str], Optional[int]]]) -> None:
+    """Put the safe-move count on the moment, in place. Never raises: no
+    counter, or a failed count, leaves it out (a move lesson on the card)."""
+    if count_safe is None or not isinstance(moment, dict) or not moment.get("fen_before"):
+        return
+    import asyncio
+
+    try:
+        got = await asyncio.to_thread(count_safe, moment["fen_before"])
+        if got is not None:
+            moment["safe_moves"] = int(got)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach reading: safe moves not counted (%s)", str(exc)[:160])
+
+
+async def save_reading(db, user_id: str, reading: Mapping[str, Any]) -> None:
+    """On the coach file, as one field. See the module docstring for why."""
+    await db[COACH_FILE].update_one(
+        {"user_id": user_id},
+        {"$set": {FIELD: dict(reading), "user_id": user_id}},
+        upsert=True)
+
+
+async def read_reading(db, user_id: str) -> Optional[Dict[str, Any]]:
+    doc = await db[COACH_FILE].find_one({"user_id": user_id},
+                                        {"_id": 0, FIELD: 1}) or {}
+    got = doc.get(FIELD)
+    return dict(got) if isinstance(got, Mapping) else None
+
+
+async def needs_reading(db, user_id: str) -> bool:
+    """True when this student has no reading, or has played since the last one.
+
+    This is what keeps a page from paying for a model call. The comparison is
+    on the games themselves, not on a timestamp: a student who has not played
+    gets the reading they already have, however old it is.
+    """
+    existing = await read_reading(db, user_id)
+    if not existing or existing.get("version") != READING_VERSION:
+        return True
+    known = set(existing.get("game_ids") or [])
+    if not known:
+        return True
+    try:
+        newest = await db.games.find(
+            {"user_id": user_id, "is_analyzed": True},
+            {"_id": 0, "game_id": 1},
+        ).sort("played_at_utc", -1).limit(1).to_list(length=1)
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("newest game unavailable: %s", exc)
+        return False      # cannot tell: keep what we have rather than pay again
+    if not newest:
+        return False
+    return str(newest[0].get("game_id")) not in known
+
+
+async def coach_reading_for(db, user_id: str) -> Optional[Dict[str, Any]]:
+    """What Home and Progress render, or None when there is nothing to say.
+
+    One function and not an endpoint, agreed with 93 on 2026-12-10: Home's
+    own endpoint is built (`conversation` on GET /api/home/coach) and Progress
+    calls the same function, so a second endpoint would only be a second
+    place to keep in step.
+
+    None means NOTHING: no reading yet, or one whose teaching moment could not
+    be resolved to a real position. A page given a half-filled shape renders a
+    placeholder, and a placeholder in the coach's voice is worse than silence.
+    """
+    reading = await read_reading(db, user_id)
+    if not reading:
+        return None
+    moment = reading.get("moment")
+    if not isinstance(moment, Mapping) or not moment.get("fen_before"):
+        logger.info("coach reading: no resolved moment for %s, so no turns", user_id)
+        return None
+    talk = reading.get("talk")
+    if not isinstance(talk, Mapping) or not talk:
+        return None
+    return {
+        # What the coach thinks, in its own words.
+        "connection": reading.get("connection"),
+        "letter": reading.get("letter"),
+        # What to say at the board, straight from the reading.
+        "talk": dict(talk),
+        # Where to put the board. Resolved when the reading was saved, so it
+        # cannot drift as later readings renumber the games.
+        "game_id": moment.get("game_id"),
+        "fen_before": moment.get("fen_before"),
+        "side": moment.get("side"),
+        "played_san": moment.get("played_san"),
+        "played_uci": moment.get("played_uci"),
+        "idea": moment.get("idea"),
+        "move_number": moment.get("move_number"),
+        "lesson": moment.get("lesson"),
+        # Counted at save time; a habit lesson needs it (home_dashboard.lesson_of).
+        "safe_moves": moment.get("safe_moves"),
+        "item_id": move_item_id(moment),
+        "built_at": reading.get("built_at"),
+    }
+
+
+
+# ------------------------------------------------------ the reading sets the lead
+# The coordinator, 22 Dec: the letter's teach_first goes through
+# write_objective, the one writer and its board checks, so the letter sets the
+# lead. How, within the rules the writer already has (9C, signed 17 Dec):
+#
+#   - an AI reading only ever proposes a SUSPECTED objective (proposed_by
+#     "ai_reading"), marked as the proposer's lead (lead=True);
+#   - its topic is "need:<the idea>": the reading's idea is the coach's own
+#     words, which no catalogue topic or detector names;
+#   - its one checking item is the reading's teaching moment, served on the
+#     Home dashboard (READING_ITEM_URL). A suspected objective with a ready
+#     checking item has a built activity, so choose_lead can make it the lead
+#     (unless another lead was named less than a week ago: LEAD_HOLD);
+#   - his first answer there decides it (decide 1 and 1): a wrong move
+#     confirms the suspicion, a good one drops it. Answers vote only on a
+#     does_not_know objective (answer_voted), so that is its kind.
+#
+# Limits, stated rather than hidden: once he has answered, the item is no
+# longer ready, so the reading stops leading and the lead goes back to
+# today's answer. A confirmed ("seen") objective keeps the lead only with a
+# teach pointer (a lesson idea or a Develop kind), and the reading does not
+# name one yet.
+READING_ITEM_URL = "/home-dashboard?reading=1"
+READING_TITLE_MAX = 160
+
+
+def move_item_id(moment: Any) -> Optional[str]:
+    """The teaching moment as a game_move id in the one form ("G:m32w")."""
+    if not isinstance(moment, Mapping):
+        return None
+    gid, number = moment.get("game_id"), moment.get("move_number")
+    side = moment.get("side")
+    if not gid or not isinstance(number, int) or side not in ("white", "black"):
+        return None
+    return f"{gid}:m{number}{'w' if side == 'white' else 'b'}"
+
+
+def need_topic(idea: Any) -> Optional[str]:
+    """"need:<slug>" from the reading's idea, or None without words."""
+    slug = re.sub(r"[^a-z0-9]+", "_", str(idea or "").lower()).strip("_")[:60].strip("_")
+    return f"need:{slug}" if slug else None
+
+
+def objective_words(reading: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """The words to try, best first: the idea as the title and the talk's
+    takeaway as what to do, then the title alone (the writer refuses words
+    that name a move no checked claim plays, or carry a score)."""
+    idea = " ".join(str((reading.get("teach_first") or {}).get("idea") or "").split())
+    if not idea:
+        return []
+    title = (idea[:1].upper() + idea[1:]).rstrip(".")
+    if len(title) > READING_TITLE_MAX:
+        # Cut on a word and say so: a title cut silently reads as a broken
+        # sentence ("...the one question that calculation", 22 Dec fixture).
+        title = title[:READING_TITLE_MAX].rsplit(" ", 1)[0].rstrip(",;:") + "\u2026"
+    takeaway = " ".join(str((reading.get("talk") or {}).get("takeaway") or "").split())
+    tries = [{"title": title, "what_to_do": takeaway}] if takeaway else []
+    return tries + [{"title": title, "what_to_do": ""}]
+
+
+async def lead_from_reading(db, user_id: str, reading: Mapping[str, Any],
+                            now: Optional[datetime] = None) -> Optional[str]:
+    """Propose the reading's teach_first as the lead objective. Returns the
+    topic written, or None (nothing to propose, or the writer refused every
+    wording: logged, never shown). Never raises."""
+    from services import coaching_objective as co
+
+    try:
+        item = move_item_id(reading.get("moment"))
+        topic = need_topic((reading.get("teach_first") or {}).get("idea"))
+        if not item or not topic:
+            return None
+        ref = {"kind": "game_move", "id": item}
+        for words in objective_words(reading):
+            try:
+                await co.write_objective(
+                    db, user_id, topic, strand="repair", status="suspected",
+                    kind="does_not_know", words=words, proposed_by="ai_reading",
+                    evidence=[ref],
+                    investigate=[{"ref": ref, "if_right": "drop", "if_wrong": "confirm",
+                                  "url": READING_ITEM_URL}],
+                    decide={"confirm_at": 1, "drop_at": 1}, lead=True, now=now)
+                return topic
+            except co.ObjectiveRefused as exc:
+                logger.info("coach reading: lead refused for %s (%s)", user_id, exc)
+        return None
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach reading: lead not proposed for %s (%s)", user_id, str(exc)[:160])
+        return None
+
+
+async def reading_topic(db, user_id: str, item_id: Optional[str]) -> Optional[str]:
+    """The objective whose checking item is this moment: one indexed match on
+    objective_plan.investigate_ids. None when the reading proposed none."""
+    if not item_id:
+        return None
+    from services.coaching_relationship import COLLECTION
+
+    doc = await db[COLLECTION].find_one(
+        {"user_id": user_id, "objective_plan.investigate_ids": item_id}, {"_id": 0, "topic_key": 1})
+    return (doc or {}).get("topic_key")

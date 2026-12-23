@@ -666,7 +666,11 @@ _SIDE_VERB = (r"(?:play(?:s|ed|ing)?|repl(?:y|ies|ied)|respond(?:s|ed)?|"
               r"answer(?:s|ed)?|tak(?:e|es|ing)|took|recaptur(?:e|es|ed)|"
               r"captur(?:e|es|ed)|threaten(?:s|ed|ing)?|push(?:es|ed)?|"
               r"choos(?:e|es)|chose|tr(?:y|ies|ied)|find(?:s)?|found|"
-              r"ha(?:s|ve|d)|get(?:s)?|miss(?:ed|es)?|consider(?:ed)?)")
+              r"ha(?:s|ve|d)|get(?:s)?|miss(?:ed|es)?|consider(?:ed)?|"
+              # "your opponent's strongest move was Nf6", "their best reply is
+              # Nxe4" (2026-12-22: eight chat replies said a move this way and
+              # were never checked).
+              r"was|is)")
 _SIDE_CLAIM_RX = re.compile(
     rf"(?:{_SIDE_SUBJECT})"
     # "can", "could have", "now", "is going to" ... but never another subject,
@@ -689,6 +693,11 @@ _SIDE_POSSESSIVE_RX = re.compile(
 _SIDE_BARE_SQUARE_RX = re.compile(r"^[a-h][1-8][+#]?$")
 # With these verbs a bare "e5" is a pawn move. With "have e5" it is a square.
 _SIDE_PAWN_VERB_RX = re.compile(r"^(?:play|push|repl|respond|answer)", re.I)
+# With "was"/"is" a bare "c5" is a pawn move only when the subject names a move:
+# "their strongest move was c5", "their best reply is e5". "Their weak point is
+# f7" names a square.
+_SIDE_MOVE_NOUN_RX = re.compile(
+    r"\b(?:move|moves|reply|replies|answer|response|choice|continuation)\b", re.I)
 _SIDE_AFTER_RX = re.compile(
     rf"\bafter\s+(?:your\s+|you\s+play(?:ed)?\s+|playing\s+|the\s+move\s+)?"
     rf"(?P<san>{_SIDE_SAN})(?![A-Za-z0-9])", re.I)
@@ -751,7 +760,10 @@ _SIDE_REALLY_PLAYED_RX = re.compile(
     re.I)
 _SIDE_PAST_RX = re.compile(
     r"^(?:played|replied|responded|answered|took|recaptured|captured|threatened|"
-    r"pushed|chose|tried|found|had|missed|considered)$", re.I)
+    r"pushed|chose|tried|found|had|missed|considered|was)$", re.I)
+# The model writes the curly apostrophe (opponent’s) by default; every pattern
+# above is written with the straight one. Same length, so positions still hold.
+_SIDE_QUOTES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'"})
 
 
 def _check_move_side(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]]:
@@ -767,6 +779,7 @@ def _check_move_side(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]
     user = str(facts.get("user_color") or "").lower()
     if user not in ("white", "black") or "evidence_lines" not in facts:
         return []
+    caption = (caption or "").translate(_SIDE_QUOTES)
     student = chess.WHITE if user == "white" else chess.BLACK
     boards = _boards_by_side(facts)
     root = chess.Board(facts["fen_before"])
@@ -841,14 +854,18 @@ def _check_move_side(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]
                         (not student) if g.get("opp") else student)
                 verb = g.get("verb") or ""
                 for san in _SIDE_SAN_RX.findall(g["sans"]):
+                    names_move = (verb.lower() in ("was", "is") and bool(
+                        _SIDE_MOVE_NOUN_RX.search(
+                            sentence[m.start():m.start("verb")])))
                     if _SIDE_BARE_SQUARE_RX.match(san) and (
-                            not _SIDE_PAWN_VERB_RX.match(verb)
+                            not (_SIDE_PAWN_VERB_RX.match(verb) or names_move)
                             or re.search(r"\b(?:to|on)\s*$",
                                          sentence[:m.start("sans")], re.I)):
                         continue
                     judge(side, san, sentence, m.start("sans"),
                           not verb or bool(_SIDE_PAST_RX.match(verb)),
-                          bool(_SIDE_REALLY_PLAYED_RX.match(verb) if verb else
+                          bool(_SIDE_REALLY_PLAYED_RX.match(verb)
+                               if verb and verb.lower() != "was" else
                                re.search(r"\blast\b", m.group(0), re.I)))
     return out
 

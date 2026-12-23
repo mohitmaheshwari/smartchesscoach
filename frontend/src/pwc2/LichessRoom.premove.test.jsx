@@ -40,7 +40,7 @@ jest.mock("@/components/BoardSoundToggle", () => ({
 jest.mock("@/components/BoardCoordinates", () => () => null, { virtual: true });
 jest.mock("./CoachPlay2", () => () => null);
 jest.mock("./UnifiedCoachPanel", () => ({ Speech: () => null }));
-jest.mock("sonner", () => ({ toast: { dismiss: jest.fn() } }), { virtual: true });
+jest.mock("sonner", () => ({ toast: { dismiss: jest.fn() } }));
 
 // The board library itself. Two jest facts shape this: the factory may not
 // reach out of its own scope (it is hoisted), and this project runs with

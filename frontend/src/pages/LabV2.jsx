@@ -1435,7 +1435,7 @@ const LabV2 = ({ user }) => {
             vs {game?.opponent_name || "Opponent"}
           </span>
           <ResultBadge result={result} userColor={userColor} />
-          <WatchWithCoach gameId={gameId} userColor={userColor} compact />
+          <WatchWithCoach gameId={gameId} userColor={userColor} compact navigate={navigate} />
           {!isPhone && reviewSwitch}
         </div>
         ) : (

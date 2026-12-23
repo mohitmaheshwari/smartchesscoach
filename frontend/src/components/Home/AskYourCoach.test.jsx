@@ -12,7 +12,7 @@ jest.mock("react-router-dom", () => ({
   ),
 }), { virtual: true });
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => () => null }), { virtual: true });
+jest.mock("lucide-react", () => new Proxy({}, { get: () => () => null }));
 // Home 2's own talk component, as Home 3 uses it: here only where it is wired.
 jest.mock("@/components/Home/conversation/HomeConversation", () => ({
   __esModule: true,

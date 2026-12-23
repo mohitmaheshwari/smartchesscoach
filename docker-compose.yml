@@ -166,6 +166,9 @@ services:
       - COACHING_CONVERSATION_MODEL=${COACHING_CONVERSATION_MODEL:-gpt-6-luna}
       - COACHING_CONVERSATION_BUDGET=${COACHING_CONVERSATION_BUDGET:-1}
       - COACHING_CONVERSATION_WARM=${COACHING_CONVERSATION_WARM:-1}
+      # The Home dashboard's coach card speaks from the whole-game reading
+      # (services/home_dashboard.py, READING_ENV): "0" off, "*" all, or ids.
+      - COACH_READING_CARD=${COACH_READING_CARD:-0}
       # How often the coach interrupts a live game, and how long it may think
       # before giving up. Defaults, not product rules: they are passed here so
       # the dial is a variable and a restart rather than a code deploy, which
@@ -223,6 +226,8 @@ services:
       # page-2 pages (services/page_two.play_two_for_all). Off by default:
       # set it to 1 in .env and restart the backend to switch, 0 to go back.
       - PLAY_WITH_COACH_2_FOR_ALL=${PLAY_WITH_COACH_2_FOR_ALL:-0}
+      - WATCH_EXPLORE=${WATCH_EXPLORE:-0}
+      - WATCH_SAME_IDEA=${WATCH_SAME_IDEA:-0}
       # Verified puzzle cutover fails closed by default. Run the stored-evidence
       # backfill before restarting this release. Neither gate invokes Stockfish;
       # stale or unauthorized rows simply do not serve.

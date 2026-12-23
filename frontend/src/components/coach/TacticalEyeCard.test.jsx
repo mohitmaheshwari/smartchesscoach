@@ -16,7 +16,7 @@ jest.mock("@/components/ui/card", () => ({
   CardHeader: ({ children }) => <div>{children}</div>,
   CardTitle: ({ children }) => <div>{children}</div>,
 }), { virtual: true });
-jest.mock("lucide-react", () => ({ Loader2: () => null }), { virtual: true });
+jest.mock("lucide-react", () => ({ Loader2: () => null }));
 jest.mock("react-router-dom", () => ({
   Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a>,
 }), { virtual: true });

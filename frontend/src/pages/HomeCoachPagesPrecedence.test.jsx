@@ -17,7 +17,7 @@ jest.mock("react-router-dom", () => ({
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("framer-motion", () => ({
   motion: new Proxy({}, { get: () => ({ children }) => <div>{children}</div> }),
-}), { virtual: true });
+}));
 jest.mock("@/lib/analytics", () => ({
   ANALYTICS_EVENTS: {}, track: () => {}, trackCurriculum: () => {},
 }), { virtual: true });
@@ -33,7 +33,7 @@ jest.mock("@/components/coach/ChancesCard", () => () => <div />, { virtual: true
 jest.mock("@/components/coach/CoachMovements", () => ({ children }) => <div>{children}</div>, { virtual: true });
 jest.mock("@/components/experience/CanonicalFocusRail", () => () => <div />, { virtual: true });
 jest.mock("@/components/HomeLoadingSkeleton", () => () => <div />, { virtual: true });
-jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }), { virtual: true });
+jest.mock("lucide-react", () => new Proxy({}, { get: () => () => <span /> }));
 jest.mock("@/components/Home/LastGameCard", () => () => <div />, { virtual: true });
 // HomePageNew -> AskYourCoach -> HomeConversation -> LichessBoard imports chessground, an
 // ES-module-only package jest does not transform: without this the suite never started.

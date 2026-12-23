@@ -11,7 +11,7 @@ jest.mock("@/App", () => ({ API: "http://test/api" }));
 jest.mock("@/components/Layout", () => ({ children }) => <div data-testid="layout">{children}</div>);
 const mockNavigate = jest.fn();
 jest.mock("react-router-dom", () => ({ useNavigate: () => mockNavigate }), { virtual: true });
-jest.mock("lucide-react", () => ({ ChevronRight: () => <span />, Flag: () => <span />, Search: () => <span /> }), { virtual: true });
+jest.mock("lucide-react", () => ({ ChevronRight: () => <span />, Flag: () => <span />, Search: () => <span /> }));
 
 const GAME = {
   game_id: "g1", owner_user_id: "u1", owner_name: "Mohit", opening: "Queen's Pawn Opening",

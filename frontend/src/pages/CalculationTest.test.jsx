@@ -7,9 +7,12 @@
  */
 import { createRoot } from "react-dom/client";
 import { act } from "react";
-import CalculationTest from "@/pages/CalculationTest";
+import CalculationTest, { depthWords } from "@/pages/CalculationTest";
 
 jest.mock("@/App", () => ({ API: "http://test/api" }));
+jest.mock("react-router-dom", () => ({
+  Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a>,
+}), { virtual: true });
 jest.mock("@/components/Layout", () => ({ children }) => <div>{children}</div>);
 
 let boardProps = null;
@@ -101,8 +104,8 @@ test("the line alternates you and them", async () => {
   await render();
   await playMove("a1", "e1");
   await playMove("e8", "d8");
-  expect(text()).toContain("you");
-  expect(text()).toContain("them");
+  const rows = Array.from(container.querySelectorAll('[data-testid="line"] li')).map((li) => li.textContent);
+  expect(rows).toEqual(["YouRe1", "ThemKd8"]);
 });
 
 test("taking a move back removes only the last one", async () => {
@@ -128,8 +131,43 @@ test("the line may be a single move", async () => {
 });
 
 test("how deep the position runs is shown, so stopping short is avoidable", async () => {
+  // In words: no number reaches the student (Mohit, 25 Sep).
   await render();
-  expect(text()).toContain("3 half-moves");
+  expect(text()).toContain("This one goes a few moves deep.");
+  expect(text()).not.toContain("half-moves");
+});
+
+test("depth words never carry a number", () => {
+  for (const n of [1, 2, 3, 5, 6, 9, 15]) {
+    const w = depthWords(n);
+    expect(w).not.toBe("");
+    expect(w).not.toMatch(/\d/);
+  }
+  expect(depthWords(null)).toBe("");
+});
+
+test("the hint under the board never carries a number", async () => {
+  await render();
+  const hint = () => container.querySelector('[data-testid="line-hint"]').textContent;
+  expect(hint()).not.toMatch(/\d/);
+  await act(async () => boardProps.onSquareClick("a1"));
+  expect(hint()).toContain("Now tap the square it goes to");
+  expect(hint()).not.toMatch(/\d/);
+});
+
+test("a picked piece is marked as picked, not as a lost piece", async () => {
+  // A bare square string draws the red 'piece lost' mark.
+  await render();
+  await act(async () => boardProps.onSquareClick("a1"));
+  expect(boardProps.highlights).toEqual([{ square: "a1", kind: "picked" }]);
+});
+
+test("the hint says whose move it is in the line", async () => {
+  await render();
+  const hint = () => container.querySelector('[data-testid="line-hint"]').textContent;
+  expect(hint()).toContain("Your move");
+  await playMove("a1", "e1");
+  expect(hint()).toContain("Their best answer");
 });
 
 
@@ -172,7 +210,7 @@ test("a misjudged ending is reported even when the line was right", async () => 
     }),
   });
   await clickButton("Check my line");
-  expect(text()).toContain("you read the end as level".replace("you", "You"));
+  expect(text()).toContain("You thought it was about equal at the end. In fact you are better.");
 });
 
 test("a player with no position is told so rather than shown a made-up one", async () => {
@@ -192,6 +230,9 @@ test("the board does not label every square", async () => {
   // Coordinates in all 64 cells made the board unreadable.
   await render();
   expect(boardProps.showCoordinates).toBe(false);
+  // Letters and numbers along the edge only, as every chess site shows them:
+  // the line is written in square names, so the edge must name the squares.
+  expect(boardProps.edgeCoordinates).toBe(true);
 });
 
 test("a wrong FIRST move is not described as holding up", async () => {
@@ -227,14 +268,14 @@ test("being told the right move comes with the line that works", async () => {
 test("the whose-turn hint disappears once the line has been checked", async () => {
   await render();
   await playMove("a1", "e1");
-  expect(text()).toContain("turn in your line");
+  expect(container.querySelector('[data-testid="line-hint"]')).not.toBeNull();
   global.fetch = jest.fn().mockResolvedValue({
     ok: true, status: 200,
     json: async () => ({ plies: [{ ply: 1, by: "you", move: "Re1", verdict: "sound" }],
                          sound_through: 1, sound_continuation: [] }),
   });
   await clickButton("Check my line");
-  expect(text()).not.toContain("turn in your line");
+  expect(container.querySelector('[data-testid="line-hint"]')).toBeNull();
 });
 
 test("a line that holds is not given a correction", async () => {
@@ -284,6 +325,21 @@ test("a position that was already lost is said to be lost (G-S09-18)", async () 
   expect(text()).toContain("Qxa2 holds on better");
   expect(text()).toContain("This position was already lost before you moved");
   expect(text()).not.toContain("Rf8");
+});
+
+test("a pawn move keeps its small letter in the verdict", async () => {
+  await render();
+  await playMove("a1", "e1");
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true, status: 200,
+    json: async () => ({
+      plies: [{ ply: 1, by: "you", move: "Re1", best: "g5", good_moves: ["g5"], verdict: "unsound" }],
+      sound_through: 0, sound_continuation: ["g5"],
+    }),
+  });
+  await clickButton("Check my line");
+  expect(text()).toContain("g5 works here");
+  expect(text()).not.toContain("G5");
 });
 
 test("a move the engine could not check gets no verdict", async () => {

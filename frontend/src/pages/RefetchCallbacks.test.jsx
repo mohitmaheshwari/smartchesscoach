@@ -20,7 +20,7 @@ jest.mock("@/components/Lab/CoachInsightPanel", () => () => <div>insight</div>, 
 jest.mock("@monaco-editor/react", () => () => <div>editor</div>, { virtual: true });
 jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
-}), { virtual: true });
+}));
 jest.mock("@/components/ui/button", () => ({
   Button: ({ children, ...props }) => <button {...props}>{children}</button>,
 }), { virtual: true });

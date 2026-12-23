@@ -3,6 +3,14 @@ import { createRoot } from "react-dom/client";
 import ActivationHub from "./ActivationHub";
 import Onboarding from "./Onboarding";
 
+// 91 tests in one file. Alone the slowest takes about 1.3 s, but in a full
+// parallel run the machine stalls now and then and a test passes jest's 5 s
+// default, a different test each time (22 Dec 2026). No test here waits on a
+// page timer: the level step's 3 s fallback only runs when the save hangs, and
+// the one test that hangs it never presses that button. So a longer limit hides
+// no page bug.
+jest.setTimeout(30000);
+
 const mockNavigate = jest.fn();
 const mockTrack = jest.fn();
 

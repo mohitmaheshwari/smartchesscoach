@@ -32,6 +32,8 @@ ROW = {"game_id": "g1", "ply": 7, "move_number": 4, "color": "white", "fen_befor
        "severity": "critical", "cp_loss": 300}
 REASON = {"kind": "better", "said": "d3 was better.", "best_san": "d3", "best_uci": "d2d3",
           "line": ["d3"], "arrows": [], "habit": ""}
+# The same reason with what the better move does, proved (moment_reason.better_why).
+WHY = {**REASON, "better_why": "it guards the pawn on e4"}
 
 
 def _one(method=None, **more):
@@ -80,8 +82,16 @@ def test_own_game_positions_opens_on_his_games_and_never_on_the_rule():
     ask = next(t for t in opening if t["id"] == h2.ASK)
     assert ask["text"] == "When you played Nxe5, what were you looking at?"
     turns = _reply(one)
-    assert h2.habit(one) not in _said(turns)
+    # Nothing else in this reply says why (the better move is not proved to do
+    # anything), so the rule stays: never a reply with no teaching (22 Dec).
+    assert h2.habit(one) in _said(turns)
     assert h2.LESSON not in [t["id"] for t in turns]
+    assert _ends_only_on_a_game(turns)
+    # With the better move's proved why said, the rule he knows is not said again.
+    why = _one("own_game_positions", reason=WHY)
+    turns = _reply(why)
+    assert "d3 was better: it guards the pawn on e4." in _said(turns)
+    assert h2.habit(why) not in _said(turns)
     assert _ends_only_on_a_game(turns)
 
 
@@ -119,8 +129,14 @@ def test_training_game_says_how_often_and_ends_only_on_a_game():
         one = _one("training_game", talked_before=before)
         turns = _reply(one)
         assert f"{words} This time, let us try it in a game." in _said(turns)
-        assert h2.habit(one) not in _said(turns)
+        # No other why in this reply: the rule stays (22 Dec).
+        assert h2.habit(one) in _said(turns)
         assert _ends_only_on_a_game(turns)
+        why = _one("training_game", talked_before=before, reason=WHY)
+        turns = _reply(why)
+        assert "d3 was better: it guards the pawn on e4." in _said(turns)
+        assert h2.habit(why) not in _said(turns)
+        assert _said(turns).endswith(f"{words} This time, let us try it in a game.")
 
 
 def test_the_count_is_said_in_words_never_digits():
