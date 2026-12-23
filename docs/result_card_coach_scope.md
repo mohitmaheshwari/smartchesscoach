@@ -1,6 +1,6 @@
 # The end-of-game card: the coach is in the room
 
-Mohit, 2026-12-23, looking at the card after beating Mina2424:
+Mohit, 2026-12-23, looking at the card after winning a live game:
 **"this ux SUCKS / it should be quick on the review and some things from coach"**.
 
 He then chose the shape himself from a mockup: **"Coach speaks, then fills in."**
@@ -36,8 +36,8 @@ or watching a spinner that has quietly given up.
 │          You won             │
 │        by checkmate          │
 │                              │
-│  bhutramohit   1451  ↑7      │
-│  Mina2424      1467          │
+│  you           1451  ↑7      │
+│  opponent      1467          │
 │                              │
 │  ♞ "Nice finish. You mated   │   <- piece 1, instantly, board only
 │     him with the queen and   │
@@ -96,7 +96,7 @@ button opens that game's review at that moment.
 
 ## 6. Open questions
 
-- **Four ChessGuru accounts share the lichess handle `bhutramohit`.** Is that
+- **Four ChessGuru accounts share one Lichess handle.** Is that
   intended? The coordinator is asking Mohit. Measured cost across those four
   accounts: 985 distinct Lichess games are stored as 1,944 copies; 387 games are
   held more than once; 244 are held four times; and **403 duplicate copies were

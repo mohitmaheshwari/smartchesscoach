@@ -431,13 +431,13 @@ async def live_review(
     fields = {"_id": 0, "game_id": 1, "is_analyzed": 1}
     # A copy that is READ comes before a copy that is merely ours.
     #
-    # Measured on Mohit's own game oywlkXd3, 2026-12-23. It ended at 07:53:53
-    # and four copies exist, one per ChessGuru account sharing the lichess
-    # handle "bhutramohit":
-    #   user_9609a1b41f00  imported 07:53:55  analysed 07:54:45
-    #   user_8b599930d7ef  imported 07:56:26  analysed 07:57:04   <- the caller
-    #   user_206791ef6507  imported 07:56:49  analysed 07:57:51
-    #   user_3536563fc90e  imported 08:23:50  analysed 08:24:34
+    # Measured on one real game, 2026-12-23. It ended at 07:53:53, and four
+    # copies of it existed -- one per ChessGuru account sharing that player's
+    # Lichess handle:
+    #   account A  imported 07:53:55  analysed 07:54:45
+    #   account B  imported 07:56:26  analysed 07:57:04   <- the caller
+    #   account C  imported 07:56:49  analysed 07:57:51
+    #   account D  imported 08:23:50  analysed 08:24:34
     # Taking the caller's own copy first meant that at 07:56:26 this route
     # could answer "not read yet" using a copy that had just arrived, while a
     # fully read copy of the same game had been sitting there since 07:54:45 --
@@ -461,11 +461,11 @@ async def live_review(
         # account, and the instant-review watcher syncs only the first user row
         # it finds for a handle.
         #
-        # Measured on the first real game, 2026-11-25 (HAoRXstt, played from
-        # user_8b599930d7ef): the watcher fired 6s after the game ended and
-        # filed an analysed copy under user_3536563fc90e at 17:01:06, while
-        # the player own account did not get its copy until the routine sync
-        # at 17:05:24. Both accounts are linked to lichess "bhutramohit".
+        # Measured on the first real game, 2026-11-25 (HAoRXstt): the watcher
+        # fired 6s after the game ended and filed an analysed copy under a
+        # SECOND account at 17:01:06, while the player's own account did not
+        # get its copy until the routine sync at 17:05:24. Both accounts are
+        # linked to the same Lichess handle.
         #
         # So this is not "the review never appears" -- the caller own copy does
         # arrive and is preferred above. It is five minutes of "picking your

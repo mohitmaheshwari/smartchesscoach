@@ -41,7 +41,7 @@ const OVER = {
   game_id: "oywlkXd3", color: "black", initial_fen: "startpos",
   moves: "e2e4 e7e5 g1f3 b8c6", status: "mate", winner: "black", finished: true,
   our_turn: false, ticking: null, white_time_ms: 421000, black_time_ms: 388000,
-  clock_age_ms: 0, opponent: { username: "Mina2424", rating: 1467 }, rated: true,
+  clock_age_ms: 0, opponent: { username: "Opponent", rating: 1467 }, rated: true,
   stream_alive: true, reconnecting: false,
   our_rating: 1451, our_rating_diff: 7, opponent_rating_after: 1467,
   last_event_at: new Date().toISOString(),
@@ -49,7 +49,7 @@ const OVER = {
 };
 const LOBBY = {
   options: ["10+0"], default: "10+0", default_rated: true,
-  me: { username: "bhutramohit", rating: 1451 }, blocker: null,
+  me: { username: "you", rating: 1451 }, blocker: null,
 };
 let server;
 let reviewAsks;

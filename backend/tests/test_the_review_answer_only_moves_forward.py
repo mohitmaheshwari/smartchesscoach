@@ -1,13 +1,13 @@
 """Where is my review? The answer may never go backwards.
 
 Measured on Mohit's own game oywlkXd3, which ended 2026-12-23 at 07:53:53.
-Four ChessGuru accounts share the lichess handle "bhutramohit", so four copies
+Four ChessGuru accounts share one Lichess handle, so four copies
 of that one game exist:
 
-    user_9609a1b41f00  imported 07:53:55  read 07:54:45
-    user_8b599930d7ef  imported 07:56:26  read 07:57:04   <- he was the caller
-    user_206791ef6507  imported 07:56:49  read 07:57:51
-    user_3536563fc90e  imported 08:23:50  read 08:24:34
+    user_A  imported 07:53:55  read 07:54:45
+    user_B  imported 07:56:26  read 07:57:04   <- he was the caller
+    user_C  imported 07:56:49  read 07:57:51
+    user_D  imported 08:23:50  read 08:24:34
 
 Two faults that produced:
 
@@ -30,9 +30,9 @@ import pytest
 
 
 GAME = "oywlkXd3"
-CALLER = "user_8b599930d7ef"
-SIBLING = "user_9609a1b41f00"
-HANDLE = "bhutramohit"
+CALLER = "user_B"
+SIBLING = "user_A"
+HANDLE = "a-player-handle"   # a placeholder; never a real handle
 
 
 class FakeGames:
@@ -87,7 +87,7 @@ def rows(**read):
     """One row per account; pass account=True for the copies already read."""
     out = []
     for i, uid in enumerate(
-        (SIBLING, CALLER, "user_206791ef6507", "user_3536563fc90e")
+        (SIBLING, CALLER, "user_C", "user_D")
     ):
         out.append({
             "user_id": uid,
@@ -103,7 +103,7 @@ async def ask(route, db_rows):
     was = module.db
     module.db = FakeDb(db_rows, {
         SIBLING: HANDLE, CALLER: HANDLE,
-        "user_206791ef6507": HANDLE, "user_3536563fc90e": HANDLE,
+        "user_C": HANDLE, "user_D": HANDLE,
     })
     try:
         user = types.SimpleNamespace(user_id=CALLER)
