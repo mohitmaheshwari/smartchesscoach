@@ -126,8 +126,9 @@ their replies now. Next we work on ...". It never swaps without saying why.
   lesson. A "change" from the AI is a proposal that code checks against those rules.
 - **Every AI writer reads the same memory.** Both lesson writers (the letter,
   `coach_reading`, and the reading of his history and explanations,
-  `objective_reading`) get the current lesson before proposing. A proposal that
-  differs from the current lesson is a "change" and goes through the same rules.
+  `objective_reading`) read the current lesson before proposing. A new letter
+  cannot replace it; the reading's suspected concerns are kept as memory behind
+  it and never lead. Replacing a lesson is only for the end rules (Q4).
 - **One lesson everywhere.** The focus card, the day card's lead step, the week
   plan's step, the letter and the coach-game practice all read the same lead. The
   week plan shows the lead's lesson and its verdict, not a second pick.
@@ -201,11 +202,15 @@ their replies now. Next we work on ...". It never swaps without saying why.
       (23 Dec). The first two are the same rule changing the practice after his
       explanation; the read does not show whether the topic changed.
     - On 23 Dec, 95 minutes after the letter's lesson was saved, a second AI writer
-      (`objective_reading`, also proposer `ai_reading`) proposed a different lesson
-      (`piece_safety`). The 7-day hold kept it from leading, and it was dropped
-      later that day. **Two AI writers propose lessons without knowing about each
-      other.** V1 must give them one shared memory: both read the current lesson
-      before proposing.
+      (`objective_reading`, also proposer `ai_reading`) wrote a suspected
+      `piece_safety` concern, without reading the letter's lesson. It dropped later
+      that day. CORRECTED 23 Dec: that concern was never a competing lesson. It has
+      no lead flag, so it could not lead, and a detector topic gives the day card's
+      picker nothing (`daily_plan.py:2386-2388`), so he never saw it. What COULD
+      replace the lesson was a second letter: its lesson is a proposer's lead too,
+      and once the week's hold ran out it took the lead (local replay, day 7). V1
+      stops that and keeps the reading's concerns as memory "behind" the lesson
+      (branch coach-keeps-its-lesson, 3743ebde6).
   - All students: not run. It needs Mohit's OK for that run.
 - Q1 and Q4 thresholds locked with `/lock-via-data`.
 - Q2 and Q3 answered by Mohit.
