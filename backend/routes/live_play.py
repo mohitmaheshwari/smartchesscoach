@@ -28,6 +28,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from routes.auth import User, get_current_user
+from services import game_end_first_words
 from services import lichess_board_play as play
 from services import live_play_events
 from services.lichess_board_play import LichessPlayError
@@ -410,6 +411,36 @@ async def live_claim_victory(user: User = Depends(get_current_user)):
     return {"ok": True}
 
 
+def _first_words(user_id: str, lichess_game_id: str):
+    """What the coach says the instant the game ends, or None.
+
+    Served from HERE and not from /live/state on purpose. /live/state is on
+    the guard's allowlist, so it is reachable while a game is live; this route
+    is deliberately not, so a sentence about the game cannot reach a player
+    mid-game even if someone later wires it wrongly. That is the same
+    structural rule the review itself lives under.
+
+    The finished game is still in memory, so this needs no database and no
+    network and is ready on the first ask. After a restart, or once the
+    student has pressed New game, it is gone and we simply say nothing: the
+    card has its result either way.
+    """
+    try:
+        game = play.current_game(user_id)
+        if game is None or game.game_id != lichess_game_id or not game.finished:
+            return None
+        return game_end_first_words.first_words(
+            status=game.status,
+            winner=game.winner,
+            our_color=game.color,
+            initial_fen=game.initial_fen,
+            moves=game.moves,
+        )
+    except Exception:  # noqa: BLE001 - words are never worth an error here
+        logger.exception("live play: could not put first words together")
+        return None
+
+
 @router.get("/review/{lichess_game_id}")
 async def live_review(
     lichess_game_id: str,
@@ -501,11 +532,13 @@ async def live_review(
                     )
                 if sibling is not None:
                     game = sibling
+    said = _first_words(user.user_id, lichess_game_id)
     if not game:
         # The watcher imports a finished Lichess game within seconds, but
         # "not yet" is a normal answer here, not an error.
-        return {"ready": False, "imported": False}
+        return {"ready": False, "imported": False, "first_words": said}
     return {
+        "first_words": said,
         "ready": bool(game.get("is_analyzed")),
         "imported": True,
         "game_id": game.get("game_id"),

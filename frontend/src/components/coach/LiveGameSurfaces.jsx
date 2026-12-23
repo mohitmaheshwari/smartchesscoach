@@ -409,6 +409,27 @@ export function RatingLine({ game, pending }) {
 }
 
 /** The review door, in whichever of its two states is true right now. */
+/** What the coach says the moment the game ends, before the engine has read it.
+ *
+ *  Board facts only: how it ended, which piece gave mate, what the opening is
+ *  called (services/game_end_first_words.py). It arrives on the first ask, so
+ *  the card is never a scoreboard with nobody in the room.
+ */
+export function FirstWords({ said, testId = "live-first-words" }) {
+  if (!said || !said.lines || !said.lines.length) return null;
+  return (
+    <div
+      data-testid={testId}
+      className="mt-4 flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 px-3.5 py-3 text-left"
+    >
+      <span aria-hidden="true" className="mt-px text-lg leading-none">♞</span>
+      <p className="text-sm leading-snug">
+        {said.lines.join(" ")}
+      </p>
+    </div>
+  );
+}
+
 function ReviewAction({ review, testIdReady, testIdPending, size = "md", tone = "default" }) {
   const tall = size === "lg" ? "min-h-[52px] text-base" : "min-h-[44px] text-sm";
   if (review && review.ready) {
@@ -725,6 +746,8 @@ export function ResultModal({
               Casual game, so no rating changed.
             </div>
           ) : null}
+
+          <FirstWords said={review && review.first_words} testId="live-modal-first-words" />
 
           <div className="mt-6">
             <ReviewAction

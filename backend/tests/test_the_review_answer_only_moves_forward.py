@@ -156,7 +156,12 @@ async def test_a_sibling_copy_is_used_when_we_have_none_of_our_own():
 async def test_no_copy_anywhere_is_a_normal_not_yet():
     route = a_route()
     answer = await ask(route, [])
-    assert answer == {"ready": False, "imported": False}
+    assert answer["ready"] is False
+    assert answer["imported"] is False
+    # The coach's first words ride along on this route and are None here:
+    # no game is in memory in this test. See test_game_end_first_words.py.
+    assert answer["first_words"] is None
+    assert set(answer) == {"ready", "imported", "first_words"}
 
 
 @pytest.mark.asyncio

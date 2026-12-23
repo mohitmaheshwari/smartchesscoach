@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import BoardSoundToggle from "@/components/BoardSoundToggle";
 import ResignConfirm from "@/components/coach/ResignConfirm";
 import {
-  CapturedRow, RatingDelta, ResultModal, clockText, resultWords, useLiveClock,
+  CapturedRow, FirstWords, RatingDelta, ResultModal, clockText, resultWords, useLiveClock,
 } from "@/components/coach/LiveGameSurfaces";
 import useLiveLichessGame, { API, boardView } from "@/components/coach/useLiveLichessGame";
 import LichessBoard from "./LichessBoard";
@@ -555,6 +555,8 @@ const Game = ({ live, onExit }) => {
 
                 {finished ? (
                   <div className="flex flex-col gap-2">
+                    {/* The coach is in the room before the engine is. */}
+                    {!calledOff && <FirstWords said={review?.first_words} />}
                     {calledOff ? (
                       <p className="pwc-room-small">The game was called off. There is nothing to look at.</p>
                     ) : review?.ready ? (

@@ -162,3 +162,52 @@ describe("waiting for the review", () => {
     page.done();
   });
 });
+
+describe("the coach's first words", () => {
+  const SAID = {
+    lines: ["You finished it with the queen.", "That was the Italian Game."],
+    text: "You finished it with the queen. That was the Italian Game.",
+    opening: "Italian Game",
+  };
+
+  it("are on the card straight away, before the engine has read anything", async () => {
+    server["/live/review"] = { ready: false, imported: false, first_words: SAID };
+    const page = await open();
+
+    const said = page.find("live-first-words");
+    expect(said).toBeTruthy();
+    expect(said.textContent).toContain("finished it with the queen");
+    // The engine has said nothing yet, and the card is still waiting for it.
+    expect(page.find("live-review-pending")).toBeTruthy();
+    page.done();
+  });
+
+  it("carry no digits, which is the standing rule for anything a player reads", async () => {
+    server["/live/review"] = { ready: false, imported: false, first_words: SAID };
+    const page = await open();
+    expect(page.find("live-first-words").textContent).not.toMatch(/\d/);
+    page.done();
+  });
+
+  it("stay on the card once the review is ready", async () => {
+    server["/live/review"] = { ready: false, imported: true, first_words: SAID };
+    const page = await open();
+    expect(page.find("live-first-words")).toBeTruthy();
+
+    server["/live/review"] = {
+      ready: true, imported: true, game_id: "abc", review_url: "/game/abc", first_words: SAID,
+    };
+    await settle(10000, 1000);
+
+    expect(page.find("live-first-words")).toBeTruthy();
+    expect(page.find("live-open-review")).toBeTruthy();
+    page.done();
+  });
+
+  it("are simply absent when the coach has nothing true to say", async () => {
+    server["/live/review"] = { ready: false, imported: false, first_words: null };
+    const page = await open();
+    expect(page.find("live-first-words")).toBeNull();
+    page.done();
+  });
+});
