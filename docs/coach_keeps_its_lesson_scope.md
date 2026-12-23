@@ -1,6 +1,7 @@
 # The coach keeps its lesson
 
-Status: DRAFT, waiting for Mohit's sign-off. No code until then.
+Status: SIGNED by Mohit, 23 Dec 2026 ("go ahead"). Q2 and Q3 are still open; code
+waits on the other section 7 items.
 Asked by Mohit, 23 Dec 2026: "AI should have good reasoning and should not forget,
 it shouldn't happen that AI decided to teach this today and then forgets ... a very
 very intelligent AI with deterministic logic."
@@ -123,6 +124,10 @@ their replies now. Next we work on ...". It never swaps without saying why.
   The AI must return one of keep, finish or change, with game references. Code
   checks those references (the existing `check_facts`). Only an end rule can end the
   lesson. A "change" from the AI is a proposal that code checks against those rules.
+- **Every AI writer reads the same memory.** Both lesson writers (the letter,
+  `coach_reading`, and the reading of his history and explanations,
+  `objective_reading`) get the current lesson before proposing. A proposal that
+  differs from the current lesson is a "change" and goes through the same rules.
 - **One lesson everywhere.** The focus card, the day card's lead step, the week
   plan's step, the letter and the coach-game practice all read the same lead. The
   week plan shows the lead's lesson and its verdict, not a second pick.
@@ -184,9 +189,24 @@ their replies now. Next we work on ...". It never swaps without saying why.
 
 ## 7. Pre-code requirements
 
-- Mohit signs this document.
+- Mohit signs this document. DONE, 23 Dec.
 - **Baseline:** how often leads change today, and with what reason, on prod. This
   is a read of live data, so it needs Mohit's OK for that run.
+  - DONE for Mohit's account, 23 Dec (his OK; read only;
+    chessguru_tasks/COACH_KEEPS_LESSON/baseline/read_run1.log):
+    - Day cards before 21 Dec never stored which step led (22 of 25 days have no
+      lead flag), so what Home led with then cannot be counted.
+    - The 3 days with a flag led with 3 different steps: a calculation practice
+      (21 Dec), a "what will they play?" practice (22 Dec), and the letter's lesson
+      (23 Dec). The first two are the same rule changing the practice after his
+      explanation; the read does not show whether the topic changed.
+    - On 23 Dec, 95 minutes after the letter's lesson was saved, a second AI writer
+      (`objective_reading`, also proposer `ai_reading`) proposed a different lesson
+      (`piece_safety`). The 7-day hold kept it from leading, and it was dropped
+      later that day. **Two AI writers propose lessons without knowing about each
+      other.** V1 must give them one shared memory: both read the current lesson
+      before proposing.
+  - All students: not run. It needs Mohit's OK for that run.
 - Q1 and Q4 thresholds locked with `/lock-via-data`.
 - Q2 and Q3 answered by Mohit.
 - A list of which exercise builders exist for each kind of lesson. Most exist:
