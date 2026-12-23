@@ -354,6 +354,33 @@ async def live_draw(
     return {"ok": True}
 
 
+@router.post("/takeback")
+async def live_takeback(
+    accept: bool = Body(True, embed=True),
+    user: User = Depends(get_current_user),
+):
+    """Answer the opponent's takeback proposal. We never propose one."""
+    doc = await _user_doc(user)
+    token = _token_or_reconnect(doc)
+    try:
+        await play.handle_takeback(user.user_id, token, accept)
+    except LichessPlayError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True}
+
+
+@router.post("/claim-victory")
+async def live_claim_victory(user: User = Depends(get_current_user)):
+    """The opponent left and the wait is over. Lichess has the final say."""
+    doc = await _user_doc(user)
+    token = _token_or_reconnect(doc)
+    try:
+        await play.claim_victory(user.user_id, token)
+    except LichessPlayError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True}
+
+
 @router.get("/review/{lichess_game_id}")
 async def live_review(
     lichess_game_id: str,
