@@ -138,6 +138,15 @@ their replies now. Next we work on ...". It never swaps without saying why.
 - The keep rule, next-exercise rule and one-lesson rule apply to every student,
   because they are code. The letter part applies where a letter exists.
 
+**What ends a lesson in V1, as built (piece 1, coordinator 23 Dec).** Until the
+fallback exercise (Q3) and the end rules (Q1/Q4) exist, a lesson ends when:
+- it is dropped (a right answer on its own, or the watchlist calls it resolved), or
+- it has no exercise left (`activity_of` gives none). One wrong answer confirms the
+  letter's lesson and leaves it no exercise, so today this ends it on the same
+  day, as before. This is the forgetting the scope exists to fix, and it stays
+  until Q3 lands.
+While a lesson has an exercise, a new letter cannot replace it.
+
 ## 4. Explicitly out of scope (V1)
 
 - **A new store or collection.** Everything lives on `coaching_topics` and its events.
