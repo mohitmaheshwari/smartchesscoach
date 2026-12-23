@@ -120,7 +120,8 @@ def test_my_coach_and_home_three_get_the_find_first_row():
     from unittest import mock
 
     async def today(*_a, **_k):
-        return {"state": "ready", "day": "2026-12-14"}
+        # home_three.day takes the day's rows from today(rows=True).
+        return {"state": "ready", "day": "2026-12-14", "size": "short", "rows": [dict(FIND)]}
 
     plan = {"tasks": [dict(FIND)], "size": "short"}
 

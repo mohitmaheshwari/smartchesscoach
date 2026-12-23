@@ -231,13 +231,14 @@ async def day(db, user_id: str, tz: Optional[str], file: Mapping[str, Any],
     """Today's activities, from the daily plan's own document."""
     from services import daily_plan as dp
 
-    plan = await dp.today(db, user_id, tz, store=store)
+    plan = await dp.today(db, user_id, tz, store=store, rows=True)
     if plan.get("state") != "ready":
         return {"state": plan.get("state") or "building"}
-    stored = await db[dp.COLLECTION].find_one({"user_id": user_id, "day": plan["day"]},
-                                              {"_id": 0, "tasks": 1, "size": 1})
-    tasks = (stored or {}).get("tasks") or []
-    chosen = (stored or {}).get("size") or dp.DEFAULT_SIZE
+    # The rows as today() left them, not the stored row read again: on a
+    # view-as (store=False) the re-pick is never written, so the stored row
+    # still held the old words (R173, coordinator 23 Dec).
+    tasks = plan.get("rows") or []
+    chosen = plan.get("size") or dp.DEFAULT_SIZE
     history = await db[dp.COLLECTION].find(
         {"user_id": user_id, "day": {"$lt": plan["day"]}},
         {"_id": 0, "day": 1, "tasks.slot": 1, "tasks.done_at": 1},
