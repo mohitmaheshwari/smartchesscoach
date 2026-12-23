@@ -366,6 +366,36 @@ def their_move(game: Sequence[chess.Move], ply: int) -> Optional[Dict[str, Any]]
             "took": chess.piece_name(taken.piece_type) if taken else None}
 
 
+_COSTLY = ("played_vs_stronger", "their_gift")
+
+
+def _same_lesson(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    """b, the next move by the other side, is a costly move whose better move is the very
+    punishment a's stop already shows for a's mistake: the game left a's line there."""
+    if b["ply"] != a["ply"] + 1 or a["is_user"] == b["is_user"]:
+        return False
+    if a["kinds"][0] not in _COSTLY or b["kinds"][0] not in _COSTLY:
+        return False
+    line = list(a["branches"][0].get("line_san") or [])
+    return len(line) > 1 and len(b["branches"]) > 1 and line[1] == b["branches"][1].get("san")
+
+
+def one_lesson(stops: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """One mistake, one stop (Mohit, 2026-12-23: "you're explaining one mistake in multiple
+    stops ... this is terrible"). A mistake the other side did not punish was shown twice: at
+    the mistake, with the punishment that was there, and again at the other side's next move,
+    with that same punishment as their better move (G-S12-18: 20.Qc2, then 20...Rxa3 with
+    Bxc2 better). The pair is told once, at the student's own stop; the mistake's stop already
+    says the punishment was missed. Returns (kept, folded)."""
+    stops = sorted(stops, key=lambda s: s["ply"])
+    folded: List[Dict[str, Any]] = []
+    for a, b in zip(stops, stops[1:]):
+        if a in folded or b in folded or not _same_lesson(a, b):
+            continue
+        folded.append(b if a["is_user"] else a)
+    return [s for s in stops if s not in folded], folded
+
+
 def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Optional[chess.engine.SimpleEngine],
                pool=None, memory: Optional[Dict[str, str]] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Pass 2: every candidate whose verdict survives at line depth becomes a stop.
@@ -393,6 +423,9 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Opti
     stops = [s for s in stops if s not in folded]
     dropped += [{"ply": s["ply"], "kind": s["kinds"][0], "why": "told at the next move, as the chance it gave"}
                 for s in folded]
+    stops, echoes = one_lesson(stops)
+    dropped += [{"ply": s["ply"], "kind": s["kinds"][0], "is_user": s["is_user"],
+                 "why": "the same lesson as the stop next to it: told once there"} for s in echoes]
     stops, over = teach_once(stops, memory)
     dropped += [{"ply": s["ply"], "move_number": s["move_number"], "kind": s["kinds"][0], "is_user": s["is_user"],
                  "topic": s["topic"], "why": s["over_why"]}

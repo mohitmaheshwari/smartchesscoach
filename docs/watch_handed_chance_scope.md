@@ -72,4 +72,46 @@ to the "their gift" framing:
 
 ## 7. Measured (local cohort copy, Maia replaced by a shallow Stockfish stand-in)
 
-Filled in from the run in `chessguru_tasks\WATCH_CHANCE`.
+Run in `chessguru_tasks\WATCH_CHANCE` (m2_*.jsonl), 480 games, no errors:
+
+| set | games | stops per game, old rule | new rule |
+|---|---|---|---|
+| random | 40 | 3.45 | 3.45 |
+| games with a near-chance | 51 | 5.75 | 5.80 |
+| all the rest | 389 | 3.71 | 3.72 |
+
+- 9 new chance stops in 480 games. Too few for the planned hand check of 20; all 9 get checked.
+- 3 stops changed: one opponent stop folded into the student's chance stop right after it (as
+  meant), and in two games one stop swapped for another under the two-per-topic limit.
+- So the chance rule alone barely changes Watch. Section 8 is the bigger change.
+
+## 8. Rule added by Mohit, 2026-12-22: every mistake, both sides
+
+Mohit, in chat, after seeing that Watch made no stop at Bxd5: "it should take up all mistakes
+from both sides too please". This replaces section 4's "Changing the 1.5-pawn bar for an
+opponent's own mistake" (now in scope) and section 5's limit on stops per game.
+
+- A mistake is what the review page already calls one: a move that loses 1 pawn or more
+  (`stockfish_service`: mistake 100-300, blunder above). Watch's own bar was 1.5 pawns.
+- Today Watch skips a mistake of either side when: it lost 1 to 1.5 pawns; the mover was still
+  clearly better afterwards; the position was already lost; the mover was winning big either way;
+  the deeper look did not confirm it; or the topic was already taught twice (then it is listed
+  under "more moments", not stopped on).
+- How many mistakes each of these drops: measured first (section 9), then the change.
+
+## 9. Rule added by Mohit, 2026-12-23: one mistake, one stop
+
+Mohit, in chat: "you're explaining one mistake in multiple stops ... when user makes a mistake,
+you show the mistake and best move ... and then at opponent's turn if they missed it, you again
+show the same thing, this is terrible". Then "yes" to the fix.
+
+- Example (G-S12-18, move 20): stop on the student's 20.Qc2, whose line shows Bxc2 taking the
+  queen; the opponent played 20...Rxa3; a second stop said Bxc2 was better. Same lesson twice.
+- Now (`picker.one_lesson`): when the next move by the other side is a costly-move stop whose
+  better move is exactly the punishment the first stop shows, the pair is one stop, the
+  student's own. The mistake's stop already says the punishment was missed (`writer`, missed
+  punishment).
+- Measured on the 480 saved games (applied to the saved stops): 55 repeat stops folded in 53
+  games, all of them the opponent's; 3.92 -> 3.81 stops per game. Counted only when it is the
+  very same move, so this is a floor.
+- Still open: section 8 (every mistake). Mohit's answer on short versus full stops is pending.
