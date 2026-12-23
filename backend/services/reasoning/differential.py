@@ -550,11 +550,12 @@ def exchange_sentence(g: Dict[str, Any], *, played_san: str, reply_san: Optional
 def material_claim(ledger_played: Sequence[Dict[str, Any]], ledger_alt: Sequence[Dict[str, Any]], *,
                    played_plies: int, alt_plies: int, received: bool, gap: Optional[int], move_class: str,
                    played_san: str, reply_san: Optional[str], alt_san: str, mover_is_user: bool,
-                   still_to_take: int = 0) -> Optional[Dict[str, Any]]:
+                   still_to_take: int = 0, played_to: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """What the material says, if it says anything the reader can rely on.
 
     Rules, each from a position in the regression set:
-      - only on a mistake or worse: a pawn claim on an inaccuracy contradicts the eval (ho20, ho18)
+      - only on a mistake or worse: a pawn claim on an inaccuracy contradicts the eval (ho20, ho18).
+        One exception, the piece the move put en prise: see `small` below
       - a group open at the horizon is unknown (ho05, ho02)
       - the two lines must differ by at least a pawn in the mover's favour of the better move (ho05)
       - a group is the story when the line's net confirms it or the eval gap is at least its size
@@ -563,7 +564,16 @@ def material_claim(ledger_played: Sequence[Dict[str, Any]], ledger_alt: Sequence
         answered by the queen on a4; dev_na4: the queen on d4 by the queen on d1)
       - otherwise the plain net of the exchanges, in words (ho08: a pawn up)
     """
-    if move_class not in ("mistake", "blunder"):
+    # Under 1000 an "inaccuracy" reaches 1.5 pawns (rating_resolver, beginner_low), so a
+    # move that put a pawn where it is simply taken, costing more than a pawn, was silenced
+    # (2026-12-23, Mohit's screenshot: 5.d4, three attackers and two defenders, Bxd4 Bxd4
+    # Nxd4; the box said "no single tactic" under a card saying "wins a pawn"). On a small
+    # grade only that shape speaks: the eval gap is a pawn or more, the reply takes on the
+    # square the move went to, and the line's own net confirms the loss. Opening every claim
+    # on such gaps was measured first and failed: 60 cohort moves, 8 answers changed, about
+    # 2 clean (chessguru_tasks\WHY_PAWN).
+    small = move_class not in ("mistake", "blunder")
+    if small and not (received and played_to and gap is not None and gap >= EXCHANGE_MIN_CP):
         return None
     mine_all = ledger_played if received else ledger_alt
     other_all = ledger_alt if received else ledger_played
@@ -585,6 +595,10 @@ def material_claim(ledger_played: Sequence[Dict[str, Any]], ledger_alt: Sequence
         # drop a pawn, and the exchange on a7 is still what the gap is about).
         if better_by < EXCHANGE_MIN_CP and not eval_supported:
             g = None
+    if g is not None and small:
+        first = g["plies"][0]
+        if not (confirmed and g["square"] == played_to and first["ply"] == 1 and not first["by_mover"]):
+            return None
     if g is not None:
         if confirmed or eval_supported:
             unanswered = not (g["mover_won"] if received else g["mover_lost"])
@@ -597,7 +611,7 @@ def material_claim(ledger_played: Sequence[Dict[str, Any]], ledger_alt: Sequence
     # Not when a capture at the horizon leaves the net itself in doubt, and
     # only when this line itself ends ahead (missed) or behind (received): a
     # line that merely loses less than the other is not "a pawn up".
-    if better_by < EXCHANGE_MIN_CP or uncertain or (total_mine >= 0 if received else total_mine <= 0):
+    if small or better_by < EXCHANGE_MIN_CP or uncertain or (total_mine >= 0 if received else total_mine <= 0):
         return None
     you = "you" if mover_is_user else "they"        # subject: "they come out"
     them = "you" if mover_is_user else "them"       # object: "leave them"
@@ -854,7 +868,8 @@ def explain_move(fen_before: str, played_san: str, *, config: ReasoningConfig, d
     result["ledger"] = {"played": ledger_played, "better": ledger_alt}
     claim_kwargs = dict(played_plies=min(len(played_line), LEDGER_PLIES), alt_plies=min(len(alt_line), LEDGER_PLIES),
                         gap=gap, move_class=result["class"],
-                        played_san=played_san, reply_san=reply_san, alt_san=alt_san, mover_is_user=mover_is_user)
+                        played_san=played_san, reply_san=reply_san, alt_san=alt_san, mover_is_user=mover_is_user,
+                        played_to=chess.square_name(played.to_square))
     loss = material_claim(ledger_played, ledger_alt, received=True,
                           still_to_take=takes_next(root, played_line, root.turn), **claim_kwargs)
     gain = material_claim(ledger_played, ledger_alt, received=False, **claim_kwargs)
