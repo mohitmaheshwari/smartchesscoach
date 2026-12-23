@@ -415,27 +415,48 @@ export function RatingLine({ game, pending }) {
  *  called (services/game_end_first_words.py). It arrives on the first ask, so
  *  the card is never a scoreboard with nobody in the room.
  */
-export function FirstWords({ said, testId = "live-first-words" }) {
-  if (!said || !said.lines || !said.lines.length) return null;
+// What the coach says about the game, in one box that fills in rather than a
+// second box that appears. The first words are there the moment the game ends;
+// the finding lands in the same place a minute later, under the same ♞, the way
+// someone who was watching would add to what they already said. Mohit picked
+// this shape over showing both at once ("coach speaks, then fills in", 23 Dec).
+//
+// Either half can be missing and the box still reads: no finding is a normal
+// answer, not a hole to fill with something weaker.
+export function FirstWords({ said, finding, testId = "live-first-words" }) {
+  const lines = (said && said.lines) || [];
+  const found = (finding && (finding.text || "").trim()) || "";
+  if (!lines.length && !found) return null;
   return (
     <div
       data-testid={testId}
       className="mt-4 flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 px-3.5 py-3 text-left"
     >
       <span aria-hidden="true" className="mt-px text-lg leading-none">♞</span>
-      <p className="text-sm leading-snug">
-        {said.lines.join(" ")}
-      </p>
+      <div className="space-y-1.5">
+        {lines.length ? <p className="text-sm leading-snug">{lines.join(" ")}</p> : null}
+        {found ? (
+          <p data-testid={`${testId}-finding`} className="text-sm leading-snug text-muted-foreground">
+            {found}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-function ReviewAction({ review, testIdReady, testIdPending, size = "md", tone = "default" }) {
+function ReviewAction({ review, finding, testIdReady, testIdPending, size = "md", tone = "default" }) {
   const tall = size === "lg" ? "min-h-[52px] text-base" : "min-h-[44px] text-sm";
   if (review && review.ready) {
+    // Open the game AT the move the coach just named, not at move one. The
+    // card has said something specific; the page it opens should be looking at
+    // the same thing, or the student has to go and find it themselves.
+    const at = finding && finding.move_number != null
+      ? `${review.review_url}?move=${finding.move_number}`
+      : review.review_url;
     return (
       <a
-        href={review.review_url}
+        href={at}
         data-testid={testIdReady}
         className={`flex ${tall} items-center justify-center gap-2 rounded-xl px-4 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 ${TONES[tone].action}`}
       >
@@ -475,6 +496,7 @@ export function ResultCard({
   game,
   ourColor,
   review,
+  finding,
   onReview,
   onNewGame,
   busy,
@@ -512,6 +534,7 @@ export function ResultCard({
       <div className="mt-5 flex flex-col gap-2">
         <ReviewAction
           review={review}
+          finding={finding}
           testIdReady="live-open-review"
           testIdPending="live-review-pending"
         />
@@ -607,6 +630,7 @@ export function ResultModal({
   ourColor,
   me,
   review,
+  finding,
   ratingPending,
   onDismiss,
   onNewGame,
@@ -747,11 +771,16 @@ export function ResultModal({
             </div>
           ) : null}
 
-          <FirstWords said={review && review.first_words} testId="live-modal-first-words" />
+          <FirstWords
+            said={review && review.first_words}
+            finding={finding}
+            testId="live-modal-first-words"
+          />
 
           <div className="mt-6">
             <ReviewAction
               review={review}
+              finding={finding}
               testIdReady="live-modal-review"
               testIdPending="live-modal-review-pending"
               size="lg"

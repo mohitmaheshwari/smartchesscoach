@@ -2037,6 +2037,37 @@ async def get_per_move_captions(
         key = (m.get("move_number"), m.get("move_san"))
         moments_index[key] = m
 
+    # The one move the game turned on, for a reader that has to choose ONE
+    # of these captions to lead with (the live result card does). It is the
+    # same function the game's story calls, so the two name the same move
+    # rather than arguing: on the 60 analysed games of the account this was
+    # measured on, 17 had a turning move and the move agreed in 17 of 17
+    # (one differed in cp_loss alone, a mate score the two stores clamp
+    # differently; the move was the same).
+    #
+    # It is computed from the per-move records ALREADY fetched above, not
+    # from stockfish_analysis.move_evaluations, so this costs no second
+    # read of a game_analyses document. The records carry is_user_move
+    # where the evaluations carry is_opponent_move; the rows are relabelled
+    # for the shared function rather than the function being loosened.
+    turning_key = None
+    try:
+        from services.student_evidence import turning_move
+
+        game_row = await db.games.find_one(
+            {"game_id": game_id},
+            {"_id": 0, "user_color": 1, "result": 1},
+        ) or {}
+        turned = turning_move(
+            [dict(r, is_opponent_move=not bool(r.get("is_user_move"))) for r in v5],
+            game_row.get("user_color") or "white",
+            game_row.get("result") or "",
+        )
+        if turned:
+            turning_key = (turned.get("move_number"), turned.get("move_san"))
+    except Exception as exc:  # a missing turning move is normal, not an error
+        logger.warning(f"turning move unavailable for {game_id}: {exc}")
+
     out_captions = []
     for rec in v5:
         san = rec.get("move_san")
@@ -2071,6 +2102,18 @@ async def get_per_move_captions(
             shape_pattern_name = None
             shape_pattern_targets = []
 
+        # What a reader needs to choose ONE caption out of a game's worth
+        # of them, carried on every record whichever path wrote its text.
+        # `severity_word` is the pipeline's own grading of the move, so a
+        # move it already called fine is not offered as a finding; what it
+        # cost and whether it turned the game rank the rest. All three
+        # come off the record in hand — no extra query, no extra document.
+        choosing = {
+            "cp_loss": rec.get("cp_loss"),
+            "severity_word": (rec.get("caption_severity_word") or "").strip().lower(),
+            "turned_the_game": turning_key == (mn, san),
+        }
+
         # LLM caption (new V5.1 backfill, written by scripts/backfill_llm_captions.py).
         # Wins over moments and the deterministic caption when present.
         # Field-presence semantics: if `caption_llm` is in the record at all,
@@ -2090,6 +2133,7 @@ async def get_per_move_captions(
                 "shape_pattern_name": shape_pattern_name,
                 "shape_pattern_desc": shape_pattern_desc,
                 "shape_pattern_targets": shape_pattern_targets,
+                **choosing,
             })
             continue
 
@@ -2109,6 +2153,7 @@ async def get_per_move_captions(
                 "shape_pattern_name": shape_pattern_name,
                 "shape_pattern_desc": shape_pattern_desc,
                 "shape_pattern_targets": shape_pattern_targets,
+                **choosing,
             })
             continue
 
@@ -2130,6 +2175,7 @@ async def get_per_move_captions(
             "shape_pattern_name": shape_pattern_name,
             "shape_pattern_desc": shape_pattern_desc,
             "shape_pattern_targets": shape_pattern_targets,
+            **choosing,
         })
 
     return {

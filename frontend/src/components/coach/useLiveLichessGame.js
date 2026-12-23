@@ -31,6 +31,38 @@ const RATING_TRIES = 8;
 // seconds. After this we stop and SAY so, rather than spinning in silence.
 export const REVIEW_STOP_MS = 10 * 60 * 1000;
 
+// Of a game's worth of written captions, the one to lead the card with.
+//
+// A lost game leads with the move the game turned on, because that is the
+// move the game's own story is about, and a card that named a different one
+// would be arguing with the page it opens. Every other game leads with the
+// move that cost the most. Either way the caption has to be a real finding:
+// a move the pipeline itself graded fine is not one, and neither is a line
+// its fallback rule wrote, which says a better move existed without saying
+// anything about this one. When nothing qualifies this returns null, and
+// the card shows no finding at all -- that is a normal answer, not a gap to
+// fill with something weaker.
+const GRADED_FINE = ["okay", "good", "fine", "best", "excellent"];
+
+export function pickFinding(captions) {
+  const real = (captions || []).filter(
+    (c) =>
+      c &&
+      c.is_user_move &&
+      (c.text || "").trim() &&
+      !String(c.source || "").startsWith("R_FALLBACK") &&
+      !GRADED_FINE.includes(String(c.severity_word || "").toLowerCase())
+  );
+  if (!real.length) return null;
+  const turned = real.find((c) => c.turned_the_game);
+  if (turned) return turned;
+  let worst = null;
+  for (const c of real) {
+    if (!worst || (c.cp_loss || 0) > (worst.cp_loss || 0)) worst = c;
+  }
+  return worst;
+}
+
 /** How long to wait before asking again, given how long we have waited. */
 export function reviewWait(waited) {
   if (waited < 60000) return 3000;       // the first minute: as it was
@@ -327,6 +359,34 @@ export default function useLiveLichessGame() {
     };
   }, [game]);
 
+  // The one thing worth saying about the game they just played, taken from
+  // the review that has already been written and checked. Asked for once,
+  // and only once the review is ready; a card that cannot find one says
+  // nothing rather than reaching for something weaker.
+  const [finding, setFinding] = useState(null);
+  const askedFor = useRef(null);
+  useEffect(() => {
+    if (!review || !review.ready || !review.game_id) return undefined;
+    if (askedFor.current === review.game_id) return undefined;
+    askedFor.current = review.game_id;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`${API}/coach/decryption/per-move/${review.game_id}`, {
+          credentials: "include",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (alive) setFinding(pickFinding(data.captions));
+      } catch (_) {
+        // the card reads fine without it
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [review]);
+
   // Seconds spent searching, so a quiet pool reads as "still looking" rather
   // than "this button does nothing".
   const [waited, setWaited] = useState(0);
@@ -401,6 +461,7 @@ export default function useLiveLichessGame() {
   return {
     timeControls, chosen, setChosen, rated, setRated, me, blocker, signedOut,
     ply, setPly, state, game, seeking, playing, busy, acting, reconnect, review,
+    finding,
     error: actError || error,
     resultSeen, setResultSeen, askResign, setAskResign, ratingPending, waited,
     act, onBoardMove,

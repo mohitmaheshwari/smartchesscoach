@@ -211,3 +211,92 @@ describe("the coach's first words", () => {
     page.done();
   });
 });
+
+describe("the finding fills in behind the first words", () => {
+  const SAID = { lines: ["You finished it with the queen."], text: "x", opening: null };
+  const READY = {
+    ready: true, imported: true, game_id: "abc", review_url: "/game/abc", first_words: SAID,
+  };
+  // Shaped like the stored captions of a real game: the move that cost the
+  // most carries a real reason, and the fallback line does not.
+  const CAPTIONS = {
+    captions: [
+      {
+        move_number: 5, move_san: "Nf6", is_user_move: true, cp_loss: 473,
+        text: "In the Scotch Game, Nf6 lets Nxc6 win your knight on c6. Qf6 was better.",
+        source: "R12_blunder→OPENING", severity_word: "blunder", turned_the_game: false,
+      },
+      {
+        move_number: 14, move_san: "Rae8", is_user_move: true, cp_loss: 33,
+        text: "You played Rae8; Rxe1+ was stronger.",
+        source: "R_FALLBACK→REASON_NONE", severity_word: "inaccuracy", turned_the_game: false,
+      },
+    ],
+  };
+
+  const withCaptions = (body) => {
+    server["/live/review"] = READY;
+    server["/coach/decryption/per-move/"] = body;
+  };
+
+  it("lands in the coach's own box, not a second one", async () => {
+    withCaptions(CAPTIONS);
+    const page = await open();
+    await settle(3000, 500);
+
+    const box = page.find("live-first-words");
+    expect(box).toBeTruthy();
+    expect(box.textContent).toContain("finished it with the queen");
+    expect(box.textContent).toContain("lets Nxc6 win your knight");
+    // One box on screen, carrying both halves.
+    expect(page.container.querySelectorAll('[data-testid="live-first-words"]').length).toBe(1);
+    page.done();
+  });
+
+  it("opens the game at that very move, not at the top", async () => {
+    withCaptions(CAPTIONS);
+    const page = await open();
+    await settle(3000, 500);
+
+    expect(page.find("live-open-review").getAttribute("href")).toBe("/game/abc?move=5");
+    page.done();
+  });
+
+  it("is not asked for until the review is actually ready", async () => {
+    server["/live/review"] = { ready: false, imported: true, first_words: SAID };
+    server["/coach/decryption/per-move/"] = CAPTIONS;
+    const page = await open();
+    await settle(5000, 500);
+
+    const asked = global.fetch.mock.calls
+      .filter(([url]) => String(url).includes("/decryption/per-move/"));
+    expect(asked.length).toBe(0);
+    page.done();
+  });
+
+  it("shows no finding, and still opens the game, when nothing qualifies", async () => {
+    withCaptions({ captions: [CAPTIONS.captions[1]] });   // the fallback line alone
+    const page = await open();
+    await settle(3000, 500);
+
+    const box = page.find("live-first-words");
+    expect(box.textContent).not.toContain("Rxe1");
+    expect(page.find("live-first-words-finding")).toBeNull();
+    expect(page.find("live-open-review").getAttribute("href")).toBe("/game/abc");
+    page.done();
+  });
+
+  it("leaves the card alone when the captions cannot be fetched", async () => {
+    server["/live/review"] = READY;
+    const was = global.fetch;
+    global.fetch = jest.fn((url) => (String(url).includes("/decryption/per-move/")
+      ? Promise.reject(new Error("down"))
+      : was(url)));
+    const page = await open();
+    await settle(3000, 500);
+
+    expect(page.find("live-first-words").textContent).toContain("finished it with the queen");
+    expect(page.find("live-open-review")).toBeTruthy();
+    page.done();
+  });
+});

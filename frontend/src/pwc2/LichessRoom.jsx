@@ -244,7 +244,7 @@ const Moves = ({ sans, ply, onSeek }) => {
  */
 const Game = ({ live, onExit }) => {
   const {
-    ply, setPly, game, playing, me, busy, acting, error, review, ratingPending,
+    ply, setPly, game, playing, me, busy, acting, error, review, finding, ratingPending,
     resultSeen, setResultSeen, askResign, setAskResign, act, onBoardMove,
   } = live;
   const finished = Boolean(game.finished);
@@ -359,7 +359,8 @@ const Game = ({ live, onExit }) => {
         />
         {finished && !calledOff && !resultSeen && (
           <ResultModal
-            game={game} ourColor={ourColor} me={me} review={review} ratingPending={ratingPending}
+            game={game} ourColor={ourColor} me={me} review={review} finding={finding}
+            ratingPending={ratingPending}
             onDismiss={() => setResultSeen(true)} onNewGame={() => act("/finish")} busy={busy} tone="room"
           />
         )}
@@ -556,12 +557,20 @@ const Game = ({ live, onExit }) => {
                 {finished ? (
                   <div className="flex flex-col gap-2">
                     {/* The coach is in the room before the engine is. */}
-                    {!calledOff && <FirstWords said={review?.first_words} />}
+                    {!calledOff && <FirstWords said={review?.first_words} finding={finding} />}
                     {calledOff ? (
                       <p className="pwc-room-small">The game was called off. There is nothing to look at.</p>
                     ) : review?.ready ? (
                       <Button asChild className="h-12 w-full text-base">
-                        <a href={review.review_url} data-testid="live-open-review">Look at it with your coach</a>
+                        {/* At the move the coach just named, not at move one. */}
+                        <a
+                          href={finding?.move_number != null
+                            ? `${review.review_url}?move=${finding.move_number}`
+                            : review.review_url}
+                          data-testid="live-open-review"
+                        >
+                          Look at it with your coach
+                        </a>
                       </Button>
                     ) : (
                       <p className="pwc-room-small" data-testid={review?.gaveUp ? "live-review-gave-up" : "live-review-pending"}>
