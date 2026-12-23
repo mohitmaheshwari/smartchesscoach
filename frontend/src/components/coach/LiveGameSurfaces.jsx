@@ -422,6 +422,18 @@ function ReviewAction({ review, testIdReady, testIdPending, size = "md", tone = 
       </a>
     );
   }
+  // We have waited as long as is reasonable. A spinner that never stops is a
+  // lie; say where the game will be and let the student get on with their day.
+  if (review && review.gaveUp) {
+    return (
+      <div
+        data-testid="live-review-gave-up"
+        className={`flex ${tall} items-center justify-center rounded-xl border border-border px-4 text-center text-sm text-muted-foreground`}
+      >
+        This one is taking a while. It will be on your Games page.
+      </div>
+    );
+  }
   return (
     <div
       data-testid={testIdPending}

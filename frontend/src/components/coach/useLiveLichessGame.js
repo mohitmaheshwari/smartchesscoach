@@ -25,6 +25,19 @@ const POLL_MS = 1500;
 const RATING_POLL_MS = 2000;
 const RATING_TRIES = 8;
 
+// How long we keep asking where the review is, and how often. Fast while the
+// answer is plausibly seconds away, then slower, because a student still on
+// the card after three minutes is not helped by another ask every three
+// seconds. After this we stop and SAY so, rather than spinning in silence.
+export const REVIEW_STOP_MS = 10 * 60 * 1000;
+
+/** How long to wait before asking again, given how long we have waited. */
+export function reviewWait(waited) {
+  if (waited < 60000) return 3000;       // the first minute: as it was
+  if (waited < 180000) return 5000;      // minutes two and three
+  return 15000;                          // after that, quietly
+}
+
 // Nothing here waited for an answer that never came. A phone that loses its
 // signal mid-request left the whole room stuck: the request never settled, so
 // the in-flight flag never cleared, and the buttons it disabled stayed dead
@@ -267,24 +280,50 @@ export default function useLiveLichessGame() {
   }, [needRating, gameId]);
 
   // The game is over, so the seal is lifted and we may ask where the review is.
+  //
+  // This used to stop after 20 tries at 3s -- about a minute -- and then say
+  // "Analysing your game..." for as long as the student stayed, whatever
+  // happened afterwards. Measured on Mohit's own game oywlkXd3 (2026-12-23):
+  // it ended at 07:53:53 and the first read copy appeared at 07:54:45, so the
+  // button lit at roughly fifty-five seconds of a sixty-second budget. The
+  // three live games before it took longer than that to be read at all, so
+  // their cards would have sat there dead. Giving up on the student is never
+  // the right answer while they are still looking at the card: keep asking,
+  // slower and slower, and when the wait really is unreasonable say plainly
+  // where the review will be instead of spinning forever.
   useEffect(() => {
     if (!game || !game.finished) return;
     let alive = true;
-    let tries = 0;
+    let timer = null;
+    let waited = 0;
     const ask = async () => {
-      tries += 1;
+      let data = null;
       try {
-        const data = await call(`/review/${game.game_id}`);
-        if (!alive) return;
-        setReview(data);
-        if (!data.ready && tries < 20) setTimeout(ask, 3000);
+        data = await call(`/review/${game.game_id}`);
       } catch (_) {
-        if (alive && tries < 20) setTimeout(ask, 3000);
+        data = null;             // a dropped ask is a retry, not an answer
       }
+      if (!alive) return;
+      if (data) {
+        // Forwards only. The server can still answer with a copy that has
+        // just arrived and not been read yet; once a student has been told
+        // their review is ready, taking it away again is the worst version
+        // of this screen.
+        setReview((had) => (had && had.ready && !data.ready ? had : data));
+        if (data.ready) return;
+      }
+      if (waited >= REVIEW_STOP_MS) {
+        setReview((had) => (had && had.ready ? had : { ...(had || {}), gaveUp: true }));
+        return;
+      }
+      const next = reviewWait(waited);
+      waited += next;
+      timer = setTimeout(ask, next);
     };
     ask();
     return () => {
       alive = false;
+      if (timer) clearTimeout(timer);
     };
   }, [game]);
 

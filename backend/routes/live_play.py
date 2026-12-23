@@ -429,10 +429,34 @@ async def live_review(
     if db is None:
         raise HTTPException(status_code=503, detail="Database not ready")
     fields = {"_id": 0, "game_id": 1, "is_analyzed": 1}
+    # A copy that is READ comes before a copy that is merely ours.
+    #
+    # Measured on Mohit's own game oywlkXd3, 2026-12-23. It ended at 07:53:53
+    # and four copies exist, one per ChessGuru account sharing the lichess
+    # handle "bhutramohit":
+    #   user_9609a1b41f00  imported 07:53:55  analysed 07:54:45
+    #   user_8b599930d7ef  imported 07:56:26  analysed 07:57:04   <- the caller
+    #   user_206791ef6507  imported 07:56:49  analysed 07:57:51
+    #   user_3536563fc90e  imported 08:23:50  analysed 08:24:34
+    # Taking the caller's own copy first meant that at 07:56:26 this route
+    # could answer "not read yet" using a copy that had just arrived, while a
+    # fully read copy of the same game had been sitting there since 07:54:45 --
+    # i.e. the answer could go from ready BACK to not-ready, which on screen is
+    # a review button that appears and then vanishes.
+    #
+    # The sibling branch below also used an unsorted find_one over four
+    # candidates, so which copy it returned was whatever the scan reached
+    # first: an unread one was as likely as a read one.
     game = await db.games.find_one(
-        {"user_id": user.user_id, "platform_game_id": lichess_game_id}, fields
+        {"user_id": user.user_id, "platform_game_id": lichess_game_id,
+         "is_analyzed": True},
+        fields,
     )
     if not game:
+        game = await db.games.find_one(
+            {"user_id": user.user_id, "platform_game_id": lichess_game_id}, fields
+        )
+    if not game or not game.get("is_analyzed"):
         # One Lichess account can be connected to more than one ChessGuru
         # account, and the instant-review watcher syncs only the first user row
         # it finds for a handle.
@@ -459,10 +483,24 @@ async def live_review(
                 {"lichess_username": {"$regex": f"^{re.escape(handle)}$", "$options": "i"}},
             )
             if siblings:
-                game = await db.games.find_one(
-                    {"user_id": {"$in": siblings}, "platform_game_id": lichess_game_id},
+                # A read copy first, whoever holds it. Only if there is none
+                # do we fall back to any copy at all -- and even then we keep
+                # a copy we already had rather than trading it for another
+                # unread one, so the answer can only ever move forwards.
+                sibling = await db.games.find_one(
+                    {"user_id": {"$in": siblings},
+                     "platform_game_id": lichess_game_id,
+                     "is_analyzed": True},
                     fields,
                 )
+                if sibling is None and game is None:
+                    sibling = await db.games.find_one(
+                        {"user_id": {"$in": siblings},
+                         "platform_game_id": lichess_game_id},
+                        fields,
+                    )
+                if sibling is not None:
+                    game = sibling
     if not game:
         # The watcher imports a finished Lichess game within seconds, but
         # "not yet" is a normal answer here, not an error.

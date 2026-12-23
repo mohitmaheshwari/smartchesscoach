@@ -562,8 +562,12 @@ const Game = ({ live, onExit }) => {
                         <a href={review.review_url} data-testid="live-open-review">Look at it with your coach</a>
                       </Button>
                     ) : (
-                      <p className="pwc-room-small" data-testid="live-review-pending">
-                        {review?.imported ? "I’m reading your game now. It opens here when I’m done." : "I’m getting your game from Lichess."}
+                      <p className="pwc-room-small" data-testid={review?.gaveUp ? "live-review-gave-up" : "live-review-pending"}>
+                        {review?.gaveUp
+                          ? "This one is taking a while. It will be on your Games page."
+                          : review?.imported
+                          ? "I’m reading your game now. It opens here when I’m done."
+                          : "I’m getting your game from Lichess."}
                       </p>
                     )}
                     <div className="pwc-door-links">
