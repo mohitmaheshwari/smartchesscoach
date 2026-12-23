@@ -275,6 +275,22 @@ const Game = ({ live, onExit }) => {
   const uci = (game.moves || "").split(" ").filter(Boolean)[shownPly - 1];
   const result = finished ? resultWords(game, ourColor) : null;
 
+  // Two countdowns the server hands us as "how long is left", never as an
+  // instant, so the two machines' clocks stay out of it. The same hook the
+  // player clocks use runs them down between readings.
+  const gone = Boolean(game.opponent_gone) && !finished;
+  const claimIn = useLiveClock(
+    gone ? game.claim_win_in_ms ?? null : null,
+    0,
+    gone && game.claim_win_in_ms != null
+  );
+  const moveIn = useLiveClock(
+    finished ? null : game.move_deadline_ms ?? null,
+    0,
+    !finished && game.move_deadline_ms != null
+  );
+  const canClaim = gone && claimIn !== null && claimIn <= 0;
+
   // Their move has landed and it is our turn: play what was queued. The board
   // refuses it if the opponent's move made it illegal, and clears it either
   // way, so a premove can never be played into a position it was not meant
@@ -293,6 +309,40 @@ const Game = ({ live, onExit }) => {
     if (boardRef.current) boardRef.current.cancelPremove();
     setQueued(null);
   }, [atLive, finished, queued]);
+  // The arrow keys step through the game. Every chess client does this,
+  // Lichess's own board included, and `boardView` already says in writing that
+  // browsing your own moves is not outside help -- but nothing had ever been
+  // wired to the keyboard here, so the keys did nothing at all. Reported by
+  // Mohit, 23 Dec. Left and right are one move; Home and Up jump to the start,
+  // End and Down come back to the live game (our choice of keys, not copied
+  // from Lichess).
+  //
+  // A move can never be SENT from a past position: `onBoardMove` refuses while
+  // the board is stepped back, so these keys cannot touch the real game.
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.defaultPrevented) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      // Someone is typing, so the arrows belong to them.
+      const el = event.target;
+      const tag = el && el.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (el && el.isContentEditable) return;
+      // A dialog is up -- resign confirm, the result card. Its keys win.
+      if (document.querySelector('[role="dialog"],[role="alertdialog"]')) return;
+      let next = null;
+      if (event.key === "ArrowLeft") next = Math.max(0, shownPly - 1);
+      else if (event.key === "ArrowRight") next = Math.min(livePly, shownPly + 1);
+      else if (event.key === "Home" || event.key === "ArrowUp") next = 0;
+      else if (event.key === "End" || event.key === "ArrowDown") next = livePly;
+      else return;
+      event.preventDefault();
+      seek(next);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shownPly, livePly, seek]);
+
   // Called off before both sides moved: there is no game to look at.
   const calledOff = finished && livePly < 2;
 
@@ -377,6 +427,68 @@ const Game = ({ live, onExit }) => {
                     <a className="underline" href={game.lichess_url} target="_blank" rel="noreferrer">lichess.org</a>.
                     You can finish it there.
                   </p>
+                )}
+
+                {/* Why the board has stopped. Before this the student watched
+                    a frozen position with a running clock and no word at all;
+                    Lichess had told us, and we dropped it. */}
+                {gone && (
+                  <div className="pwc-room-speech" data-testid="live-opponent-gone">
+                    <p className="font-semibold">Your opponent has left the game.</p>
+                    {canClaim ? (
+                      <>
+                        <p className="pwc-room-small">You can take the win now.</p>
+                        <div className="mt-2">
+                          <button
+                            type="button" className="pwc-room-chip"
+                            disabled={acting("/claim-victory")}
+                            onClick={() => act("/claim-victory")}
+                            data-testid="live-claim-win"
+                          >
+                            Take the win
+                          </button>
+                        </div>
+                      </>
+                    ) : claimIn !== null ? (
+                      <p className="pwc-room-small" data-testid="live-claim-wait">
+                        {`If they do not come back, you can take the win in ${Math.ceil(claimIn / 1000)}s.`}
+                      </p>
+                    ) : (
+                      <p className="pwc-room-small">
+                        Their clock is still running. Wait a moment — they may come back.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Lichess's own deadline for the side to move. */}
+                {!finished && !gone && moveIn !== null && (
+                  <p className="pwc-room-small" data-testid="live-move-deadline">
+                    {ourTurn
+                      ? `Move in ${Math.ceil(moveIn / 1000)}s or the game is called off.`
+                      : `They have ${Math.ceil(moveIn / 1000)}s to move.`}
+                  </p>
+                )}
+
+                {!finished && game.takeback_from === theirColor && (
+                  <div className="pwc-room-speech" data-testid="live-takeback-offer">
+                    <p className="font-semibold">Your opponent wants to take their move back.</p>
+                    <p className="pwc-room-small">It is your choice. You can say no.</p>
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button" className="pwc-room-chip" disabled={acting("/takeback")}
+                        onClick={() => act("/takeback", { accept: true })} data-testid="live-takeback-yes"
+                      >
+                        Allow it
+                      </button>
+                      <button
+                        type="button" className="pwc-room-chip" disabled={acting("/takeback")}
+                        onClick={() => act("/takeback", { accept: false })} data-testid="live-takeback-no"
+                      >
+                        No
+                      </button>
+                    </div>
+                  </div>
                 )}
 
                 {!finished && game.draw_offer_from === theirColor && (

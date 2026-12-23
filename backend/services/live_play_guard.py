@@ -103,6 +103,12 @@ PLAY_ALLOWLIST: frozenset[str] = frozenset(
         "/api/coach/play/live/move",        # relay our player's move to Lichess
         "/api/coach/play/live/resign",
         "/api/coach/play/live/draw",
+        # Answering the opponent: they proposed a takeback, or they left the
+        # board and Lichess now allows the win to be claimed. Both relay one
+        # word to Lichess and return {"ok": true}. Neither reads the engine,
+        # the position or anything a coach would say.
+        "/api/coach/play/live/takeback",
+        "/api/coach/play/live/claim-victory",
         "/api/coach/play/live/abort",
         "/api/coach/play/live/finish",      # the game ended; release the guard
         "/api/auth/me",                     # session identity; no game data

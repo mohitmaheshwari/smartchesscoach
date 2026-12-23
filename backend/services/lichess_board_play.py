@@ -124,6 +124,28 @@ class LiveGame:
     # NEW FIELDS GO AT THE END: callers build this positionally.
     color_known: bool = True
     our_lichess_id: str = ""
+    # The opponent has closed their tab or lost their connection. Lichess tells
+    # us this on its own `opponentGone` event and nothing else carries it --
+    # the clock keeps running, the position does not change, and before this
+    # the student just watched a frozen board with no idea why. `gone: false`
+    # arrives when they come back, so this is cleared as well as set.
+    opponent_gone: bool = False
+    # How many seconds until Lichess will let us claim the win, as it sent it.
+    # Absent on a `gone` event that offers no claim yet, which is normal: a
+    # later event carries it. None therefore means "no claim on offer", never
+    # "claim now" -- that is 0.
+    claim_win_seconds: Optional[int] = None
+    # When that reading arrived, on a monotonic clock, for the same reason
+    # `clock_at` exists: we report an AGE, never an instant, so the two
+    # machines' wall clocks stay out of it.
+    gone_at: Optional[float] = None
+    # "white" or "black" while that side is proposing a takeback. Read exactly
+    # like a draw offer, and cleared the same way when the proposal goes.
+    takeback_from: Optional[str] = None
+    # Lichess's own `expiration`: how long the side to move has before the game
+    # is called off. Sent in the opening moves and when a player goes away.
+    move_by_ms: Optional[int] = None
+    expiration_at: Optional[float] = None
 
     @property
     def finished(self) -> bool:
@@ -186,6 +208,28 @@ class LiveGame:
             return None
         return "white" if plies % 2 == 0 else "black"
 
+    def claim_win_in_ms(self) -> Optional[int]:
+        """How long until we may claim this win, counted down from the reading.
+
+        None when no claim is on offer. 0 means the wait is over -- the button
+        is live. Never negative, so the browser can trust it as a countdown.
+        """
+        if self.claim_win_seconds is None or self.gone_at is None:
+            return None
+        if self.finished or not self.opponent_gone:
+            return None
+        waited_ms = int((time.monotonic() - self.gone_at) * 1000)
+        return max(0, self.claim_win_seconds * 1000 - waited_ms)
+
+    def move_deadline_ms(self) -> Optional[int]:
+        """How long the side to move has left before the game is called off."""
+        if self.move_by_ms is None or self.expiration_at is None:
+            return None
+        if self.finished:
+            return None
+        gone_ms = int((time.monotonic() - self.expiration_at) * 1000)
+        return max(0, self.move_by_ms - gone_ms)
+
     def as_payload(self) -> Dict[str, Any]:
         """Exactly what the board needs, and nothing a coach would say."""
         return {
@@ -208,6 +252,12 @@ class LiveGame:
             "rated": self.rated,
             "speed": self.speed,
             "draw_offer_from": self.draw_offer_from,
+            # Why the board is not moving, when it is not moving because of
+            # them. Nothing here is engine-derived: it is who is at the board.
+            "opponent_gone": self.opponent_gone and not self.finished,
+            "claim_win_in_ms": self.claim_win_in_ms(),
+            "takeback_from": self.takeback_from,
+            "move_deadline_ms": self.move_deadline_ms(),
             "our_rating": self.our_rating,
             "our_rating_diff": self.our_rating_diff,
             "opponent_rating_after": self.opponent_rating_after,
@@ -377,6 +427,18 @@ def _apply_game_event(user_id: str, event: Dict[str, Any]) -> None:
         _apply_state(game, state)
     elif kind == "gameState":
         _apply_state(game, event)
+    elif kind == "opponentGone":
+        # The one event that says WHY a live board has stopped moving. Lichess
+        # sends `gone: false` when they come back, so this clears itself.
+        gone = bool(event.get("gone"))
+        game.opponent_gone = gone
+        if gone:
+            seconds = event.get("claimWinInSeconds")
+            game.claim_win_seconds = int(seconds) if seconds is not None else None
+            game.gone_at = time.monotonic()
+        else:
+            game.claim_win_seconds = None
+            game.gone_at = None
     elif kind == "chatLine":
         # Deliberately ignored. Opponent chat is outside help by any reading,
         # and we are not relaying it into a coaching surface.
@@ -425,6 +487,25 @@ def _apply_state(game: LiveGame, state: Dict[str, Any]) -> None:
         game.draw_offer_from = "black"
     else:
         game.draw_offer_from = None
+    # Read exactly like the draw offer above, including the clearing branch:
+    # Lichess omits the field rather than sending false, so "not there" is how
+    # a withdrawn proposal arrives.
+    if state.get("wtakeback"):
+        game.takeback_from = "white"
+    elif state.get("btakeback"):
+        game.takeback_from = "black"
+    else:
+        game.takeback_from = None
+    # "They must move in N seconds or the game is called off." Omitted once the
+    # deadline no longer applies, and cleared here when it is.
+    expiration = state.get("expiration") or {}
+    to_move = expiration.get("millisToMove")
+    if to_move is not None:
+        game.move_by_ms = int(to_move)
+        game.expiration_at = time.monotonic()
+    else:
+        game.move_by_ms = None
+        game.expiration_at = None
 
 
 async def _run_event_stream(db: Any, user_id: str, token: str) -> None:
@@ -797,6 +878,38 @@ async def handle_draw(user_id: str, token: str, accept: bool) -> Dict[str, Any]:
     return await _board_post(
         token, f"{game.game_id}/draw/{'yes' if accept else 'no'}"
     )
+
+
+async def handle_takeback(user_id: str, token: str, accept: bool) -> Dict[str, Any]:
+    """Answer the opponent's takeback proposal. We never propose one ourselves.
+
+    Asking for a move back is not something a coaching surface should teach, so
+    this only ever ANSWERS: the button appears when they have asked.
+    """
+    game = _acting_game(user_id)
+    if game.finished:
+        raise LichessPlayError("There is no game in progress.")
+    return await _board_post(
+        token, f"{game.game_id}/takeback/{'yes' if accept else 'no'}"
+    )
+
+
+async def claim_victory(user_id: str, token: str) -> Dict[str, Any]:
+    """Take the win when the opponent has left and Lichess allows it.
+
+    Refused locally when they are still at the board or the wait is not over,
+    rather than sent to Lichess to be refused there: the student pressed a
+    button, so the answer should be in words they can read.
+    """
+    game = _acting_game(user_id)
+    if game.finished:
+        raise LichessPlayError("There is no game in progress.")
+    if not game.opponent_gone:
+        raise LichessPlayError("Your opponent is still at the board.")
+    left = game.claim_win_in_ms()
+    if left is None or left > 0:
+        raise LichessPlayError("Lichess will not let you claim it yet.")
+    return await _board_post(token, f"{game.game_id}/claim-victory")
 
 
 async def resume_live_games(db: Any) -> int:
