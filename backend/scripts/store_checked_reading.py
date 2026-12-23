@@ -147,6 +147,10 @@ async def main() -> int:
     print(f"checks passed: lesson is game {out['teach_first']['game']}, "
           f"move {out['teach_first']['move']}, text has nothing wrong")
     reading = reading_from(given, out["teach_first"], bundle)
+    from services.home_dashboard import safe_move_counter
+
+    await cr.add_safe_moves(reading.get("moment"), safe_move_counter())
+    print(f"safe moves at the lesson (stops at 3): {(reading.get('moment') or {}).get('safe_moves')}")
     if not args.write:
         print("check only: nothing written (add --write to store)")
         return 0

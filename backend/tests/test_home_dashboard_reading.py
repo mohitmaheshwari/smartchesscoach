@@ -35,7 +35,7 @@ READ = {"connection": "They attack fast, and that is also why they miss threats.
         "fen_before": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
         "side": "white", "played_san": "Bc4", "played_uci": "f1c4", "idea": "check their threat",
         "move_number": 3, "item_id": "G1:m3w", "lesson": "move"}
-HABIT = {**READ, "lesson": "habit"}
+HABIT = {**READ, "lesson": "habit", "safe_moves": 3}
 LEAD_COACH = {"headline": "Let’s work on keeping your pieces safe.", "body": "B",
               "focus": {"title": "Keeping your pieces safe", "status": "Working on it", "line": None}}
 
@@ -161,9 +161,64 @@ def test_a_card_asks_one_question_only():
     assert hd.reading_view(READ)["question"] == TALK["question"]
 
 
-def test_a_reading_that_does_not_say_is_a_habit():
-    assert hd.lesson_of({**READ, "lesson": None}) == "habit"
-    assert hd.lesson_of({**READ, "lesson": "tactic"}) == "habit"
+def test_a_reading_that_does_not_say_is_a_habit_when_there_is_choice():
+    assert hd.lesson_of({**READ, "lesson": None, "safe_moves": 3}) == "habit"
+    assert hd.lesson_of({**READ, "lesson": "tactic", "safe_moves": 5}) == "habit"
+
+
+# A habit lesson only where there is real choice (coordinator, 23 Dec).
+@pytest.mark.parametrize("safe", [None, 0, 1, 2, "x"])
+def test_a_habit_with_fewer_than_three_safe_moves_runs_as_a_move_lesson(safe):
+    read = {**READ, "lesson": "habit", "safe_moves": safe}
+    assert hd.lesson_of(read) == "move"
+    view = hd.reading_view(read)
+    assert view["ask"] is None and view["question"] == TALK["question"]
+    out = hd.answer_words(read, {"tier": "best", "say": "s"}, 1)
+    assert out["say"] == TALK["if_good"]
+    out = hd.answer_words(read, {"tier": "playable", "say": "s", "best_san": "d4"}, 1)
+    assert out["good"] is False and out["say"] == TALK["if_not"]
+
+
+def test_a_reading_saved_without_a_count_is_a_move_lesson():
+    read = {k: v for k, v in HABIT.items() if k != "safe_moves"}
+    assert hd.lesson_of(read) == "move"
+
+
+def test_the_count_is_stored_on_the_moment_and_read_back():
+    moment = {"fen_before": "8/8/8/8/8/8/8/K6k w - - 0 1"}
+    asyncio.run(cr_read.add_safe_moves(moment, lambda fen: 2))
+    assert moment["safe_moves"] == 2
+
+    def broken(fen):
+        raise RuntimeError("no engine")
+    other = {"fen_before": "x"}
+    asyncio.run(cr_read.add_safe_moves(other, broken))
+    asyncio.run(cr_read.add_safe_moves({"fen_before": "x"}, None))
+    assert "safe_moves" not in other
+
+
+GAME8_MOVE22 = "r3r1k1/1pp2pp1/1p5p/4pPn1/P1Bn2Pq/3P3P/1P1B1PK1/R2Q1R2 w - - 4 22"
+
+
+def _engine_path():
+    import shutil
+    path = os.environ.get("STOCKFISH_PATH") or shutil.which("stockfish")
+    return path if path and os.path.exists(path) else None
+
+
+@pytest.mark.skipif(_engine_path() is None, reason="needs Stockfish (STOCKFISH_PATH)")
+def test_game_8_move_22_has_too_few_safe_moves_for_a_habit():
+    """Trial 6's lesson. At the judge's depth only Bxg5 and Rh1 come close,
+    so the card must run it as a move lesson."""
+    n = hd.safe_move_counter(_engine_path())(GAME8_MOVE22)
+    assert n < hd.HABIT_MIN_SAFE
+    assert hd.lesson_of({**HABIT, "safe_moves": n}) == "move"
+
+
+@pytest.mark.skipif(_engine_path() is None, reason="needs Stockfish (STOCKFISH_PATH)")
+def test_a_quiet_opening_position_has_choice():
+    start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    assert hd.safe_move_counter(_engine_path())(start) >= hd.HABIT_MIN_SAFE
 
 
 def test_a_safe_move_in_a_habit_lesson_is_called_safe_and_never_praised():

@@ -61,7 +61,10 @@ async def main() -> int:
         spent.append((getattr(usage, "prompt_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0))
         return answer.choices[0].message.content or ""
 
-    out = await reading.write_reading(db, args.user, llm=ask, model=model, store=True)
+    from services.home_dashboard import safe_move_counter
+
+    out = await reading.write_reading(db, args.user, llm=ask, model=model, store=True,
+                                      count_safe=safe_move_counter())
     for i, (p, c) in enumerate(spent, start=1):
         print(f"call {i}: prompt {p}, completion {c}")
     print(f"model {model}, calls {len(spent)}, prompt {sum(p for p, _ in spent)}, "

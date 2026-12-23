@@ -678,8 +678,13 @@ async def write_reading(
     model: str = DEFAULT_MODEL,
     limit: int = pack.GAMES_FOR_A_READING,
     store: bool = True,
+    count_safe: Optional[Callable[[str], Optional[int]]] = None,
 ) -> Dict[str, Any]:
     """Read this student's games and write to them. Never raises.
+
+    `count_safe(fen)`: how many moves are safe at the teaching position
+    (home_dashboard.safe_move_counter). Stored on the moment; without it, or
+    when it fails, the card runs the lesson as a move lesson.
 
     Returns `{"ok": bool, "reason": str, "reading": dict|None, "attempts": int,
     "facts": dict, "pack_chars": int}`. `ok` false with a reason is a normal
@@ -830,6 +835,7 @@ async def write_reading(
                 "version": READING_VERSION,
                 "built_at": datetime.now(timezone.utc),
             }
+            await add_safe_moves(reading.get("moment"), count_safe)
             if store:
                 await save_reading(db, user_id, reading)
             return {"ok": True, "reason": "", "reading": reading,
@@ -846,6 +852,22 @@ async def write_reading(
 
 
 # ----------------------------------------------------------- storing and reusing
+
+async def add_safe_moves(moment: Any,
+                         count_safe: Optional[Callable[[str], Optional[int]]]) -> None:
+    """Put the safe-move count on the moment, in place. Never raises: no
+    counter, or a failed count, leaves it out (a move lesson on the card)."""
+    if count_safe is None or not isinstance(moment, dict) or not moment.get("fen_before"):
+        return
+    import asyncio
+
+    try:
+        got = await asyncio.to_thread(count_safe, moment["fen_before"])
+        if got is not None:
+            moment["safe_moves"] = int(got)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach reading: safe moves not counted (%s)", str(exc)[:160])
+
 
 async def save_reading(db, user_id: str, reading: Mapping[str, Any]) -> None:
     """On the coach file, as one field. See the module docstring for why."""
@@ -926,6 +948,8 @@ async def coach_reading_for(db, user_id: str) -> Optional[Dict[str, Any]]:
         "idea": moment.get("idea"),
         "move_number": moment.get("move_number"),
         "lesson": moment.get("lesson"),
+        # Counted at save time; a habit lesson needs it (home_dashboard.lesson_of).
+        "safe_moves": moment.get("safe_moves"),
         "item_id": move_item_id(moment),
         "built_at": reading.get("built_at"),
     }
