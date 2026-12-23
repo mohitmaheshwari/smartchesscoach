@@ -132,8 +132,10 @@ async def test_without_a_lesson_nothing_changes():
 
 # ------------------------------------------------------- the helper
 def test_current_lesson_and_held_by_lesson():
+    item = {"ref": {"kind": "game_move", "id": "G1:m3w"}, "url": "/home-dashboard?reading=1"}
     topics = [{"topic_key": "piece_safety", "events": [{"type": "objective_suspected", "at": T0}],
-               "objective_plan": {"strand": "repair", "coach_lead": True, "proposed_by": "coach_pass"}}]
+               "objective_plan": {"strand": "repair", "coach_lead": True, "proposed_by": "coach_pass",
+                                  "investigate": [item]}}]
     assert co.current_lesson(topics)["topic_key"] == "piece_safety"
     assert co.held_by_lesson(topics, "piece_safety", "repair") is None
     assert co.held_by_lesson(topics, "king_safety", "repair")["topic_key"] == "piece_safety"
@@ -142,3 +144,25 @@ def test_current_lesson_and_held_by_lesson():
     dropped = [{**topics[0], "events": topics[0]["events"] + [{"type": "objective_dropped",
                                                                "at": T0 + timedelta(hours=1)}]}]
     assert co.current_lesson(dropped) is None
+    answered = [{**topics[0], "objective_plan": {**topics[0]["objective_plan"],
+                                                 "votes": [{"item": "G1:m3w", "vote": "confirm", "at": T0}]}}]
+    assert co.current_lesson(answered) is None          # no exercise left
+
+
+# ------------------------------------------------------- a lesson nobody is shown
+@pytest.mark.asyncio
+async def test_a_lesson_with_no_exercise_left_does_not_block_the_next_letter():
+    """Coordinator, 23 Dec: after one wrong answer the letter's lesson is
+    confirmed but has no exercise, so choose_lead lets it go and Home shows
+    the code picker. It must not freeze the next letter. In V1 running out of
+    exercises ends the lesson, until the fallback exercise (Q3) exists."""
+    db = _DB()
+    letter = await _letter_lesson(db)
+    await co.answer_voted(db, UID, "G1:m3w", False, "none", now=T0 + timedelta(days=1))
+    topics = await cr.read_topics(db, UID)
+    assert (await _objective(db, letter))["status"] == "seen"
+    lead, _ = co.choose_lead(TODAY, topics, T0 + timedelta(days=1))
+    assert lead["topic_key"] == "piece_safety"             # Home shows the code picker's lesson
+    assert co.current_lesson(topics) is None
+    assert await cr_read.lead_from_reading(db, UID, OTHER_LETTER, now=T0 + timedelta(days=2)) == \
+        cr_read.need_topic("trade when you are ahead")

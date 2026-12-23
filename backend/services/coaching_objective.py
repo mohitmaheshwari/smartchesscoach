@@ -683,20 +683,27 @@ def coach_lead_of(topics: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any
 def current_lesson(topics: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     """The lesson the coach is teaching now, or None: the topic of the newest
     objective_lead event while its objective is still a proposer's lead
-    (coach_lead) and not dropped; before any lead event, the proposer's lead
-    (coach_lead_of). Pure, no model call.
+    (coach_lead), not dropped, and has an exercise; before any lead event,
+    the proposer's lead (coach_lead_of) on the same terms. Pure, no model call.
 
     The one memory every lesson writer reads before it proposes
     (docs/coach_keeps_its_lesson_scope.md). A new letter may not replace it
     (coach_reading.lead_from_reading); the reading of new games still keeps
     its suspected concerns beside it, logged as behind the lesson."""
+    # Only a lesson that can still give an exercise (activity_of): one that
+    # cannot is not on his Home (choose_lead lets it go), and a lesson nobody
+    # is shown must not block the next letter (coordinator, 23 Dec). Until the
+    # scope's fallback exercise (Q3) and end rules (Q1/Q4) exist, running out
+    # of exercises ends a lesson in V1.
+    ready = clock_practice_ready(topics)
     last = last_lead(topics)
     if last:
         doc = next((d for d in topics or () if d.get("topic_key") == last["topic_key"]), None)
         obj = objective_of(doc) if doc else None
-        if obj and obj.get("coach_lead") and obj["status"] != "dropped":
+        if obj and obj.get("coach_lead") and obj["status"] != "dropped" and activity_of(obj, ready):
             return obj
-    return coach_lead_of(topics)
+    lead = coach_lead_of(topics)
+    return lead if lead and activity_of(lead, ready) else None
 
 
 def held_by_lesson(topics: Sequence[Mapping[str, Any]], topic_key: Any,
