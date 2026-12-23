@@ -257,6 +257,14 @@ def co_topics_read() -> int:
 async def _propose(db, user_id: str, topic_key: str, *, strand: str, kind: str, title: str,
                    what_to_do: str, evidence: List[Dict[str, str]], now: datetime,
                    log: Dict[str, List[Any]], reading: Optional[str] = None) -> None:
+    # The current lesson is read first (docs/coach_keeps_its_lesson_scope.md).
+    # A suspected concern beside it is still written: it is the coach's memory
+    # of a possible new problem, never a lesson (no lead flag, so it cannot
+    # lead; a detector topic gives the day card's picker nothing), and it is
+    # the evidence a later "bigger problem" rule needs. Logged as behind it.
+    lesson = co.held_by_lesson(await _objective_docs(db, user_id), topic_key, strand)
+    if lesson:
+        log["behind_lesson"].append({"topic_key": topic_key, "lesson": lesson.get("topic_key")})
     try:
         await co.write_objective(db, user_id, topic_key, strand=strand, status="suspected", kind=kind,
                                  words={"title": title, "what_to_do": what_to_do},
@@ -344,7 +352,7 @@ async def read_for_visit(db, user_id: str, now: datetime, new_ids: Iterable[Any]
 def _empty_log() -> Dict[str, List[Any]]:
     return {"proposed": [], "evidence_added": [], "left_alone": [], "refused": [],
             "not_enough": [], "kind_changed": [], "read_as": [], "progress_added": [], "on_lead": [],
-            "history_keeps": []}
+            "history_keeps": [], "behind_lesson": []}
 
 
 async def read_new_games(db, user_id: str, now: Optional[datetime] = None,

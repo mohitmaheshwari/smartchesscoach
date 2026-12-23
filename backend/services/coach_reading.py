@@ -1035,6 +1035,20 @@ async def lead_from_reading(db, user_id: str, reading: Mapping[str, Any],
         topic = need_topic((reading.get("teach_first") or {}).get("idea"))
         if not item or not topic:
             return None
+        # One lesson at a time (docs/coach_keeps_its_lesson_scope.md): a new
+        # letter does not replace the lesson the coach is teaching. Ending
+        # or changing it is for the lesson's own rules, not a new letter.
+        from services import coaching_relationship as cr_mem
+
+        docs = await db[cr_mem.COLLECTION].find(
+            {"user_id": user_id, "objective_plan": {"$exists": True}},
+            {"_id": 0, "topic_key": 1, "events": 1, "objective_plan": 1, "objective_words": 1}
+        ).to_list(length=None)
+        lesson = co.held_by_lesson(docs, topic, "repair")
+        if lesson:
+            logger.info("coach reading: lesson %s kept for %s, the letter's %s not proposed",
+                        lesson.get("topic_key"), user_id, topic)
+            return None
         ref = {"kind": "game_move", "id": item}
         for words in objective_words(reading):
             try:
