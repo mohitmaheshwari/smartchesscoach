@@ -202,11 +202,13 @@ GAME8_MOVE22 = "r3r1k1/1pp2pp1/1p5p/4pPn1/P1Bn2Pq/3P3P/1P1B1PK1/R2Q1R2 w - - 4 2
 
 def _engine_path():
     import shutil
-    path = os.environ.get("STOCKFISH_PATH") or shutil.which("stockfish")
+    # CHESSGURU_TEST_STOCKFISH is what the full-suite runner (be.sh) sets.
+    path = (os.environ.get("STOCKFISH_PATH") or os.environ.get("CHESSGURU_TEST_STOCKFISH")
+            or shutil.which("stockfish"))
     return path if path and os.path.exists(path) else None
 
 
-@pytest.mark.skipif(_engine_path() is None, reason="needs Stockfish (STOCKFISH_PATH)")
+@pytest.mark.skipif(_engine_path() is None, reason="needs Stockfish (STOCKFISH_PATH or CHESSGURU_TEST_STOCKFISH)")
 def test_game_8_move_22_has_too_few_safe_moves_for_a_habit():
     """Trial 6's lesson. At the judge's depth only Bxg5 and Rh1 come close,
     so the card must run it as a move lesson."""
@@ -215,7 +217,7 @@ def test_game_8_move_22_has_too_few_safe_moves_for_a_habit():
     assert hd.lesson_of({**HABIT, "safe_moves": n}) == "move"
 
 
-@pytest.mark.skipif(_engine_path() is None, reason="needs Stockfish (STOCKFISH_PATH)")
+@pytest.mark.skipif(_engine_path() is None, reason="needs Stockfish (STOCKFISH_PATH or CHESSGURU_TEST_STOCKFISH)")
 def test_a_quiet_opening_position_has_choice():
     start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
     assert hd.safe_move_counter(_engine_path())(start) >= hd.HABIT_MIN_SAFE
