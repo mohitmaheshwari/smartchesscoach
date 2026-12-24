@@ -360,9 +360,10 @@ names.
     stored row carry?
   - No other live read. CHANGED 24 Dec: how often the chances come, and the
     Q6 sample, come from the local 11-student copy instead, so they need no
-    live read. Measured there with today's rule: 4,183 threat chances, about
-    nine a game for every student, missed share 10.6% to 19.4%
-    (chessguru_tasks/COACHING_INTELLIGENCE/logs/run1_two_sided_counts.log).
+    live read. Measured there with today's rule: 3,776 judged threat chances,
+    about eight or nine a game for every student, missed share 5.0% to 11.0%
+    (chessguru_tasks/COACHING_INTELLIGENCE/logs/run3_two_sided_counts_fixed.log;
+    an earlier run1 count was wrong, see the first-response correction).
 - Q1 and Q4 locked with `/lock-via-data`.
 - The Q6 packet: my rulings on about 50 calls, then Mohit's rulings on the 10
   hardest. If too many calls are wrong, Option B waits too, and the lesson rule
