@@ -680,6 +680,47 @@ def coach_lead_of(topics: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any
     return best
 
 
+def current_lesson(topics: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The lesson the coach is teaching now, or None: the topic of the newest
+    objective_lead event while its objective is still a proposer's lead
+    (coach_lead), not dropped, and has an exercise; before any lead event,
+    the proposer's lead (coach_lead_of) on the same terms. Pure, no model call.
+
+    The one memory every lesson writer reads before it proposes
+    (docs/coach_keeps_its_lesson_scope.md). A new letter may not replace it
+    (coach_reading.lead_from_reading); the reading of new games still keeps
+    its suspected concerns beside it, logged as behind the lesson."""
+    # Only a lesson that can still give an exercise (activity_of): one that
+    # cannot is not on his Home (choose_lead lets it go), and a lesson nobody
+    # is shown must not block the next letter (coordinator, 23 Dec). Until the
+    # scope's fallback exercise (Q3) and end rules (Q1/Q4) exist, running out
+    # of exercises ends a lesson in V1.
+    ready = clock_practice_ready(topics)
+    last = last_lead(topics)
+    if last:
+        doc = next((d for d in topics or () if d.get("topic_key") == last["topic_key"]), None)
+        obj = objective_of(doc) if doc else None
+        if obj and obj.get("coach_lead") and obj["status"] != "dropped" and activity_of(obj, ready):
+            return obj
+    lead = coach_lead_of(topics)
+    return lead if lead and activity_of(lead, ready) else None
+
+
+def held_by_lesson(topics: Sequence[Mapping[str, Any]], topic_key: Any,
+                   strand: Any) -> Optional[Dict[str, Any]]:
+    """The current lesson when it holds `strand` with another topic, or None
+    (no lesson, the same topic, or another strand). A new letter's lesson
+    there is not written while it lasts."""
+    lesson = current_lesson(topics)
+    if not lesson or lesson.get("strand") != strand:
+        return None
+    from services import coaching_relationship as cr
+
+    if cr.same_topic(lesson.get("topic_key"), topic_key):
+        return None
+    return lesson
+
+
 def ready_items(obj: Mapping[str, Any]) -> List[Dict[str, Any]]:
     """Checking items the app can serve (they carry a url), not yet answered."""
     voted = {v.get("item") for v in obj.get("votes") or []}
