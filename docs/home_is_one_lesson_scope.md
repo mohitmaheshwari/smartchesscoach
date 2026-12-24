@@ -335,8 +335,12 @@ names.
    - Recommendation: B now, and A later, once a king "did it" field is validated.
 6. **Is `opponent_threats` right often enough to tell a student "you did it"?**
    - Why open: it has no reviewed packet.
-   - Next step: Mohit rules on about 50 of its calls from real games
-     (handled and missed), the way the allowed-mate detector was checked.
+   - Next step (coordinator, 24 Dec: do not make Mohit QA): I check about 50
+     of its calls from real games myself, handled and missed, with
+     python-chess and the engine, using the same packet method as the
+     detector promotions. Each call gets a ruling: true, false or unsure,
+     with the board reason. Then Mohit rules on 10 of them, the hardest ones,
+     which I pick.
 7. **Does the Reply box stay on Home, or only on My Coach?**
    - Why open: product choice.
    - Recommendation: keep it, as the reply line under the coach.
@@ -349,16 +353,19 @@ names.
 ## 7. Pre-code requirements
 
 - Mohit signs this document.
-- Q3, Q5, Q7 and Q8 answered by Mohit.
+- Q2, Q3, Q5, Q7 and Q8 answered by Mohit (the coordinator put them to him on
+  24 Dec, with the recommendations). No live read and no code before that.
 - Live reads, each with Mohit's fresh yes in my window:
   - Is game 8 move 22 an `opponent_threats` chance? Which detector key does the
     stored row carry?
   - How often `opponent_threats` chances come per game, for him and for all
     students (so row 1 has positions, and Q1 can be locked).
-  - The sample of about 50 calls for Q6.
+  - The sample of about 50 calls for Q6 (the stored rows; I check them on the
+    board locally after the read).
 - Q1 and Q4 locked with `/lock-via-data`.
-- Mohit rules on the Q6 sample. If too many calls are wrong, Option B waits too,
-  and the lesson rule picks from `piece_safety` and the other Plan-grade topics.
+- The Q6 packet: my rulings on about 50 calls, then Mohit's rulings on the 10
+  hardest. If too many calls are wrong, Option B waits too, and the lesson rule
+  picks from `piece_safety` and the other Plan-grade topics.
 - coach-keeps-its-lesson piece 1 is released.
 - The coordinator assigns the lane and the release.
 - `/audit-pre-code` passes before the first file.
