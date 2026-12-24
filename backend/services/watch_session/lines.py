@@ -221,6 +221,27 @@ def loss_shows_early(w: Dict[str, Any], mover: chess.Color, plies: int = EARLY_P
     return False
 
 
+def gain_shows_at(w: Dict[str, Any], mover: chess.Color, min_gain: int = 1) -> Optional[int]:
+    """The first ply (0 = the first move) at which the line shows the mover ahead and staying
+    ahead, or None. The mirror of loss_shows_early, for a chance taken.
+
+    Ahead: the mover delivers mate, or has won at least `min_gain` pawns (counting the first
+    move's own capture) and is still up that much after the next move, so a trade in progress
+    never counts as a gain."""
+    shown = w["shown_plies"]
+    if w["ends_in_mate"] and chess.Board(w["end_fen"]).turn != mover:
+        return shown - 1
+    net = [0] * shown
+    for c in w.get("captures") or []:
+        v = VALUE[c["took"]] * (1 if c["by"] == "mover" else -1)
+        for i in range(c["i"], shown):
+            net[i] += v
+    for i in range(shown):
+        if net[i] >= min_gain and (i + 1 >= shown or net[i + 1] >= min_gain):
+            return i
+    return None
+
+
 def named(w: Dict[str, Any], by: Optional[str] = None, after: int = 0) -> List[Dict[str, Any]]:
     return [e for e in w["events"] if e["i"] >= after and (by is None or e["by"] == by)]
 
