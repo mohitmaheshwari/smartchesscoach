@@ -358,7 +358,7 @@ names.
 - Live reads, each with Mohit's fresh yes in my window:
   - Is game 8 move 22 an `opponent_threats` chance? Which detector key does the
     stored row carry?
-  - (Optional) none other. CHANGED 24 Dec: how often the chances come, and the
+  - No other live read. CHANGED 24 Dec: how often the chances come, and the
     Q6 sample, come from the local 11-student copy instead, so they need no
     live read. Measured there with today's rule: 4,183 threat chances, about
     nine a game for every student, missed share 10.6% to 19.4%
