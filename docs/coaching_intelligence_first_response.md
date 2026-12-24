@@ -249,3 +249,90 @@ calculation checks in Watch; an objective → practice-position map for Play [GR
 | Q5 Wording: threat lesson (B) or king lesson (A)? | **Yes, it points to B.** Section 15B's own example is "Understand what your opponent is threatening before committing to your own plan". Section 12 maps it to last-move questions. Mohit confirms. |
 | Q7 Reply box on Home? | **Yes.** Section 15E keeps "Ask your coach", with questions from the student's own evidence. |
 | Q8 Does the rating leave Home? | **No.** The five Home questions in section 15 leave the rating out. Section 25 only says how to compute it. This still needs Mohit. |
+
+## v2: answers to the coordinator's review (24 Dec)
+
+### 1. "Learn": teaching something new (brief section 14)
+
+A picker for new ideas already exists. `curriculum_map.next_new` (`:825`) picks the next new idea
+from the curriculum map, after `ready_ideas` (`:764`) and `prerequisites_shown` (`:741`) check
+what the student has shown [checked]. It is narrow in practice: on the older games, 9 of 11
+students were offered fork as their new idea (AI_PICKS/STEP1.md table) [checked].
+
+Content that exists in `backend/data` [checked by listing; quality not checked]:
+- `opening_curriculum.json`
+- `endgames.json` (10 lessons)
+- `traps.json` and `trap_school.json`
+- `first_steps_classes.json`
+- `board_geometry_lessons.json`
+
+I found no strategy lessons as content. Ideas like an open file or an outpost exist only as
+detectors, not lessons (`detector_quality.py`, `concept:*` ids) [checked].
+
+**New task T10, "Learn when a lesson ends or the student is strong".**
+- When the end rule says "learned", or the letter's review says the student is strong in the
+  lesson's area, the next lesson may be a NEW idea from `next_new`, not only a repair.
+- `next_new` already respects prerequisites. T10 adds:
+  - its choice, with its reason, as the letter's `new_knowledge_opportunities`;
+  - the rule that a new idea leads Home only through the same lesson rule. A curriculum idea
+    counts through answer memory (positions done alone), and through its game field where one
+    exists.
+- No AI decides the content. The letter may say which offered idea fits the person.
+- Depends on T5 (end rule). Cost: none beyond T6.
+- Accepted when: a student whose lesson ends learned is offered a new idea with a stated
+  reason, and it is not fork by default.
+
+### 2. Section 26 situations and section 19
+
+| Situation | Task | How it is tested |
+|---|---|---|
+| Knows forks, misses them in games | T6 + T5 | answer memory "done alone" with game chances missed → the letter must not prescribe more of the same puzzles (fixture test) |
+| Loses advantages | **later** | no validated split of a missed tactic from a failed conversion |
+| Time trouble | T3/T4 on the clock field | `time_management` counts once per game (Plan grade) |
+| Struggles in quiet positions | **later** | no validated planning check (GR: quiet stops are only "partly") |
+| Strong tactically | T10 | strong review → a new idea, not repair |
+| Explanation contradicts the assessment | exists + T6 | `llm_explanation_code` changes the method (`METHOD_DEVELOP`); T6 test: the next letter reads it |
+| Returns after five games | exists + T4 | `chances` over every new game since the last visit; T4 test with five games |
+| An isolated mistake | exists (release-174) | `held_by_lesson`: one game cannot replace the lesson (test exists, test_one_lesson_at_a_time.py) |
+| Too little evidence | T6 | the letter may abstain; a game with no chance is never progress (`judge` no_chance) |
+| A needed lesson does not exist | T6 | the need stays as a suspected objective, marked "no content"; it cannot lead Home (lesson rule) |
+
+**Section 19, Progress and parents: later.** It comes after T5, because Progress needs the
+lesson log (learned / dropped / replaced, with reasons) that T5 writes. The parent report
+should reuse the academy report (academy pilot build) [not checked this session].
+
+### 3. T6 cost: which model
+
+The letter runs on `gpt-6-luna` by default (`coach_reading.py:47`), set by
+`COACHING_CONVERSATION_MODEL` [checked].
+- Measured on the 4 trial letters: 9 calls and 299,925 tokens, about 75,000 tokens a letter
+  (the API's own counts, from my 22 Dec notes). The split into input and output was not
+  recorded.
+- The price of `gpt-6-luna` is not checked.
+- If the letter ran on Claude Opus 5.5 ($4 in / $20 out per million): between $0.30 (all input)
+  and $1.50 (all output) a letter. That is an upper and lower bound, not a measurement.
+- The $0.14-0.36 in the T6 row was for a 15-30k token packet, smaller than today's letter.
+  Read it as "if the packet is cut to that size".
+
+### 4. Can the Q6 packet come from the local copy?
+
+**Yes.** The local copy holds, for every move, the position before, the move, the opponent's
+previous move and the cost. Those are all that `_threat_met` and `_is_good_enough` need. I
+already ran today's rule on it (logs/run1, logs/run2). The engine check of "could any move have
+answered the threat" runs on a local Stockfish
+(C:\Users\MIISCO\chess-tools\engine\stockfish).
+
+Limits:
+- the rows were derived on 4 Dec and pulled on 15 Dec. I re-judge the threat with today's rule,
+  so the old stored verdict is not used;
+- 11 people, 40 games each. That is 4,183 threat chances (logs/run1, S08 left out), far more than 50 are needed.
+
+The same copy also answers the "how often per game" read: about nine a game (logs/run1). So of
+the three live reads in the Home scope, only "is game 8 move 22 a threat chance" is left. The
+letter game is newer than the copy [not checked]. That read is optional: the lesson's exercises
+come from the chances either way.
+
+### 5. T2 can start first
+
+T2 (the week plan shows the one lesson) depends on nothing else here. It can start the moment
+Mohit signs the Home scope.
