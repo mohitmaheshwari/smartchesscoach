@@ -50,16 +50,28 @@ _MOVE = re.compile(r"(?<![A-Za-z0-9])(O-O-O|O-O|0-0-0|0-0|[KQRBNkqrbn][a-h]?[1-8
                    r"|[a-h]x[a-h][1-8](?:=[QRBNqrbn])?)[+#]?(?![A-Za-z0-9])")
 _PIECE_WORD = re.compile(r"\b(pawn|knight|bishop|rook|queen|king)s?\b")
 # "my knight", "with the knight": the piece that forks, not one it hits.
-_OWN_PIECE = re.compile(r"\b(?:my|with (?:my|a|the))\s+(?:pawn|knight|bishop|rook|queen|king)s?\b")
+_OWN_PIECE = re.compile(r"\b(?:my|with(?: (?:my|a|the))?)\s+(?:pawn|knight|bishop|rook|queen|king)s?\b")
+# A move written in words: "c1 to a3", "c1-a3", "bishop to a3", "bishop c1 to a3".
+# 2026-12-24, Mohit's screenshot: "I wanted to attack the queen with bishop c1 to a3"
+# was read as an attack on c1 by the pawn he had just moved ("Your pawn on a4 does
+# not reach c1 from there"). The squares of a move are the move's, never a target.
+_FROM_TO = re.compile(r"(?<![a-z0-9])([a-h][1-8])\s*(?:-|–|->|to)\s*([a-h][1-8])(?![a-z0-9])")
+_PIECE_TO = re.compile(r"\b(knight|bishop|rook|queen|king)\s+(?:to|goes to|on to|into)\s+([a-h][1-8])(?![a-z0-9])")
+_LETTER = {"knight": "N", "bishop": "B", "rook": "R", "queen": "Q", "king": "K"}
 
 
 def words(said: Any) -> Dict[str, Any]:
     """{squares, moves, pieces, groups}, in the order he wrote them."""
     text = str(said or "")
     low = text.lower()
-    moves = [m.group(1) for m in _MOVE.finditer(text)]
+    found = [(m.start(), m.group(1)) for m in _MOVE.finditer(text)]
     # Squares inside a move he typed are that move's, not separate squares.
     bare = _MOVE.sub(" ", text).lower()
+    found += [(m.start(), m.group(1) + m.group(2)) for m in _FROM_TO.finditer(bare)]
+    bare = _FROM_TO.sub(" ", bare)
+    found += [(m.start(), _LETTER[m.group(1)] + m.group(2)) for m in _PIECE_TO.finditer(bare)]
+    bare = _PIECE_TO.sub(" ", bare)
+    moves = [t for _, t in sorted(found)]
     return {
         "squares": [chess.parse_square(s) for s in _SQUARE.findall(bare)],
         "moves": moves,
@@ -81,6 +93,13 @@ def his_next(after: chess.Board) -> Optional[chess.Board]:
 def parse(board: chess.Board, token: str) -> Optional[chess.Move]:
     """A move as he typed it, on this board, or None. "qxf2" is read as
     Qxf2; a lower-case "b" is tried as a bishop and as the b-pawn."""
+    if re.fullmatch(r"[a-h][1-8][a-h][1-8]", token):
+        # "c1 to a3": from and to; the piece is whatever stands on c1.
+        move = chess.Move.from_uci(token)
+        if move in board.legal_moves:
+            return move
+        promo = chess.Move.from_uci(token + "q")
+        return promo if promo in board.legal_moves else None
     token = token.replace("0", "O").rstrip("+#")
     tries = [token]
     if token[:1] in "kqrnb" and len(token) > 2:
@@ -231,6 +250,27 @@ def _fork(board: chess.Board, move: chess.Move, after: chess.Board,
     return {**base, "code": "aim_fork_not", "true": False, "words": text}
 
 
+def _attack_words(board: chess.Board, move: chess.Move, said: Any, plain: str) -> str:
+    """The move he named, when he said it attacks a piece of theirs ("attack the queen
+    with bishop c1 to a3"): does it? His own piece ("with bishop") is not the target."""
+    low = _OWN_PIECE.sub(" ", str(said or "").lower())
+    named = sorted({PIECES[p] for p in _PIECE_WORD.findall(low)} - {chess.KING})
+    if not named:
+        return plain
+    san = board.san(move)
+    after = board.copy(stack=False)
+    after.push(move)
+    hits = [sq for sq in after.attacks(move.to_square)
+            if after.color_at(sq) == board.turn ^ True and after.piece_type_at(sq) in named]
+    if not hits:
+        missing = " or ".join(chess.piece_name(k) for k in named)
+        return plain.replace(" is possible there.", f" is possible there, but it would not attack their {missing}.", 1)
+    hits.sort(key=lambda sq: -after.piece_type_at(sq))
+    line = f"{san} would attack {_theirs(after, hits[:1])}."
+    rest = plain.split(". ", 1)[1] if ". " in plain else ""
+    return line + (" " + rest if rest.startswith("But then") else "")
+
+
 def claim(fen: str, played_uci: str, said: Any) -> Dict[str, Any]:
     """What his words claim, settled on the board.
 
@@ -264,8 +304,11 @@ def claim(fen: str, played_uci: str, said: Any) -> Dict[str, Any]:
         if nxt is not None:
             idea = parse(nxt, token)
             if idea is not None:
+                said_words = describe(nxt, idea)
+                if "attack" in w["groups"]:
+                    said_words = _attack_words(nxt, idea, said, said_words)
                 return {**base, "code": "aim_move", "true": True, "move": idea.uci(),
-                        "said_move": nxt.san(idea), "words": describe(nxt, idea)}
+                        "said_move": nxt.san(idea), "words": said_words}
         other = parse(board, token)
         if other is not None and other != move:
             return {**base, "code": "considered", "true": True, "move": other.uci(),
