@@ -61,9 +61,9 @@ no new stores, AI runs on events and not on page loads (brief sections 4, 20 and
    investigated, but only a countable lesson leads Home (draft scope waiting for Mohit:
    docs/home_is_one_lesson_scope.md, on branch coach-keeps-its-lesson-scope, 55e1c48f6).
 5. **The threat lesson fits S01, but the numbers need care.** On the local copy, the "their last
-   move attacked something" chance comes about nine times a game for every student, and the
-   share missed runs from 10.6% to 19.4% across the 11. S01 is the highest, at 19.4% (S03 is 19.2%)
-   [checked: logs/run1_two_sided_counts.log, today's rule]. With nine chances a game, the
+   move attacked something" chance comes about eight or nine times a game for every student, and
+   the share missed runs from 5.0% to 11.0% across the 11. S01 is the highest, at 11.0% (S03 is
+   8.5%) [checked: logs/run3_two_sided_counts_fixed.log, today's rule]. With that many chances a game, the
    watchlist's "resolved" rule (5 handled, the last 3 clean, `coaching_relationship.py:66-70`,
    called "starting picks" in the code) would fire on luck. That rule must be set per field.
 6. **The week-plan bug: fix it by deleting the second pick, not by tuning it.**
@@ -71,7 +71,7 @@ no new stores, AI runs on events and not on page loads (brief sections 4, 20 and
    (`player_plan_week.py:212`) [checked]. The brief's "one direction" rule means the week plan
    should show the one lesson and its verdict. Then the bug has nothing to act on.
 7. **Strengths are measured but do not steer the plan.** S01 punished 36 of 56 opponent
-   mistakes on the local copy [checked: logs/run2_s01_examples.log]. GR reports 1,187 of 2,522
+   mistakes on the local copy [checked: logs/run4_s01_examples_fixed.log]. GR reports 1,187 of 2,522
    opponent gifts answered with the best reply [GR, not re-checked]. The punish fields are read
    for praise and the coach file (`praise_talk.py`, `punish_rate_coaching.py`,
    `player_coach_file.py`) [checked by grep]. The letter's game pack does not read them
@@ -154,11 +154,11 @@ compare with.
 **Proposed system, input** [checked, local]:
 - The frozen AI_PICKS packet for S01: 20 whole games with clocks, and every costly move with the
   position, the better move and the engine line (36,372 characters).
-- Added by the slice (from logs/run2_s01_examples.log, today's threat rule):
-  - threat chances: 290 handled, 70 missed (19.4%), with a miss in 29 of the 40 games;
-  - 17 misses cost 200 or more; by phase: middlegame 34, opening 24, endgame 12;
+- Added by the slice (from logs/run4_s01_examples_fixed.log, today's threat rule):
+  - threat chances: 290 handled, 36 missed (11.0%), with a miss in 23 of the 40 games;
+  - 17 misses cost 200 or more; by phase: middlegame 19, opening 12, endgame 5;
   - opponent mistakes: 36 punished, 20 not;
-  - piece safety: 190 handled, 11 missed (5.5%) [run1].
+  - piece safety: 190 handled, 11 missed (5.5%) [run3].
 
 **Proposed system, AI output.** WRITTEN BY ME (Claude, in this session), NOT by the product's
 model. It shows the shape and the checks. A real run needs Mohit's yes and costs money (section 6).
@@ -173,7 +173,7 @@ model. It shows the shape and the checks. A real run needs Mohit's yes and costs
     "refs": ["game 10 move 25: their Qxe3+, he played Kf1",
              "game 29 move 26: their Qg5, he played Ne4",
              "game 18 move 18: their Rb2, he played Bd4"],
-    "across_games": 29, "confidence": "medium"}],
+    "across_games": 23, "confidence": "medium"}],
   "competing_explanations": [
     "does not look at their last move",
     "looks, but goes on with his own attack (the letter's reading)",
@@ -195,7 +195,7 @@ model. It shows the shape and the checks. A real run needs Mohit's yes and costs
 - References: each one comes from a stored row (pulled by the script, not typed by hand).
 - Chess fact: each miss is "the threat is still there after his move, and his move cost 50 or
   more", by today's rule (`_threat_met`, `move_observation_deriver.py:385`).
-- Claim scope: 29 games out of 40, so a recurring claim is allowed. A single game would not be.
+- Claim scope: 23 games out of 40, so a recurring claim is allowed. A single game would not be.
 - Not passed yet:
   - whether "missed" is always fair. When their move is a check, the rule asks only whether the
     threat survived, not whether any move could have stopped it. This is the Q6 packet in the
@@ -318,16 +318,16 @@ The letter runs on `gpt-6-luna` by default (`coach_reading.py:47`), set by
 
 **Yes.** The local copy holds, for every move, the position before, the move, the opponent's
 previous move and the cost. Those are all that `_threat_met` and `_is_good_enough` need. I
-already ran today's rule on it (logs/run1, logs/run2). The engine check of "could any move have
+already ran today's rule on it (logs/run3, logs/run4). The engine check of "could any move have
 answered the threat" runs on a local Stockfish
 (C:\Users\MIISCO\chess-tools\engine\stockfish).
 
 Limits:
 - the rows were derived on 4 Dec and pulled on 15 Dec. I re-judge the threat with today's rule,
   so the old stored verdict is not used;
-- 11 people, 40 games each. That is 4,183 threat chances (logs/run1, S08 left out), far more than 50 are needed.
+- 11 people, 40 games each. That is 3,776 judged threat chances (logs/run3, S08 left out), far more than 50 are needed.
 
-The same copy also answers the "how often per game" read: about nine a game (logs/run1). So of
+The same copy also answers the "how often per game" read: about eight or nine a game (logs/run3). So of
 the three live reads in the Home scope, only "is game 8 move 22 a threat chance" is left. The
 letter game is newer than the copy [not checked]. That read is optional: the lesson's exercises
 come from the chances either way.
@@ -336,3 +336,16 @@ come from the chances either way.
 
 T2 (the week plan shows the one lesson) depends on nothing else here. It can start the moment
 Mohit signs the Home scope.
+
+## Correction (24 Dec, same day)
+
+The first counts (logs/run1 and run2) were wrong. The product's "good enough" test reads a
+move's `evaluation` field (`move_observation_deriver.py:198-202`). On the local rows the same
+value is stored as `execution_quality` (`:1477`), so my script saw no grade. That made every
+unanswered threat count as missed, even a fine move. Re-run with the field mapped
+(logs/run3, run4):
+- miss share: 5.0% to 11.0% across the 11, not 10.6% to 19.4%;
+- S01: 36 missed, not 70, and still the highest of the 11;
+- judged chances: 3,776, not 4,183.
+The numbers above are corrected. The conclusions do not change: S01 is still the highest, and
+the chances still come often enough to make the "resolved" starting picks fire on luck.
