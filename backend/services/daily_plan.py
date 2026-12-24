@@ -2839,11 +2839,17 @@ async def _repicked(db, user_id: str, doc: Dict[str, Any], file: Mapping[str, An
 
 
 async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime] = None,
-                store: bool = True) -> Dict[str, Any]:
+                store: bool = True, rows: bool = False) -> Dict[str, Any]:
     """Today's plan, made on the first call of the day, with fresh ticks, and the week.
 
     `store=False` (a super-admin's view-as) shows the day without writing it:
-    the player's own first visit fixes his day, in his own time zone."""
+    the player's own first visit fixes his day, in his own time zone.
+
+    `rows=True` adds `rows`: the day's whole task rows as this call left them
+    (re-picked, ticked), for a page that needs more than `payload` keeps
+    (home_three.day). Reading the stored row again instead showed what was
+    there BEFORE this call, so a view-as missed the re-pick: R173, the lead's
+    step still had its old cut title on Mohit's view."""
     from routes.home import coach_file_for
     from services import player_coach_file as pcf
 
@@ -2900,7 +2906,10 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
                                      {"_id": 0, "day": 1, "size": 1, "tasks": 1}).to_list(None)
     by_day = {w["day"]: w for w in week}
     by_day[doc["day"]] = doc
-    return payload(doc, [(d, day_state(by_day.get(d.isoformat()))) for d in week_days(day)], day)
+    out = payload(doc, [(d, day_state(by_day.get(d.isoformat()))) for d in week_days(day)], day)
+    if rows:
+        out["rows"] = [dict(t) for t in doc["tasks"]]
+    return out
 
 
 def payload(doc: Mapping[str, Any], week: Sequence[Tuple[date, str]], day: date) -> Dict[str, Any]:
