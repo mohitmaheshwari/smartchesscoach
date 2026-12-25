@@ -45,6 +45,47 @@ def feature_enabled(user: Any = None) -> bool:
     return bool(getattr(user, "is_reviewer", False))
 
 
+# Coach memory (answer_memory): every graded answer is kept under the
+# lesson's topic, so the day card's geometry row is done by answers
+# (daily_plan.curriculum_geometry_task) and the coach knows what he did.
+MEMORY_SURFACE = "board_geometry"
+# Stages where the idea has not just been shown to him: an answer there with
+# no hint is his own. The teaching stages name the idea first.
+UNAIDED_STAGES = frozenset({"baseline", "post_test", "delayed_recall", "personal"})
+
+
+def memory_topic(module_id: str) -> str:
+    return f"lesson:geometry:{module_id}"
+
+
+def answer_help(item: Dict[str, Any], state: Dict[str, Any]) -> str:
+    """answer_memory's help state for one graded answer: "none" only on an
+    unaided stage with no hint and no shown answer."""
+    from services import answer_memory as am
+
+    if int(state.get("hint_level") or 0) > 0 or state.get("revealed"):
+        return "hint"
+    return am.HELP_NONE if item.get("stage") in UNAIDED_STAGES else "idea_named"
+
+
+async def record_geometry_answer(db: Any, user_id: str, module_id: str, item: Dict[str, Any],
+                                 correct: bool, state: Dict[str, Any], now: datetime) -> None:
+    """Keep one graded answer in coach memory. The item id is the content's
+    own (module:item), so the same item in a later sitting is a retry, never
+    a fresh proof. Never raises: the lesson answer is already saved."""
+    try:
+        from services import answer_memory as am
+
+        await am.record_answer(db, user_id, memory_topic(module_id),
+                               item_id=f"{module_id}:{item['item_id']}", correct=bool(correct),
+                               help_state=answer_help(item, state), surface=MEMORY_SURFACE,
+                               ref_kind="geometry_item", now=now)
+    except Exception:                                          # noqa: BLE001
+        import logging
+
+        logging.getLogger(__name__).exception("geometry answer not kept in coach memory for %s", user_id)
+
+
 def load_content() -> Dict[str, Any]:
     data = json.loads(CONTENT_PATH.read_text(encoding="utf-8"))
     if data.get("schema_version") != SCHEMA_VERSION:
@@ -675,6 +716,7 @@ async def process_action(
             if prior.get("idempotency_key") == key:
                 return prior.get("result_payload") or {"duplicate": True}
         return {"error": "Session changed; reload and try again"}
+    await record_geometry_answer(db, user_id, str(session.get("module_id") or ""), item, correct, state, now)
     if correct and not complete:
         latest = await db.learning_sessions.find_one({"_id": session["_id"]})
         result["next_item"] = _public_item(_current_item(latest))

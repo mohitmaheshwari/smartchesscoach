@@ -27,7 +27,7 @@ def solved_alone(days_ago=5, prefix="p"):
 # --------------------------------------------------------------------------
 def test_real_map_has_every_ladder_idea_and_no_dangling_prerequisite():
     m = curriculum_map()
-    assert sum(1 for i in m.values() if i.family == "tactic") == 32
+    assert sum(1 for i in m.values() if i.family == "tactic" and i.kind == "theme") == 32
     assert all(p in m for i in m.values() for p in i.after)
 
 

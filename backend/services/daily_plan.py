@@ -599,12 +599,49 @@ async def lesson_link(db, user_id: str, pick: Optional[Mapping[str, Any]]) -> Op
     return pick
 
 
+def geometry_on() -> bool:
+    """The Board Geometry pages answer (BOARD_GEOMETRY_LEARNING, or DEV_MODE):
+    only then may the curriculum offer a geometry lesson."""
+    from services.board_geometry_service import feature_enabled
+
+    return feature_enabled()
+
+
+def geometry_off_ids(ideas: Mapping[str, Any]) -> Tuple[str, ...]:
+    """The geometry ideas the picker must skip: all of them while the pages
+    are switched off, none otherwise."""
+    return () if geometry_on() else tuple(i for i in ideas if str(i).startswith("geometry:"))
+
+
+def curriculum_geometry_task(pick: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """A geometry lesson (curriculum_map.GEOMETRY_IDEAS) as the NEW row: it
+    opens the module's page, and is done by his answers there, which the
+    module keeps in coach memory under the row's topic (board_geometry_service
+    .record_geometry_answer). None while the pages are switched off."""
+    from services import board_geometry_service as bg
+
+    mid = str(pick.get("id") or "").split(":", 1)[-1]
+    if not geometry_on():
+        return None
+    try:
+        module = bg.get_module(mid)
+    except KeyError:
+        return None
+    return {"id": f"geometry:{mid}", "kind": "theme", "title": module["title"],
+            "text": f"{pick.get('reason_text') or ''} {module.get('summary') or ''}".strip(),
+            "action": "lesson", "ticks": LESSON_TICKS, "topic": bg.memory_topic(mid),
+            "count": LESSON_TASK_COUNT, "reason_code": pick.get("reason_code"),
+            "url": f"/training/geometry/{mid}?from=today"}
+
+
 def curriculum_theme_task(pick: Mapping[str, Any], rating: Optional[int]) -> Optional[Dict[str, Any]]:
     """The curriculum's tactic idea (services/curriculum_map.next_new) as a day
     task, when Lichess has enough of its puzzles at his level. When the idea
     has a lesson with positions for him (lesson_link), the task opens it."""
     from services.topic_practice_themes import daily_themes, rating_window
 
+    if str(pick.get("id") or "").startswith("geometry:"):
+        return curriculum_geometry_task(pick)
     key = str(pick.get("id") or "").split(":", 1)[-1]
     row = daily_themes().get(key)
     lesson = pick.get("lesson") or {}
@@ -2498,7 +2535,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         plan = {
             "level": level,
             "tactic": cm.next_new(ideas, standings, level, now=now, family_order=("tactic",),
-                                  opening_ideas=opening_ideas,
+                                  opening_ideas=opening_ideas, skip=geometry_off_ids(ideas),
                                   missed=[f"theme:{k}" for k in priority] + obj_missed,
                                   from_game=from_game, needs=needs,
                                   focus=obj_focus, objective=obj_title),

@@ -8,6 +8,9 @@ One map over lessons that already exist, not a new curriculum:
   - First Steps, data/first_steps_classes.json (13 classes graded by the rules
     of chess: how the pieces move, then five thinking habits). The "basics"
     family, under the ladder: a beginner's NEW pick when the ladder has none.
+  - two Board Geometry lessons, data/board_geometry_lessons.json: seeing what
+    a bishop, rook or queen reaches from far away (GEOMETRY_IDEAS). Tactic
+    family, kind "geometry"; they take fork's place as the default NEW.
 
 Where a player stands on each idea uses the existing StudentState vocabulary
 (services/personal_curriculum.py), read from evidence that is already stored:
@@ -21,7 +24,7 @@ tried counts as doing it alone: the answer is revealed with every verdict
 is not independent. The theme drill names the idea, so "alone" here means
 "alone, when told which idea to look for"; recall is checked days later.
 
-Ids: "theme:<ladder key>", "skill:<skill_tree id>", "steps:<class id>". The coach-memory topic key
+Ids: "theme:<ladder key>", "skill:<skill_tree id>", "steps:<class id>", "geometry:<module id>". The coach-memory topic key
 is "lesson:" + id (agreed with the coach-memory window, 14 Dec 2026).
 
 Pure functions take everything they need, so the rules are unit-tested
@@ -61,6 +64,23 @@ CEILING_ABOVE = 350
 ESTABLISHED = (StudentState.CAN_DO_ALONE, StudentState.USED_IN_GAMES, StudentState.RELIABLE)
 IN_PROGRESS = (StudentState.LEARNING, StudentState.CAN_DO_WITH_HELP)
 
+# Board Geometry lessons on the map: module id -> the First Steps class that
+# teaches how its pieces move (the prerequisite). Long diagonals, then ranks
+# and files. Mohit, 25 Dec ("yes please, go ahead on choices"): a lesson for
+# everyone, in place of forks by default. The evidence is the cohort's, not
+# one student's (chessguru_tasks/BLIND_SPOTS: 11 students, 40 games each,
+# far-piece chances missed 29% against 23% for other chances, z 2.56; no
+# student could be told apart from the rest), so they are offered at every
+# level and never presumed known, and the words say nothing about his games.
+GEOMETRY_IDEAS = {"diagonal_lines": "steps:bishop", "rank_file_lines": "steps:rook"}
+GEOMETRY_KIND = "geometry"
+# The pick a geometry lesson takes the place of, and the reasons for which it
+# does: the defaults. Fork tops every cohort student's missed list (most
+# chances, not most missed), so "in your games" is its default. A fork the
+# coach game, a just-finished prerequisite or an objective chose stays fork.
+GEOMETRY_IN_PLACE_OF = "theme:fork"
+GEOMETRY_TAKES_OVER = ("in_games", "level", "opening")
+
 REASONS = {
     "continue": "We started this. Let's take it a step further.",
     "another_way": "This one has been hard. Let's try it another way, in a real game.",
@@ -74,6 +94,9 @@ REASONS = {
     "in_games": "This idea has come up in your own games.",
     "this_game": "It came up in our last game.",
     "level": "A good next idea at your level.",
+    # A geometry lesson in fork's place: true of players in general, never a
+    # claim about his own games (GEOMETRY_IDEAS).
+    "lines": "Moves by a piece from far away are easy to miss. Let's train your eye for long lines.",
 }
 # "this_game": the idea the end of his last coach game taught as new
 # (services/coach_game_idea.py), so the next day's NEW agrees with it.
@@ -143,13 +166,22 @@ def _first_steps() -> List[dict]:
     return sorted(raw["classes"], key=lambda c: c["order"])
 
 
+def _geometry() -> List[dict]:
+    raw = json.loads((DATA / "board_geometry_lessons.json").read_text(encoding="utf-8"))
+    return [m for m in raw["modules"] if m.get("module_id") in GEOMETRY_IDEAS]
+
+
 def build_map(themes: Sequence[Mapping[str, Any]], theme_after: Mapping[str, Sequence[str]],
               skills: Mapping[str, Mapping[str, Any]],
-              classes: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Idea]:
-    """id -> Idea, ladder first, then the tree, then First Steps. A ladder
+              classes: Sequence[Mapping[str, Any]] = (),
+              geometry: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Idea]:
+    """id -> Idea, ladder first, then the tree, then First Steps, then the
+    geometry lessons. A ladder
     prerequisite written 'skill:<id>' or 'steps:<id>' points there; a bare key
     points at the ladder. Each class follows the one before it in the
-    authors' order; the first habit follows the last rules class."""
+    authors' order; the first habit follows the last rules class. A geometry
+    lesson has no level window (low 0, high 9999) and no look back of its
+    own here: the module has its own next-day recall."""
     out: Dict[str, Idea] = {}
     for i, row in enumerate(themes):
         pre = tuple(p if ":" in p else f"theme:{p}" for p in theme_after.get(row["key"], ()))
@@ -172,6 +204,12 @@ def build_map(themes: Sequence[Mapping[str, Any]], theme_after: Mapping[str, Seq
             after=(prev,) if prev else (), teachable=True, order=2000 + int(c["order"]),
             lookable=bool(c.get("recall")), name=str(c.get("what") or c["title"]))
         prev = f"steps:{c['id']}"
+    for k, m in enumerate(geometry):
+        mid = str(m["module_id"])
+        out[f"geometry:{mid}"] = Idea(
+            id=f"geometry:{mid}", family="tactic", kind=GEOMETRY_KIND, title=str(m["title"]),
+            low=0, high=9999, after=(GEOMETRY_IDEAS[mid],) if mid in GEOMETRY_IDEAS else (),
+            teachable=True, order=3000 + k, lookable=False)
     return out
 
 
@@ -181,7 +219,7 @@ _MAP: Dict[str, Idea] = {}
 def curriculum_map() -> Dict[str, Idea]:
     if not _MAP:
         themes, after = _ladder()
-        _MAP.update(build_map(themes, after, _skill_tree(), _first_steps()))
+        _MAP.update(build_map(themes, after, _skill_tree(), _first_steps(), _geometry()))
     return _MAP
 
 
@@ -328,6 +366,42 @@ def practice_slipped(session: Mapping[str, Any]) -> bool:
                 if not ((states.get(r.get("item_id")) or {}).get("clean")
                         and not (states.get(r.get("item_id")) or {}).get("revealed")))
     return wrong >= hp.PRACTICE_SLIP_WRONG
+
+
+def standing_from_geometry(sessions: Iterable[Mapping[str, Any]]) -> IdeaStanding:
+    """One geometry lesson's standing, by the module's own rule
+    (board_geometry_service.process_action), from his learning_sessions rows
+    of it. A finished lesson whose last check was solved alone
+    (independent_passed) is done alone; the next-day recall passed too
+    (mode "delayed") makes it reliable. Started, or finished without that,
+    is learning, with help once he got an answer right. The drill's rule of
+    three fresh right answers does not fit a lesson with one unhelped
+    check: a student could never finish it."""
+    rows = sorted((r for r in sessions if _aware(r.get("created_at"))), key=lambda r: _aware(r["created_at"]))
+    s = IdeaStanding()
+    days_before_alone: set = set()
+    for r in rows:
+        started = _aware(r["created_at"])
+        last = _aware(r.get("completed_at")) or _aware(r.get("updated_at")) or started
+        s.first_practised = s.first_practised or started
+        s.last_practised = max(s.last_practised or last, last)
+        passed = r.get("status") == "completed" and bool(r.get("independent_passed"))
+        if s.established_at is None:
+            days_before_alone.add(started.date())
+            if passed and r.get("mode", "learning") != "delayed":
+                s.established_at = last
+        elif passed and r.get("mode") == "delayed":
+            s.recalled = True
+        if any((st or {}).get("correct") for st in (r.get("item_states") or {}).values()):
+            s.first_correct = max(s.first_correct, 1)
+    s.practice_days = len(days_before_alone)
+    if s.established_at is not None:
+        s.state = StudentState.RELIABLE if s.recalled else StudentState.CAN_DO_ALONE
+    elif s.first_correct:
+        s.state = StudentState.CAN_DO_WITH_HELP
+    elif rows:
+        s.state = StudentState.LEARNING
+    return s
 
 
 def standing_from_sessions(sessions: Iterable[Mapping[str, Any]]) -> IdeaStanding:
@@ -691,6 +765,9 @@ def _presumed(idea: Idea, standing: Optional[IdeaStanding], rating: int,
         return True
     if standing and standing.state in IN_PROGRESS:
         return False
+    if idea.kind == GEOMETRY_KIND:
+        # Offered to everyone: no rating says he sees long lines (GEOMETRY_IDEAS).
+        return False
     if idea.family == "tactic":
         # Far below his rating is known, unless his games show he misses it
         # (`missed`: idea_knowledge.to_teach). Evidence beats the rating.
@@ -718,6 +795,8 @@ def _met(pid: str, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandi
 
 def _in_window(idea: Idea, rating: int, focus: Iterable[str] = (), needs: Optional[Iterable[str]] = None,
                missed: Iterable[str] = (), first_steps: bool = False) -> bool:
+    if idea.kind == GEOMETRY_KIND:
+        return True
     if idea.family == "tactic":
         if idea.id in set(missed):
             # A missed idea below his window is still his (no lower bound).
@@ -867,13 +946,29 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
                             needs, missed_set)
         if not ready:
             continue
+        # A geometry lesson is never ranked on its own reasons: it takes
+        # fork's place when fork is the default pick (in_place_of_fork).
+        geometry = sorted((i for i in ready if i.kind == GEOMETRY_KIND), key=lambda i: i.order)
         ranked = sorted((_reason(i, ideas, standings, now, opening_ideas, missed_set, focus, objective,
                                  frozenset(from_game)) + (i,)
-                         for i in ready),
+                         for i in ready if i.kind != GEOMETRY_KIND),
                         key=lambda r: (REASON_ORDER.index(r[0]), r[2].low, r[2].order))
-        code, words, idea = ranked[0]
+        if not ranked:
+            continue
+        code, words, idea = in_place_of_fork(ranked[0], geometry)
         return _payload(idea, standings.get(idea.id), code, ideas, **words)
     return None
+
+
+def in_place_of_fork(top: Tuple[str, Dict[str, str], Idea], geometry: Sequence[Idea]
+                     ) -> Tuple[str, Dict[str, str], Idea]:
+    """The top-ranked pick, or the first ready geometry lesson in its place
+    when the pick is fork for a default reason (GEOMETRY_TAKES_OVER). Fork
+    comes back once both geometry lessons are done alone."""
+    code, _, idea = top
+    if idea.id == GEOMETRY_IN_PLACE_OF and code in GEOMETRY_TAKES_OVER and geometry:
+        return "lines", {}, geometry[0]
+    return top
 
 
 def _reason(idea: Idea, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], now: datetime,
@@ -925,6 +1020,11 @@ def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
         return _payload(idea, st, "continue", ideas)
     for p in idea.after:
         pre = ideas.get(p)
+        if idea.kind == GEOMETRY_KIND and pre is not None and pre.family == "basics" \
+                and not offered(pre, rating, first_steps, needs):
+            # A geometry lesson's prerequisite is how the piece moves: never
+            # step a player back to a class that is not offered to him.
+            continue
         if pre and pre.teachable and not (standings.get(p) and standings[p].moved_on):
             return _payload(pre, standings.get(p), "step_back", ideas, stalled=_lower(idea.title))
     return {**_payload(idea, st, "another_way", ideas), "medium": "game"}
@@ -1222,10 +1322,13 @@ def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, A
                     study_ideas: Mapping[str, str], games_rec: Mapping[str, Mapping[str, Any]],
                     learning: Mapping[str, Any],
                     class_sessions: Iterable[Mapping[str, Any]] = (),
-                    memory_topics: Iterable[Mapping[str, Any]] = ()) -> Dict[str, IdeaStanding]:
+                    memory_topics: Iterable[Mapping[str, Any]] = (),
+                    geometry_sessions: Iterable[Mapping[str, Any]] = ()) -> Dict[str, IdeaStanding]:
     """`memory_topics`: his coach-memory "lesson:..." topics. Their answers
     (find the better move, the endgame lesson, Play with Coach from his own
-    position...) count toward the idea's standing with the drill's answers."""
+    position...) count toward the idea's standing with the drill's answers.
+    `geometry_sessions`: his Board Geometry learning_sessions rows; a geometry
+    idea's standing is theirs alone (standing_from_geometry)."""
     by_idea: Dict[str, List[Mapping[str, Any]]] = {}
     for key, rows in memory_answer_rows(memory_topics).items():
         iid = key[len("lesson:"):] if key.startswith("lesson:") else ""
@@ -1242,9 +1345,16 @@ def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, A
     for r in class_sessions:
         if r.get("class_id") and r.get("kind") in ("class", "recall", "practice"):
             by_class.setdefault(f"steps:{r['class_id']}", []).append(r)
+    by_module: Dict[str, List[Mapping[str, Any]]] = {}
+    for r in geometry_sessions:
+        if r.get("module_id"):
+            by_module.setdefault(f"geometry:{r['module_id']}", []).append(r)
     out: Dict[str, IdeaStanding] = {}
     for iid, idea in ideas.items():
-        if idea.family == "basics":
+        if idea.kind == GEOMETRY_KIND:
+            if iid in by_module:
+                out[iid] = standing_from_geometry(by_module[iid])
+        elif idea.family == "basics":
             if iid in by_class:
                 out[iid] = standing_from_sessions(by_class[iid])
         elif idea.family == "tactic":
@@ -1283,7 +1393,29 @@ async def load_standings(db, user_id: str, games_rec: Mapping[str, Mapping[str, 
 
             a["at"] = a["at"].replace(tzinfo=timezone.utc)
     return build_standings(curriculum_map(), attempts, study_ideas, games_rec, mem.get("learning") or {},
-                           await class_sessions(db, user_id), await memory_topics(db, user_id))
+                           await class_sessions(db, user_id), await memory_topics(db, user_id),
+                           await geometry_sessions(db, user_id))
+
+
+GEOMETRY_SESSIONS_READ = 200
+
+
+async def geometry_sessions(db, user_id: str) -> List[Dict[str, Any]]:
+    """His Board Geometry lesson sessions (learning_sessions, by user_id and
+    lesson_type), only the fields standing_from_geometry reads. Never fails
+    the day card: no read means no geometry standing."""
+    import logging
+
+    from services.board_geometry_service import LESSON_TYPE
+
+    try:
+        return await db.learning_sessions.find(
+            {"user_id": user_id, "lesson_type": LESSON_TYPE},
+            {"_id": 0, "module_id": 1, "mode": 1, "status": 1, "independent_passed": 1, "created_at": 1,
+             "updated_at": 1, "completed_at": 1, "item_states": 1}).limit(GEOMETRY_SESSIONS_READ).to_list(None)
+    except Exception:                                          # noqa: BLE001
+        logging.getLogger(__name__).warning("geometry sessions not read for standings", exc_info=True)
+        return []
 
 
 MEMORY_TOPICS_READ = 500
