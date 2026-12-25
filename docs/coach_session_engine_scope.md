@@ -985,8 +985,40 @@ reason on its own.
 - Position 1: no only move. The top two moves are 7cp apart (a4 and Bc2). Bc2 is a real tactic
   and worth saying so — it offers an undefended bishop, and 2.Qxc2 Nxd4 3.Bxd4 Qxd4+ 4.Qf2 Qxa1
   wins the rook (+5.1) — but it is not the only move, so section 21 does not fire there.
-- Position 2: h6 holds at level (-0.03). The next best move tested is 1.95 worse, nine others
-  lose between 3.0 and 8.7, and Rg6 is mate in one. That is an only move by any bar.
+- Position 2: h6 holds at level. **Corrected 2026-12-25, same day:** the first reading here said
+  "the next best move is 1.95 worse, an only move by any bar". That was wrong. It came from ten
+  moves picked by hand, and Rd8 was not among them. A real two-move search puts Rd8 second at
+  about -1.5, h5 third at -2.0. Rg6 is still mate in one.
+
+### The bar is not stable, so a fixed bar must not ship (2026-12-25)
+
+Measured on position 2, best versus second best, at four depths:
+
+| depth | best | second | gap |
+|---|---|---|---|
+| 14 | h6 | Rd8 -154 | 144 |
+| 18 (Watch's LINE_DEPTH) | h6 | Rd8 -121 | **115** |
+| 22 | h6 | Rd8 -160 | 160 |
+| 24 | h6 | Rd8 -157 | 157 |
+
+At Watch's own depth the gap is 115, under the 150 bar: **the feature as first written would not
+fire on the very position Mohit gave as the example.** Deeper, it fires. A claim that flips
+between 18 and 22 ply is not a claim a coach may make.
+
+So the rule changes before any of it ships:
+
+- "Only move" is never decided by one search. The verdict must hold at Watch's depth **and** at
+  a deeper one; if the two disagree, the coach says nothing about "only".
+- The bar for "only" is not the 150 fail bar after all. 150 is the bar for "this move failed",
+  which is a different question from "nothing else held". A move 1.5 pawns worse in a rook
+  endgame is worse, not refuted.
+- **Position 2 is therefore not an only-move position.** What is true about it is narrower and
+  still worth teaching: most natural moves lose, and one of them (Rg6) is mate in one. That is a
+  section 9 `good_find` with a mate in the alternative line, which Watch can already do today.
+
+Open: whether "only move" survives as its own idea at all, or whether the honest version is
+"every natural move here loses" - which is what the student actually needs to hear, and which
+the existing machinery already proves. Needs a count over real games before more code.
 
 ### Open questions
 
