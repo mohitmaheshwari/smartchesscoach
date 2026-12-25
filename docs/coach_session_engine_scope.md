@@ -924,3 +924,82 @@ as the engine part is done, and each stop is shown when its words are ready.
   built. There is no new collection, and nothing is read ahead: a game is still built only when
   a student asks for it.
 - The pieces taken are counted from the start of the game at a stop too, not from the stop.
+
+## 21. The move that was the only move (Mohit, 2026-12-25)
+
+Mohit, 2026-12-25, on two positions he sent: "the tactic part, where it tells you executed
+or missed a tactic and take us through that line? and then the only move part to defend for
+the opponent and why???"
+
+The first half is built (sections 9 and 15): `good_find` praises a move the natural move at
+the student's own rating fails to find, `played_vs_stronger` shows a move that cost, and both
+walk their lines naming mate, fork, skewer, free piece, trapped piece and promotion. The
+second half does not exist. Measured 2026-12-25: `only_move`, "only move", "forced move" and
+`best_is_only_move` appear nowhere in `services/watch_session/` or `scripts/watch_session_worker.py`.
+
+### What it is
+
+Some positions have one move and no other. The coach should say so, because "this was the
+only move" is a different lesson from "this move was best". It tells the student the position
+was sharp, and that finding it was not luck.
+
+### The rule
+
+- A stop may call a move **the only move** when Watch's own engine says so at line depth: the
+  best move holds, and every other legal move loses by at least the fail bar. Not the stored
+  `best_is_only_move` flag from `analysis_worker.py` — Watch runs its own engine and judges at
+  its own depth, so the two must never disagree on screen.
+- It works both ways. The student found it: praise, and say it was the only one. The student
+  missed it: the stop shows what the only move was, and what every other move ran into.
+- **The reason is never invented.** It comes from walking a natural alternative and letting the
+  board provers name what happens there. On Mohit's second position, 1...Rg6 2.Re8 is mate, and
+  `mate_in_one_moves` already names it. The words say "and then Re8 is mate", not "the back rank
+  was weak".
+- "Only move" is a fact Watch supplies to the writer. Luna may not write the word unless the
+  fact is set, the same way mate words need mate evidence. A code check holds a script that
+  says only-move without it.
+
+### What is NOT built, and why
+
+A standing "your king has no air" detector is **not** part of this. `back_rank_weakness()`
+already exists at `services/board_concepts.py:227` and its docstring promises exactly those
+words, but it was run on both of Mohit's positions on 2026-12-25 and got both wrong:
+
+- Position 2 (`6k1/1R4pp/p4r2/8/P2r4/7P/5PP1/4R1K1 b - - 0 1`), where the back rank is the
+  whole point and Rg6 is mate in one: returns `None`.
+- Position 1 (`4r1k1/1p3ppp/1qn2n2/p2p1b2/3P4/PP3PP1/1B4BP/R2Q1NK1 b - - 1 1`), where the back
+  rank is not the point at all: it fires, `pawns_blocking: 3`, `exploitable: False`.
+
+The cause: it counts only the king's own pawns as blockers and never asks whether an empty
+escape square is attacked. In position 2, f7 is empty and covered by the rook on b7.
+
+A prototype that also required escape squares to be unattacked still fired nowhere, because the
+king on g8 really can step to f8. Position 2 is mate only because a rook landing on e8 gives
+check and covers f8 in the same move, while the rook on f6 was the one piece that could block
+there. **So "no air" is not a standing property of a position and must not be sold as one.**
+Watch therefore uses `back_rank_weakness` only when `exploitable` is true, and never as a
+reason on its own.
+
+### Measured on the two positions (2026-12-25, depth 22-24)
+
+- Position 1: no only move. The top two moves are 7cp apart (a4 and Bc2). Bc2 is a real tactic
+  and worth saying so — it offers an undefended bishop, and 2.Qxc2 Nxd4 3.Bxd4 Qxd4+ 4.Qf2 Qxa1
+  wins the rook (+5.1) — but it is not the only move, so section 21 does not fire there.
+- Position 2: h6 holds at level (-0.03). The next best move tested is 1.95 worse, nine others
+  lose between 3.0 and 8.7, and Rg6 is mate in one. That is an only move by any bar.
+
+### Open questions
+
+- **The bar.** How much worse must the second-best move be before "only" is honest? Proposal:
+  the 150 fail bar of section 3, locked on a sample of real games, not picked. `/lock-via-data`.
+- Does an only-move stop fire for the opponent's side too (section 9.9, both sides)?
+- Every-legal-move scoring is the multi-line search that is expensive. Cheaper test: score the
+  best move and the best alternative only, and call it "only" when the gap clears the bar.
+  Needs checking against a full scan on a sample before it ships.
+
+### Before any code
+
+- Merge `origin/working-code` first. Another lane changed the Watch picker on 2026-12-25
+  (`picker.py` +94/-5, `lines.py` +21: 73a0f477e, a6dee356b, 810cc7339). No overlap with
+  only-move, but the picker must be current before it is touched.
+- The bar locked on real games.
