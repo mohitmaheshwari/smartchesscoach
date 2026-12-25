@@ -11,7 +11,7 @@ import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import chess
 
@@ -446,12 +446,21 @@ def _personal_item(
     }
 
 
-async def find_personal_item(db: Any, user_id: str, module_id: str) -> Optional[Dict[str, Any]]:
+async def recent_analyses(db: Any, user_id: str) -> List[Dict[str, Any]]:
+    """His 30 newest analyses, move evaluations only: the one read the
+    personal item and the practice items share."""
     cursor = db.game_analyses.find(
         {"user_id": user_id},
         {"_id": 0, "game_id": 1, "stockfish_analysis.move_evaluations": 1},
     ).sort("created_at", -1).limit(30)
-    async for analysis in cursor:
+    return [a async for a in cursor]
+
+
+async def find_personal_item(db: Any, user_id: str, module_id: str,
+                             analyses: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
+    if analyses is None:
+        analyses = await recent_analyses(db, user_id)
+    for analysis in analyses:
         game_id = str(analysis.get("game_id") or "")
         moves = ((analysis.get("stockfish_analysis") or {}).get("move_evaluations") or [])
         for ev in reversed(moves):
@@ -461,6 +470,231 @@ async def find_personal_item(db: Any, user_id: str, module_id: str) -> Optional[
                     if personal:
                         return personal
     return None
+
+
+# --------------------------------------------------------------------------
+# Practice after a line lesson (Mohit, 25 Dec): positions where a far piece
+# had the strong move, his own first, then Lichess puzzles the engine
+# endorses. Bishops and rooks before queens: the lesson is about the line,
+# and a queen also moves like the other piece.
+# --------------------------------------------------------------------------
+# Three: the answers that tick the day card's lesson row (daily_plan
+# .LESSON_TASK_COUNT), and what the cohort copy can fill from his own games
+# (BLIND_SPOTS, 25 Dec, 11 students x 40 games: with the queen as backup 8 of
+# 11 fill three diagonal items and 10 of 11 three rank-and-file items).
+PRACTICE_COUNT = 3
+# "Far" is what the blind-spot count measured: three squares or more.
+FAR_SQUARES = 3
+# The line each module practises, and its pieces in serving order.
+PRACTICE_LINES = {
+    "diagonal_lines": ("diagonal", (chess.BISHOP, chess.QUEEN)),
+    "rank_file_lines": ("straight", (chess.ROOK, chess.QUEEN)),
+}
+PRACTICE_PROMPT = {
+    "own": "From your game. A piece far away had a strong move. Find it.",
+    "puzzle": "A piece far away has a strong move here. Find it.",
+}
+PRACTICE_HINT = {
+    "diagonal_lines": "Trace every diagonal from your bishops and your queen, all the way to the end.",
+    "rank_file_lines": "Trace every rank and file from your rooks and your queen, all the way to the end.",
+}
+PRACTICE_FEEDBACK = "Right. The piece reached it from far away along the line."
+# Lichess rows read to find positions whose first move is on the line.
+PUZZLE_SCAN = 300
+
+
+def far_line_piece(board: chess.Board, move: chess.Move, module_id: str) -> Optional[int]:
+    """The moving piece type when `move` is a far move on this module's line
+    by one of its pieces, else None. Read from the board, never a theme."""
+    line = PRACTICE_LINES.get(module_id)
+    piece = board.piece_at(move.from_square)
+    if not line or piece is None or piece.piece_type not in line[1]:
+        return None
+    if chess.square_distance(move.from_square, move.to_square) < FAR_SQUARES:
+        return None
+    df = chess.square_file(move.to_square) - chess.square_file(move.from_square)
+    dr = chess.square_rank(move.to_square) - chess.square_rank(move.from_square)
+    diagonal = abs(df) == abs(dr)
+    if line[0] == "diagonal" and not diagonal:
+        return None
+    if line[0] == "straight" and df != 0 and dr != 0:
+        return None
+    return piece.piece_type
+
+
+def _same_board(fen: str) -> str:
+    """A position without its move counters: the same board met again later
+    in a game is the same practice item."""
+    return " ".join(str(fen).split()[:4])
+
+
+def _mover_gap(board: chess.Board, candidates: Any, best_san: str) -> Optional[int]:
+    """How far the best move stands above the next one, for the side to
+    move. Stored candidate scores are White's view."""
+    scores = []
+    for c in candidates or ():
+        try:
+            cp = max(-1000, min(1000, int(c.get("eval_cp"))))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        scores.append((cp if board.turn == chess.WHITE else -cp, c.get("move_san")))
+    if len(scores) < 2:
+        return None
+    scores.sort(key=lambda s: -s[0])
+    if scores[0][1] != best_san:
+        return None
+    return scores[0][0] - scores[1][0]
+
+
+def _practice_item(source: str, ref: str, board: chess.Board, move: chess.Move, accepted: List[str],
+                   module_id: str, piece: int, extra: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "item_id": f"practice:{source}:{ref}",
+        "stage": "practice",
+        "kind": "move",
+        "fen": board.fen(),
+        "orientation": "black" if board.turn == chess.BLACK else "white",
+        "prompt": PRACTICE_PROMPT[source],
+        "expected": {"moves": accepted},
+        "hints": [PRACTICE_HINT[module_id]],
+        "correct_feedback": PRACTICE_FEEDBACK,
+        "reveal": {"arrows": [[chess.square_name(move.from_square), chess.square_name(move.to_square)]],
+                   "highlights": [chess.square_name(move.to_square)]},
+        "piece": chess.piece_name(piece),
+        "source": {"kind": source, **extra},
+    }
+
+
+def own_practice_items(analyses: List[Dict[str, Any]], module_id: str,
+                       skip_fens: Set[str] = frozenset()) -> List[Dict[str, Any]]:
+    """His own positions, newest first, bishops or rooks before queens: a move
+    of his own where the analysis's best move was a far move on the line, at
+    least COMPARATIVE_CP_FLOOR above the next choice, and he played something
+    else. The analysis engine already chose it; no engine call here. One per
+    game: the same chance missed on three moves running is one idea (S10's
+    copy, 25 Dec: one rook check, three moves in a row)."""
+    from services.objective_practice import COMPARATIVE_CP_FLOOR
+
+    found: List[Tuple[int, int, Dict[str, Any]]] = []
+    seen = {_same_board(f) for f in skip_fens}
+    n = 0
+    for analysis in analyses:
+        game_id = str(analysis.get("game_id") or "")
+        for ev in reversed(((analysis.get("stockfish_analysis") or {}).get("move_evaluations") or [])):
+            n += 1
+            if ev.get("is_opponent_move") or not ev.get("fen_before") or not ev.get("best_move_uci"):
+                continue
+            if ev.get("move_uci") == ev.get("best_move_uci") or _same_board(ev["fen_before"]) in seen:
+                continue
+            try:
+                board = chess.Board(ev["fen_before"])
+                move = chess.Move.from_uci(ev["best_move_uci"])
+            except ValueError:
+                continue
+            if move not in board.legal_moves:
+                continue
+            piece = far_line_piece(board, move, module_id)
+            if piece is None:
+                continue
+            gap = _mover_gap(board, ev.get("candidates"), board.san(move))
+            if gap is None or gap < COMPARATIVE_CP_FLOOR:
+                continue
+            seen.add(_same_board(ev["fen_before"]))
+            if any(f[2]["source"]["game_id"] == game_id and PRACTICE_LINES[module_id][1].index(piece) >= f[0]
+                   for f in found):
+                continue
+            found = [f for f in found if f[2]["source"]["game_id"] != game_id]
+            item = _practice_item("own", f"{game_id}:{ev.get('move_number')}", board, move, [board.san(move)],
+                                  module_id, piece, {"game_id": game_id, "move_number": ev.get("move_number")})
+            rank = PRACTICE_LINES[module_id][1].index(piece)
+            found.append((rank, n, item))
+    found.sort(key=lambda f: (f[0], f[1]))
+    return [f[2] for f in found[:PRACTICE_COUNT]]
+
+
+async def puzzle_practice_items(db: Any, module_id: str, rating: Any, want: int,
+                                skip_ids: Set[str] = frozenset(), endorse: Any = None) -> List[Dict[str, Any]]:
+    """Lichess puzzles at his level whose first solving move is a far move on
+    the line (read from the board: the theme labels are not the truth), each
+    endorsed by our engine (objective_practice.endorse_target) before it is
+    served; one engine check per item, never more than ENGINE_CHECK_BUDGET.
+    Bishops or rooks first, a queen only when they run short."""
+    import asyncio
+    import random
+
+    from services.objective_practice import ENGINE_CHECK_BUDGET, endorse_target
+    from services.topic_practice_themes import rating_window
+
+    if want <= 0:
+        return []
+    endorse = endorse or endorse_target
+    low, high = rating_window(rating)
+    start = random.randint(low, max(low, high - 50))
+    by_rank: Dict[int, List[Tuple[chess.Board, chess.Move, int, Dict[str, Any]]]] = {}
+    async for doc in db.lichess_puzzles.find(
+            {"rating": {"$gte": start, "$lte": high}},
+            {"_id": 0, "puzzle_id": 1, "fen": 1, "moves": 1, "rating": 1}).limit(PUZZLE_SCAN):
+        pid = str(doc.get("puzzle_id") or "")
+        moves = doc["moves"].split() if isinstance(doc.get("moves"), str) else list(doc.get("moves") or ())
+        if not pid or pid in skip_ids or len(moves) < 2:
+            continue
+        try:
+            board = chess.Board(doc["fen"])
+            board.push_uci(moves[0])
+            move = chess.Move.from_uci(moves[1])
+        except (ValueError, KeyError):
+            continue
+        if move not in board.legal_moves:
+            continue
+        piece = far_line_piece(board, move, module_id)
+        if piece is not None:
+            by_rank.setdefault(PRACTICE_LINES[module_id][1].index(piece), []).append((board, move, piece, doc))
+    out: List[Dict[str, Any]] = []
+    checks = 0
+    for rank in sorted(by_rank):
+        for board, move, piece, doc in by_rank[rank]:
+            if len(out) >= want or checks >= ENGINE_CHECK_BUDGET:
+                return out
+            checks += 1
+            verdict = await asyncio.to_thread(endorse, board.fen(), [move.uci()])
+            if verdict.get("status") != "endorsed":
+                continue
+            accepted = []
+            for uci in [move.uci()] + [u for u in verdict.get("accepted") or [] if u != move.uci()]:
+                try:
+                    accepted.append(board.san(chess.Move.from_uci(uci)))
+                except ValueError:
+                    continue
+            out.append(_practice_item("puzzle", str(doc["puzzle_id"]), board, move, accepted, module_id, piece,
+                                      {"puzzle_id": doc["puzzle_id"], "rating": doc.get("rating")}))
+    return out
+
+
+async def find_practice_items(db: Any, user_id: str, module_id: str, analyses: List[Dict[str, Any]],
+                              skip_fens: Set[str] = frozenset(), endorse: Any = None) -> List[Dict[str, Any]]:
+    """PRACTICE_COUNT practice items for a line lesson: his own first, then
+    endorsed Lichess puzzles. Never raises; a lesson with fewer is fine."""
+    if module_id not in PRACTICE_LINES:
+        return []
+    try:
+        items = own_practice_items(analyses, module_id, skip_fens)
+        if len(items) < PRACTICE_COUNT:
+            from services.rating_resolver import get_coaching_rating
+
+            rating = await get_coaching_rating(db, user_id)
+            done: Set[str] = set()
+            async for s in db.learning_sessions.find(
+                    {"user_id": user_id, "lesson_type": LESSON_TYPE, "module_id": module_id},
+                    {"_id": 0, "items.source": 1}):
+                done |= {str((i.get("source") or {}).get("puzzle_id")) for i in s.get("items") or []
+                         if (i.get("source") or {}).get("puzzle_id")}
+            items += await puzzle_practice_items(db, module_id, rating, PRACTICE_COUNT - len(items), done, endorse)
+        return items
+    except Exception:                                          # noqa: BLE001
+        import logging
+
+        logging.getLogger(__name__).exception("geometry practice not found for %s", user_id)
+        return []
 
 
 async def start_lesson(
@@ -508,13 +742,17 @@ async def start_lesson(
         activities = [a for a in activities if a.get("stage") == "delayed_recall"]
     else:
         activities = [a for a in activities if a.get("stage") != "delayed_recall"]
-        personal = await find_personal_item(db, user_id, module_id)
+        analyses = await recent_analyses(db, user_id)
+        personal = await find_personal_item(db, user_id, module_id, analyses)
         if personal:
             insert_at = next(
                 (i for i, a in enumerate(activities) if a.get("stage") == "post_test"),
                 len(activities),
             )
             activities.insert(insert_at, personal)
+        # After the unseen check: practice on real positions (line lessons).
+        activities += await find_practice_items(
+            db, user_id, module_id, analyses, {personal["fen"]} if personal else set())
 
     now = datetime.now(timezone.utc)
     session = {

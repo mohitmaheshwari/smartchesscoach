@@ -13,6 +13,7 @@ const STAGE_LABELS = {
   create_or_avoid: "Use the shape",
   personal: "From your game",
   post_test: "Unseen check",
+  practice: "Practice",
   delayed_recall: "Memory check",
 };
 

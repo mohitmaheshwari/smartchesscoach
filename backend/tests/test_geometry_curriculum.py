@@ -177,3 +177,141 @@ async def test_a_lesson_answer_reaches_coach_memory(monkeypatch):
     await bg.process_action(db, "u1", started["session_id"], {"action": "continue"}, interaction_id="f")
     await bg.process_action(db, "u1", started["session_id"], {"squares": ["c6"]}, interaction_id="a1")
     assert kept == [("lesson:geometry:diagonal_lines", "diagonal_lines:diagonal-baseline", True, "none")]
+
+
+# --- practice after a line lesson ------------------------------------------------------
+import chess  # noqa: E402
+
+# White bishop c1 can go to h6 (5 squares, diagonal); queen d1 to d7 (straight).
+PRACTICE_FEN = "4k3/3p4/8/8/8/8/8/2BQK2R w K - 0 1"
+
+
+def ev(fen, best_uci, best_san, played_uci, cands, move_number=10, opp=False):
+    return {"fen_before": fen, "best_move_uci": best_uci, "move_uci": played_uci, "is_opponent_move": opp,
+            "move_number": move_number, "candidates": [{"move_san": s, "eval_cp": c} for s, c in cands]}
+
+
+def analyses(*evs, game="G1"):
+    return [{"game_id": game, "stockfish_analysis": {"move_evaluations": list(evs)}}]
+
+
+def test_far_line_piece_reads_the_board():
+    b = chess.Board(PRACTICE_FEN)
+    assert bg.far_line_piece(b, chess.Move.from_uci("c1h6"), "diagonal_lines") == chess.BISHOP
+    assert bg.far_line_piece(b, chess.Move.from_uci("c1e3"), "diagonal_lines") is None       # two squares
+    assert bg.far_line_piece(b, chess.Move.from_uci("d1d7"), "rank_file_lines") == chess.QUEEN
+    assert bg.far_line_piece(b, chess.Move.from_uci("d1d7"), "diagonal_lines") is None       # not a diagonal
+    assert bg.far_line_piece(b, chess.Move.from_uci("c1h6"), "knight_shared_square") is None
+
+
+def test_own_practice_takes_his_missed_far_moves_bishop_before_queen():
+    fen_q = "4k3/3p4/8/8/8/8/8/3QK3 w - - 0 1"
+    rows = analyses(
+        ev(fen_q, "d1d7", "Qxd7+", "e1e2", [("Qxd7+", 900), ("Ke2", 0)], move_number=12),      # queen, newer
+        ev(PRACTICE_FEN, "c1h6", "Bh6", "e1f1", [("Bh6", 300), ("Kf1", 50)], move_number=8),  # bishop
+        ev(PRACTICE_FEN, "c1h6", "Bh6", "c1h6", [("Bh6", 300), ("Kf1", 50)], move_number=6),  # he played it
+        ev(PRACTICE_FEN.replace("w K", "w -"), "c1h6", "Bh6", "e1f1", [("Bh6", 120), ("Kf1", 60)], move_number=4),  # gap 60
+    )
+    items = bg.own_practice_items(rows, "diagonal_lines")
+    assert [i["piece"] for i in items] == ["bishop"]          # queen move is straight, not diagonal
+    assert items[0]["stage"] == "practice" and items[0]["expected"] == {"moves": ["Bh6"]}
+    assert items[0]["prompt"] == bg.PRACTICE_PROMPT["own"]
+    q = bg.own_practice_items(rows, "rank_file_lines")
+    assert [i["piece"] for i in q] == ["queen"]
+
+
+class _Puzzles:
+    def __init__(self, docs):
+        self.docs = docs
+
+    def find(self, query, projection=None):
+        lo, hi = query["rating"]["$gte"], query["rating"]["$lte"]
+        rows = [d for d in self.docs if lo <= d["rating"] <= hi]
+
+        class C:
+            def limit(self, n):
+                self.rows = rows[:n]
+                return self
+
+            def __aiter__(self):
+                self.it = iter(self.rows)
+                return self
+
+            async def __anext__(self):
+                try:
+                    return next(self.it)
+                except StopIteration:
+                    raise StopAsyncIteration
+        return C()
+
+
+@pytest.mark.asyncio
+async def test_puzzles_are_read_from_the_board_and_endorsed_before_serving(monkeypatch):
+    # The read starts at a random rating inside his window; start at the bottom.
+    monkeypatch.setattr("random.randint", lambda a, b: a)
+    # Setup move e8f8 (black king), then the solver's first move.
+    docs = [
+        {"puzzle_id": "q1", "fen": "4k3/3p4/8/8/8/8/8/2BQK2R b K - 0 1", "moves": "e8f8 d1d7", "rating": 1500},
+        {"puzzle_id": "b1", "fen": "4k3/3p4/8/8/8/8/8/2BQK2R b K - 0 1", "moves": "e8f8 c1h6", "rating": 1500},
+        {"puzzle_id": "b2", "fen": "4k3/3p4/8/8/8/8/8/2BQK2R b K - 0 1", "moves": "e8f8 c1h6", "rating": 1500},
+        {"puzzle_id": "n1", "fen": "4k3/3p4/8/8/8/8/8/2BQK2R b K - 0 1", "moves": "e8f8 c1e3", "rating": 1500},
+    ]
+    asked = []
+
+    def endorse(fen, noms):
+        asked.append(noms[0])
+        return {"status": "rejected" if len(asked) == 1 else "endorsed", "accepted": [noms[0], "h1h8"]}
+
+    class DB:
+        lichess_puzzles = _Puzzles(docs)
+
+    items = await bg.puzzle_practice_items(DB(), "diagonal_lines", 1500, 3, {"b2"}, endorse)
+    # b2 already seen; c1e3 is too short; the queen move is not a diagonal.
+    assert asked == ["c1h6"] and items == []                  # the one bishop puzzle was rejected
+    asked.clear()
+    items = await bg.puzzle_practice_items(DB(), "diagonal_lines", 1500, 3, set(), endorse)
+    assert [i["source"]["puzzle_id"] for i in items] == ["b2"]
+    assert items[0]["expected"]["moves"][0] == "Bh6+" and "Rh8+" in items[0]["expected"]["moves"]
+    assert len(asked) <= __import__("services.objective_practice", fromlist=["x"]).ENGINE_CHECK_BUDGET
+
+
+@pytest.mark.asyncio
+async def test_line_lesson_ends_with_practice_after_the_unseen_check(monkeypatch):
+    from test_board_geometry_learning import _DB
+
+    db = _DB()
+    db.game_analyses = type("GA", (), {"find": lambda self, q, p=None: __import__(
+        "test_board_geometry_learning")._Cursor(analyses(
+            ev(PRACTICE_FEN, "c1h6", "Bh6", "e1f1", [("Bh6", 300), ("Kf1", 50)])))})()
+
+    async def no_puzzles(*a, **k):
+        return []
+
+    monkeypatch.setattr(bg, "puzzle_practice_items", no_puzzles)
+
+    async def rating(*a, **k):
+        return 1500
+
+    monkeypatch.setattr("services.rating_resolver.get_coaching_rating", rating)
+    started = await bg.start_lesson(db, "u1", "diagonal_lines", session_id="geo-p")
+    stages = [i["stage"] for i in db.learning_sessions.docs[0]["items"]]
+    assert stages[-1] == "practice" and stages.index("post_test") < stages.index("practice")
+    assert started["session_id"] == "geo-p"
+
+
+def test_the_same_board_later_in_a_game_is_one_practice_item():
+    later = PRACTICE_FEN.replace(" 0 1", " 4 9")
+    rows = analyses(ev(later, "c1h6", "Bh6", "e1f1", [("Bh6", 300), ("Kf1", 50)], move_number=9),
+                    ev(PRACTICE_FEN, "c1h6", "Bh6", "e1f1", [("Bh6", 300), ("Kf1", 50)], move_number=1))
+    assert len(bg.own_practice_items(rows, "diagonal_lines")) == 1
+    assert bg.own_practice_items(rows, "diagonal_lines", {PRACTICE_FEN}) == []    # the personal item's board
+
+
+def test_one_practice_item_per_game():
+    other = "4k3/3p4/8/8/8/8/8/2B1K2R w K - 0 1"
+    one_game = analyses(ev(PRACTICE_FEN, "c1h6", "Bh6", "e1f1", [("Bh6", 300), ("Kf1", 50)], move_number=9),
+                        ev(other, "c1h6", "Bh6", "e1f1", [("Bh6", 300), ("Kf1", 50)], move_number=8))
+    assert len(bg.own_practice_items(one_game, "diagonal_lines")) == 1
+    two_games = analyses(ev(PRACTICE_FEN, "c1h6", "Bh6", "e1f1", [("Bh6", 300), ("Kf1", 50)])) + \
+        analyses(ev(other, "c1h6", "Bh6", "e1f1", [("Bh6", 300), ("Kf1", 50)]), game="G2")
+    assert len(bg.own_practice_items(two_games, "diagonal_lines")) == 2
