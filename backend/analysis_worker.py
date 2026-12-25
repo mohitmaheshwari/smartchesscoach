@@ -2073,6 +2073,29 @@ def _process_job(db, job):
                 _human_chess_error,
             )
 
+        # Threat calls (services/threat_check.py): the engine facts behind
+        # responded_to_threat / ignored_opponent_threat, stored on each of the
+        # student's move rows here, where the engine already is, so the deriver
+        # and any later re-derive read them without one. Never fails the
+        # analysis: a row without them is simply not judged.
+        try:
+            from config import ANALYSIS_STOCKFISH_PATH as _threat_sf_path
+            from services.threat_check import annotate_game as _threat_annotate
+            from stockfish_service import StockfishEngine as _ThreatEngine
+
+            with _ThreatEngine(path=_threat_sf_path) as _threat_engine:
+                _threat_rows = _threat_annotate(
+                    move_evaluations,
+                    (stockfish_result.get("opponent_moves") or [])
+                    if isinstance(stockfish_result, dict) else [],
+                    user_color,
+                    _threat_engine.engine,
+                )
+            logger.info("[THREAT_CHECK] %s rows=%s", game_id, _threat_rows)
+        except Exception as _threat_error:                       # noqa: BLE001
+            logger.warning("[THREAT_CHECK] %s skipped (non-fatal): %s",
+                           game_id, str(_threat_error)[:200])
+
         # Create/update analysis record
         analysis_doc = {
             "game_id": game_id,

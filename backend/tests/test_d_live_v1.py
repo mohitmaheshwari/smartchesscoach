@@ -83,7 +83,11 @@ def test_schema_bumps_for_additive_d_live_fact():
     # is the point -- bump it only alongside a real, described change. It had
     # been left at 19 through five bumps, so it was firing for no one; the
     # descriptions above are the debt it was meant to collect.
-    assert SCHEMA_VERSION == 28
+    # v29 (2026-12-25) the threat flags follow services/threat_check.py: a
+    # plain check, a threat that costs under a pawn to ignore, a miss with no
+    # answer near the best move, or an answer that lost a pawn is not called.
+    # NOT additive: responded_to_threat / ignored_opponent_threat change meaning.
+    assert SCHEMA_VERSION == 29
 
 
 def test_legally_capturable_losing_piece_is_miss_when_both_gates_pass():
@@ -179,6 +183,8 @@ def test_deriver_identity_is_deterministic_complete_and_defensively_copied():
         # ignored_king_attack moves stored subtypes, and without this entry the
         # identity stayed byte-identical and nothing signalled the re-derive.
         "cognitive_gap_subtypes",
+        # v29: the four rules that decide whether a threat call is made.
+        "threat_check",
         "tactic_opportunity",
         "tactic_payoff",
         "shape_detectors",

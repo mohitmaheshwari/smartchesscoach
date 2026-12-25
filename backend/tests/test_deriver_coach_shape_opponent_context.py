@@ -12,6 +12,11 @@ Checked on the board: moves 28 (Rxd4) and 29 (Rd5) take the attacked rook away
 (the threats Bxd8 and Bxd4 are gone), so they now count as answered; move 24
 (Rxd7) leaves the g2 pawn that Nf4 attacks, but the engine grades it best, so
 under the three-way rule it is neither answered nor ignored.
+
+0 since v29 (services/threat_check.py): a threat call needs the engine facts
+the analysis worker stores on each row, and this fixture has none, so no
+threat is called either way. Opponent context and punishes are unchanged, and
+the second test still proves both shapes give the same flags.
 """
 import copy
 import json
@@ -54,7 +59,7 @@ def test_coach_shape_gets_opponent_context():
     obs = _derive(_coach_shape())
     assert len(obs) == 29
     c = _counts(obs)
-    assert (c["opponent_previous"], c["responded_to_threat"], c["punished_opponent_blunder"]) == (28, 6, 2)
+    assert (c["opponent_previous"], c["responded_to_threat"], c["punished_opponent_blunder"]) == (28, 0, 2)
 
 
 def test_coach_shape_matches_import_shape_move_by_move():

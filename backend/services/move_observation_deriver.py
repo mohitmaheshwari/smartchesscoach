@@ -23,7 +23,13 @@ import statistics
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-SCHEMA_VERSION = 28  # v28 (2026-12-17): ignored_king_attack now has to show
+SCHEMA_VERSION = 29  # v29 (2026-12-25): responded_to_threat /
+# ignored_opponent_threat now follow services/threat_check.py: no call on a
+# plain check, on a threat that costs under a pawn to ignore, on a miss where
+# no answer was near the best move, or on an "answer" that lost a pawn or more.
+# The engine facts come from the analysis worker (threat_check.annotate_game);
+# a row without them is not judged. A v28 threat flag can be wrong.
+# v28 (2026-12-17): ignored_king_attack now has to show
 # the king in the moment. It used to fire on "3+ squares near my king are
 # attacked", which nearly every middlegame satisfies, with no test that the
 # opponent threatened the king at all -- so it went on a move whose real threat
@@ -92,7 +98,7 @@ D_LIVE_CP_LOSS_FLOOR = 150
 # moved to 22, 23 and 24, so the identity named a deriver that no longer
 # existed. Nothing outside this module and its test reads it -- grepped --
 # so no stored comparison breaks; it is kept level with SCHEMA_VERSION.
-DERIVER_SEMANTIC_VERSION = "move_observation_deriver.28.0"
+DERIVER_SEMANTIC_VERSION = "move_observation_deriver.29.0"
 
 
 @lru_cache(maxsize=1)
@@ -107,6 +113,8 @@ def _deriver_identity_json() -> str:
         "opponent_threat": backend_root
         / "services"
         / "opponent_threat_detector.py",
+        # v29: the four rules that decide whether a threat call is made.
+        "threat_check": backend_root / "services" / "threat_check.py",
         # v21: the tactic tags and every prover they call.
         "tactic_tags": backend_root / "services" / "tactic_tags.py",
         "tactic_opportunity": backend_root / "services" / "tactic_opportunity.py",
@@ -1351,8 +1359,15 @@ def derive_observations_for_game(
         _met = (_threat_met(prev, mv)
                 if opponent_previous is not None and opponent_previous["created_threat"]
                 else None)
-        responded_to_threat = _met is True
-        ignored_opponent_threat = _met is False and not _is_good_enough(mv)
+        # v29: the board fact alone is not a fair call. threat_check's four
+        # rules decide (plain check, a real threat, an answer near the best,
+        # an answer that did not lose a pawn), on the engine facts the worker
+        # stored on this row; without them nothing is called.
+        from services.threat_check import verdict as _threat_verdict
+        _call = _threat_verdict(mv.get("threat_check"), _met, mv.get("cp_loss"),
+                                _is_good_enough(mv), mv.get("move_uci"))
+        responded_to_threat = _call == "handled"
+        ignored_opponent_threat = _call == "missed"
         # Judged by the same bar as responded_to_threat above: _is_good_enough,
         # which accepts "good" and requires the move to have cost under 50cp.
         # These two used to demand best/excellent/brilliant, so a good move that

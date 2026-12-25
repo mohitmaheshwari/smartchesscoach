@@ -8,6 +8,11 @@ leaves the threat standing was stored "responded"; now it is neither
 (threat still there, move fine: the player chose something better).
 
 The main tests fail on working-code 56d40873f and pass after the fix.
+
+Since v29 the call also needs the engine facts the analysis worker stores
+(services/threat_check.py; tests/test_threat_call_rules.py). These tests are
+about the board half, so each row carries facts that make the threat real and
+an answer near the best move.
 """
 import os
 import sys
@@ -26,6 +31,13 @@ def _fen_after(sans):
     return board.fen()
 
 
+# A real threat (ignoring it costs 1.7 pawns) with an answer at the best move.
+# `answers` lists the moves that leave every attacked man safe in these positions.
+REAL = {"v": 1, "depth": 14, "in_check": False, "plain_check": False,
+        "best_cp": 30, "answer_cp": 30, "other_cp": -140, "pass_cp": -140,
+        "answers": ["b1c3", "d2d3", "e4d5"]}
+
+
 def _obs(user_san, user_uci, evaluation, cp_loss,
          opening=("e4", "e5", "Nf3"), opp=("Nf6", "g8f6"), number=3):
     before_opp = _fen_after(opening)
@@ -33,7 +45,7 @@ def _obs(user_san, user_uci, evaluation, cp_loss,
     rows = derive_observations_for_game(
         {"move_evaluations": [{
             "move_number": number, "move": user_san, "move_uci": user_uci, "fen_before": fen,
-            "evaluation": evaluation, "cp_loss": cp_loss}],
+            "evaluation": evaluation, "cp_loss": cp_loss, "threat_check": REAL}],
          "opponent_move_evaluations": [{
             "move_number": number - 1, "move": opp[0], "move_uci": opp[1],
             "fen_before": before_opp, "evaluation": "good", "cp_loss": 0}]},
