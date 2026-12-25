@@ -9,7 +9,11 @@ simply not judged (never "missed"). This script fills them in, so the re-derive
 SAFE-BY-DEFAULT:
   - Default = DRY-RUN: counts the rows it would annotate, writes nothing.
   - --apply writes stockfish_analysis.move_evaluations back, one game at a time.
-  - Idempotent: a row already at threat_check.v == VERSION is skipped.
+  - Resumable: every student row gets threat_check (facts, or {"none": True}
+    when there is no threat), and a game whose rows are all done is skipped.
+  - Undo: only the threat_check key is added to each row, nothing else moves:
+      db.game_analyses.update_many({}, {"$unset":
+          {"stockfish_analysis.move_evaluations.$[].threat_check": ""}})
   - --user-id limits the run to one user; --limit N to N analyses.
 
 Order for a rebuild (each step needs Mohit's OK on prod):
@@ -27,15 +31,9 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from pymongo import MongoClient  # noqa: E402
 
-from services.threat_check import VERSION, annotate_game  # noqa: E402
+from services.threat_check import annotate_game, needs_facts  # noqa: E402
 
 CONFIRM = "threat-check-v1"
-
-
-def needs_facts(analysis: dict) -> bool:
-    rows = (analysis.get("stockfish_analysis") or {}).get("move_evaluations") or []
-    return any(not isinstance(r.get("threat_check"), dict)
-               or r["threat_check"].get("v") != VERSION for r in rows)
 
 
 def main() -> int:
@@ -70,14 +68,14 @@ def main() -> int:
         for analysis in cursor:
             seen += 1
             colour = games.get(analysis["game_id"])
-            if colour not in ("white", "black") or not needs_facts(analysis):
-                continue
             sa = analysis.get("stockfish_analysis") or {}
             moves = sa.get("move_evaluations") or []
+            if colour not in ("white", "black") or not needs_facts(moves, colour):
+                continue                  # resumable: a finished game is skipped
             n = annotate_game(moves, sa.get("opponent_move_evaluations") or [], colour, engine)
             rows += n
             annotated_games += 1
-            if args.apply and n:
+            if args.apply:                # also stores the "none" markers, so a rerun skips it
                 db.game_analyses.update_one(
                     {"game_id": analysis["game_id"], "user_id": analysis["user_id"]},
                     {"$set": {"stockfish_analysis.move_evaluations": moves}})

@@ -171,3 +171,39 @@ def test_annotate_game_stores_the_facts_the_rules_read():
     assert "e1f2" in tc["answers"] and "e1d1" not in tc["answers"]
     # Kd1 loses the knight; Kf2 keeps it: ignoring the attack costs a lot.
     assert tc["answer_cp"] - tc["other_cp"] >= 200
+
+
+@pytest.mark.skipif(_engine_path() is None, reason="needs Stockfish (STOCKFISH_PATH or CHESSGURU_TEST_STOCKFISH)")
+def test_a_coach_game_gets_facts_and_threat_calls_again():
+    # Coach games keep both sides in move_evaluations and have no opponent
+    # list (tests/test_deriver_coach_shape_opponent_context.py). The going-
+    # through adds the facts (routes/coach_play._promote_session_to_game), so
+    # their threats are called again; without facts they would never be.
+    import copy
+    import json
+    from pathlib import Path
+
+    import chess.engine
+    from services.threat_check import VERSION, annotate_game, needs_facts
+
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "coach_shape_opponent_context.json")
+                         .read_text(encoding="utf-8"))
+    colour = fixture["user_color"]
+    rows = []
+    for row in fixture["move_evaluations"] + fixture["opponent_move_evaluations"]:
+        r = copy.deepcopy(row)
+        r.pop("is_opponent_move", None)
+        rows.append(r)
+    rows.sort(key=lambda r: (r["move_number"], 0 if r["fen_before"].split()[1] == "w" else 1))
+    assert needs_facts(rows, colour)
+    eng = chess.engine.SimpleEngine.popen_uci(_engine_path())
+    try:
+        annotate_game(rows, [], colour, eng, depth=8)
+    finally:
+        eng.quit()
+    assert not needs_facts(rows, colour)            # every student row is marked: resumable
+    obs = derive_observations_for_game({"move_evaluations": rows}, game_id="coach_shape_fixture",
+                                       user_id="u", user_color=colour)
+    assert all(r["threat_check"]["v"] == VERSION for r in rows
+               if r["fen_before"].split()[1] == colour[0])
+    assert sum(1 for o in obs if o["responded_to_threat"] or o["ignored_opponent_threat"]) >= 1

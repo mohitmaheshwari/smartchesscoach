@@ -10107,6 +10107,22 @@ async def _promote_session_to_game(
         {"game_id": game_id, "user_id": user_id},
         {"_id": 0},
     )
+    # Threat calls (services/threat_check.py) need engine facts on each move
+    # row. An imported game gets them in the analysis worker; a coach game is
+    # built here, so the going-through (run by a worker) adds them before the
+    # deriver reads the rows. Never fails the game: a row without them is
+    # simply not judged.
+    try:
+        from services.threat_check import annotate_analysis
+
+        if stored_analysis and await _asyncio.to_thread(annotate_analysis, stored_analysis, user_color):
+            await db.game_analyses.update_one(
+                {"game_id": game_id, "user_id": user_id},
+                {"$set": {"stockfish_analysis.move_evaluations":
+                          stored_analysis["stockfish_analysis"]["move_evaluations"]}},
+            )
+    except Exception as threat_exc:                              # noqa: BLE001
+        logger.warning("[COACH] threat facts skipped for %s: %s", game_id, str(threat_exc)[:200])
     try:
         from services.analysis_completion_evidence import (
             complete_analyzed_game_evidence,

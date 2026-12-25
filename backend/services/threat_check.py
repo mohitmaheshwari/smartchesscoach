@@ -113,15 +113,18 @@ def all_safe(prev_mv: Mapping[str, Any], fen: str, uci: str) -> bool:
 
 def facts(prev_mv: Optional[Mapping[str, Any]], mv: Mapping[str, Any], engine,
           depth: int = DEPTH) -> Optional[Dict[str, Any]]:
-    """The engine facts for the threat the opponent's last move made, or None
-    when there is no threat the board can judge. Never raises."""
+    """The engine facts for the threat the opponent's last move made.
+
+    {"v", "none": True} when there is no threat the board can judge, so a
+    backfill knows the row is done. None only when something failed: the row
+    stays unmarked and a rerun tries it again. Never raises."""
     try:
         from services.move_observation_deriver import _threat_kinds, _threat_met
         from services.opponent_threat_detector import detect_threats
         from services.tactic_opportunity import mate_in_one_moves
 
         if _threat_met(prev_mv, mv) is None:
-            return None
+            return {"v": VERSION, "none": True}
         board = chess.Board(mv["fen_before"])
         kinds = _threat_kinds(detect_threats(prev_mv["fen_before"], str(prev_mv["move_uci"])))
         passed = None
@@ -202,12 +205,40 @@ def annotate_game(move_evaluations: List[Dict[str, Any]],
     for mv in move_evaluations:
         if not is_users_move(mv, user_color) or mv.get("is_opponent_move"):
             continue
+        if isinstance(mv.get("threat_check"), dict) and mv["threat_check"].get("v") == VERSION:
+            continue
         mn = mv.get("move_number") or 0
         prev = opp_by_mn.get(mn - 1 if user_color == "white" else mn)
-        if not prev:
-            continue
-        tc = facts(prev, mv, engine, depth)
+        tc = facts(prev, mv, engine, depth) if prev else {"v": VERSION, "none": True}
         if tc is not None:
             mv["threat_check"] = tc
-            done += 1
+            done += 0 if tc.get("none") else 1
     return done
+
+
+def needs_facts(move_evaluations: List[Dict[str, Any]], user_color: str) -> bool:
+    """Whether any of the student's rows still lacks this version's facts."""
+    from services.move_observation_deriver import is_users_move
+
+    return any(is_users_move(mv, user_color) and not mv.get("is_opponent_move")
+               and not (isinstance(mv.get("threat_check"), dict)
+                        and mv["threat_check"].get("v") == VERSION)
+               for mv in move_evaluations or [])
+
+
+def annotate_analysis(analysis: Dict[str, Any], user_color: str, depth: int = DEPTH) -> int:
+    """annotate_game on a stored analysis document, with its own engine (the
+    analysis binary). For callers that hold no engine: the coach-game path
+    (routes/coach_play._promote_session_to_game) and the backfill. Blocking;
+    returns how many rows got facts."""
+    from config import ANALYSIS_STOCKFISH_PATH
+
+    sa = analysis.get("stockfish_analysis") or {}
+    moves = sa.get("move_evaluations") or []
+    if not moves:
+        return 0
+    engine = chess.engine.SimpleEngine.popen_uci(ANALYSIS_STOCKFISH_PATH)
+    try:
+        return annotate_game(moves, sa.get("opponent_move_evaluations") or [], user_color, engine, depth)
+    finally:
+        engine.quit()
