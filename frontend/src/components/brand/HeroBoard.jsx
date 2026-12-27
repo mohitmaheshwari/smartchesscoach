@@ -60,6 +60,10 @@ export default function HeroBoard({
   // Defaults leave the hero board exactly as it was.
   highlight = [],
   arrow = true,
+  // The landing page sits the board inside a white card, where the heavy
+  // wooden frame and its deep shadow look like a different product. Default
+  // keeps the frame, so the hero board on /v2 is unchanged.
+  plain = false,
 }) {
   const reduce = useReducedMotion();
   const squares = useMemo(() => parseFen(fen), [fen]);
@@ -77,12 +81,16 @@ export default function HeroBoard({
         initial={reduce ? false : { opacity: 0, y: 28, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
-        className="relative rounded-[18px] p-[10px]"
-        style={{
-          background: "linear-gradient(165deg, rgb(120 92 62), rgb(72 54 36))",
-          boxShadow:
-            "0 50px 90px -30px rgb(0 0 0 / 0.75), 0 10px 26px -12px rgb(0 0 0 / 0.6), inset 0 1px 0 rgb(255 240 214 / 0.28)",
-        }}
+        className={plain ? "relative rounded-[10px]" : "relative rounded-[18px] p-[10px]"}
+        style={
+          plain
+            ? { boxShadow: "0 1px 0 rgb(0 0 0 / 0.06)" }
+            : {
+                background: "linear-gradient(165deg, rgb(120 92 62), rgb(72 54 36))",
+                boxShadow:
+                  "0 50px 90px -30px rgb(0 0 0 / 0.75), 0 10px 26px -12px rgb(0 0 0 / 0.6), inset 0 1px 0 rgb(255 240 214 / 0.28)",
+              }
+        }
       >
         <div className="relative overflow-hidden rounded-[9px]">
           <div className="grid grid-cols-8">

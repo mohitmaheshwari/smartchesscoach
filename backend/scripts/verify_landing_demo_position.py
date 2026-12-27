@@ -73,6 +73,20 @@ with chess.engine.SimpleEngine.popen_uci(SF) as eng:
     check("if White does nothing, Black mates", mate_in is not None and mate_in > 0, True)
     print(f"      (mate in {mate_in} for Black after a null move)")
 
+# The journey card shows a second, decorative board. It is not a question and
+# nothing is claimed about it, but a public page must not show an illegal
+# position, so it is checked here too.
+PANEL_FEN = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 1"
+panel = chess.Board(PANEL_FEN)
+check("the journey card's board is legal", panel.is_valid(), True)
+check("...and nobody is in check on it", panel.is_check(), False)
+# Reachable, proved by playing the moves -- not asserted by looking at it.
+opening = chess.Board()
+for san in ["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6"]:
+    opening.push_san(san)
+check("...and it is the Italian Game, replayed from the first move",
+      opening.board_fen(), panel.board_fen())
+
 print()
 print("FEN:", FEN)
 print("ANSWER:", ANSWER)

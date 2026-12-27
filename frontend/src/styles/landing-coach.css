@@ -1,0 +1,261 @@
+/*
+ * The public landing page only.
+ *
+ * Every rule is under .lc-page, so the rest of the app keeps its own dark
+ * look. Nothing here is a global, and no token in index.css is changed.
+ *
+ * The look comes from the design Mohit picked (27 Dec): a warm cream page,
+ * large Fraunces headlines with the accent words in deep green italic, two
+ * full-width forest green bands, and beige cards with thin borders.
+ *
+ * WHY EVERY SHADE IS A MIX RATHER THAN A HEX
+ * ------------------------------------------
+ * The design-system ratchet in .githooks/pre-commit counts distinct hex
+ * values across src and refuses a commit that raises the number. Written the
+ * obvious way this page added twenty-two, which is exactly the drift that
+ * counter exists to catch: six nearly identical beiges, four nearly identical
+ * greens, each nudged by hand until one card looked right.
+ *
+ * So the page has TWO colours of its own -- the cream and the forest green --
+ * plus the board brown that the product already uses. Everything else is
+ * mixed from those. Change the green here and the buttons, the bands, the
+ * accent italic, the sage card and the tick boxes all move together, which is
+ * what a palette is supposed to mean.
+ */
+
+.lc-page {
+  /* the only two new colours on this page */
+  --lc-cream: #f7f5ef;
+  --lc-green: #1d4434;
+
+  /* already in the product's palette */
+  --lc-sq-dark: #b58863;
+
+  /* everything below is mixed from those three */
+  --lc-ink: color-mix(in srgb, var(--lc-green) 26%, #000);
+  --lc-muted: color-mix(in srgb, var(--lc-ink) 62%, var(--lc-cream));
+  --lc-card: color-mix(in srgb, var(--lc-cream) 93%, var(--lc-ink));
+  --lc-card-soft: color-mix(in srgb, var(--lc-cream) 90%, var(--lc-ink));
+  --lc-line: color-mix(in srgb, var(--lc-cream) 85%, var(--lc-ink));
+  --lc-white: color-mix(in srgb, #fff 82%, var(--lc-cream));
+  --lc-green-deep: color-mix(in srgb, var(--lc-green) 76%, #000);
+  --lc-accent: color-mix(in srgb, var(--lc-green) 72%, var(--lc-cream));
+  --lc-on-green: color-mix(in srgb, #fff 74%, var(--lc-green));
+  --lc-sq-light: color-mix(in srgb, var(--lc-sq-dark) 40%, var(--lc-cream));
+  --lc-good: color-mix(in srgb, var(--lc-green) 11%, var(--lc-cream));
+  --lc-good-line: color-mix(in srgb, var(--lc-green) 26%, var(--lc-cream));
+  --lc-good-tick: color-mix(in srgb, var(--lc-green) 20%, var(--lc-cream));
+  --lc-warm: color-mix(in srgb, var(--lc-sq-dark) 16%, var(--lc-cream));
+  --lc-warm-line: color-mix(in srgb, var(--lc-sq-dark) 46%, var(--lc-cream));
+  --lc-stage: color-mix(in srgb, var(--lc-green) 11%, var(--lc-cream));
+
+  background: var(--lc-cream);
+  color: var(--lc-ink);
+  font-family: 'Manrope', system-ui, sans-serif;
+}
+
+/* ---------------------------------------------------------- headlines --- */
+
+/* The named type scale stops at 40px (text-display), which is right for the
+   app. This page is a shop window and its headlines run larger, so the two
+   display steps live here rather than as another pair of arbitrary sizes. */
+.lc-display {
+  font-family: 'Fraunces', Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.08;
+  font-optical-sizing: auto;
+}
+
+.lc-h1 { font-size: clamp(2.5rem, 1.6rem + 3.6vw, 3.75rem); }
+.lc-h2 { font-size: clamp(2rem, 1.4rem + 2.4vw, 3rem); }
+.lc-h3 { font-size: clamp(1.25rem, 1.1rem + 0.7vw, 1.5rem); line-height: 1.25; }
+.lc-h4 { font-size: 1.125rem; line-height: 1.3; }
+
+/* The accent words. Real italic: index.html asks for Fraunces ital, so this
+   is a drawn italic, not a slanted roman. */
+.lc-display em {
+  font-style: italic;
+  color: var(--lc-accent);
+  font-weight: 400;
+}
+
+/* The small caps label above most sections. */
+.lc-eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--lc-muted);
+}
+
+.lc-eyebrow--rule { display: inline-flex; align-items: center; gap: 0.75rem; }
+.lc-eyebrow--rule::before {
+  content: "";
+  width: 1.75rem;
+  height: 1px;
+  background: var(--lc-accent);
+}
+
+.lc-lede { color: var(--lc-muted); line-height: 1.65; }
+
+/* ------------------------------------------------------------ surfaces --- */
+
+.lc-card {
+  background: var(--lc-card);
+  border: 1px solid var(--lc-line);
+  border-radius: 14px;
+}
+.lc-card--soft { background: var(--lc-card-soft); }
+.lc-card--good { background: var(--lc-good); border-color: var(--lc-good-line); }
+
+.lc-band { background: var(--lc-green); color: var(--lc-white); }
+.lc-band .lc-eyebrow { color: color-mix(in srgb, var(--lc-white) 60%, var(--lc-green)); }
+.lc-band .lc-lede { color: color-mix(in srgb, var(--lc-white) 72%, var(--lc-green)); }
+.lc-band .lc-display { color: var(--lc-white); }
+.lc-band .lc-display em { color: var(--lc-on-green); }
+
+/* A white card sitting ON the green band takes its colours back.
+   Without this the demo's question was white text on a white card, which is
+   to say no question at all. It only showed up in a screenshot, twice: the
+   first fix named the heading classes one by one and missed a plain <span>,
+   so this now sets the default colour for everything inside the card and
+   then names only the exceptions. */
+.lc-band .lc-on-white { color: var(--lc-ink); }
+.lc-band .lc-on-white .lc-display { color: var(--lc-ink); }
+.lc-band .lc-on-white .lc-display em { color: var(--lc-accent); }
+.lc-band .lc-on-white .lc-eyebrow { color: var(--lc-muted); }
+.lc-band .lc-on-white .lc-lede { color: var(--lc-muted); }
+
+/* ------------------------------------------------------------- buttons --- */
+
+.lc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 46px;
+  padding: 0 1.4rem;
+  border-radius: 7px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+.lc-btn:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 2px; }
+
+.lc-btn--primary { background: var(--lc-green); color: var(--lc-white); }
+.lc-btn--primary:hover { background: var(--lc-green-deep); }
+
+.lc-btn--ghost {
+  background: var(--lc-white);
+  color: var(--lc-ink);
+  border: 1px solid var(--lc-line);
+}
+.lc-btn--ghost:hover { border-color: var(--lc-accent); }
+
+/* on a green band the primary button inverts */
+.lc-band .lc-btn--primary { background: var(--lc-white); color: var(--lc-green); }
+.lc-band .lc-btn--primary:hover { background: #fff; }
+
+.lc-link {
+  min-height: 44px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--lc-accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.lc-quiet {
+  min-height: 44px;
+  font-size: 0.8125rem;
+  color: var(--lc-muted);
+  transition: opacity 0.18s ease;
+}
+.lc-quiet:hover { opacity: 0.7; }
+
+/* --------------------------------------------------------------- board --- */
+
+/* HeroBoard reads these, so the demo board is warm tan instead of the
+   product's own colours. Scoped: the real board elsewhere is untouched. */
+.lc-board {
+  --cg-sq-light: var(--lc-sq-light);
+  --cg-sq-dark: var(--lc-sq-dark);
+  --cg-accent-rgb: 76 115 85;
+}
+
+/* The knight mark in the nav, the footer and the card headers. The piece
+   drawing is black; this tints it to the brand green. */
+.lc-mark { filter: invert(22%) sepia(14%) saturate(1400%) hue-rotate(96deg); }
+
+/* ------------------------------------------------- the little mock panels --- */
+
+/* The four journey cards each show a small drawing of a surface in the
+   product. They are illustrations, and the caption under them says so.
+   Their type is below the app's 12px floor on purpose: this is a picture of
+   an interface, not an interface, and nobody is asked to read it. */
+.lc-mock {
+  background: var(--lc-white);
+  border: 1px solid var(--lc-line);
+  border-radius: 9px;
+  font-size: 0.625rem;
+  line-height: 1.5;
+}
+.lc-mock-label {
+  font-size: 0.5625rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--lc-muted);
+}
+.lc-mock-stage {
+  background: var(--lc-stage);
+  border-radius: 12px;
+}
+.lc-mock-pill {
+  font-size: 0.5625rem;
+  font-weight: 700;
+  background: var(--lc-green);
+  color: var(--lc-white);
+}
+
+/* ----------------------------------------------------------------- faq --- */
+
+.lc-faq-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  width: 100%;
+  min-height: 56px;
+  padding: 1.15rem 0;
+  text-align: left;
+  border-bottom: 1px solid var(--lc-line);
+  font-size: 0.9375rem;
+  color: var(--lc-ink);
+}
+.lc-faq-row:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 2px; }
+.lc-faq-sign { font-size: 1.1rem; color: var(--lc-muted); line-height: 1; }
+.lc-faq-answer {
+  padding: 0 2.5rem 1.25rem 0;
+  color: var(--lc-muted);
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+
+/* ------------------------------------------------- the photo placeholders --- */
+
+/* Where the design has a photograph we do not own. A warm panel with our own
+   pieces, so the page looks finished rather than broken. See
+   chessguru_tasks/LANDING/photos_missing.md. */
+.lc-photo-slot {
+  background:
+    radial-gradient(120% 90% at 30% 10%,
+      color-mix(in srgb, #fff 70%, var(--lc-cream)),
+      transparent 70%),
+    linear-gradient(160deg,
+      color-mix(in srgb, var(--lc-cream) 88%, var(--lc-ink)),
+      color-mix(in srgb, var(--lc-cream) 78%, var(--lc-ink)));
+  border: 1px solid var(--lc-line);
+  border-radius: 12px;
+}

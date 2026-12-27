@@ -132,6 +132,60 @@ describe("the public landing page", () => {
     );
   });
 
+  // The look Mohit picked: serif headlines whose accent words are a real
+  // italic element, not a coloured span. If someone flattens the headings back
+  // to plain text this fails.
+  it("writes the accent words as italic inside the serif headlines", async () => {
+    await render();
+    const heads = [...container.querySelectorAll(".lc-display")];
+    expect(heads.length).toBeGreaterThan(5);
+    const accents = [...container.querySelectorAll(".lc-display em")].map((e) => e.textContent.trim());
+    expect(accents).toEqual(expect.arrayContaining([
+      "your game.", "knowing why.", "Think it through.",
+      "one step at a time.", "a rating.", "first move.",
+      "thoughtful chess player.",
+    ]));
+  });
+
+  // The demo card is white and sits on the green band. The band paints its
+  // headings white, so without this marker the question was white text on a
+  // white card -- a real bug that shipped past every DOM test, because the
+  // words were in the DOM the whole time. The marker is what makes it legible.
+  it("marks the demo card so the green band does not paint its words white", async () => {
+    await render();
+    const band = container.querySelector(".lc-band");
+    expect(band).not.toBeNull();
+    const card = band.querySelector(".lc-on-white");
+    expect(card).not.toBeNull();
+    expect(card.textContent).toContain("what is Black threatening");
+    // the question really is inside the marked card, not merely on the page
+    expect(card.querySelector(".lc-display").textContent).toContain("what is Black threatening");
+    // and the card's plain text is inside it too. The first fix named the
+    // heading classes one at a time and left a bare <span> white on white.
+    expect(card.textContent).toContain("Your coach");
+    expect(card.textContent).toContain("Threat awareness");
+  });
+
+  // The landing page has its own look. It must not leak into the rest of the
+  // app, which is dark. Every selector in its stylesheet stays under .lc-.
+  it("keeps its styles to itself", () => {
+    const fs = require("fs");
+    const path = require("path");
+    const css = fs.readFileSync(
+      path.join(__dirname, "..", "styles", "landing-coach.css"), "utf8",
+    );
+    const selectors = css
+      .replace(/\/\*[\s\S]*?\*\//g, "")        // drop comments
+      .split("}")
+      .map((block) => block.split("{")[0].trim())
+      .filter(Boolean)
+      .flatMap((group) => group.split(",").map((one) => one.trim()))
+      .filter(Boolean);
+    expect(selectors.length).toBeGreaterThan(10);
+    const leaks = selectors.filter((sel) => !sel.startsWith(".lc-"));
+    expect(leaks).toEqual([]);
+  });
+
   // The page may only promise what the code does. These are the three things
   // the reference design asked for that could not be proved -- see
   // chessguru_tasks/LANDING/claims_table.md.
