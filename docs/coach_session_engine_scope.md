@@ -1020,10 +1020,46 @@ Open: whether "only move" survives as its own idea at all, or whether the honest
 "every natural move here loses" - which is what the student actually needs to hear, and which
 the existing machinery already proves. Needs a count over real games before more code.
 
+### Counted on real games (2026-12-27) - FILED, NOT BUILT
+
+The open question above ("needs a count over real games before more code") has been answered.
+Script `chessguru_tasks/TIME_CONTEXT/onlymove_s01.py`, log `logs/onlymove_s01_run1.log`.
+One student's 40 games (S01 of the local cohort copy), 1,210 distinct positions, every one
+scored at **both** depth 14 and depth 18, bars 150/200/300. 1,090 were not already lost.
+
+| bar | fires at d14 | fires at d18 | same at both | flipped between depths |
+|-----|--------------|--------------|--------------|------------------------|
+| 150 | 167 (15.3%)  | 167 (15.3%)  | 146 (13.4%)  | 42 of 188 (22.3%)      |
+| 200 | 129 (11.8%)  | 136 (12.5%)  | 115 (10.6%)  | 35 (3.2% of positions) |
+| 300 |  75 ( 6.9%)  |  82 ( 7.5%)  |  70 ( 6.4%)  | 17 (1.6% of positions) |
+
+**Caveat, stated because it limits every number above:** the run used the cheap test of the
+third open question below - `multipv=2`, the best move and the best alternative only - not a
+scan of every legal move (`onlymove_s01.py:71`). So these are counts of "the second-best move
+is far worse", which is what would ship, but they have still not been checked against a full
+scan. That open question stays open.
+
+Two things this settles:
+
+1. **The two-depth rule above is not free.** At the 150 bar, 42 of the 188 positions that one
+   depth or the other calls "only" are not called that by both - 22.3%. The rule discards a
+   fifth of the candidates. That is the right price to pay, but it must be paid knowingly.
+2. **The student mostly finds these.** Of the 146 stable only-move positions at bar 150, S01
+   played the only move in 96 and was graded brilliant in 13. He erred in 29 (19.9%): 20
+   blunders, 9 mistakes. So roughly 0.7 teachable only-move misses per game.
+
+**Decision (2026-12-27): filed, not built.** Two reasons, and engine cost is not one of them -
+Mohit's 2026-11-12 rule is that performance is not a design constraint. The reasons are that
+the surface is small, and that the 96-of-146 finding rate is the interesting half of this and
+would be a *strength* claim ("you find the only move when there is one"), which under the
+cohort-compare rule cannot be said from one student. Counting the other ten is the unblocking
+step; it has not been run.
+
 ### Open questions
 
 - **The bar.** How much worse must the second-best move be before "only" is honest? Proposal:
   the 150 fail bar of section 3, locked on a sample of real games, not picked. `/lock-via-data`.
+  Counted above: 150 fires on 13.4% of live positions, 300 on 6.4%. Not yet locked.
 - Does an only-move stop fire for the opponent's side too (section 9.9, both sides)?
 - Every-legal-move scoring is the multi-line search that is expensive. Cheaper test: score the
   best move and the best alternative only, and call it "only" when the gap clears the bar.
