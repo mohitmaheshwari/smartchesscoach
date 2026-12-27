@@ -19,7 +19,7 @@ All numbers are from the local cohort copy: 11 students, pulled 15 Dec, move_obs
 
 - loose_pieces = **keeps** for all 11. captures and threats = **cannot tell** for all 11 (Shadow).
 - If captures and threats were allowed to decide: only S03 captures = needs (12 of 35). threats = keeps for all 11.
-- Yet in each student's last 10 games, **22% to 65% (median 51%) of costly moves** are ones where the student's own move let the opponent win material that was not winnable before the move. That is 0.9 to 3.6 such moves per game (median 2.2). This is the blunder check.
+- Yet in each student's last 10 games, **22% to 65% (median 51%) of costly moves** are ones where the student's own move let the opponent win material that was not winnable before the move. That is 0.9 to 3.6 such moves per game (median 2.2). This is the blunder check. **Caution (28 Dec):** blind board labels show that this count (rule v3) over-counts by about half, so the true figures are lower. A v4 is being built (open question 3). The blunder check being the biggest single cause is not yet re-checked under v4.
 - These shares come from a fresh engine search plus material counted along the engine's lines, not from the detectors. They count only losses the move made new (null-move check, 28 Dec). An earlier count without that check (60% median) is superseded. The detector-based count (my first draft said "51% to 71%") was measured against the engine and refused: it is right only 33% to 72% of the time. See [safety_check_gate_authorisation.md](safety_check_gate_authorisation.md).
 
 **So "open the existing steps by evidence" does not cover it.** The machinery is there, but its question is wrong for this job:
@@ -165,7 +165,9 @@ Behaviour, not activity:
    - The reviewer chose way (b) on 28 Dec. The rule now counts only losses the move made new. It is reproducible: the engine's memory is cleared for each move.
    - The blunder check counts 94.6% of Lichess blunders that had no threat before them (87 of 92, depth 20) and 1.0% of quiet student moves.
    - Loose pieces count 92.2% of hangingPiece puzzles with no threat before them (59 of 64) and 1.0% of quiet moves.
-   - *Unblock:* the blind board labels. 206 items are built in `blind_packet/` and wait for a fresh window. `grade_blind.py` then gives precision and the false-positive rate against them. Until graded, the rule is Shadow.
+   - Blind board labels (28 Dec, valid labeller, controls2 passed 6/6): rule v3's corrected precision is 44% to 50% (95% interval about 31% to 66%). **v3 fails.** The main cause: 63 of the 80 over-counts leave the mover no worse off than passing.
+   - A v4 is planned: "worse than passing by a pawn", or "a new loss in place of an answered threat". Its paper estimate on the same items is 69% to 83%, not yet validated.
+   - *Unblock:* build v4 in research scripts, run its checks, then a fresh blind sample. Until then the rule is Shadow, and the scope's per-student figures (2.2 per game, 51%) are v3 figures and overstate.
 4. **The success number.** How large a drop counts.
    - *Unblock:* Mohit, after seeing the power line above.
 

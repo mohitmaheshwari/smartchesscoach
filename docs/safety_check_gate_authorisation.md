@@ -65,6 +65,114 @@ The hangingPiece draw is n = 200 as asked, but only 64 of its costly items had n
 - **One difference from the 3 Dec judge method:** that method used two separate paid calls per item. Here a window labels in its own session in one pass, so the free answer and the forced answer are not kept apart.
 - **Needs:** a fresh window, assigned by the coordinator. I do not start helper agents.
 
+## Update 2, 28 Dec: blind board labels and item 4
+
+Logs, all in the task folder:
+
+- `scope9_grade_all.log`, `scope9_grade_no_incheck.log`, `scope9_controls_handread.log`
+- `scope10_handread_verdicts.md`, `scope10_handread_disagreements.log`
+- `scope11_item4_breakdown.log`, `scope11_handread_agreed.log`, `scope11_item4_estimates.log`
+
+### Controls
+
+- **First control set: void.** The labeller answered 3 of 6 as expected. The 3 misses were the "yes" controls, and the labeller was right on each. I had picked them from Lichess hangingPiece puzzles without the new-loss check, and in all three the loss already stood before the move (P010 and P092: mate already on the board; P022: in check with one legal move).
+- **Second control set: passed 6 of 6** (`blind_controls2`, key `work/controls2_key.json`, graded by the coordinator).
+  - 4 verified "yes": the replies named were Kxg5, Qxb6, Bxh2 and Bxe2, the same as the key.
+  - 2 verified "no".
+  - The labeller is valid.
+
+### Blind labels against rule v3
+
+206 items, all answered, 0 unsure. 31 "yes" passed the line gate; 3 failed it.
+
+| Half | Agreement | Without the 9 in-check items |
+|---|---|---|
+| counted by the rule | 25/105 = 23.8% (16.7-32.8) | 25/98 = 25.5% (17.9-35.0) |
+| not counted by the rule | 86/92 = 93.5% (86.5-97.0) | 85/91 = 93.4% (86.4-96.9) |
+
+### Hand reads (board plus depth 18-20 engine lines)
+
+| Group | Sample | Rule right | Label right | Unclear |
+|---|---|---|---|---|
+| rule yes, label no | 20 of 80 (seed 31) | 5 | 13 | 2 |
+| label yes, rule no | all 7 (including P147) | 7 | 0 | 0 |
+| both yes | 10 of 27 (seed 37) | 10 (true new losses) | | |
+
+- In the label-yes / rule-no group, each claimed capture loses for the side that plays it.
+- In P164 and P170 the real win is a bigger fork than the labeller named.
+- Where the labeller is wrong, it misses quiet traps, check-then-capture, forced mates by checks, and a piece lost one move later. Where the rule is wrong, see D1-D6 below.
+
+### Item 4 (1): corrected precision of rule v3
+
+Combining the strata (27 both-yes at 10/10 true, 80 rule-yes / label-no at 5/20 rule-right), with Beta-posterior simulation, 100,000 draws:
+
+| Unclear counted as | Precision | 95% interval |
+|---|---|---|
+| label right | 43.5% | 30.7-58.7 |
+| rule right | 50.4% | 36.1-66.1 |
+
+**v3 fails.** About half of what it counts is not a new loss.
+
+The not-counted half is 93/93 right on what was checked: the 86 agreed "no" items plus the 7 hand-read label-yes items. But the 86 were not read by hand, and the labeller is weak on quiet tactics. So a loss that both the rule and the labeller missed would not show up here.
+
+### Item 4 (2): what explains the over-count
+
+| Cause | Items of the 80 | How measured |
+|---|---|---|
+| **Not worse than passing:** after the move, the position is no worse (by 1 pawn, engine score, mate-aware) than if the mover had passed. The move cost something against the best move, but did not hand over anything new. | **63** | mechanical |
+| D5: negative pass loss (passing would have lost the opponent material) | 18 | mechanical |
+| D3: the after-line's first capture is an old capture | 13 | mechanical |
+| D2: the move gives check (an old threat becomes illegal for one move) | 9 | mechanical |
+| D1: a mate score after the move or after a pass | 6 | mechanical proxy |
+| D6: long-line material noise, even trades | about 16 | 4 of the 13 label-right reads, times 80/20 |
+| D4: the same lost unit moves square | about 8 | 2 of the 13 label-right reads, times 80/20 |
+
+- The classes overlap. All but D4 and D6 sit mostly inside "not worse than passing".
+- The other 17 of the 80: 10 are worse than passing, and 7 had the mover in check, where no pass position exists.
+- D1 includes P092, a new capture that only works because an old mate forces the reply.
+
+### Item 4 (3): the v4 plan
+
+Research scripts only; no product code.
+
+**Blunder check v4 counts a costly move (fresh drop ≥ 100) when either holds:**
+
+- **W:** the engine scores the position after the move at least 100 cp worse for the mover than after a pass (mate-aware scores). This replaces v3's clause on new captures and its clause comparing material lines. It fixes D1 (mate in the scores), D4, D5 and D6.
+- **E′, "a new loss in place of an old one":** the move truly answered the old threat. That means not by giving check (fixes D2): the old threat's first move no longer wins or mates. And the opponent's best line wins ≥ 1 pawn net of what the move captured, or mates. And that line's first capture is not an old capture (fixes D3).
+
+**When the mover is in check** (no pass position), v3's material clause stays.
+
+**Loose pieces v4:** W or E′, and the first opponent capture in the line is new and nets ≥ 1 pawn.
+
+**Paper estimate on the same 206 items** (development only, optimistic, not a validation):
+
+- v4 counts 56 of 200 cohort items (v3: 107).
+- Estimated precision 69% (49-88) with unclear as label right, or 83% (63-96) with unclear as rule right.
+- Of the 20 hand-read rule-yes / label-no items, v4 keeps 7: 4 rule-right, 2 unclear, and 1 label-right (P013, through E′).
+- It keeps all 10 hand-read both-yes items.
+
+**Known costs:**
+
+- v4 drops 8 of the 27 both-yes items. Some are probably true one-pawn losses where the eval does not move a full pawn (P202-like). These 8 are read by hand before anything else.
+- It also drops P153, a checking piece lost a move later while an old threat stood.
+- It adds 7 items v3 did not count. Their truth is unknown until read.
+
+**Checks before a new blind test:**
+
+1. Two runs give identical labels (engine memory cleared per move).
+2. Lichess recall on costly blunders with no threat before them, at depth 20: at or near v3's 94.6%.
+3. Quiet-move control ≤ 2%.
+4. Hand reads of the 8 dropped both-yes items and the 7 newly added.
+
+**Then a fresh blind sample:**
+
+- New cohort costly moves, none of the 206: 100 v4-counted and 100 v4-not-counted.
+- 6 new verified controls, made the same way as controls2, and read by me on the board.
+- A fresh window labels it, board only.
+- Grade both halves, then hand-read the disagreements.
+
+The W threshold (100 cp) is the one-pawn convention used throughout; it is not tuned here.
+
 ## Verdict (27 Dec, kept as the record)
 
 1. **The combined detector rule is refused for Plan.**
