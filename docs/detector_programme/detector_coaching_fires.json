@@ -9260,6 +9260,65 @@
   "S12": 1505
  },
  "note": "fires as of move_observations schema 27 (cohort copy pulled 15 Dec 2026)",
+ "skipped": {
+  "CG-05-02": {
+   "needs unavailable: multipv": 15035
+  },
+  "CG-05-10": {
+   "needs unavailable: prev_board": 325
+  },
+  "CG-06-01": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-06-02": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-06-05": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-06-06": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-06-07": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-06-08": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-06-10": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-06-11": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-06-12": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-06-13": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-06-15": {
+   "needs unavailable: multipv": 15311
+  },
+  "CG-09-22": {
+   "needs unavailable: tablebase": 15311
+  },
+  "CG-09-23": {
+   "needs unavailable: tablebase": 15311
+  },
+  "CG-09-24": {
+   "needs unavailable: tablebase": 15311
+  },
+  "CG-09-25": {
+   "needs unavailable: tablebase": 15311
+  },
+  "CG-09-30": {
+   "needs unavailable: tablebase": 15311
+  },
+  "CG-20-18": {
+   "needs unavailable: multipv": 15311
+  }
+ },
  "students": [
   "S01",
   "S02",

@@ -1,0 +1,2643 @@
+{
+ "coverage": {
+  "S01": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 113,
+   "own_decisions": 1292,
+   "session_shape_from_sequence": 37
+  },
+  "S02": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 0,
+   "own_decisions": 1232,
+   "session_shape_from_sequence": 40
+  },
+  "S03": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 0,
+   "own_decisions": 1406,
+   "session_shape_from_sequence": 40
+  },
+  "S04": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 0,
+   "own_decisions": 1070,
+   "session_shape_from_sequence": 40
+  },
+  "S05": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 0,
+   "own_decisions": 1608,
+   "session_shape_from_sequence": 40
+  },
+  "S06": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 0,
+   "own_decisions": 1278,
+   "session_shape_from_sequence": 40
+  },
+  "S07": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 0,
+   "own_decisions": 1265,
+   "session_shape_from_sequence": 40
+  },
+  "S09": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 0,
+   "own_decisions": 1498,
+   "session_shape_from_sequence": 40
+  },
+  "S10": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 0,
+   "own_decisions": 1757,
+   "session_shape_from_sequence": 40
+  },
+  "S11": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 0,
+   "own_decisions": 1470,
+   "session_shape_from_sequence": 40
+  },
+  "S12": {
+   "games_found": 40,
+   "games_with_analysis": 40,
+   "opponent_rows_skipped": 0,
+   "own_decisions": 1505,
+   "session_shape_from_sequence": 40
+  }
+ },
+ "detectors": {
+  "CG-01-01": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-01-03": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-01-05": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-01-08": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-01-09": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-01-11": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-02-01": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-02-03": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-02-04": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-02-07": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-02-11": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "delta": 18.127370271020258,
+     "fired": true,
+     "mde_pp": 12.040155450630452,
+     "p": 0.00016727685171121688,
+     "underpowered": false
+    },
+    "S03": {
+     "delta": 7.457661143149135,
+     "fired": true,
+     "mde_pp": 9.002069984528559,
+     "p": 0.026288669816192482,
+     "underpowered": true
+    },
+    "S04": {
+     "delta": 24.161919040479763,
+     "fired": true,
+     "mde_pp": 11.525388611543885,
+     "p": 2.027657375997428e-07,
+     "underpowered": false
+    },
+    "S06": {
+     "delta": 12.885612885612886,
+     "fired": true,
+     "mde_pp": 9.174332470035834,
+     "p": 0.00040195776885145856,
+     "underpowered": false
+    },
+    "S07": {
+     "delta": 15.23656934884089,
+     "fired": true,
+     "mde_pp": 8.375207270084173,
+     "p": 5.681857316089259e-06,
+     "underpowered": false
+    },
+    "S09": {
+     "delta": 9.31186033735528,
+     "fired": true,
+     "mde_pp": 9.393526436268212,
+     "p": 0.010288007872402196,
+     "underpowered": true
+    },
+    "S10": {
+     "delta": 10.017525015546385,
+     "fired": true,
+     "mde_pp": 7.653447672983564,
+     "p": 0.0008802856462920025,
+     "underpowered": false
+    },
+    "S11": {
+     "delta": 11.677756699760224,
+     "fired": true,
+     "mde_pp": 7.9748216070468025,
+     "p": 0.00024645750429611084,
+     "underpowered": false
+    },
+    "S12": {
+     "delta": 7.633022083889136,
+     "fired": true,
+     "mde_pp": 10.336374884360486,
+     "p": 0.04748805352449099,
+     "underpowered": true
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S03",
+    "S04",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {
+    "measured null": 2
+   }
+  },
+  "CG-02-12": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-03-02": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-03-04": {
+   "errors": {},
+   "fired": {
+    "S03": {
+     "delta": 15.706214689265536,
+     "fired": true,
+     "mde_pp": 9.975689698327923,
+     "p": 7.37917498397434e-05,
+     "underpowered": false
+    },
+    "S04": {
+     "delta": 21.7136432988035,
+     "fired": true,
+     "mde_pp": 12.341910539118436,
+     "p": 1.144106889616515e-05,
+     "underpowered": false
+    },
+    "S05": {
+     "delta": 8.632668144863265,
+     "fired": true,
+     "mde_pp": 9.13519365296761,
+     "p": 0.01342479062659688,
+     "underpowered": true
+    },
+    "S07": {
+     "delta": 9.310021955314475,
+     "fired": true,
+     "mde_pp": 11.088574849224448,
+     "p": 0.02592183440366258,
+     "underpowered": true
+    },
+    "S09": {
+     "delta": 10.676528797254301,
+     "fired": true,
+     "mde_pp": 7.598208275701168,
+     "p": 0.0003589150015123712,
+     "underpowered": false
+    },
+    "S10": {
+     "delta": 7.428198992383409,
+     "fired": true,
+     "mde_pp": 7.2313370740185245,
+     "p": 0.007144095017098408,
+     "underpowered": false
+    },
+    "S12": {
+     "delta": 7.352739444154846,
+     "fired": true,
+     "mde_pp": 9.123594059380505,
+     "p": 0.030062252337928613,
+     "underpowered": true
+    }
+   },
+   "fired_for": [
+    "S03",
+    "S04",
+    "S05",
+    "S07",
+    "S09",
+    "S10",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {
+    "measured null": 4
+   }
+  },
+  "CG-03-05": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-03-08": {
+   "errors": {},
+   "fired": {
+    "S03": {
+     "delta": 12.58491859587405,
+     "fired": true,
+     "mde_pp": 9.005418641035321,
+     "p": 0.0003372879138273442,
+     "underpowered": false
+    }
+   },
+   "fired_for": [
+    "S03"
+   ],
+   "scope": "player",
+   "skipped": {
+    "measured null": 10
+   }
+  },
+  "CG-03-11": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-03-12": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 19.0
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 7,
+     "games_read": 40,
+     "of_games_where_it_could": 18,
+     "rate": 38.9
+    },
+    "S03": {
+     "established_states_only": true,
+     "games": 9,
+     "games_read": 40,
+     "of_games_where_it_could": 20,
+     "rate": 45.0
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 3,
+     "games_read": 40,
+     "of_games_where_it_could": 23,
+     "rate": 13.0
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 5,
+     "games_read": 40,
+     "of_games_where_it_could": 26,
+     "rate": 19.2
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 22,
+     "rate": 18.2
+    },
+    "S07": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 19,
+     "rate": 0.0
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 20,
+     "rate": 20.0
+    },
+    "S10": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 22,
+     "rate": 4.5
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 17,
+     "rate": 11.8
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 19,
+     "rate": 21.1
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-03-14": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "games_read": 40,
+     "games_where_the_question_arises": 0,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 5,
+     "games_read": 40,
+     "of_games_where_it_could": 8,
+     "rate": 62.5
+    },
+    "S03": {
+     "games_read": 40,
+     "games_where_the_question_arises": 4,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 7,
+     "rate": 57.1
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 5,
+     "rate": 40.0
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 3,
+     "games_read": 40,
+     "of_games_where_it_could": 7,
+     "rate": 42.9
+    },
+    "S07": {
+     "games_read": 40,
+     "games_where_the_question_arises": 4,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 7,
+     "games_read": 40,
+     "of_games_where_it_could": 11,
+     "rate": 63.6
+    },
+    "S10": {
+     "games_read": 40,
+     "games_where_the_question_arises": 3,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 10,
+     "rate": 40.0
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 11,
+     "games_read": 40,
+     "of_games_where_it_could": 16,
+     "rate": 68.8
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-04-01": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-04-02": {
+   "errors": {},
+   "fired": {
+    "S07": {
+     "delta": 4.766055989199147,
+     "fired": true,
+     "mde_pp": 5.868920006772172,
+     "p": 0.0269937239615618,
+     "underpowered": true
+    },
+    "S12": {
+     "delta": 6.185991598253755,
+     "fired": true,
+     "mde_pp": 5.853677114785155,
+     "p": 0.005686538739690724,
+     "underpowered": false
+    }
+   },
+   "fired_for": [
+    "S07",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {
+    "measured null": 9
+   }
+  },
+  "CG-04-04": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "only 0 games follow a loss with an unusually short gap, need 3 before calling it a repeated pattern": 3,
+    "only 1 games follow a loss with an unusually short gap, need 3 before calling it a repeated pattern": 1
+   }
+  },
+  "CG-04-05": {
+   "errors": {},
+   "fired": {
+    "S10": {
+     "delta": 4.911563161482439,
+     "fired": true,
+     "mde_pp": 6.867046889807049,
+     "p": 0.04758053875866826,
+     "underpowered": true
+    }
+   },
+   "fired_for": [
+    "S10"
+   ],
+   "scope": "player",
+   "skipped": {
+    "measured null": 10
+   }
+  },
+  "CG-04-06": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-04-07": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-04-08": {
+   "errors": {},
+   "fired": {
+    "S11": {
+     "delta": 9.381078288354004,
+     "fired": true,
+     "mde_pp": 9.154665388362314,
+     "p": 0.006763869332485605,
+     "underpowered": false
+    }
+   },
+   "fired_for": [
+    "S11"
+   ],
+   "scope": "player",
+   "skipped": {
+    "measured null": 10
+   }
+  },
+  "CG-04-13": {
+   "errors": {},
+   "fired": {
+    "S04": {
+     "baseline": {
+      "hits": 123,
+      "of": 706,
+      "rate_pct": 17.4
+     },
+     "delta_pp": 5.7,
+     "late_games": 15,
+     "other_games": 25,
+     "p": 0.016303255256496476,
+     "slice": {
+      "hits": 84,
+      "of": 364,
+      "rate_pct": 23.1
+     }
+    }
+   },
+   "fired_for": [
+    "S04"
+   ],
+   "scope": "player",
+   "skipped": {
+    "not enough games in both bands: 0 late and 40 other, need 8 each": 3,
+    "not enough games in both bands: 1 late and 39 other, need 8 each": 1,
+    "not enough games in both bands: 2 late and 38 other, need 8 each": 1,
+    "not enough games in both bands: 3 late and 37 other, need 8 each": 1,
+    "not enough games in both bands: 4 late and 36 other, need 8 each": 1,
+    "not enough games in both bands: 6 late and 34 other, need 8 each": 1,
+    "not enough games in both bands: 7 late and 30 other, need 8 each": 1
+   }
+  },
+  "CG-04-15": {
+   "errors": {},
+   "fired": {
+    "S03": {
+     "abandoned": 3,
+     "of_games": 40,
+     "of_which_he_was_losing": 2,
+     "rate_pct": 7.5
+    },
+    "S04": {
+     "abandoned": 5,
+     "of_games": 40,
+     "of_which_he_was_losing": 3,
+     "rate_pct": 12.5
+    },
+    "S05": {
+     "abandoned": 5,
+     "of_games": 40,
+     "of_which_he_was_losing": 2,
+     "rate_pct": 12.5
+    },
+    "S12": {
+     "abandoned": 5,
+     "of_games": 40,
+     "of_which_he_was_losing": 4,
+     "rate_pct": 12.5
+    }
+   },
+   "fired_for": [
+    "S03",
+    "S04",
+    "S05",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-15-06": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "context lacks probes": 11
+   }
+  },
+  "CG-15-08": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "context lacks probes": 11
+   }
+  },
+  "CG-18-01": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-18-05": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-18-06": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "delta": 4.0,
+     "fired": true,
+     "p": 0.0,
+     "underpowered": false
+    },
+    "S02": {
+     "delta": 3.6500000000000004,
+     "fired": true,
+     "p": 0.005,
+     "underpowered": false
+    },
+    "S03": {
+     "delta": 2.0999999999999996,
+     "fired": true,
+     "p": 0.0,
+     "underpowered": false
+    },
+    "S04": {
+     "delta": 6.8500000000000005,
+     "fired": true,
+     "p": 0.0,
+     "underpowered": false
+    },
+    "S05": {
+     "delta": 5.849999999999999,
+     "fired": true,
+     "p": 0.0,
+     "underpowered": false
+    },
+    "S06": {
+     "delta": 2.200000000000001,
+     "fired": true,
+     "p": 0.0,
+     "underpowered": false
+    },
+    "S07": {
+     "delta": 16.95,
+     "fired": true,
+     "p": 0.0,
+     "underpowered": false
+    },
+    "S09": {
+     "delta": 2.7,
+     "fired": true,
+     "p": 0.0,
+     "underpowered": false
+    },
+    "S10": {
+     "delta": 2.0999999999999996,
+     "fired": true,
+     "p": 0.0,
+     "underpowered": false
+    },
+    "S11": {
+     "delta": 11.1,
+     "fired": true,
+     "p": 0.0,
+     "underpowered": false
+    },
+    "S12": {
+     "delta": 4.699999999999999,
+     "fired": true,
+     "p": 0.0,
+     "underpowered": false
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-18-11": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "flagged": 12,
+     "of_games": 37,
+     "rate_pct": 32.4
+    },
+    "S02": {
+     "flagged": 3,
+     "in_fast_formats_pct": 11.1,
+     "in_slow_formats_pct": 4.5,
+     "of_games": 40,
+     "rate_pct": 7.5,
+     "slow_vs_fast_p": 0.5718151633561319
+    },
+    "S04": {
+     "flagged": 3,
+     "of_games": 40,
+     "rate_pct": 7.5
+    },
+    "S05": {
+     "flagged": 7,
+     "in_fast_formats_pct": 33.3,
+     "in_slow_formats_pct": 8.0,
+     "of_games": 40,
+     "rate_pct": 17.5,
+     "slow_vs_fast_p": 0.9464804948264509
+    },
+    "S06": {
+     "flagged": 5,
+     "of_games": 40,
+     "rate_pct": 12.5
+    },
+    "S07": {
+     "flagged": 8,
+     "of_games": 40,
+     "rate_pct": 20.0
+    },
+    "S09": {
+     "flagged": 5,
+     "of_games": 40,
+     "rate_pct": 12.5
+    },
+    "S10": {
+     "flagged": 12,
+     "of_games": 40,
+     "rate_pct": 30.0
+    },
+    "S11": {
+     "flagged": 6,
+     "of_games": 40,
+     "rate_pct": 15.0
+    },
+    "S12": {
+     "flagged": 4,
+     "of_games": 40,
+     "rate_pct": 10.0
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-18-12": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-18-13": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-18-14": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-19-01": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 9,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 42.9
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 13,
+     "games_read": 40,
+     "of_games_where_it_could": 27,
+     "rate": 48.1
+    },
+    "S03": {
+     "established_states_only": true,
+     "games": 16,
+     "games_read": 40,
+     "of_games_where_it_could": 29,
+     "rate": 55.2
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 8,
+     "games_read": 40,
+     "of_games_where_it_could": 18,
+     "rate": 44.4
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 8,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 38.1
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 9,
+     "games_read": 40,
+     "of_games_where_it_could": 16,
+     "rate": 56.2
+    },
+    "S07": {
+     "established_states_only": true,
+     "games": 7,
+     "games_read": 40,
+     "of_games_where_it_could": 20,
+     "rate": 35.0
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 8,
+     "games_read": 40,
+     "of_games_where_it_could": 22,
+     "rate": 36.4
+    },
+    "S10": {
+     "established_states_only": true,
+     "games": 8,
+     "games_read": 40,
+     "of_games_where_it_could": 23,
+     "rate": 34.8
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 6,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 28.6
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 13,
+     "rate": 30.8
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-19-06": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 4.8
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 3,
+     "games_read": 40,
+     "of_games_where_it_could": 27,
+     "rate": 11.1
+    },
+    "S03": {
+     "established_states_only": true,
+     "games": 3,
+     "games_read": 40,
+     "of_games_where_it_could": 29,
+     "rate": 10.3
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 18,
+     "rate": 11.1
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 9.5
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 16,
+     "rate": 12.5
+    },
+    "S07": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 20,
+     "rate": 10.0
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 22,
+     "rate": 18.2
+    },
+    "S10": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 23,
+     "rate": 4.3
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 5,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 23.8
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 13,
+     "rate": 7.7
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-19-07": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 19.0
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 3,
+     "games_read": 40,
+     "of_games_where_it_could": 27,
+     "rate": 11.1
+    },
+    "S03": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 29,
+     "rate": 13.8
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 18,
+     "rate": 5.6
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 3,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 14.3
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 16,
+     "rate": 6.2
+    },
+    "S07": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 20,
+     "rate": 10.0
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 22,
+     "rate": 0.0
+    },
+    "S10": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 23,
+     "rate": 0.0
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 0.0
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 13,
+     "rate": 0.0
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-19-08": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 3,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 14.3
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 27,
+     "rate": 0.0
+    },
+    "S03": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 29,
+     "rate": 0.0
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 18,
+     "rate": 0.0
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 4.8
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 16,
+     "rate": 0.0
+    },
+    "S07": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 20,
+     "rate": 5.0
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 22,
+     "rate": 0.0
+    },
+    "S10": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 23,
+     "rate": 0.0
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 3,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 14.3
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 13,
+     "rate": 0.0
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-19-09": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 10,
+     "games_read": 40,
+     "of_games_where_it_could": 39,
+     "rate": 25.6
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 11,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 27.5
+    },
+    "S03": {
+     "established_states_only": true,
+     "games": 13,
+     "games_read": 40,
+     "of_games_where_it_could": 38,
+     "rate": 34.2
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 13,
+     "games_read": 40,
+     "of_games_where_it_could": 39,
+     "rate": 33.3
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 11,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 27.5
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 12,
+     "games_read": 40,
+     "of_games_where_it_could": 39,
+     "rate": 30.8
+    },
+    "S07": {
+     "established_states_only": true,
+     "games": 9,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 22.5
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 15,
+     "games_read": 40,
+     "of_games_where_it_could": 39,
+     "rate": 38.5
+    },
+    "S10": {
+     "established_states_only": true,
+     "games": 12,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 30.0
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 11,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 27.5
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 14,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 35.0
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-19-10": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 4.8
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 18,
+     "rate": 5.6
+    },
+    "S03": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 20,
+     "rate": 0.0
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 23,
+     "rate": 0.0
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 26,
+     "rate": 3.8
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 22,
+     "rate": 4.5
+    },
+    "S07": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 19,
+     "rate": 0.0
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 20,
+     "rate": 10.0
+    },
+    "S10": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 22,
+     "rate": 0.0
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 17,
+     "rate": 0.0
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 19,
+     "rate": 0.0
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-19-11": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 21,
+     "rate": 9.5
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 3,
+     "games_read": 40,
+     "of_games_where_it_could": 18,
+     "rate": 16.7
+    },
+    "S03": {
+     "established_states_only": true,
+     "games": 5,
+     "games_read": 40,
+     "of_games_where_it_could": 20,
+     "rate": 25.0
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 23,
+     "rate": 0.0
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 26,
+     "rate": 7.7
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 22,
+     "rate": 9.1
+    },
+    "S07": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 19,
+     "rate": 10.5
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 1,
+     "games_read": 40,
+     "of_games_where_it_could": 20,
+     "rate": 5.0
+    },
+    "S10": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 22,
+     "rate": 9.1
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 17,
+     "rate": 0.0
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 19,
+     "rate": 0.0
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-19-13": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 3,
+     "games_read": 40,
+     "of_games_where_it_could": 5,
+     "rate": 60.0
+    },
+    "S02": {
+     "games_read": 40,
+     "games_where_the_question_arises": 3,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S03": {
+     "games_read": 40,
+     "games_where_the_question_arises": 4,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S04": {
+     "games_read": 40,
+     "games_where_the_question_arises": 0,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 4,
+     "games_read": 40,
+     "of_games_where_it_could": 5,
+     "rate": 80.0
+    },
+    "S06": {
+     "games_read": 40,
+     "games_where_the_question_arises": 1,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S07": {
+     "games_read": 40,
+     "games_where_the_question_arises": 2,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S09": {
+     "games_read": 40,
+     "games_where_the_question_arises": 2,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S10": {
+     "games_read": 40,
+     "games_where_the_question_arises": 1,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S11": {
+     "games_read": 40,
+     "games_where_the_question_arises": 4,
+     "insufficient_evidence": true,
+     "needed": 5
+    },
+    "S12": {
+     "games_read": 40,
+     "games_where_the_question_arises": 1,
+     "insufficient_evidence": true,
+     "needed": 5
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-19-14": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 7,
+     "games_read": 40,
+     "of_games_where_it_could": 11,
+     "rate": 63.6
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 12,
+     "games_read": 40,
+     "of_games_where_it_could": 14,
+     "rate": 85.7
+    },
+    "S03": {
+     "established_states_only": true,
+     "games": 10,
+     "games_read": 40,
+     "of_games_where_it_could": 17,
+     "rate": 58.8
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 7,
+     "games_read": 40,
+     "of_games_where_it_could": 8,
+     "rate": 87.5
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 5,
+     "games_read": 40,
+     "of_games_where_it_could": 9,
+     "rate": 55.6
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 9,
+     "games_read": 40,
+     "of_games_where_it_could": 10,
+     "rate": 90.0
+    },
+    "S07": {
+     "established_states_only": true,
+     "games": 7,
+     "games_read": 40,
+     "of_games_where_it_could": 7,
+     "rate": 100.0
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 5,
+     "games_read": 40,
+     "of_games_where_it_could": 9,
+     "rate": 55.6
+    },
+    "S10": {
+     "established_states_only": true,
+     "games": 10,
+     "games_read": 40,
+     "of_games_where_it_could": 12,
+     "rate": 83.3
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 6,
+     "games_read": 40,
+     "of_games_where_it_could": 7,
+     "rate": 85.7
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 5,
+     "games_read": 40,
+     "of_games_where_it_could": 5,
+     "rate": 100.0
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-19-16": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 5.0
+    },
+    "S02": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 5.0
+    },
+    "S03": {
+     "established_states_only": true,
+     "games": 2,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 5.0
+    },
+    "S04": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 0.0
+    },
+    "S05": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 0.0
+    },
+    "S06": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 0.0
+    },
+    "S07": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 0.0
+    },
+    "S09": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 0.0
+    },
+    "S10": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 0.0
+    },
+    "S11": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 0.0
+    },
+    "S12": {
+     "established_states_only": true,
+     "games": 0,
+     "games_read": 40,
+     "of_games_where_it_could": 40,
+     "rate": 0.0
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {}
+  },
+  "CG-21-01": {
+   "errors": {},
+   "fired": {
+    "S05": {
+     "delta": 4.263554554583834,
+     "fired": true,
+     "mde_pp": 5.003354120421009,
+     "p": 0.021261056255033745,
+     "underpowered": true
+    },
+    "S06": {
+     "delta": 4.706092469805551,
+     "fired": true,
+     "mde_pp": 5.065923712275517,
+     "p": 0.012830594610528025,
+     "underpowered": true
+    },
+    "S11": {
+     "delta": 3.6117826056735076,
+     "fired": true,
+     "mde_pp": 4.154170048470008,
+     "p": 0.01885456322018628,
+     "underpowered": true
+    }
+   },
+   "fired_for": [
+    "S05",
+    "S06",
+    "S11"
+   ],
+   "scope": "player",
+   "skipped": {
+    "measured null": 8
+   }
+  },
+  "CG-21-02": {
+   "errors": {},
+   "fired": {
+    "S10": {
+     "delta": 2.9099768041571092,
+     "fired": true,
+     "mde_pp": 4.158791356682035,
+     "p": 0.047323996682929595,
+     "underpowered": true
+    }
+   },
+   "fired_for": [
+    "S10"
+   ],
+   "scope": "player",
+   "skipped": {
+    "measured null": 10
+   }
+  },
+  "CG-21-03": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-21-04": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-21-05": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-21-06": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-21-07": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-21-08": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-21-12": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "delta": 7.991450497505179,
+     "fired": true,
+     "mde_pp": 8.165329538719732,
+     "p": 0.010040890583002598,
+     "underpowered": true
+    },
+    "S03": {
+     "delta": 16.26669310095938,
+     "fired": true,
+     "mde_pp": 6.5448819967910215,
+     "p": 5.461459197682806e-10,
+     "underpowered": false
+    },
+    "S04": {
+     "delta": 13.513847814597836,
+     "fired": true,
+     "mde_pp": 7.413079963915816,
+     "p": 4.597359447052526e-06,
+     "underpowered": false
+    },
+    "S05": {
+     "delta": 8.151468679957532,
+     "fired": true,
+     "mde_pp": 6.028851682290672,
+     "p": 0.0005717862634676692,
+     "underpowered": false
+    },
+    "S06": {
+     "delta": 8.876682602651478,
+     "fired": true,
+     "mde_pp": 6.243156836725726,
+     "p": 0.0002927070813328022,
+     "underpowered": false
+    },
+    "S07": {
+     "delta": 9.783550909311558,
+     "fired": true,
+     "mde_pp": 6.549393080949442,
+     "p": 0.00015368974135283165,
+     "underpowered": false
+    },
+    "S09": {
+     "delta": 7.640389324443895,
+     "fired": true,
+     "mde_pp": 5.453277884358292,
+     "p": 0.00034326414319588584,
+     "underpowered": false
+    },
+    "S10": {
+     "delta": 10.713730923441862,
+     "fired": true,
+     "mde_pp": 5.293176396443471,
+     "p": 3.8072425942828233e-07,
+     "underpowered": false
+    },
+    "S11": {
+     "delta": 7.669241652164113,
+     "fired": true,
+     "mde_pp": 5.289192549160167,
+     "p": 0.00023406110147104642,
+     "underpowered": false
+    },
+    "S12": {
+     "delta": 8.62568393949147,
+     "fired": true,
+     "mde_pp": 5.908900342428601,
+     "p": 0.00020466149094184815,
+     "underpowered": false
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "player",
+   "skipped": {
+    "measured null": 1
+   }
+  },
+  "CG-21-13": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "measured null": 11
+   }
+  },
+  "CG-24-02": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "player",
+   "skipped": {
+    "context lacks probes": 11
+   }
+  },
+  "CG-25-01": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S02": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S03": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S04": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S05": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S06": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S07": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S09": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S10": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S11": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S12": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "composite",
+   "skipped": {}
+  },
+  "CG-25-02": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 4 evaluated, need 2. Missing: CG-23-08, CG-23-01, CG-23-18, CG-20-15": 11
+   }
+  },
+  "CG-25-04": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    },
+    "S02": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    },
+    "S03": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    },
+    "S04": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    },
+    "S05": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    },
+    "S06": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    },
+    "S07": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    },
+    "S09": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    },
+    "S10": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    },
+    "S11": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    },
+    "S12": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 4
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "composite",
+   "skipped": {}
+  },
+  "CG-25-05": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 4 evaluated, need 2. Missing: CG-21-22, CG-10-01, CG-17-15, CG-17-01": 11
+   }
+  },
+  "CG-25-06": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 6 evaluated, need 3. Missing: CG-20-15, CG-20-14, CG-22-08, CG-22-13, CG-23-18, CG-23": 11
+   }
+  },
+  "CG-25-07": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 4 evaluated, need 2. Missing: CG-22-07, CG-22-10, CG-22-03, CG-22-01": 11
+   }
+  },
+  "CG-25-11": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 4 evaluated, need 2. Missing: CG-16-07, CG-06-02, CG-01-06, CG-02-09": 11
+   }
+  },
+  "CG-25-12": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 7 evaluated, need 2. Missing: CG-21-09, CG-21-10, CG-21-11, CG-21-16, CG-21-17, CG-17": 11
+   }
+  },
+  "CG-25-13": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 1 of 4 evaluated, need 2. Missing: CG-18-03, CG-18-08, CG-18-11": 1
+   }
+  },
+  "CG-25-14": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 5 evaluated, need 2. Missing: CG-08-37, CG-08-40, CG-08-42, CG-15-04, CG-06-10": 11
+   }
+  },
+  "CG-25-15": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 5 evaluated, need 2. Missing: CG-17-01, CG-17-03, CG-17-09, CG-16-13, CG-06-11": 11
+   }
+  },
+  "CG-25-16": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 3
+    },
+    "S02": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 3
+    },
+    "S03": {
+     "by_group": {},
+     "inputs_evaluated": 3,
+     "signal_count": 2
+    },
+    "S04": {
+     "by_group": {},
+     "inputs_evaluated": 3,
+     "signal_count": 2
+    },
+    "S05": {
+     "by_group": {},
+     "inputs_evaluated": 3,
+     "signal_count": 2
+    },
+    "S06": {
+     "by_group": {},
+     "inputs_evaluated": 3,
+     "signal_count": 2
+    },
+    "S07": {
+     "by_group": {},
+     "inputs_evaluated": 3,
+     "signal_count": 2
+    },
+    "S09": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 3
+    },
+    "S10": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 3
+    },
+    "S11": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 3
+    },
+    "S12": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 3
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "composite",
+   "skipped": {}
+  },
+  "CG-25-17": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 4 evaluated, need 2. Missing: CG-21-22, CG-10-01, CG-17-15, CG-16-01": 11
+   }
+  },
+  "CG-25-18": {
+   "errors": {},
+   "fired": {
+    "S03": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 3
+    }
+   },
+   "fired_for": [
+    "S03"
+   ],
+   "scope": "composite",
+   "skipped": {}
+  },
+  "CG-25-19": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S02": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S03": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S04": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S05": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S06": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S07": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S09": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S10": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S11": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    },
+    "S12": {
+     "by_group": {},
+     "inputs_evaluated": 4,
+     "signal_count": 4
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "composite",
+   "skipped": {}
+  },
+  "CG-25-20": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 5 evaluated, need 2. Missing: CG-23-01, CG-23-02, CG-23-08, CG-23-18, CG-08-39": 11
+   }
+  },
+  "CG-25-21": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 1 of 4 evaluated, need 2. Missing: CG-04-12, CG-15-05, CG-21-21": 11
+   }
+  },
+  "CG-25-22": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 1 of 4 evaluated, need 2. Missing: CG-04-03, CG-04-11, CG-04-04": 7
+   }
+  },
+  "CG-25-24": {
+   "errors": {},
+   "fired": {
+    "S01": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 5
+    },
+    "S02": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 5
+    },
+    "S09": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 5
+    },
+    "S10": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 5
+    },
+    "S11": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 5
+    },
+    "S12": {
+     "by_group": {},
+     "inputs_evaluated": 5,
+     "signal_count": 5
+    }
+   },
+   "fired_for": [
+    "S01",
+    "S02",
+    "S09",
+    "S10",
+    "S11",
+    "S12"
+   ],
+   "scope": "composite",
+   "skipped": {}
+  },
+  "CG-25-25": {
+   "errors": {},
+   "fired": {},
+   "fired_for": [],
+   "scope": "composite",
+   "skipped": {
+    "not enough of its inputs ran: 0 of 5 evaluated, need 2. Missing: CG-23-13, CG-23-14, CG-23-09, CG-23-10, CG-23-19": 11
+   }
+  }
+ },
+ "note": "player and composite detectors run locally on the cohort copy (games + game_analyses, pulled 15 Dec 2026), no engine; every fire is unvalidated unless detector_evidence says otherwise",
+ "students": [
+  "S01",
+  "S02",
+  "S03",
+  "S04",
+  "S05",
+  "S06",
+  "S07",
+  "S09",
+  "S10",
+  "S11",
+  "S12"
+ ]
+}

@@ -290,6 +290,41 @@ def engine_gap(engine, fen: str, played_uci: str, best_uci: str) -> Optional[int
         out.append(info["score"].pov(b.turn).score(mate_score=10000))
     return out[0] - out[1]
 
+
+# ------------------------------------------------- category templates
+# AUTHORED, short. For rows with no hand-written cells (registered but never
+# seen on the cohort, or waived): one line per catalogue category. On a
+# waived row they are PROPOSED, since there is no detector behind them.
+BEHAVIOUR_NOTE = ("These are things the coach checks across many games, never words shown to a student "
+                  "(detector_sentences.json: a catalogue name states a motive).")
+CATEGORY = {
+    "Advantage conversion and survival": ("whether a won or lost position changed result, and on which move", "conversion practice from the student's own won positions; endgame skills", "share of winning positions converted, per game state"),
+    "Attack and defense": ("king-zone attackers and defenders, threats answered or not, on the moves that cost", "steps:threats; theme:defensive_move; mate themes", "threats answered share; costly king-safety misses per game"),
+    "Attention and board awareness": ("the kind of best move missed, against the student's own other chances (BLIND_SPOTS method)", "the matching line or habit lesson", "miss rate on that kind of chance, about 90 games per student to see"),
+    "Beginner and fundamental skills": ("the rule or habit the move broke", "steps classes (first_steps_classes.json)", "steps topic states in answer memory"),
+    "Calculation": ("the depth of the refuting line and whether its first move was forcing; needs multi-PV for most rows", "blunder check one move deeper; forcing-move scan", "costly multi-move misses per game"),
+    "Checkmate patterns": ("whether the student missed or allowed the mate, and its depth", "mate themes in curriculum_map; Lichess mate themes", "missed and allowed mates per game; lesson topic states"),
+    "Composite profiles (multi-signal only)": ("only the input rows' own evidence; no production caller found for composites. " + BEHAVIOUR_NOTE, "NONE: a profile is not a lesson; teach the input rows", "the input rows' outcomes"),
+    "Confidence and opponent-dependent behavior": ("error rate in a slice (opponent stronger, weaker, equal) against the student's own baseline, with the MDE. " + BEHAVIOUR_NOTE, "NONE as a lesson; the coach uses it to choose when to give a lesson", "the slice gap closing, measured with its MDE"),
+    "Context-specific performance (observations, not diagnoses)": ("a rate in one context against the student's own baseline; an observation, not a cause", "NONE as a lesson; it tells the coach where to look", "the gap closing, with its MDE"),
+    "Endgame skills": ("the endgame type and whether the student's move changed the result (tablebase for five men or fewer)", "skill:endgame_* lessons in curriculum_map", "endgame skill topic states; results kept in those endgames"),
+    "Impulsiveness and patience": ("time spent per move and the move's cost, per move only (the time tendency is not supported). " + BEHAVIOUR_NOTE, "steps:before_you_move", "costly fast moves per game, as a per-move fact"),
+    "Judgment": ("the engine's view of the alternatives the student rejected; needs multi-PV", "no curriculum idea exists", "not defined yet"),
+    "Middlegame positional skills": ("the structure or piece-placement fact on the costly moves", "concept ideas (IQP, minority attack, prophylaxis) from rating 1500", "costly positional moves per game"),
+    "Mistake signatures": ("the refutation shape and the swap count on the costly move", "the steps habits (captures, threats, loose pieces, before you move)", "costly misses of that signature per game"),
+    "Openings": ("the move where the student left known lines and its cost", "opening skills in curriculum_map (24 openings)", "opening topic states; cost in the first moves"),
+    "Planning and adaptability": ("whether the moves followed one plan; needs a plan model that does not exist", "no curriculum idea exists", "not defined yet"),
+    "Pressure handling and resilience": ("error rate after a setback against the student's own baseline, with the MDE. " + BEHAVIOUR_NOTE, "NONE as a lesson; the coach chooses timing and tone", "the gap closing, with its MDE"),
+    "Rating and development": ("rating history and games over time", "NONE as a lesson", "rating and costly-miss trends with their power"),
+    "Risk-taking and playing personality": ("the move type the student prefers against the engine's alternatives. " + BEHAVIOUR_NOTE, "NONE as a lesson", "not defined yet"),
+    "Self-awareness and metacognition": ("the student's own answers (probes, reflection) against what the games show", "probe sessions (EXERCISE evidence)", "the gap between answers and games"),
+    "Tactical motifs: each has recognition, execution, prevention and retention outcomes": ("whether the motif's move was the engine best and the student played it", "theme drills in curriculum_map; Lichess themes", "the four outcomes on the theme topic"),
+    "Tilt, consistency and session behavior": ("error rate by session position and after losses, against the student's own baseline, with the MDE. " + BEHAVIOUR_NOTE, "NONE as a lesson; the coach chooses when to suggest a break", "the gap closing, with its MDE"),
+    "Time management": ("time per move, per move only: the time-pressure tendency and the trace-back are not supported (TIME_CONTEXT report)", "NONE until the per-move fact is validated", "per-move time facts only"),
+    "Training effectiveness": ("answer memory states over time (answer_memory.py:799) against later games", "NONE: it measures the teaching itself", "the six states moving on taught topics"),
+}
+P_BAR = 0.05 / (58 * 11)   # player rows x students, Bonferroni
+
 # ------------------------------------------------------------- cohort fires
 
 def cohort_fires(cohort: str, evals_path: str, engine_path: Optional[str] = None,
@@ -308,6 +343,7 @@ def cohort_fires(cohort: str, evals_path: str, engine_path: Optional[str] = None
     neg = defaultdict(Counter)          # did -> student -> costly negative fires
     neg_any = defaultdict(Counter)      # did -> student -> negative fires
     unknown = Counter()
+    skipped = defaultdict(Counter)
     candidates = defaultdict(list)
     for d in mo:
         u = d["user_id"]
@@ -315,6 +351,8 @@ def cohort_fires(cohort: str, evals_path: str, engine_path: Optional[str] = None
             continue
         moves[u] += 1
         games[u].add(d["game_id"])
+        for sdid, why in ((d.get("detectors") or {}).get("skipped") or {}).items():
+            skipped[sdid][why] += 1
         fired = (d.get("detectors") or {}).get("fired") or {}
         b_uci, b_san = best.get((u, d["game_id"], d["move_number"]), (None, None))
         cp = d.get("cp_loss") or 0
@@ -378,7 +416,8 @@ def cohort_fires(cohort: str, evals_path: str, engine_path: Optional[str] = None
     students = sorted(moves)
     out = {"note": SCHEMA_NOTE, "students": students,
            "moves": dict(moves), "games": {u: len(games[u]) for u in students},
-           "costly_cp": COSTLY_CP, "detectors": {}}
+           "costly_cp": COSTLY_CP, "detectors": {},
+           "skipped": {did: dict(c) for did, c in skipped.items()}}
     tot_moves = sum(moves.values())
     for did in fires:
         n_neg = sum(neg[did].values())
@@ -482,6 +521,11 @@ def build(args) -> List[Dict[str, str]]:
                     lichess_by_snake[iid] = lich[key]
     with open(FIRES_CACHE, encoding="utf-8") as fh:
         fires = json.load(fh)
+    player = {}
+    pf_path = os.path.join(HERE, "detector_coaching_player_fires.json")
+    if os.path.exists(pf_path):
+        with open(pf_path, encoding="utf-8") as fh:
+            player = json.load(fh)["detectors"]
     authored = {}
     if os.path.exists(AUTHORED):
         authored = {r["detector_id"]: r for r in _csv(AUTHORED)}
@@ -573,8 +617,23 @@ def build(args) -> List[Dict[str, str]]:
             example = ("%s %s move %s: played %s, engine %s (%s); checked: %s" % (
                 e["student"], e["game"], e["move_number"], e["played"], e["best"], e["phase"],
                 e.get("checked", "not checked")) if e else "")
+        elif did in player:
+            pr = player[did]
+            ps = [u for u, v in pr["fired"].items() if isinstance(v, dict) and isinstance(v.get("p"), (int, float))]
+            strong = [u for u in ps if pr["fired"][u]["p"] < P_BAR and not pr["fired"][u].get("underpowered")]
+            skip = "; ".join("%s x%d" % (k, n) for k, n in list(pr["skipped"].items())[:2])
+            fires_cell = ("%s detector, local run (no engine): fired for %d of 11 (%s)%s; skipped: %s; unvalidated%s"
+                          % (pr["scope"], len(pr["fired_for"]), ",".join(pr["fired_for"]) or "none",
+                             ("; %d of them pass p < %.1e (Bonferroni, 58 rows x 11) and are not underpowered: %s"
+                              % (len(strong), P_BAR, ",".join(strong) or "none")) if ps else "",
+                             skip or "none",
+                             "; no production caller found for composites, and fed with any-ever move fires it fires for almost everyone"
+                             if pr["scope"] == "composite" else ""))
+            example = ""
         else:
-            fires_cell = "" if not registered else "registered; 0 fires on the cohort"
+            sk = fires.get("skipped", {}).get(did)
+            fires_cell = ("" if not registered else
+                          "registered; 0 fires on the cohort" + ("; skipped: %s" % "; ".join("%s x%d" % kv for kv in sk.items()) if sk else ""))
             example = ""
         power = ""
         if f and f["median_per_game"] > 0:
@@ -587,6 +646,8 @@ def build(args) -> List[Dict[str, str]]:
                      % (math.ceil(47.04 / lam), math.ceil(47.04 / lam), lam))
 
         reaches = bool(b.get("reaches_player") or older_live)
+        tpl = CATEGORY.get(row["category"])
+        lead = "AUTHORED (category template): " if registered else "PROPOSED: "
         if a.get("status"):
             status = a["status"]
         elif not registered and not all_ideas:
@@ -620,16 +681,19 @@ def build(args) -> List[Dict[str, str]]:
             "subskill": row["detector"],
             "event_group": a.get("event_group") or "(not seen on the cohort) " + row["category"],
             "status": status,
-            "possible_underlying_causes": a.get("possible_underlying_causes") or "PROPOSED: not yet written",
+            "possible_underlying_causes": a.get("possible_underlying_causes") or (
+                lead + "investigate " + tpl[0] if tpl else "PROPOSED: not yet written"),
             "diagnostic_method": diag,
             "teaching_intervention": a.get("teaching_intervention") or (
-                "teach through " + ", ".join(all_ideas) if all_ideas else "PROPOSED: not yet written"),
+                "teach through " + ", ".join(all_ideas) if all_ideas else
+                (lead + tpl[1] if tpl else "PROPOSED: not yet written")),
             "existing_content": _cell(*ex),
             "missing_content": missing,
             "improvement_evidence": a.get("improvement_evidence") or (
                 "outcomes %s; answer-memory states on %s" % ("/".join(outcomes[did]) or "-",
                                                              ", ".join("lesson:" + i for i in all_ideas))
-                if all_ideas else "outcomes %s; PROPOSED: no topic yet" % ("/".join(outcomes[did]) or "-")),
+                if all_ideas else "outcomes %s; %s" % ("/".join(outcomes[did]) or "-",
+                                                     (lead + tpl[2]) if tpl else "PROPOSED: no topic yet")),
             "fires_on_cohort_schema27": fires_cell,
             "cohort_example": example,
             "prevention_power": power,
