@@ -6807,13 +6807,7 @@ async def evaluate_pending_move(
                     "eval_before": engine_evidence.get("eval_before"),
                     "eval_after": engine_evidence.get("eval_after"),
                     "eval_valid": bool(engine_evidence.get("eval_valid")),
-                    "caption_verified": bool(
-                        (unified_decision.get("proof") or {}).get("caption_verified")
-                    ),
-                    # Which proof the words rest on ("reason_<kind>"): the end
-                    # of the game teaches the idea it proves
-                    # (services/coach_game_idea.py).
-                    "rule_name": (unified_decision.get("proof") or {}).get("rule_name"),
+                    **_stored_proof(unified_decision.get("proof")),
                     "experience_version": UNIFIED_V1_EXPERIENCE,
                     "proposed_at": decision_created_at,
                     "delivered_at": decision_created_at if visible_layer else None,
@@ -10179,6 +10173,37 @@ async def _promote_session_to_game(
                 f"({len(pgn_moves)} moves, {blunders}B {mistakes}M, acc={accuracy}%)")
 
 
+# "The caller said nothing about who was mated" is not the same answer as
+# "the caller said the user was not mated", and None cannot tell them apart.
+_NO_MATE_ANSWER = object()
+
+
+def _stored_proof(proof: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Which proof a stored coaching decision keeps.
+
+    A decision carries its proof in two kinds, and a row that keeps only the
+    first misreports the strongest sentences the coach says. The guardian's
+    "Are you sure?" lines cannot be caption-verified -- there is no played move
+    and no better move to check them against yet -- so _guardian_response marks
+    them `caption_verified: False, board_verified: True`
+    (services/unified_pwc_coaching_2.py), and _guardian_stop only produces one
+    for a danger it can prove on the board.
+
+    Storing caption_verified alone made every guard row read as unverified. On
+    session a24cec4b (2026-12-27) all three critical_interrupt rows looked
+    unchecked; all three were in fact true on the board, including a mate in
+    one the student then avoided. `rule_name` says which proof the words rest
+    on ("reason_<kind>"); the end of the game teaches the idea it proves
+    (services/coach_game_idea.py).
+    """
+    p = proof or {}
+    return {
+        "caption_verified": bool(p.get("caption_verified")),
+        "board_verified": bool(p.get("board_verified")),
+        "rule_name": p.get("rule_name"),
+    }
+
+
 def apply_game_over_to_update(board, update: dict, surface_session: dict | None = None) -> dict:
     """Stamp completion onto `update` when `board` is a finished game.
 
@@ -10200,6 +10225,16 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
     # repetition question from the move stack. So the session's own moves are
     # replayed to ask that one question. A tester repeated Rh7+ Kg8 Rg7+ Kh8
     # five times and the game went on (report_2026-12-14, item e).
+    # Who was mated is an ANSWER FROM THE CALLER, never a stored field. It is
+    # taken out of `update` first, before any early return, because the early
+    # return below used to skip the pop that lived at the end of this function:
+    # an ordinary, non-final coach move therefore wrote `_user_is_mated: true`
+    # onto a live game. Measured on prod 2026-12-27: 31 of 568 coach_sessions
+    # carried it, 9 of them still status=active, one at the position after
+    # 1.e4, and it is never stored false. A stored flag saying a game in
+    # progress was a checkmate is a trap for whoever reads it next.
+    user_is_mated = update.pop("_user_is_mated", _NO_MATE_ANSWER)
+
     drawn_outright = None
     try:
         from services.coach_game_board import board_with_history, drawn_without_a_claim
@@ -10230,8 +10265,8 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
         # completed game with no result, and a log line -- rather than a
         # confident "loss" that might be a win. The whole reason this helper
         # exists is that a missing branch shipped quietly for weeks.
-        if "_user_is_mated" in update:
-            update["result"] = "loss" if update["_user_is_mated"] else "win"
+        if user_is_mated is not _NO_MATE_ANSWER:
+            update["result"] = "loss" if user_is_mated else "win"
         else:
             logger.warning(
                 "[coach_play] game over stamped without _user_is_mated; "
@@ -10243,7 +10278,6 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
         # the game went on anyway.
         update["status"] = "completed"
         update["result"] = "draw"
-    update.pop("_user_is_mated", None)
     if (
         update.get("status") == "completed"
         and (surface_session or {}).get("experience_version") == "unified_v1"
