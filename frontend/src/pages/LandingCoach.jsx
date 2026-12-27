@@ -57,7 +57,7 @@ function PieceVisual({ pieces, className = "", label }) {
     <div
       role="img"
       aria-label={label}
-      className={`relative flex items-end justify-center gap-2 overflow-hidden rounded-[24px] px-6 pt-10 ${className}`}
+      className={`relative flex items-center justify-center gap-4 overflow-hidden rounded-[24px] px-8 ${className}`}
       style={{
         background:
           "radial-gradient(120% 90% at 50% 0%, rgb(126 231 194 / 0.16), rgb(7 20 17 / 0) 70%), linear-gradient(180deg, rgb(12 32 26), rgb(7 20 17))",
@@ -75,7 +75,7 @@ function PieceVisual({ pieces, className = "", label }) {
           whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.7, delay: 0.1 + i * 0.12, ease }}
-          className="w-[28%] max-w-[150px] select-none"
+          className="w-[42%] max-w-[230px] select-none"
           style={{ filter: "drop-shadow(0 18px 24px rgb(0 0 0 / 0.55))" }}
         />
       ))}
@@ -260,7 +260,7 @@ export default function LandingCoach() {
       </section>
 
       {/* --------------------------------------------- knowing vs why --- */}
-      <section id="how-it-works" className="mx-auto max-w-6xl px-5 py-20 sm:py-24">
+      <section id="how-it-works" style={{ scrollMarginTop: "88px" }} className="mx-auto max-w-6xl px-5 py-20 sm:py-24">
         <Reveal>
           <h2 className="max-w-3xl text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl lg:text-5xl">
             Knowing the best move isn&rsquo;t the same as{" "}
@@ -310,7 +310,10 @@ export default function LandingCoach() {
       <section
         id="try-the-coach"
         className="border-y border-white/5 px-5 py-20 sm:py-24"
-        style={{ background: "linear-gradient(180deg, rgb(8 26 21), rgb(7 20 17))" }}
+        style={{
+          scrollMarginTop: "88px",
+          background: "linear-gradient(180deg, rgb(8 26 21), rgb(7 20 17))",
+        }}
       >
         <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-2">
           <Reveal>
@@ -357,11 +360,12 @@ export default function LandingCoach() {
       </section>
 
       {/* ---------------------------------------------- more than a rating --- */}
-      <section id="for-parents" className="border-t border-white/5 bg-white/[0.02]">
+      <section id="for-parents" style={{ scrollMarginTop: "88px" }} className="border-t border-white/5 bg-white/[0.02]">
         <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-20 sm:py-24 lg:grid-cols-[0.9fr_1.1fr]">
           <Reveal>
             <PieceVisual
-              pieces={["black-king", "white-pawn"]}
+              // A black king on a near-black panel cannot be seen. Both light.
+              pieces={["white-king", "white-pawn"]}
               label="A king and a pawn"
               className="h-[260px] sm:h-[320px]"
             />
@@ -402,7 +406,7 @@ export default function LandingCoach() {
       </section>
 
       {/* --------------------------------------------------------- faq --- */}
-      <section id="faqs" className="mx-auto max-w-3xl px-5 py-20 sm:py-24">
+      <section id="faqs" style={{ scrollMarginTop: "88px" }} className="mx-auto max-w-3xl px-5 py-20 sm:py-24">
         <Reveal>
           <h2 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
             Before your <span style={{ color: ACCENT }}>first move</span>.
