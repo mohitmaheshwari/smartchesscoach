@@ -19,7 +19,8 @@ All numbers are from the local cohort copy: 11 students, pulled 15 Dec, move_obs
 
 - loose_pieces = **keeps** for all 11. captures and threats = **cannot tell** for all 11 (Shadow).
 - If captures and threats were allowed to decide: only S03 captures = needs (12 of 35). threats = keeps for all 11.
-- Yet the same habit groups hold **51% to 71% of each student's costly moves** (board-checked). The blunder-check group alone holds 34 to 54 costly moves per student that no other group explains.
+- Yet in each student's last 10 games, **39% to 85% (median 70%) of costly moves** are ones where the opponent's answer won material, a loose piece was taken, a threat was left standing, or a free capture was missed. "Their answer won material" alone is 60% at the median (34% to 79%), and 1.3 to 4.1 such moves per game.
+- These shares come from a fresh engine search plus material counted along the engine's lines, not from the detectors. The detector-based count (my first draft said "51% to 71%") was measured against the engine and refused: it is right only 33% to 72% of the time. See [safety_check_gate_authorisation.md](safety_check_gate_authorisation.md).
 
 **So "open the existing steps by evidence" does not cover it.** The machinery is there, but its question is wrong for this job:
 
@@ -61,12 +62,19 @@ Home stays one lesson plus proof: no list. The student text has no numbers.
 │  [ Start: check their answer ]          a few minutes    │
 │                                                          │
 │  From your last game                                     │
-│  ✓ You checked their answer and kept your bishop         │
-│    in the middle of the game.                            │
-│  ✗ Near the end, their rook move won a pawn you          │
-│    could have kept.                                      │
+│  ✗ Near the end, you moved your rook and their knight    │
+│    took your pawn. That was the answer to look for.      │
 └──────────────────────────────────────────────────────────┘
 ```
+
+When the last game had no costly answer missed, the proof line says only that, and only if the game had enough real chances (see section 3, item 6):
+
+```
+│  From your last game                                     │
+│  No strong answer got past you in this game.             │
+```
+
+The blunder check never shows a ✓ line. V1 cannot see a move the student chose not to play (section 4), so "you checked their answer" would be a claim we cannot prove. A ✓ line comes only from the three habits that `habit_chances` already counts (captures, threats, loose pieces), for example: "✓ You took the free pawn your opponent left."
 
 The lesson uses the same lesson rule as the habit classes: Watch, Practice, Check alone, recall the next day.
 
@@ -87,22 +95,30 @@ Tomorrow   One position again, no help.
 ## 3. In scope (V1)
 
 1. **A new evidence kind in `habit_status`:** costly misses per game in the habit's group.
-   - Last 10 games on the student's own, board-checked, at least 100 cp.
+   - Last 10 games on the student's own, at least 100 cp.
+   - Counted by the engine-material rule ([safety_check_gate_authorisation.md](safety_check_gate_authorisation.md), section 4): a fresh engine search plus material along the engine's lines. The detector groups are not used; they were refused.
    - It sits beside the per-chance rate. Either one can say "needs".
+   - V1 opens on it only for the blunder check, and for loose pieces if open question 1 locks a cut-off that 10 games can carry. For threats and captures, 10 games cannot separate students from any useful cut-off (authorisation, section 5).
 2. **A new habit idea `steps:blunder_check`** in `curriculum_map`, in the basics family, with no rating ceiling. It is offered only by evidence, like the other habits above 1199.
    - Topic: **`lesson:steps:blunder_check`**. It passes the topic rule (coaching_relationship.py:148).
    - It never writes to or reads `calculation_depth`, which answer memory refuses as evidence (answer_memory.py:210).
 3. **The blunder-check lesson content**, in the same format as `first_steps_classes.json` (Watch, Practice, Check, recall):
-   - Own positions come from the student's costly moves where the opponent's reply refutes the move (CG-20-08 / CG-20-09). Each must pass the board check and the engine check:
-     - the reply is the engine's best
-     - the reply nets at least 100 cp
+   - Own positions come from the student's costly moves that the engine-material rule counts as a blunder check. Each must pass:
+     - the answer shown is the engine's best reply, and its line wins at least one pawn of material, or mates
      - the accepted safe moves are the engine-endorsed set
    - Lichess positions: the position before the puzzle's first move, which is the opponent's mistake in the puzzle. "If you play this, what is their answer?" The answer is the puzzle's solution, endorsed by the engine as in release-175.
 4. **Practice for the existing habit classes:** the student's own costly positions first, then the existing `habit_positions` pools. This applies to every student; under 1200 it replaces nothing, it only adds the own positions first.
 5. **Which lesson leads:** the habit whose group costs the student the most costly moves per game in the last 10 games. One lesson at a time on Home. Today that is the blunder check for all 11 students.
 6. **Did and missed in later games:**
-   - For the three counted habits, the existing `habit_chances` (handled / missed).
-   - For the blunder check, the costly blunder-check moves in each new game, shown as one ✓ and one ✗ line.
+   - For the three counted habits, the existing `habit_chances` (handled / missed). Only these can give a ✓ line.
+   - For the blunder check, only the miss side: the costly blunder-check moves in each new game, shown as one ✗ line (the most costly one), counted by the engine-material rule.
+   - When a game has no blunder-check miss, the line "no strong answer got past you" is shown only if the game had at least CHANCE_FLOOR real chances. A real chance is a student move in a live position (stored eval within 3 pawns either way) after which the opponent has a capture. CHANCE_FLOOR is set from data (`scope3_gate_validation_run3.log`, all 40 games of each student):
+     - Games with at least one costly blunder-check miss had a median of 16 real chances. The 10th percentile was 7.
+     - Proposed floor: 7, so a clean game must have had at least as many chances as nine in ten of the games where a miss happened.
+     - Of 91 games with no miss, 71 reach the floor.
+     - This was measured with the refused detector count of misses. It is re-locked with the engine-material rule under open question 1 before any code.
+
+     Below the floor, nothing is said.
 7. **Coach memory:** answers go to answer memory under the lesson topic, and the six states apply. No new collection.
 
 ## 4. Out of scope (V1)
@@ -120,30 +136,39 @@ Behaviour, not activity:
 
 1. **Prevention.** Among students who finish the blunder-check lesson, costly blunder-check moves per game fall in their next games compared with the games before.
    - Read per student and pooled.
-   - At the cohort median of 2.4 per game, seeing one student's rate halve takes about 20 games before and 20 after (two-sided 0.05, 80% power; 47 / 2.4). So the first per-student reading comes after about 20 games, and pooled readings come sooner.
+   - At the cohort median of 2.8 per game (engine-material rule), seeing one student's rate halve takes about 17 games before and 17 after (two-sided 0.05, 80% power; 47 / 2.8). So the first per-student reading comes after about 17 games, and pooled readings come sooner.
    - The target number is open question 4.
 2. **Retention.** At least half of those who reach `solid_alone` on `lesson:steps:blunder_check` are not `slipped` on the next-day and later recall.
-3. **Honesty.** No student is offered a habit their games show they keep. Every ✓ and ✗ line points at a real move that passes the board check.
+3. **Honesty.** No student is offered a habit their games show they keep. Every ✓ and ✗ line points at a real move, confirmed by the engine-material rule.
 
 ## 6. Open questions
 
-1. **Evidence floor for the three existing habits.** Costly misses per game, last 10 games (`scope2_cutoff_probe.log`):
+1. **Evidence floor.** Students passing each cut-off: costly misses per game, last 10 games, engine-material rule (`scope4_engine_rule_probe.log`):
 
-   | habit | 0.3 | 0.5 | 1.0 | 1.5 |
-   |---|---|---|---|---|
-   | threats | 11 | 11 | 5 | 3 |
-   | loose_pieces | 11 | 9 | 2 | 1 |
-   | captures | 10 | 9 | 4 | 1 |
-   | counting | 9 | 2 | 0 | 0 |
+   | habit | 0.3 | 0.5 | 1.0 | 1.5 | 2.0 |
+   |---|---|---|---|---|---|
+   | blunder check | 11 | 11 | 11 | 10 | 10 |
+   | loose pieces | 11 | 11 | 9 | 7 | 3 |
+   | threats | 9 | 8 | 1 | 0 | 0 |
+   | captures | 11 | 9 | 1 | 1 | 1 |
 
-   Stability at 0.5: the same students qualify in the 10 games before for loose (9 of 9) and captures (9 of 9). The blunder check has no cliff: every student is at 1.3 or more, so a floor does not separate anyone.
+   - The blunder check has no cliff: every student is at 1.3 or more, so a floor does not separate anyone.
+   - With 10 games, loose pieces at 0.5 is clear for 8 of 11. Threats and captures at 0.5 are clear for only 1 of 11 each (authorisation, section 5).
+   - The detector-based table in my first draft is withdrawn.
    - *Why open:* this is a lock-via-data decision, not mine.
    - *Unblock:* Mohit picks the question ("costly enough to teach" vs "worse than peers"), then /lock-via-data runs the candidates on the local copy and locks one.
 2. **Above 1200, skip the toy Watch and Practice and go straight to own positions?**
    - *Why open:* it is a teaching judgement.
    - *Unblock:* Mohit decides; a blind second Claude reviews three sample lessons.
-3. **Gate grade.** The new evidence is built on Shadow detectors (CG-20-08 / 20-09 / 20-01 / 07-07), checked on the board: 98%, 87-88%, 95%, 92% hold. The plan gate (`detector_quality.can_influence(..., "plan")`) does not allow Shadow evidence to decide.
-   - *Unblock:* a measured authorisation for the combined rule, with the board check and engine check as the validation (detector_evidence style). Owner: the coordinator decides who.
+3. **Gate grade.** Measured in [safety_check_gate_authorisation.md](safety_check_gate_authorisation.md).
+   - The detector-based rule is refused: precision 33% to 72% against a fresh engine. Hand reads show "free" captures that were not free, and missed chances of the student's own counted as blunder checks.
+   - The engine-material rule for the blunder check:
+     - counts 92.0% of Lichess blunders at depth 20 (95.8% of those it calls costly)
+     - counts 1.5% of quiet student moves
+     - has no clean hard negative yet
+
+     That is short of Caption as the bar is written.
+   - *Unblock:* the reviewer picks way (a) or way (b) in that file's section 6. Until then the rule is Shadow, and the plan gate does not let it decide.
 4. **The success number.** How large a drop counts.
    - *Unblock:* Mohit, after seeing the power line above.
 
@@ -151,6 +176,6 @@ Behaviour, not activity:
 
 - Mohit signs this scope, typed in a window.
 - Open question 1 is locked by /lock-via-data on the local copy.
-- Open question 3: the evidence rule has a grade that lets it decide a plan, with its measurement recorded.
+- Open question 3: the engine-material rule has a grade that lets it decide a plan, recorded in `detector_evidence` / `detector_quality` with its measurement.
 - Check open PRs and branches touching `curriculum_map.py`, `daily_plan.py`, `habit_positions`, `first_steps_classes.json` and `answer_memory.py` before the first edit.
 - /audit-pre-code runs before the first file.
