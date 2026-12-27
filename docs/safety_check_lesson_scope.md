@@ -19,8 +19,8 @@ All numbers are from the local cohort copy: 11 students, pulled 15 Dec, move_obs
 
 - loose_pieces = **keeps** for all 11. captures and threats = **cannot tell** for all 11 (Shadow).
 - If captures and threats were allowed to decide: only S03 captures = needs (12 of 35). threats = keeps for all 11.
-- Yet in each student's last 10 games, **39% to 85% (median 70%) of costly moves** are ones where the opponent's answer won material, a loose piece was taken, a threat was left standing, or a free capture was missed. "Their answer won material" alone is 60% at the median (34% to 79%), and 1.3 to 4.1 such moves per game.
-- These shares come from a fresh engine search plus material counted along the engine's lines, not from the detectors. The detector-based count (my first draft said "51% to 71%") was measured against the engine and refused: it is right only 33% to 72% of the time. See [safety_check_gate_authorisation.md](safety_check_gate_authorisation.md).
+- Yet in each student's last 10 games, **22% to 65% (median 51%) of costly moves** are ones where the student's own move let the opponent win material that was not winnable before the move. That is 0.9 to 3.6 such moves per game (median 2.2). This is the blunder check.
+- These shares come from a fresh engine search plus material counted along the engine's lines, not from the detectors. They count only losses the move made new (null-move check, 28 Dec). An earlier count without that check (60% median) is superseded. The detector-based count (my first draft said "51% to 71%") was measured against the engine and refused: it is right only 33% to 72% of the time. See [safety_check_gate_authorisation.md](safety_check_gate_authorisation.md).
 
 **So "open the existing steps by evidence" does not cover it.** The machinery is there, but its question is wrong for this job:
 
@@ -136,7 +136,7 @@ Behaviour, not activity:
 
 1. **Prevention.** Among students who finish the blunder-check lesson, costly blunder-check moves per game fall in their next games compared with the games before.
    - Read per student and pooled.
-   - At the cohort median of 2.8 per game (engine-material rule), seeing one student's rate halve takes about 17 games before and 17 after (two-sided 0.05, 80% power; 47 / 2.8). So the first per-student reading comes after about 17 games, and pooled readings come sooner.
+   - At the cohort median of 2.2 per game (engine-material rule, new losses only), seeing one student's rate halve takes about 21 games before and 21 after (two-sided 0.05, 80% power; 47 / 2.2). So the first per-student reading comes after about 21 games, and pooled readings come sooner.
    - The target number is open question 4.
 2. **Retention.** At least half of those who reach `solid_alone` on `lesson:steps:blunder_check` are not `slipped` on the next-day and later recall.
 3. **Honesty.** No student is offered a habit their games show they keep. Every ✓ and ✗ line points at a real move, confirmed by the engine-material rule.
@@ -147,13 +147,13 @@ Behaviour, not activity:
 
    | habit | 0.3 | 0.5 | 1.0 | 1.5 | 2.0 |
    |---|---|---|---|---|---|
-   | blunder check | 11 | 11 | 11 | 10 | 10 |
-   | loose pieces | 11 | 11 | 9 | 7 | 3 |
-   | threats | 9 | 8 | 1 | 0 | 0 |
-   | captures | 11 | 9 | 1 | 1 | 1 |
+   | blunder check (new losses, 28 Dec) | 11 | 11 | 10 | 10 | 8 |
+   | loose pieces (new losses, 28 Dec) | 11 | 10 | 6 | 2 | 0 |
+   | threats (27 Dec rule, not re-measured) | 9 | 8 | 1 | 0 | 0 |
+   | captures (27 Dec rule, not re-measured) | 11 | 9 | 1 | 1 | 1 |
 
-   - The blunder check has no cliff: every student is at 1.3 or more, so a floor does not separate anyone.
-   - With 10 games, loose pieces at 0.5 is clear for 8 of 11. Threats and captures at 0.5 are clear for only 1 of 11 each (authorisation, section 5).
+   - The blunder check has almost no cliff. One student is under 1.0 per game (0.9); everyone else is at 1.5 or more.
+   - With 10 games: the blunder check at 1.0 is clear for 9 of 11, and loose pieces at 0.5 for 6 of 11. Threats and captures at 0.5 were clear for only 1 of 11 each, so they wait (coordinator, 28 Dec).
    - The detector-based table in my first draft is withdrawn.
    - *Why open:* this is a lock-via-data decision, not mine.
    - *Unblock:* Mohit picks the question ("costly enough to teach" vs "worse than peers"), then /lock-via-data runs the candidates on the local copy and locks one.
@@ -162,13 +162,10 @@ Behaviour, not activity:
    - *Unblock:* Mohit decides; a blind second Claude reviews three sample lessons.
 3. **Gate grade.** Measured in [safety_check_gate_authorisation.md](safety_check_gate_authorisation.md).
    - The detector-based rule is refused: precision 33% to 72% against a fresh engine. Hand reads show "free" captures that were not free, and missed chances of the student's own counted as blunder checks.
-   - The engine-material rule for the blunder check:
-     - counts 92.0% of Lichess blunders at depth 20 (95.8% of those it calls costly)
-     - counts 1.5% of quiet student moves
-     - has no clean hard negative yet
-
-     That is short of Caption as the bar is written.
-   - *Unblock:* the reviewer picks way (a) or way (b) in that file's section 6. Until then the rule is Shadow, and the plan gate does not let it decide.
+   - The reviewer chose way (b) on 28 Dec. The rule now counts only losses the move made new. It is reproducible: the engine's memory is cleared for each move.
+   - The blunder check counts 94.6% of Lichess blunders that had no threat before them (87 of 92, depth 20) and 1.0% of quiet student moves.
+   - Loose pieces count 92.2% of hangingPiece puzzles with no threat before them (59 of 64) and 1.0% of quiet moves.
+   - *Unblock:* the blind board labels. 206 items are built in `blind_packet/` and wait for a fresh window. `grade_blind.py` then gives precision and the false-positive rate against them. Until graded, the rule is Shadow.
 4. **The success number.** How large a drop counts.
    - *Unblock:* Mohit, after seeing the power line above.
 

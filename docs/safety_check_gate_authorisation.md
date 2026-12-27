@@ -5,7 +5,67 @@ Goes with: [safety_check_lesson_scope.md](safety_check_lesson_scope.md), open qu
 Data: the local cohort copy (11 students, S08 left out, move_observations schema 27) and the public Lichess puzzle file. No live reads, no model calls.
 Logs: `chessguru_tasks/DETECTOR_COACHING_MAP/scope3_*.log`, `scope4_engine_rule_probe.log`, `scope5_engine_rule_lichess2.log`.
 
-## Verdict
+## Update, 28 Dec: way (b) chosen; the rule now counts only NEW losses
+
+The reviewer accepted the refusal of the detector rule and chose way (b). Sections 1 to 6 below are the 27 Dec record and are left as they were. Their engine-rule numbers (blunder check 60% of costly moves, 2.8 per game) are **superseded** by this section.
+
+**What changed in the rule (v3).** A loss counts only if the student's move made it possible. Every win is measured from the position before the student's move, so an even trade never counts. The blunder check counts a costly move (fresh drop ≥ 100) when any of these holds:
+
+- a capture that was **not already winning** with the student passing (null-move position) now wins ≥ 1 pawn;
+- the opponent's best line wins ≥ 1 pawn more than it would have after a pass;
+- the opponent now mates, and a pass would not have allowed mate;
+- the move answered the old threat (its first move no longer wins or mates), and the opponent's best line now wins ≥ 1 pawn or mates. That is a new loss in place of the old one.
+
+Loose pieces count when a capture that was not already winning now wins ≥ 1 pawn.
+
+The engine's memory is cleared before each move, so a label is the same every run. Code: `scratchpad/dcm/engine_rule_v2.py`, not in git.
+
+**Why each step was taken** (logs in the task folder):
+
+- **v2** added the null-move check. Reading six dropped Lichess cases (`scope6_v2_drop_handread.log`):
+  - Five were threats that already stood before the move. That is correct under the new definition: they are "threat not answered", not blunder checks.
+  - One was a bug. gxh4 removes the old threat (the rook) but opens a new mate, and v2 compared mate with mate by size only. v3 fixes it.
+- **Reproducibility.** Without clearing the engine's memory, 43 of 200 packet labels (21.5%) differed from a cleared run (`scope7_stability.log`). With clearing, two runs agree on 200 of 200.
+  - So the rule is now reproducible. But many labels sit close to the one-pawn line, and a different depth would move some of them.
+  - The blind labels grade the reproducible version.
+
+**Results, reproducible v3** (`scope8_rule_v3_repro_students.log`, `scope8_rule_v3_repro_lichess.log`):
+
+| Check | Blunder check | Loose pieces |
+|---|---|---|
+| Lichess, costly setting-up move with **no threat before it**, so the loss must be new (outside label) | 87/92 = 94.6% (87.9-97.7), depth 20 | 59/64 = 92.2% (83.0-96.6), on hangingPiece puzzles, depth 20 |
+| Lichess, all costly setting-up moves | 195/288 = 67.7% | 117/185 = 63.2% (hangingPiece) |
+| Quiet student moves counted (n=200) | 2/200 = 1.0% (0.3-3.6) | 2/200 = 1.0% (0.3-3.6) |
+| Per student, last 10 games, per game | median 2.2 (0.9-3.6) | median 1.1 (0.4-1.7) |
+| Share of fresh-costly moves | median 51% (22-65%) | — |
+| Students at or above the cut-off | 10 of 11 at 1.0 | 10 of 11 at 0.5 |
+| Power, 10 games (Poisson 95%) | clearly above 9, cannot tell 2 | clearly above 6, cannot tell 5 |
+
+The all-puzzles line is not a recall figure. Most Lichess setting-up blunders (196 of 288) leave a threat that already stood, and by this definition those are not new.
+
+The hangingPiece draw is n = 200 as asked, but only 64 of its costly items had no threat before the move. A clean n ≥ 200 for loose pieces needs a draw of about 600.
+
+**Sanity on the four hand-read moves:**
+
+| Move | Label | Why |
+|---|---|---|
+| S03 Be8 | not counted | the opponent had no strong answer; correct |
+| S09 Bd5 | counted, blunder check and loose | Nxd5 is a new capture; correct |
+| S04 d6 | counted, blunder check | the move adds two pawns of loss on top of the old Bxf1 threat; borderline |
+| S01 h4 | counted | borderline: in the pass position, the engine scores the old Rxd3 just under one pawn, so the d3 pawn is not treated as already lost. The coordinator's concern about this exact case is not settled by the engine. The blind labels decide it. |
+
+**The blind test, status: packet built, not yet labelled.**
+
+- `chessguru_tasks/DETECTOR_COACHING_MAP/blind_packet/` holds `packet.json` (206 items) and `INSTRUCTIONS.md`.
+  - 200 cohort costly moves: 100 the rule counted and 100 it did not (by the run that built the packet; the reproducible labels give 107 and 93).
+  - 6 controls: 3 Lichess one-move hanging pieces, 3 quiet moves after which the opponent has no capture.
+  - No rule output, no S-ids.
+- The answer key and the reproducible rule labels are in `work/`, which the labeller is told not to open.
+- The labeller reads the board with python-chess only: no engine, no paid model calls. It answers one forced question per item and must give a line for every "yes". `grade_blind.py` replays each line with plain python-chess and checks the material against the position before the move. Controls are graded first.
+- **One difference from the 3 Dec judge method:** that method used two separate paid calls per item. Here a window labels in its own session in one pass, so the free answer and the forced answer are not kept apart.
+- **Needs:** a fresh window, assigned by the coordinator. I do not start helper agents.
+
+## Verdict (27 Dec, kept as the record)
 
 1. **The combined detector rule is refused for Plan.**
    - The rule: a costly move counts in a habit group when a detector of that group fires with miss polarity and passes the board check.

@@ -1,5 +1,30 @@
 # Detector-to-Coaching Mapping Catalogue
 
+## Correction, 28 Dec 2026: the group shares and board_check rates used a refused rule
+
+The group shares in the task REPORT (for example "blunder check: 48% of costly moves, 2.40 per game") and the `board_check` rates were counted with one rule. A costly move counted in a group when a detector of that group fired with miss polarity and passed a swap-count board check.
+
+On 27-28 Dec that rule was measured against a fresh Stockfish search plus material counted along the engine's lines, and **refused** (`docs/safety_check_gate_authorisation.md`):
+
+- Precision: blunder check 66.5%, loose pieces 72%, captures 44.5%, threats 32.5% (n = 200 each).
+- Recall: 22% to 60%.
+- Hand reads show two problems the swap count cannot see. CG-07-07 / CG-20-03 call a capture "free" when it costs a rook or the queen elsewhere. CG-20-09 counts the student's own missed chances as replies that refute the move.
+
+**Re-measured with the engine rule** (reproducible, counts only losses the student's move made new; last 10 games, 11 students):
+
+| Group | Per game | Share of fresh-costly moves |
+|---|---|---|
+| blunder check | median 2.2 (0.9-3.6) | median 51% (22-65%) |
+| loose pieces | median 1.1 (0.4-1.7) | not computed |
+
+**Not re-measured** (the old figures stand only as detector counts, not as student facts):
+
+- threats, missed captures, no tactic, missed tactic, counting, own king, pawn structure, mate
+- the per-row `board_check` column
+- the per-row cohort examples (each passed the swap count and an engine gap of 100 cp or more, but not the new-loss check)
+
+The whole map was not rerun. The blunder check is still the biggest group for every student. The ranked build list is not reordered here.
+
 `detector_coaching_map.csv` has one row per canonical detector (523 rows; none removed). It is built by `build_detector_coaching_map.py`, so the mechanical columns do not drift.
 
 **Fires are as of move_observations schema 27.** They come from the cohort copy pulled 15 Dec 2026: 11 students, 40 games each, with S08 left out (S08 is S01's second account). The v27 to v28 change alters detector output on about 2,420 rows (Game Review drift check), so the fire counts are a snapshot.
