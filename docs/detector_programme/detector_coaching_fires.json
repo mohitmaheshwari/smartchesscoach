@@ -1,0 +1,8938 @@
+{
+ "costly_cp": 100,
+ "detectors": {
+  "CG-05-03": {
+   "cohort_rate_per_move": 0.0158,
+   "costly_negative": 242,
+   "example": {
+    "best": "f5",
+    "cp_loss": 300,
+    "game": "G-S05-35",
+    "move_number": 15,
+    "phase": "opening",
+    "played": "Nd2",
+    "student": "S05"
+   },
+   "fires": 1397,
+   "mde_per_student_points": 1.3,
+   "median_per_game": 0.525,
+   "per_student": {
+    "S01": {
+     "costly_negative": 18,
+     "fires": 118,
+     "negative": 118,
+     "per_game": 0.45,
+     "z_vs_rest": -0.56
+    },
+    "S02": {
+     "costly_negative": 21,
+     "fires": 137,
+     "negative": 137,
+     "per_game": 0.525,
+     "z_vs_rest": 0.36
+    },
+    "S03": {
+     "costly_negative": 38,
+     "fires": 139,
+     "negative": 139,
+     "per_game": 0.95,
+     "z_vs_rest": 3.54
+    },
+    "S04": {
+     "costly_negative": 25,
+     "fires": 104,
+     "negative": 104,
+     "per_game": 0.625,
+     "z_vs_rest": 2.06
+    },
+    "S05": {
+     "costly_negative": 20,
+     "fires": 135,
+     "negative": 135,
+     "per_game": 0.5,
+     "z_vs_rest": -1.14
+    },
+    "S06": {
+     "costly_negative": 24,
+     "fires": 128,
+     "negative": 128,
+     "per_game": 0.6,
+     "z_vs_rest": 0.89
+    },
+    "S07": {
+     "costly_negative": 24,
+     "fires": 113,
+     "negative": 113,
+     "per_game": 0.6,
+     "z_vs_rest": 0.94
+    },
+    "S09": {
+     "costly_negative": 21,
+     "fires": 130,
+     "negative": 130,
+     "per_game": 0.525,
+     "z_vs_rest": -0.58
+    },
+    "S10": {
+     "costly_negative": 30,
+     "fires": 178,
+     "negative": 178,
+     "per_game": 0.75,
+     "z_vs_rest": 0.45
+    },
+    "S11": {
+     "costly_negative": 10,
+     "fires": 119,
+     "negative": 119,
+     "per_game": 0.256,
+     "z_vs_rest": -2.73
+    },
+    "S12": {
+     "costly_negative": 11,
+     "fires": 96,
+     "negative": 96,
+     "per_game": 0.275,
+     "z_vs_rest": -2.78
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S03"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-05-04": {
+   "cohort_rate_per_move": 0.0266,
+   "costly_negative": 408,
+   "example": {
+    "best": "Nc3",
+    "cp_loss": 300,
+    "game": "G-S06-27",
+    "move_number": 10,
+    "phase": "opening",
+    "played": "h4",
+    "student": "S06"
+   },
+   "fires": 408,
+   "mde_per_student_points": 1.7,
+   "median_per_game": 0.875,
+   "per_student": {
+    "S01": {
+     "costly_negative": 39,
+     "fires": 39,
+     "negative": 39,
+     "per_game": 0.975,
+     "z_vs_rest": 0.83
+    },
+    "S02": {
+     "costly_negative": 33,
+     "fires": 33,
+     "negative": 33,
+     "per_game": 0.825,
+     "z_vs_rest": 0.03
+    },
+    "S03": {
+     "costly_negative": 44,
+     "fires": 44,
+     "negative": 44,
+     "per_game": 1.1,
+     "z_vs_rest": 1.14
+    },
+    "S04": {
+     "costly_negative": 33,
+     "fires": 33,
+     "negative": 33,
+     "per_game": 0.825,
+     "z_vs_rest": 0.88
+    },
+    "S05": {
+     "costly_negative": 35,
+     "fires": 35,
+     "negative": 35,
+     "per_game": 0.875,
+     "z_vs_rest": -1.28
+    },
+    "S06": {
+     "costly_negative": 48,
+     "fires": 48,
+     "negative": 48,
+     "per_game": 1.2,
+     "z_vs_rest": 2.53
+    },
+    "S07": {
+     "costly_negative": 20,
+     "fires": 20,
+     "negative": 20,
+     "per_game": 0.5,
+     "z_vs_rest": -2.5
+    },
+    "S09": {
+     "costly_negative": 33,
+     "fires": 33,
+     "negative": 33,
+     "per_game": 0.825,
+     "z_vs_rest": -1.17
+    },
+    "S10": {
+     "costly_negative": 54,
+     "fires": 54,
+     "negative": 54,
+     "per_game": 1.35,
+     "z_vs_rest": 1.13
+    },
+    "S11": {
+     "costly_negative": 35,
+     "fires": 35,
+     "negative": 35,
+     "per_game": 0.897,
+     "z_vs_rest": -0.4
+    },
+    "S12": {
+     "costly_negative": 34,
+     "fires": 34,
+     "negative": 34,
+     "per_game": 0.85,
+     "z_vs_rest": -1.03
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-05-05": {
+   "cohort_rate_per_move": 0.0293,
+   "costly_negative": 449,
+   "example": {
+    "best": "Bc4",
+    "cp_loss": 300,
+    "game": "G-S06-29",
+    "move_number": 7,
+    "phase": "opening",
+    "played": "Bd3",
+    "student": "S06"
+   },
+   "fires": 449,
+   "mde_per_student_points": 1.7,
+   "median_per_game": 0.925,
+   "per_student": {
+    "S01": {
+     "costly_negative": 34,
+     "fires": 34,
+     "negative": 34,
+     "per_game": 0.85,
+     "z_vs_rest": -0.67
+    },
+    "S02": {
+     "costly_negative": 37,
+     "fires": 37,
+     "negative": 37,
+     "per_game": 0.925,
+     "z_vs_rest": 0.15
+    },
+    "S03": {
+     "costly_negative": 66,
+     "fires": 66,
+     "negative": 66,
+     "per_game": 1.65,
+     "z_vs_rest": 4.11
+    },
+    "S04": {
+     "costly_negative": 39,
+     "fires": 39,
+     "negative": 39,
+     "per_game": 0.975,
+     "z_vs_rest": 1.43
+    },
+    "S05": {
+     "costly_negative": 37,
+     "fires": 37,
+     "negative": 37,
+     "per_game": 0.925,
+     "z_vs_rest": -1.59
+    },
+    "S06": {
+     "costly_negative": 41,
+     "fires": 41,
+     "negative": 41,
+     "per_game": 1.025,
+     "z_vs_rest": 0.61
+    },
+    "S07": {
+     "costly_negative": 35,
+     "fires": 35,
+     "negative": 35,
+     "per_game": 0.875,
+     "z_vs_rest": -0.36
+    },
+    "S09": {
+     "costly_negative": 34,
+     "fires": 34,
+     "negative": 34,
+     "per_game": 0.85,
+     "z_vs_rest": -1.6
+    },
+    "S10": {
+     "costly_negative": 57,
+     "fires": 57,
+     "negative": 57,
+     "per_game": 1.425,
+     "z_vs_rest": 0.82
+    },
+    "S11": {
+     "costly_negative": 36,
+     "fires": 36,
+     "negative": 36,
+     "per_game": 0.923,
+     "z_vs_rest": -0.84
+    },
+    "S12": {
+     "costly_negative": 33,
+     "fires": 33,
+     "negative": 33,
+     "per_game": 0.825,
+     "z_vs_rest": -1.79
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S03"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-05-06": {
+   "cohort_rate_per_move": 0.0257,
+   "costly_negative": 394,
+   "example": {
+    "best": "Nc3",
+    "cp_loss": 300,
+    "game": "G-S06-27",
+    "move_number": 10,
+    "phase": "opening",
+    "played": "h4",
+    "student": "S06"
+   },
+   "fires": 394,
+   "mde_per_student_points": 1.6,
+   "median_per_game": 0.9,
+   "per_student": {
+    "S01": {
+     "costly_negative": 43,
+     "fires": 43,
+     "negative": 43,
+     "per_game": 1.075,
+     "z_vs_rest": 1.79
+    },
+    "S02": {
+     "costly_negative": 35,
+     "fires": 35,
+     "negative": 35,
+     "per_game": 0.875,
+     "z_vs_rest": 0.62
+    },
+    "S03": {
+     "costly_negative": 48,
+     "fires": 48,
+     "negative": 48,
+     "per_game": 1.2,
+     "z_vs_rest": 2.09
+    },
+    "S04": {
+     "costly_negative": 36,
+     "fires": 36,
+     "negative": 36,
+     "per_game": 0.9,
+     "z_vs_rest": 1.69
+    },
+    "S05": {
+     "costly_negative": 36,
+     "fires": 36,
+     "negative": 36,
+     "per_game": 0.9,
+     "z_vs_rest": -0.9
+    },
+    "S06": {
+     "costly_negative": 34,
+     "fires": 34,
+     "negative": 34,
+     "per_game": 0.85,
+     "z_vs_rest": 0.21
+    },
+    "S07": {
+     "costly_negative": 38,
+     "fires": 38,
+     "negative": 38,
+     "per_game": 0.95,
+     "z_vs_rest": 1.01
+    },
+    "S09": {
+     "costly_negative": 37,
+     "fires": 37,
+     "negative": 37,
+     "per_game": 0.925,
+     "z_vs_rest": -0.27
+    },
+    "S10": {
+     "costly_negative": 39,
+     "fires": 39,
+     "negative": 39,
+     "per_game": 0.975,
+     "z_vs_rest": -0.99
+    },
+    "S11": {
+     "costly_negative": 20,
+     "fires": 20,
+     "negative": 20,
+     "per_game": 0.513,
+     "z_vs_rest": -2.84
+    },
+    "S12": {
+     "costly_negative": 28,
+     "fires": 28,
+     "negative": 28,
+     "per_game": 0.7,
+     "z_vs_rest": -1.84
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-05-07": {
+   "cohort_rate_per_move": 0.0253,
+   "costly_negative": 387,
+   "example": {
+    "best": "Ke7",
+    "cp_loss": 300,
+    "game": "G-S10-09",
+    "move_number": 53,
+    "phase": "endgame",
+    "played": "h4",
+    "student": "S10"
+   },
+   "fires": 387,
+   "mde_per_student_points": 1.6,
+   "median_per_game": 0.925,
+   "per_student": {
+    "S01": {
+     "costly_negative": 38,
+     "fires": 38,
+     "negative": 38,
+     "per_game": 0.95,
+     "z_vs_rest": 0.99
+    },
+    "S02": {
+     "costly_negative": 38,
+     "fires": 38,
+     "negative": 38,
+     "per_game": 0.95,
+     "z_vs_rest": 1.3
+    },
+    "S03": {
+     "costly_negative": 41,
+     "fires": 41,
+     "negative": 41,
+     "per_game": 1.025,
+     "z_vs_rest": 0.97
+    },
+    "S04": {
+     "costly_negative": 29,
+     "fires": 29,
+     "negative": 29,
+     "per_game": 0.725,
+     "z_vs_rest": 0.39
+    },
+    "S05": {
+     "costly_negative": 38,
+     "fires": 38,
+     "negative": 38,
+     "per_game": 0.95,
+     "z_vs_rest": -0.44
+    },
+    "S06": {
+     "costly_negative": 31,
+     "fires": 31,
+     "negative": 31,
+     "per_game": 0.775,
+     "z_vs_rest": -0.24
+    },
+    "S07": {
+     "costly_negative": 29,
+     "fires": 29,
+     "negative": 29,
+     "per_game": 0.725,
+     "z_vs_rest": -0.56
+    },
+    "S09": {
+     "costly_negative": 37,
+     "fires": 37,
+     "negative": 37,
+     "per_game": 0.925,
+     "z_vs_rest": -0.15
+    },
+    "S10": {
+     "costly_negative": 42,
+     "fires": 42,
+     "negative": 42,
+     "per_game": 1.05,
+     "z_vs_rest": -0.39
+    },
+    "S11": {
+     "costly_negative": 35,
+     "fires": 35,
+     "negative": 35,
+     "per_game": 0.897,
+     "z_vs_rest": -0.07
+    },
+    "S12": {
+     "costly_negative": 29,
+     "fires": 29,
+     "negative": 29,
+     "per_game": 0.725,
+     "z_vs_rest": -1.56
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-05-08": {
+   "cohort_rate_per_move": 0.1082,
+   "costly_negative": 1657,
+   "example": {
+    "best": "Ke7",
+    "cp_loss": 300,
+    "game": "G-S10-09",
+    "move_number": 53,
+    "phase": "endgame",
+    "played": "h4",
+    "student": "S10"
+   },
+   "fires": 1657,
+   "mde_per_student_points": 3.2,
+   "median_per_game": 3.75,
+   "per_student": {
+    "S01": {
+     "costly_negative": 150,
+     "fires": 150,
+     "negative": 150,
+     "per_game": 3.75,
+     "z_vs_rest": 0.95
+    },
+    "S02": {
+     "costly_negative": 130,
+     "fires": 130,
+     "negative": 130,
+     "per_game": 3.25,
+     "z_vs_rest": -0.32
+    },
+    "S03": {
+     "costly_negative": 176,
+     "fires": 176,
+     "negative": 176,
+     "per_game": 4.4,
+     "z_vs_rest": 2.15
+    },
+    "S04": {
+     "costly_negative": 146,
+     "fires": 146,
+     "negative": 146,
+     "per_game": 3.65,
+     "z_vs_rest": 3.08
+    },
+    "S05": {
+     "costly_negative": 156,
+     "fires": 156,
+     "negative": 156,
+     "per_game": 3.9,
+     "z_vs_rest": -1.53
+    },
+    "S06": {
+     "costly_negative": 142,
+     "fires": 142,
+     "negative": 142,
+     "per_game": 3.55,
+     "z_vs_rest": 0.35
+    },
+    "S07": {
+     "costly_negative": 135,
+     "fires": 135,
+     "negative": 135,
+     "per_game": 3.375,
+     "z_vs_rest": -0.18
+    },
+    "S09": {
+     "costly_negative": 165,
+     "fires": 165,
+     "negative": 165,
+     "per_game": 4.125,
+     "z_vs_rest": 0.25
+    },
+    "S10": {
+     "costly_negative": 176,
+     "fires": 176,
+     "negative": 176,
+     "per_game": 4.4,
+     "z_vs_rest": -1.15
+    },
+    "S11": {
+     "costly_negative": 115,
+     "fires": 115,
+     "negative": 115,
+     "per_game": 2.949,
+     "z_vs_rest": -3.3
+    },
+    "S12": {
+     "costly_negative": 166,
+     "fires": 166,
+     "negative": 166,
+     "per_game": 4.15,
+     "z_vs_rest": 0.27
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S04"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-05-09": {
+   "cohort_rate_per_move": 0.0089,
+   "costly_negative": 136,
+   "example": {
+    "best": "Nd5",
+    "cp_loss": 305,
+    "game": "G-S04-37",
+    "move_number": 25,
+    "phase": "middlegame",
+    "played": "Rxb7",
+    "student": "S04"
+   },
+   "fires": 136,
+   "mde_per_student_points": 1.0,
+   "median_per_game": 0.3,
+   "per_student": {
+    "S01": {
+     "costly_negative": 9,
+     "fires": 9,
+     "negative": 9,
+     "per_game": 0.225,
+     "z_vs_rest": -0.77
+    },
+    "S02": {
+     "costly_negative": 12,
+     "fires": 12,
+     "negative": 12,
+     "per_game": 0.3,
+     "z_vs_rest": 0.33
+    },
+    "S03": {
+     "costly_negative": 12,
+     "fires": 12,
+     "negative": 12,
+     "per_game": 0.3,
+     "z_vs_rest": -0.15
+    },
+    "S04": {
+     "costly_negative": 12,
+     "fires": 12,
+     "negative": 12,
+     "per_game": 0.3,
+     "z_vs_rest": 0.84
+    },
+    "S05": {
+     "costly_negative": 17,
+     "fires": 17,
+     "negative": 17,
+     "per_game": 0.425,
+     "z_vs_rest": 0.76
+    },
+    "S06": {
+     "costly_negative": 9,
+     "fires": 9,
+     "negative": 9,
+     "per_game": 0.225,
+     "z_vs_rest": -0.73
+    },
+    "S07": {
+     "costly_negative": 10,
+     "fires": 10,
+     "negative": 10,
+     "per_game": 0.25,
+     "z_vs_rest": -0.39
+    },
+    "S09": {
+     "costly_negative": 19,
+     "fires": 19,
+     "negative": 19,
+     "per_game": 0.475,
+     "z_vs_rest": 1.65
+    },
+    "S10": {
+     "costly_negative": 18,
+     "fires": 18,
+     "negative": 18,
+     "per_game": 0.45,
+     "z_vs_rest": 0.65
+    },
+    "S11": {
+     "costly_negative": 4,
+     "fires": 4,
+     "negative": 4,
+     "per_game": 0.103,
+     "z_vs_rest": -2.52
+    },
+    "S12": {
+     "costly_negative": 14,
+     "fires": 14,
+     "negative": 14,
+     "per_game": 0.35,
+     "z_vs_rest": 0.18
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-05-10": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 629,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 68,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 33,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 75,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 59,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 35,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 38,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 64,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 39,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 77,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 56,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 85,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 629,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-05-11": {
+   "cohort_rate_per_move": 0.0106,
+   "costly_negative": 163,
+   "example": {
+    "best": "Rc7",
+    "cp_loss": 299,
+    "game": "G-S10-15",
+    "move_number": 46,
+    "phase": "endgame",
+    "played": "Rxc2",
+    "student": "S10"
+   },
+   "fires": 163,
+   "mde_per_student_points": 1.1,
+   "median_per_game": 0.375,
+   "per_student": {
+    "S01": {
+     "costly_negative": 9,
+     "fires": 9,
+     "negative": 9,
+     "per_game": 0.225,
+     "z_vs_rest": -1.35
+    },
+    "S02": {
+     "costly_negative": 15,
+     "fires": 15,
+     "negative": 15,
+     "per_game": 0.375,
+     "z_vs_rest": 0.55
+    },
+    "S03": {
+     "costly_negative": 25,
+     "fires": 25,
+     "negative": 25,
+     "per_game": 0.625,
+     "z_vs_rest": 2.74
+    },
+    "S04": {
+     "costly_negative": 18,
+     "fires": 18,
+     "negative": 18,
+     "per_game": 0.45,
+     "z_vs_rest": 2.04
+    },
+    "S05": {
+     "costly_negative": 12,
+     "fires": 12,
+     "negative": 12,
+     "per_game": 0.3,
+     "z_vs_rest": -1.31
+    },
+    "S06": {
+     "costly_negative": 17,
+     "fires": 17,
+     "negative": 17,
+     "per_game": 0.425,
+     "z_vs_rest": 0.97
+    },
+    "S07": {
+     "costly_negative": 16,
+     "fires": 16,
+     "negative": 16,
+     "per_game": 0.4,
+     "z_vs_rest": 0.72
+    },
+    "S09": {
+     "costly_negative": 12,
+     "fires": 12,
+     "negative": 12,
+     "per_game": 0.3,
+     "z_vs_rest": -1.05
+    },
+    "S10": {
+     "costly_negative": 22,
+     "fires": 22,
+     "negative": 22,
+     "per_game": 0.55,
+     "z_vs_rest": 0.81
+    },
+    "S11": {
+     "costly_negative": 8,
+     "fires": 8,
+     "negative": 8,
+     "per_game": 0.205,
+     "z_vs_rest": -1.89
+    },
+    "S12": {
+     "costly_negative": 9,
+     "fires": 9,
+     "negative": 9,
+     "per_game": 0.225,
+     "z_vs_rest": -1.86
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-05-12": {
+   "cohort_rate_per_move": 0.0275,
+   "costly_negative": 421,
+   "example": {
+    "best": "Nxc6",
+    "cp_loss": 298,
+    "game": "G-S07-09",
+    "move_number": 13,
+    "phase": "opening",
+    "played": "Qa4",
+    "student": "S07"
+   },
+   "fires": 421,
+   "mde_per_student_points": 1.7,
+   "median_per_game": 0.9,
+   "per_student": {
+    "S01": {
+     "costly_negative": 37,
+     "fires": 37,
+     "negative": 37,
+     "per_game": 0.925,
+     "z_vs_rest": 0.26
+    },
+    "S02": {
+     "costly_negative": 33,
+     "fires": 33,
+     "negative": 33,
+     "per_game": 0.825,
+     "z_vs_rest": -0.16
+    },
+    "S03": {
+     "costly_negative": 64,
+     "fires": 64,
+     "negative": 64,
+     "per_game": 1.6,
+     "z_vs_rest": 4.34
+    },
+    "S04": {
+     "costly_negative": 40,
+     "fires": 40,
+     "negative": 40,
+     "per_game": 1.0,
+     "z_vs_rest": 2.05
+    },
+    "S05": {
+     "costly_negative": 38,
+     "fires": 38,
+     "negative": 38,
+     "per_game": 0.95,
+     "z_vs_rest": -1.0
+    },
+    "S06": {
+     "costly_negative": 36,
+     "fires": 36,
+     "negative": 36,
+     "per_game": 0.9,
+     "z_vs_rest": 0.15
+    },
+    "S07": {
+     "costly_negative": 32,
+     "fires": 32,
+     "negative": 32,
+     "per_game": 0.8,
+     "z_vs_rest": -0.5
+    },
+    "S09": {
+     "costly_negative": 35,
+     "fires": 35,
+     "negative": 35,
+     "per_game": 0.875,
+     "z_vs_rest": -1.03
+    },
+    "S10": {
+     "costly_negative": 50,
+     "fires": 50,
+     "negative": 50,
+     "per_game": 1.25,
+     "z_vs_rest": 0.26
+    },
+    "S11": {
+     "costly_negative": 24,
+     "fires": 24,
+     "negative": 24,
+     "per_game": 0.615,
+     "z_vs_rest": -2.49
+    },
+    "S12": {
+     "costly_negative": 32,
+     "fires": 32,
+     "negative": 32,
+     "per_game": 0.8,
+     "z_vs_rest": -1.56
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S03"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-05-13": {
+   "cohort_rate_per_move": 0.0402,
+   "costly_negative": 615,
+   "example": {
+    "best": "Na6",
+    "cp_loss": 300,
+    "game": "G-S10-32",
+    "move_number": 18,
+    "phase": "middlegame",
+    "played": "Bc2",
+    "student": "S10"
+   },
+   "fires": 615,
+   "mde_per_student_points": 2.0,
+   "median_per_game": 1.35,
+   "per_student": {
+    "S01": {
+     "costly_negative": 53,
+     "fires": 53,
+     "negative": 53,
+     "per_game": 1.325,
+     "z_vs_rest": 0.16
+    },
+    "S02": {
+     "costly_negative": 38,
+     "fires": 38,
+     "negative": 38,
+     "per_game": 0.95,
+     "z_vs_rest": -1.74
+    },
+    "S03": {
+     "costly_negative": 61,
+     "fires": 61,
+     "negative": 61,
+     "per_game": 1.525,
+     "z_vs_rest": 0.64
+    },
+    "S04": {
+     "costly_negative": 54,
+     "fires": 54,
+     "negative": 54,
+     "per_game": 1.35,
+     "z_vs_rest": 1.78
+    },
+    "S05": {
+     "costly_negative": 54,
+     "fires": 54,
+     "negative": 54,
+     "per_game": 1.35,
+     "z_vs_rest": -1.42
+    },
+    "S06": {
+     "costly_negative": 65,
+     "fires": 65,
+     "negative": 65,
+     "per_game": 1.625,
+     "z_vs_rest": 2.03
+    },
+    "S07": {
+     "costly_negative": 57,
+     "fires": 57,
+     "negative": 57,
+     "per_game": 1.425,
+     "z_vs_rest": 0.93
+    },
+    "S09": {
+     "costly_negative": 53,
+     "fires": 53,
+     "negative": 53,
+     "per_game": 1.325,
+     "z_vs_rest": -0.99
+    },
+    "S10": {
+     "costly_negative": 81,
+     "fires": 81,
+     "negative": 81,
+     "per_game": 2.025,
+     "z_vs_rest": 1.35
+    },
+    "S11": {
+     "costly_negative": 49,
+     "fires": 49,
+     "negative": 49,
+     "per_game": 1.256,
+     "z_vs_rest": -1.03
+    },
+    "S12": {
+     "costly_negative": 50,
+     "fires": 50,
+     "negative": 50,
+     "per_game": 1.25,
+     "z_vs_rest": -1.44
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-07-02": {
+   "cohort_rate_per_move": 0.027,
+   "costly_negative": 413,
+   "example": {
+    "best": "Kf2",
+    "cp_loss": 300,
+    "game": "G-S03-26",
+    "move_number": 25,
+    "phase": "middlegame",
+    "played": "Kh2",
+    "student": "S03"
+   },
+   "fires": 3841,
+   "mde_per_student_points": 1.7,
+   "median_per_game": 0.975,
+   "per_student": {
+    "S01": {
+     "costly_negative": 44,
+     "fires": 362,
+     "negative": 185,
+     "per_game": 1.1,
+     "z_vs_rest": 1.64
+    },
+    "S02": {
+     "costly_negative": 34,
+     "fires": 302,
+     "negative": 158,
+     "per_game": 0.85,
+     "z_vs_rest": 0.14
+    },
+    "S03": {
+     "costly_negative": 48,
+     "fires": 371,
+     "negative": 197,
+     "per_game": 1.2,
+     "z_vs_rest": 1.74
+    },
+    "S04": {
+     "costly_negative": 43,
+     "fires": 262,
+     "negative": 129,
+     "per_game": 1.075,
+     "z_vs_rest": 2.77
+    },
+    "S05": {
+     "costly_negative": 39,
+     "fires": 333,
+     "negative": 164,
+     "per_game": 0.975,
+     "z_vs_rest": -0.71
+    },
+    "S06": {
+     "costly_negative": 35,
+     "fires": 343,
+     "negative": 136,
+     "per_game": 0.875,
+     "z_vs_rest": 0.1
+    },
+    "S07": {
+     "costly_negative": 31,
+     "fires": 348,
+     "negative": 153,
+     "per_game": 0.775,
+     "z_vs_rest": -0.57
+    },
+    "S09": {
+     "costly_negative": 48,
+     "fires": 427,
+     "negative": 211,
+     "per_game": 1.2,
+     "z_vs_rest": 1.27
+    },
+    "S10": {
+     "costly_negative": 41,
+     "fires": 406,
+     "negative": 183,
+     "per_game": 1.025,
+     "z_vs_rest": -1.0
+    },
+    "S11": {
+     "costly_negative": 30,
+     "fires": 347,
+     "negative": 179,
+     "per_game": 0.769,
+     "z_vs_rest": -1.34
+    },
+    "S12": {
+     "costly_negative": 20,
+     "fires": 340,
+     "negative": 109,
+     "per_game": 0.5,
+     "z_vs_rest": -3.45
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-07-03": {
+   "cohort_rate_per_move": 0.0147,
+   "costly_negative": 225,
+   "example": {
+    "best": "Rc7",
+    "cp_loss": 299,
+    "game": "G-S10-15",
+    "move_number": 46,
+    "phase": "endgame",
+    "played": "Rxc2",
+    "student": "S10"
+   },
+   "fires": 896,
+   "mde_per_student_points": 1.2,
+   "median_per_game": 0.5,
+   "per_student": {
+    "S01": {
+     "costly_negative": 30,
+     "fires": 95,
+     "negative": 37,
+     "per_game": 0.75,
+     "z_vs_rest": 2.66
+    },
+    "S02": {
+     "costly_negative": 22,
+     "fires": 82,
+     "negative": 27,
+     "per_game": 0.55,
+     "z_vs_rest": 0.96
+    },
+    "S03": {
+     "costly_negative": 33,
+     "fires": 88,
+     "negative": 40,
+     "per_game": 0.825,
+     "z_vs_rest": 2.87
+    },
+    "S04": {
+     "costly_negative": 17,
+     "fires": 64,
+     "negative": 21,
+     "per_game": 0.425,
+     "z_vs_rest": 0.34
+    },
+    "S05": {
+     "costly_negative": 17,
+     "fires": 93,
+     "negative": 24,
+     "per_game": 0.425,
+     "z_vs_rest": -1.45
+    },
+    "S06": {
+     "costly_negative": 24,
+     "fires": 85,
+     "negative": 35,
+     "per_game": 0.6,
+     "z_vs_rest": 1.27
+    },
+    "S07": {
+     "costly_negative": 18,
+     "fires": 66,
+     "negative": 22,
+     "per_game": 0.45,
+     "z_vs_rest": -0.14
+    },
+    "S09": {
+     "costly_negative": 20,
+     "fires": 83,
+     "negative": 26,
+     "per_game": 0.5,
+     "z_vs_rest": -0.46
+    },
+    "S10": {
+     "costly_negative": 23,
+     "fires": 101,
+     "negative": 32,
+     "per_game": 0.575,
+     "z_vs_rest": -0.59
+    },
+    "S11": {
+     "costly_negative": 13,
+     "fires": 83,
+     "negative": 15,
+     "per_game": 0.333,
+     "z_vs_rest": -1.76
+    },
+    "S12": {
+     "costly_negative": 8,
+     "fires": 56,
+     "negative": 12,
+     "per_game": 0.2,
+     "z_vs_rest": -3.18
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S03"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-07-06": {
+   "cohort_rate_per_move": 0.0001,
+   "costly_negative": 1,
+   "example": {
+    "best": "Kb2",
+    "cp_loss": 1000,
+    "game": "G-S03-10",
+    "move_number": 33,
+    "phase": "middlegame",
+    "played": "Ka4",
+    "student": "S03"
+   },
+   "fires": 2,
+   "mde_per_student_points": 0.1,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.3
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.3
+    },
+    "S03": {
+     "costly_negative": 1,
+     "fires": 1,
+     "negative": 1,
+     "per_game": 0.025,
+     "z_vs_rest": 3.14
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.27
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.34
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.3
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.3
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.33
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.36
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.32
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.33
+    }
+   },
+   "polarity_unknown": 1,
+   "students_above_bar": [
+    "S03"
+   ],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 2
+  },
+  "CG-07-07": {
+   "cohort_rate_per_move": 0.0295,
+   "costly_negative": 452,
+   "example": {
+    "best": "Ke7",
+    "cp_loss": 300,
+    "game": "G-S10-09",
+    "move_number": 53,
+    "phase": "endgame",
+    "played": "h4",
+    "student": "S10"
+   },
+   "fires": 3411,
+   "mde_per_student_points": 1.7,
+   "median_per_game": 0.875,
+   "per_student": {
+    "S01": {
+     "costly_negative": 57,
+     "fires": 384,
+     "negative": 206,
+     "per_game": 1.425,
+     "z_vs_rest": 3.24
+    },
+    "S02": {
+     "costly_negative": 31,
+     "fires": 241,
+     "negative": 128,
+     "per_game": 0.775,
+     "z_vs_rest": -0.94
+    },
+    "S03": {
+     "costly_negative": 82,
+     "fires": 397,
+     "negative": 211,
+     "per_game": 2.05,
+     "z_vs_rest": 6.69
+    },
+    "S04": {
+     "costly_negative": 31,
+     "fires": 285,
+     "negative": 129,
+     "per_game": 0.775,
+     "z_vs_rest": -0.11
+    },
+    "S05": {
+     "costly_negative": 36,
+     "fires": 328,
+     "negative": 167,
+     "per_game": 0.9,
+     "z_vs_rest": -1.79
+    },
+    "S06": {
+     "costly_negative": 28,
+     "fires": 251,
+     "negative": 114,
+     "per_game": 0.7,
+     "z_vs_rest": -1.68
+    },
+    "S07": {
+     "costly_negative": 48,
+     "fires": 342,
+     "negative": 180,
+     "per_game": 1.2,
+     "z_vs_rest": 1.85
+    },
+    "S09": {
+     "costly_negative": 35,
+     "fires": 278,
+     "negative": 123,
+     "per_game": 0.875,
+     "z_vs_rest": -1.48
+    },
+    "S10": {
+     "costly_negative": 45,
+     "fires": 353,
+     "negative": 179,
+     "per_game": 1.125,
+     "z_vs_rest": -1.03
+    },
+    "S11": {
+     "costly_negative": 25,
+     "fires": 301,
+     "negative": 152,
+     "per_game": 0.641,
+     "z_vs_rest": -2.71
+    },
+    "S12": {
+     "costly_negative": 34,
+     "fires": 251,
+     "negative": 127,
+     "per_game": 0.85,
+     "z_vs_rest": -1.67
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S01",
+    "S03"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-07-08": {
+   "cohort_rate_per_move": 0.0147,
+   "costly_negative": 225,
+   "example": {
+    "best": "Rc7",
+    "cp_loss": 299,
+    "game": "G-S10-15",
+    "move_number": 46,
+    "phase": "endgame",
+    "played": "Rxc2",
+    "student": "S10"
+   },
+   "fires": 896,
+   "mde_per_student_points": 1.2,
+   "median_per_game": 0.5,
+   "per_student": {
+    "S01": {
+     "costly_negative": 30,
+     "fires": 95,
+     "negative": 37,
+     "per_game": 0.75,
+     "z_vs_rest": 2.66
+    },
+    "S02": {
+     "costly_negative": 22,
+     "fires": 82,
+     "negative": 27,
+     "per_game": 0.55,
+     "z_vs_rest": 0.96
+    },
+    "S03": {
+     "costly_negative": 33,
+     "fires": 88,
+     "negative": 40,
+     "per_game": 0.825,
+     "z_vs_rest": 2.87
+    },
+    "S04": {
+     "costly_negative": 17,
+     "fires": 64,
+     "negative": 21,
+     "per_game": 0.425,
+     "z_vs_rest": 0.34
+    },
+    "S05": {
+     "costly_negative": 17,
+     "fires": 93,
+     "negative": 24,
+     "per_game": 0.425,
+     "z_vs_rest": -1.45
+    },
+    "S06": {
+     "costly_negative": 24,
+     "fires": 85,
+     "negative": 35,
+     "per_game": 0.6,
+     "z_vs_rest": 1.27
+    },
+    "S07": {
+     "costly_negative": 18,
+     "fires": 66,
+     "negative": 22,
+     "per_game": 0.45,
+     "z_vs_rest": -0.14
+    },
+    "S09": {
+     "costly_negative": 20,
+     "fires": 83,
+     "negative": 26,
+     "per_game": 0.5,
+     "z_vs_rest": -0.46
+    },
+    "S10": {
+     "costly_negative": 23,
+     "fires": 101,
+     "negative": 32,
+     "per_game": 0.575,
+     "z_vs_rest": -0.59
+    },
+    "S11": {
+     "costly_negative": 13,
+     "fires": 83,
+     "negative": 15,
+     "per_game": 0.333,
+     "z_vs_rest": -1.76
+    },
+    "S12": {
+     "costly_negative": 8,
+     "fires": 56,
+     "negative": 12,
+     "per_game": 0.2,
+     "z_vs_rest": -3.18
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S03"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-07-12": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 3428,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 295,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 261,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 312,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 287,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 345,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 306,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 292,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 325,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 369,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 317,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 319,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 3428,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-07-14": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 417,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 34,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 33,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 39,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 31,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 42,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 37,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 40,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 39,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 48,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 37,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 37,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 417,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-01": {
+   "cohort_rate_per_move": 0.0012,
+   "costly_negative": 19,
+   "example": {
+    "best": "Nb3",
+    "cp_loss": 324,
+    "game": "G-S03-29",
+    "move_number": 16,
+    "phase": "middlegame",
+    "played": "g5",
+    "student": "S03"
+   },
+   "fires": 1482,
+   "mde_per_student_points": 0.4,
+   "median_per_game": 0.026,
+   "per_student": {
+    "S01": {
+     "costly_negative": 2,
+     "fires": 169,
+     "negative": 4,
+     "per_game": 0.05,
+     "z_vs_rest": 0.33
+    },
+    "S02": {
+     "costly_negative": 4,
+     "fires": 104,
+     "negative": 5,
+     "per_game": 0.1,
+     "z_vs_rest": 2.09
+    },
+    "S03": {
+     "costly_negative": 1,
+     "fires": 135,
+     "negative": 4,
+     "per_game": 0.025,
+     "z_vs_rest": -0.59
+    },
+    "S04": {
+     "costly_negative": 2,
+     "fires": 82,
+     "negative": 4,
+     "per_game": 0.05,
+     "z_vs_rest": 0.61
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 169,
+     "negative": 4,
+     "per_game": 0.0,
+     "z_vs_rest": -1.49
+    },
+    "S06": {
+     "costly_negative": 4,
+     "fires": 116,
+     "negative": 4,
+     "per_game": 0.1,
+     "z_vs_rest": 2.0
+    },
+    "S07": {
+     "costly_negative": 1,
+     "fires": 129,
+     "negative": 4,
+     "per_game": 0.025,
+     "z_vs_rest": -0.48
+    },
+    "S09": {
+     "costly_negative": 3,
+     "fires": 131,
+     "negative": 6,
+     "per_game": 0.075,
+     "z_vs_rest": 0.88
+    },
+    "S10": {
+     "costly_negative": 1,
+     "fires": 181,
+     "negative": 5,
+     "per_game": 0.025,
+     "z_vs_rest": -0.85
+    },
+    "S11": {
+     "costly_negative": 1,
+     "fires": 145,
+     "negative": 4,
+     "per_game": 0.026,
+     "z_vs_rest": -0.59
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 121,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": -1.44
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 5,
+   "students_firing": 11
+  },
+  "CG-08-02": {
+   "cohort_rate_per_move": 0.0002,
+   "costly_negative": 3,
+   "example": {
+    "best": "e4",
+    "cp_loss": 315,
+    "game": "G-S04-11",
+    "move_number": 10,
+    "phase": "opening",
+    "played": "Nxd5",
+    "student": "S04"
+   },
+   "fires": 57,
+   "mde_per_student_points": 0.1,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -0.53
+    },
+    "S02": {
+     "costly_negative": 1,
+     "fires": 7,
+     "negative": 1,
+     "per_game": 0.025,
+     "z_vs_rest": 1.61
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -0.55
+    },
+    "S04": {
+     "costly_negative": 1,
+     "fires": 5,
+     "negative": 1,
+     "per_game": 0.025,
+     "z_vs_rest": 1.79
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.59
+    },
+    "S06": {
+     "costly_negative": 1,
+     "fires": 5,
+     "negative": 1,
+     "per_game": 0.025,
+     "z_vs_rest": 1.56
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.52
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.57
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.62
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.55
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.57
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-03": {
+   "cohort_rate_per_move": 0.0015,
+   "costly_negative": 23,
+   "example": {
+    "best": "Qa5+",
+    "cp_loss": 313,
+    "game": "G-S02-06",
+    "move_number": 9,
+    "phase": "opening",
+    "played": "Nxg3",
+    "student": "S02"
+   },
+   "fires": 4253,
+   "mde_per_student_points": 0.4,
+   "median_per_game": 0.05,
+   "per_student": {
+    "S01": {
+     "costly_negative": 3,
+     "fires": 404,
+     "negative": 3,
+     "per_game": 0.075,
+     "z_vs_rest": 0.8
+    },
+    "S02": {
+     "costly_negative": 4,
+     "fires": 337,
+     "negative": 7,
+     "per_game": 0.1,
+     "z_vs_rest": 1.65
+    },
+    "S03": {
+     "costly_negative": 3,
+     "fires": 355,
+     "negative": 9,
+     "per_game": 0.075,
+     "z_vs_rest": 0.64
+    },
+    "S04": {
+     "costly_negative": 1,
+     "fires": 356,
+     "negative": 9,
+     "per_game": 0.025,
+     "z_vs_rest": -0.5
+    },
+    "S05": {
+     "costly_negative": 1,
+     "fires": 524,
+     "negative": 9,
+     "per_game": 0.025,
+     "z_vs_rest": -0.96
+    },
+    "S06": {
+     "costly_negative": 2,
+     "fires": 356,
+     "negative": 4,
+     "per_game": 0.05,
+     "z_vs_rest": 0.06
+    },
+    "S07": {
+     "costly_negative": 2,
+     "fires": 316,
+     "negative": 4,
+     "per_game": 0.05,
+     "z_vs_rest": 0.08
+    },
+    "S09": {
+     "costly_negative": 2,
+     "fires": 362,
+     "negative": 6,
+     "per_game": 0.05,
+     "z_vs_rest": -0.18
+    },
+    "S10": {
+     "costly_negative": 2,
+     "fires": 430,
+     "negative": 8,
+     "per_game": 0.05,
+     "z_vs_rest": -0.42
+    },
+    "S11": {
+     "costly_negative": 1,
+     "fires": 314,
+     "negative": 2,
+     "per_game": 0.026,
+     "z_vs_rest": -0.8
+    },
+    "S12": {
+     "costly_negative": 2,
+     "fires": 499,
+     "negative": 4,
+     "per_game": 0.05,
+     "z_vs_rest": -0.18
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 8,
+   "students_firing": 11
+  },
+  "CG-08-04": {
+   "cohort_rate_per_move": 0.0008,
+   "costly_negative": 12,
+   "example": {
+    "best": "Bxe2",
+    "cp_loss": 288,
+    "game": "G-S09-24",
+    "move_number": 15,
+    "phase": "opening",
+    "played": "Ng3+",
+    "student": "S09"
+   },
+   "fires": 1019,
+   "mde_per_student_points": 0.3,
+   "median_per_game": 0.025,
+   "per_student": {
+    "S01": {
+     "costly_negative": 3,
+     "fires": 113,
+     "negative": 4,
+     "per_game": 0.075,
+     "z_vs_rest": 2.06
+    },
+    "S02": {
+     "costly_negative": 2,
+     "fires": 103,
+     "negative": 4,
+     "per_game": 0.05,
+     "z_vs_rest": 1.1
+    },
+    "S03": {
+     "costly_negative": 2,
+     "fires": 71,
+     "negative": 2,
+     "per_game": 0.05,
+     "z_vs_rest": 0.9
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 72,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.95
+    },
+    "S05": {
+     "costly_negative": 1,
+     "fires": 105,
+     "negative": 2,
+     "per_game": 0.025,
+     "z_vs_rest": -0.25
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 81,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -1.05
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 83,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -1.04
+    },
+    "S09": {
+     "costly_negative": 3,
+     "fires": 119,
+     "negative": 3,
+     "per_game": 0.075,
+     "z_vs_rest": 1.77
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 86,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -1.25
+    },
+    "S11": {
+     "costly_negative": 1,
+     "fires": 106,
+     "negative": 5,
+     "per_game": 0.026,
+     "z_vs_rest": -0.1
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 80,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -1.14
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 4,
+   "students_firing": 11
+  },
+  "CG-08-05": {
+   "cohort_rate_per_move": 0.0007,
+   "costly_negative": 11,
+   "example": {
+    "best": "Rxd8+",
+    "cp_loss": 292,
+    "game": "G-S04-13",
+    "move_number": 22,
+    "phase": "middlegame",
+    "played": "Nc6",
+    "student": "S04"
+   },
+   "fires": 1620,
+   "mde_per_student_points": 0.3,
+   "median_per_game": 0.025,
+   "per_student": {
+    "S01": {
+     "costly_negative": 1,
+     "fires": 183,
+     "negative": 2,
+     "per_game": 0.025,
+     "z_vs_rest": 0.08
+    },
+    "S02": {
+     "costly_negative": 1,
+     "fires": 149,
+     "negative": 4,
+     "per_game": 0.025,
+     "z_vs_rest": 0.13
+    },
+    "S03": {
+     "costly_negative": 1,
+     "fires": 161,
+     "negative": 3,
+     "per_game": 0.025,
+     "z_vs_rest": -0.01
+    },
+    "S04": {
+     "costly_negative": 1,
+     "fires": 67,
+     "negative": 2,
+     "per_game": 0.025,
+     "z_vs_rest": 0.27
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 176,
+     "negative": 4,
+     "per_game": 0.0,
+     "z_vs_rest": -1.14
+    },
+    "S06": {
+     "costly_negative": 1,
+     "fires": 138,
+     "negative": 1,
+     "per_game": 0.025,
+     "z_vs_rest": 0.09
+    },
+    "S07": {
+     "costly_negative": 1,
+     "fires": 124,
+     "negative": 3,
+     "per_game": 0.025,
+     "z_vs_rest": 0.1
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 164,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -1.09
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 159,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": -1.19
+    },
+    "S11": {
+     "costly_negative": 3,
+     "fires": 145,
+     "negative": 4,
+     "per_game": 0.077,
+     "z_vs_rest": 2.09
+    },
+    "S12": {
+     "costly_negative": 2,
+     "fires": 154,
+     "negative": 4,
+     "per_game": 0.05,
+     "z_vs_rest": 0.93
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 2,
+   "students_firing": 11
+  },
+  "CG-08-07": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 1780,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 181,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 175,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 155,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 115,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 223,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 172,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 188,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 181,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 102,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 137,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 151,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-08": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 246,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 21,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 22,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 22,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 16,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 35,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 18,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 15,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 18,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 26,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 27,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 26,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 246,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-09": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 713,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 60,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 67,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 72,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 56,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 62,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 67,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 67,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 49,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 80,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 62,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 71,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 699,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-10": {
+   "cohort_rate_per_move": 0.0024,
+   "costly_negative": 37,
+   "example": {
+    "best": "Nd5",
+    "cp_loss": 305,
+    "game": "G-S04-37",
+    "move_number": 25,
+    "phase": "middlegame",
+    "played": "Rxb7",
+    "student": "S04"
+   },
+   "fires": 1816,
+   "mde_per_student_points": 0.5,
+   "median_per_game": 0.075,
+   "per_student": {
+    "S01": {
+     "costly_negative": 1,
+     "fires": 158,
+     "negative": 6,
+     "per_game": 0.025,
+     "z_vs_rest": -1.26
+    },
+    "S02": {
+     "costly_negative": 3,
+     "fires": 129,
+     "negative": 3,
+     "per_game": 0.075,
+     "z_vs_rest": 0.01
+    },
+    "S03": {
+     "costly_negative": 3,
+     "fires": 127,
+     "negative": 4,
+     "per_game": 0.075,
+     "z_vs_rest": -0.23
+    },
+    "S04": {
+     "costly_negative": 5,
+     "fires": 153,
+     "negative": 8,
+     "per_game": 0.125,
+     "z_vs_rest": 1.56
+    },
+    "S05": {
+     "costly_negative": 10,
+     "fires": 258,
+     "negative": 20,
+     "per_game": 0.25,
+     "z_vs_rest": 3.28
+    },
+    "S06": {
+     "costly_negative": 3,
+     "fires": 134,
+     "negative": 7,
+     "per_game": 0.075,
+     "z_vs_rest": -0.05
+    },
+    "S07": {
+     "costly_negative": 3,
+     "fires": 134,
+     "negative": 6,
+     "per_game": 0.075,
+     "z_vs_rest": -0.03
+    },
+    "S09": {
+     "costly_negative": 3,
+     "fires": 157,
+     "negative": 6,
+     "per_game": 0.075,
+     "z_vs_rest": -0.34
+    },
+    "S10": {
+     "costly_negative": 4,
+     "fires": 207,
+     "negative": 11,
+     "per_game": 0.1,
+     "z_vs_rest": -0.13
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 150,
+     "negative": 4,
+     "per_game": 0.0,
+     "z_vs_rest": -1.93
+    },
+    "S12": {
+     "costly_negative": 2,
+     "fires": 209,
+     "negative": 8,
+     "per_game": 0.05,
+     "z_vs_rest": -0.91
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S05"
+   ],
+   "students_costly_negative_2plus": 9,
+   "students_firing": 11
+  },
+  "CG-08-11": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 4,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 4,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 4
+  },
+  "CG-08-12": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 1,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 1,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 1
+  },
+  "CG-08-13": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 2656,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 222,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 225,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 194,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 174,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 380,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 235,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 214,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 277,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 278,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 221,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 236,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-14": {
+   "cohort_rate_per_move": 0.0045,
+   "costly_negative": 69,
+   "example": {
+    "best": "Qc3+",
+    "cp_loss": 306,
+    "game": "G-S05-12",
+    "move_number": 53,
+    "phase": "endgame",
+    "played": "h4",
+    "student": "S05"
+   },
+   "fires": 136,
+   "mde_per_student_points": 0.7,
+   "median_per_game": 0.128,
+   "per_student": {
+    "S01": {
+     "costly_negative": 4,
+     "fires": 7,
+     "negative": 4,
+     "per_game": 0.1,
+     "z_vs_rest": -0.79
+    },
+    "S02": {
+     "costly_negative": 3,
+     "fires": 8,
+     "negative": 3,
+     "per_game": 0.075,
+     "z_vs_rest": -1.13
+    },
+    "S03": {
+     "costly_negative": 11,
+     "fires": 18,
+     "negative": 11,
+     "per_game": 0.275,
+     "z_vs_rest": 1.95
+    },
+    "S04": {
+     "costly_negative": 5,
+     "fires": 12,
+     "negative": 5,
+     "per_game": 0.125,
+     "z_vs_rest": 0.08
+    },
+    "S05": {
+     "costly_negative": 6,
+     "fires": 13,
+     "negative": 6,
+     "per_game": 0.15,
+     "z_vs_rest": -0.49
+    },
+    "S06": {
+     "costly_negative": 11,
+     "fires": 17,
+     "negative": 11,
+     "per_game": 0.275,
+     "z_vs_rest": 2.29
+    },
+    "S07": {
+     "costly_negative": 3,
+     "fires": 7,
+     "negative": 3,
+     "per_game": 0.075,
+     "z_vs_rest": -1.18
+    },
+    "S09": {
+     "costly_negative": 6,
+     "fires": 11,
+     "negative": 6,
+     "per_game": 0.15,
+     "z_vs_rest": -0.3
+    },
+    "S10": {
+     "costly_negative": 11,
+     "fires": 18,
+     "negative": 11,
+     "per_game": 0.275,
+     "z_vs_rest": 1.17
+    },
+    "S11": {
+     "costly_negative": 5,
+     "fires": 13,
+     "negative": 5,
+     "per_game": 0.128,
+     "z_vs_rest": -0.55
+    },
+    "S12": {
+     "costly_negative": 4,
+     "fires": 12,
+     "negative": 4,
+     "per_game": 0.1,
+     "z_vs_rest": -1.13
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-08-17": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 200,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 16,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 17,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 14,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 23,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 19,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 21,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 22,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 31,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 18,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-18": {
+   "cohort_rate_per_move": 0.0005,
+   "costly_negative": 8,
+   "example": {
+    "best": "Qxc1",
+    "cp_loss": 266,
+    "game": "G-S05-01",
+    "move_number": 20,
+    "phase": "middlegame",
+    "played": "Qxa1",
+    "student": "S05"
+   },
+   "fires": 138,
+   "mde_per_student_points": 0.2,
+   "median_per_game": 0.025,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 17,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -0.86
+    },
+    "S02": {
+     "costly_negative": 2,
+     "fires": 13,
+     "negative": 5,
+     "per_game": 0.05,
+     "z_vs_rest": 1.76
+    },
+    "S03": {
+     "costly_negative": 1,
+     "fires": 11,
+     "negative": 1,
+     "per_game": 0.025,
+     "z_vs_rest": 0.32
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.78
+    },
+    "S05": {
+     "costly_negative": 1,
+     "fires": 15,
+     "negative": 3,
+     "per_game": 0.025,
+     "z_vs_rest": 0.18
+    },
+    "S06": {
+     "costly_negative": 2,
+     "fires": 6,
+     "negative": 3,
+     "per_game": 0.05,
+     "z_vs_rest": 1.7
+    },
+    "S07": {
+     "costly_negative": 1,
+     "fires": 13,
+     "negative": 1,
+     "per_game": 0.025,
+     "z_vs_rest": 0.44
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 14,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.93
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 15,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -1.02
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.9
+    },
+    "S12": {
+     "costly_negative": 1,
+     "fires": 14,
+     "negative": 2,
+     "per_game": 0.025,
+     "z_vs_rest": 0.25
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 2,
+   "students_firing": 11
+  },
+  "CG-08-19": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 70,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 4,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 10,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 70,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-21": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 205,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 15,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 16,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 19,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 18,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 18,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 21,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 18,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 20,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 31,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 18,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-22": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 29,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 4,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 4,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 10
+  },
+  "CG-08-23": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 1,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 1
+  },
+  "CG-08-24": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 492,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 56,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 51,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 46,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 32,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 57,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 33,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 40,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 54,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 47,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 39,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 37,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 492,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-25": {
+   "cohort_rate_per_move": 0.0035,
+   "costly_negative": 53,
+   "example": {
+    "best": "axb6",
+    "cp_loss": 293,
+    "game": "G-S01-22",
+    "move_number": 25,
+    "phase": "middlegame",
+    "played": "Rb7",
+    "student": "S01"
+   },
+   "fires": 1077,
+   "mde_per_student_points": 0.6,
+   "median_per_game": 0.075,
+   "per_student": {
+    "S01": {
+     "costly_negative": 6,
+     "fires": 122,
+     "negative": 7,
+     "per_game": 0.15,
+     "z_vs_rest": 0.76
+    },
+    "S02": {
+     "costly_negative": 3,
+     "fires": 66,
+     "negative": 3,
+     "per_game": 0.075,
+     "z_vs_rest": -0.64
+    },
+    "S03": {
+     "costly_negative": 20,
+     "fires": 133,
+     "negative": 23,
+     "per_game": 0.5,
+     "z_vs_rest": 7.21
+    },
+    "S04": {
+     "costly_negative": 3,
+     "fires": 98,
+     "negative": 7,
+     "per_game": 0.075,
+     "z_vs_rest": -0.38
+    },
+    "S05": {
+     "costly_negative": 4,
+     "fires": 104,
+     "negative": 10,
+     "per_game": 0.1,
+     "z_vs_rest": -0.7
+    },
+    "S06": {
+     "costly_negative": 3,
+     "fires": 73,
+     "negative": 5,
+     "per_game": 0.075,
+     "z_vs_rest": -0.71
+    },
+    "S07": {
+     "costly_negative": 2,
+     "fires": 95,
+     "negative": 4,
+     "per_game": 0.05,
+     "z_vs_rest": -1.19
+    },
+    "S09": {
+     "costly_negative": 5,
+     "fires": 100,
+     "negative": 7,
+     "per_game": 0.125,
+     "z_vs_rest": -0.09
+    },
+    "S10": {
+     "costly_negative": 3,
+     "fires": 94,
+     "negative": 6,
+     "per_game": 0.075,
+     "z_vs_rest": -1.33
+    },
+    "S11": {
+     "costly_negative": 3,
+     "fires": 102,
+     "negative": 12,
+     "per_game": 0.077,
+     "z_vs_rest": -0.88
+    },
+    "S12": {
+     "costly_negative": 1,
+     "fires": 90,
+     "negative": 3,
+     "per_game": 0.025,
+     "z_vs_rest": -1.95
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S03"
+   ],
+   "students_costly_negative_2plus": 10,
+   "students_firing": 11
+  },
+  "CG-08-30": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 136,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 15,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 17,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 21,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 13,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 6,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 15,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 13,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 136,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-08-33": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 23,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 4,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 23,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 10
+  },
+  "CG-08-35": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 258,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 35,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 24,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 60,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 32,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 29,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 16,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 13,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 21,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-09-01": {
+   "cohort_rate_per_move": 0.0003,
+   "costly_negative": 5,
+   "example": {
+    "best": "Qf2#",
+    "cp_loss": 219,
+    "game": "G-S04-40",
+    "move_number": 17,
+    "phase": "middlegame",
+    "played": "Bxf3",
+    "student": "S04"
+   },
+   "fires": 109,
+   "mde_per_student_points": 0.2,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 2,
+     "fires": 13,
+     "negative": 4,
+     "per_game": 0.05,
+     "z_vs_rest": 2.54
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": -0.66
+    },
+    "S03": {
+     "costly_negative": 1,
+     "fires": 15,
+     "negative": 5,
+     "per_game": 0.025,
+     "z_vs_rest": 0.84
+    },
+    "S04": {
+     "costly_negative": 1,
+     "fires": 18,
+     "negative": 8,
+     "per_game": 0.025,
+     "z_vs_rest": 1.14
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": -0.77
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": -0.67
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -0.67
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -0.74
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -0.81
+    },
+    "S11": {
+     "costly_negative": 1,
+     "fires": 10,
+     "negative": 4,
+     "per_game": 0.026,
+     "z_vs_rest": 0.84
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 4,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": -0.74
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 1,
+   "students_firing": 11
+  },
+  "CG-09-02": {
+   "cohort_rate_per_move": 0.0006,
+   "costly_negative": 9,
+   "example": {
+    "best": "Bf6+",
+    "cp_loss": 363,
+    "game": "G-S07-18",
+    "move_number": 28,
+    "phase": "middlegame",
+    "played": "h6",
+    "student": "S07"
+   },
+   "fires": 82,
+   "mde_per_student_points": 0.3,
+   "median_per_game": 0.025,
+   "per_student": {
+    "S01": {
+     "costly_negative": 2,
+     "fires": 11,
+     "negative": 3,
+     "per_game": 0.05,
+     "z_vs_rest": 1.49
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 6,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": -0.89
+    },
+    "S03": {
+     "costly_negative": 2,
+     "fires": 10,
+     "negative": 6,
+     "per_game": 0.05,
+     "z_vs_rest": 1.35
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 5,
+     "per_game": 0.0,
+     "z_vs_rest": -0.82
+    },
+    "S05": {
+     "costly_negative": 1,
+     "fires": 4,
+     "negative": 1,
+     "per_game": 0.025,
+     "z_vs_rest": 0.06
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 6,
+     "per_game": 0.0,
+     "z_vs_rest": -0.91
+    },
+    "S07": {
+     "costly_negative": 2,
+     "fires": 7,
+     "negative": 3,
+     "per_game": 0.05,
+     "z_vs_rest": 1.52
+    },
+    "S09": {
+     "costly_negative": 1,
+     "fires": 5,
+     "negative": 3,
+     "per_game": 0.025,
+     "z_vs_rest": 0.13
+    },
+    "S10": {
+     "costly_negative": 1,
+     "fires": 8,
+     "negative": 3,
+     "per_game": 0.025,
+     "z_vs_rest": -0.03
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.95
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": -0.99
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 3,
+   "students_firing": 11
+  },
+  "CG-09-05": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 5,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 3
+  },
+  "CG-09-07": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 21,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 10
+  },
+  "CG-09-09": {
+   "cohort_rate_per_move": 0.0001,
+   "costly_negative": 1,
+   "example": {
+    "best": "Rh1#",
+    "cp_loss": 667,
+    "game": "G-S01-03",
+    "move_number": 43,
+    "phase": "endgame",
+    "played": "Rxa2",
+    "student": "S01"
+   },
+   "fires": 3,
+   "mde_per_student_points": 0.1,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 1,
+     "fires": 1,
+     "negative": 1,
+     "per_game": 0.025,
+     "z_vs_rest": 3.29
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.3
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -0.32
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.27
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.34
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.3
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.3
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.33
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.36
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.32
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.33
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S01"
+   ],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 3
+  },
+  "CG-09-13": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 2,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 2
+  },
+  "CG-09-17": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 70,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 10,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 15,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 18,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 4,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 8
+  },
+  "CG-09-18": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 1,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 1
+  },
+  "CG-09-19": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 158,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 34,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 16,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 10,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 19,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 24,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 21,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 10
+  },
+  "CG-09-21": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 8,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 6
+  },
+  "CG-09-27": {
+   "cohort_rate_per_move": 0.0009,
+   "costly_negative": 14,
+   "example": {
+    "best": "Bf6+",
+    "cp_loss": 363,
+    "game": "G-S07-18",
+    "move_number": 28,
+    "phase": "middlegame",
+    "played": "h6",
+    "student": "S07"
+   },
+   "fires": 58,
+   "mde_per_student_points": 0.3,
+   "median_per_game": 0.025,
+   "per_student": {
+    "S01": {
+     "costly_negative": 4,
+     "fires": 7,
+     "negative": 7,
+     "per_game": 0.1,
+     "z_vs_rest": 2.71
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 3,
+     "per_game": 0.0,
+     "z_vs_rest": -1.11
+    },
+    "S03": {
+     "costly_negative": 3,
+     "fires": 10,
+     "negative": 10,
+     "per_game": 0.075,
+     "z_vs_rest": 1.59
+    },
+    "S04": {
+     "costly_negative": 1,
+     "fires": 9,
+     "negative": 9,
+     "per_game": 0.025,
+     "z_vs_rest": 0.02
+    },
+    "S05": {
+     "costly_negative": 1,
+     "fires": 3,
+     "negative": 3,
+     "per_game": 0.025,
+     "z_vs_rest": -0.41
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 8,
+     "per_game": 0.0,
+     "z_vs_rest": -1.13
+    },
+    "S07": {
+     "costly_negative": 2,
+     "fires": 3,
+     "negative": 3,
+     "per_game": 0.05,
+     "z_vs_rest": 0.82
+    },
+    "S09": {
+     "costly_negative": 1,
+     "fires": 4,
+     "negative": 4,
+     "per_game": 0.025,
+     "z_vs_rest": -0.33
+    },
+    "S10": {
+     "costly_negative": 1,
+     "fires": 4,
+     "negative": 4,
+     "per_game": 0.025,
+     "z_vs_rest": -0.51
+    },
+    "S11": {
+     "costly_negative": 1,
+     "fires": 3,
+     "negative": 3,
+     "per_game": 0.026,
+     "z_vs_rest": -0.26
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 4,
+     "negative": 4,
+     "per_game": 0.0,
+     "z_vs_rest": -1.24
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 3,
+   "students_firing": 11
+  },
+  "CG-09-28": {
+   "cohort_rate_per_move": 0.0031,
+   "costly_negative": 48,
+   "example": {
+    "best": "Kh8",
+    "cp_loss": 303,
+    "game": "G-S03-24",
+    "move_number": 25,
+    "phase": "middlegame",
+    "played": "g6",
+    "student": "S03"
+   },
+   "fires": 153,
+   "mde_per_student_points": 0.6,
+   "median_per_game": 0.1,
+   "per_student": {
+    "S01": {
+     "costly_negative": 3,
+     "fires": 12,
+     "negative": 12,
+     "per_game": 0.075,
+     "z_vs_rest": -0.55
+    },
+    "S02": {
+     "costly_negative": 6,
+     "fires": 9,
+     "negative": 9,
+     "per_game": 0.15,
+     "z_vs_rest": 1.14
+    },
+    "S03": {
+     "costly_negative": 4,
+     "fires": 22,
+     "negative": 22,
+     "per_game": 0.1,
+     "z_vs_rest": -0.2
+    },
+    "S04": {
+     "costly_negative": 5,
+     "fires": 10,
+     "negative": 10,
+     "per_game": 0.125,
+     "z_vs_rest": 0.93
+    },
+    "S05": {
+     "costly_negative": 6,
+     "fires": 10,
+     "negative": 10,
+     "per_game": 0.15,
+     "z_vs_rest": 0.45
+    },
+    "S06": {
+     "costly_negative": 3,
+     "fires": 15,
+     "negative": 15,
+     "per_game": 0.075,
+     "z_vs_rest": -0.53
+    },
+    "S07": {
+     "costly_negative": 4,
+     "fires": 9,
+     "negative": 9,
+     "per_game": 0.1,
+     "z_vs_rest": 0.02
+    },
+    "S09": {
+     "costly_negative": 6,
+     "fires": 17,
+     "negative": 17,
+     "per_game": 0.15,
+     "z_vs_rest": 0.63
+    },
+    "S10": {
+     "costly_negative": 3,
+     "fires": 32,
+     "negative": 32,
+     "per_game": 0.075,
+     "z_vs_rest": -1.14
+    },
+    "S11": {
+     "costly_negative": 4,
+     "fires": 13,
+     "negative": 13,
+     "per_game": 0.103,
+     "z_vs_rest": -0.2
+    },
+    "S12": {
+     "costly_negative": 4,
+     "fires": 4,
+     "negative": 4,
+     "per_game": 0.1,
+     "z_vs_rest": -0.35
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-11-07": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 223,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 19,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 29,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 81,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 27,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 27,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 16,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-01": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 332,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 29,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 13,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 30,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 18,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 33,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 29,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 20,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 38,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 39,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 36,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 47,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-02": {
+   "cohort_rate_per_move": 0.0027,
+   "costly_negative": 41,
+   "example": {
+    "best": "c4",
+    "cp_loss": 305,
+    "game": "G-S05-20",
+    "move_number": 11,
+    "phase": "opening",
+    "played": "cxd4",
+    "student": "S05"
+   },
+   "fires": 434,
+   "mde_per_student_points": 0.5,
+   "median_per_game": 0.1,
+   "per_student": {
+    "S01": {
+     "costly_negative": 2,
+     "fires": 33,
+     "negative": 28,
+     "per_game": 0.05,
+     "z_vs_rest": -0.82
+    },
+    "S02": {
+     "costly_negative": 4,
+     "fires": 35,
+     "negative": 32,
+     "per_game": 0.1,
+     "z_vs_rest": 0.4
+    },
+    "S03": {
+     "costly_negative": 6,
+     "fires": 30,
+     "negative": 26,
+     "per_game": 0.15,
+     "z_vs_rest": 1.21
+    },
+    "S04": {
+     "costly_negative": 3,
+     "fires": 23,
+     "negative": 18,
+     "per_game": 0.075,
+     "z_vs_rest": 0.08
+    },
+    "S05": {
+     "costly_negative": 2,
+     "fires": 23,
+     "negative": 21,
+     "per_game": 0.05,
+     "z_vs_rest": -1.18
+    },
+    "S06": {
+     "costly_negative": 4,
+     "fires": 45,
+     "negative": 36,
+     "per_game": 0.1,
+     "z_vs_rest": 0.33
+    },
+    "S07": {
+     "costly_negative": 5,
+     "fires": 40,
+     "negative": 36,
+     "per_game": 0.125,
+     "z_vs_rest": 0.92
+    },
+    "S09": {
+     "costly_negative": 4,
+     "fires": 51,
+     "negative": 46,
+     "per_game": 0.1,
+     "z_vs_rest": -0.01
+    },
+    "S10": {
+     "costly_negative": 4,
+     "fires": 58,
+     "negative": 54,
+     "per_game": 0.1,
+     "z_vs_rest": -0.35
+    },
+    "S11": {
+     "costly_negative": 3,
+     "fires": 47,
+     "negative": 38,
+     "per_game": 0.077,
+     "z_vs_rest": -0.41
+    },
+    "S12": {
+     "costly_negative": 4,
+     "fires": 49,
+     "negative": 45,
+     "per_game": 0.1,
+     "z_vs_rest": -0.02
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-12-03": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 193,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 19,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 17,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 16,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 6,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 22,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 30,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 25,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 31,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-04": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 18,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 7
+  },
+  "CG-12-05": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 629,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 37,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 37,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 70,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 42,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 89,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 51,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 57,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 67,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 71,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 65,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 43,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-06": {
+   "cohort_rate_per_move": 0.0067,
+   "costly_negative": 102,
+   "example": {
+    "best": "Ne5",
+    "cp_loss": 298,
+    "game": "G-S10-16",
+    "move_number": 26,
+    "phase": "middlegame",
+    "played": "d5",
+    "student": "S10"
+   },
+   "fires": 795,
+   "mde_per_student_points": 0.8,
+   "median_per_game": 0.2,
+   "per_student": {
+    "S01": {
+     "costly_negative": 14,
+     "fires": 47,
+     "negative": 28,
+     "per_game": 0.35,
+     "z_vs_rest": 1.93
+    },
+    "S02": {
+     "costly_negative": 8,
+     "fires": 54,
+     "negative": 37,
+     "per_game": 0.2,
+     "z_vs_rest": -0.08
+    },
+    "S03": {
+     "costly_negative": 5,
+     "fires": 82,
+     "negative": 32,
+     "per_game": 0.125,
+     "z_vs_rest": -1.5
+    },
+    "S04": {
+     "costly_negative": 5,
+     "fires": 51,
+     "negative": 30,
+     "per_game": 0.125,
+     "z_vs_rest": -0.83
+    },
+    "S05": {
+     "costly_negative": 13,
+     "fires": 107,
+     "negative": 56,
+     "per_game": 0.325,
+     "z_vs_rest": 0.74
+    },
+    "S06": {
+     "costly_negative": 8,
+     "fires": 59,
+     "negative": 25,
+     "per_game": 0.2,
+     "z_vs_rest": -0.18
+    },
+    "S07": {
+     "costly_negative": 2,
+     "fires": 52,
+     "negative": 14,
+     "per_game": 0.05,
+     "z_vs_rest": -2.32
+    },
+    "S09": {
+     "costly_negative": 12,
+     "fires": 85,
+     "negative": 40,
+     "per_game": 0.3,
+     "z_vs_rest": 0.68
+    },
+    "S10": {
+     "costly_negative": 16,
+     "fires": 103,
+     "negative": 53,
+     "per_game": 0.4,
+     "z_vs_rest": 1.34
+    },
+    "S11": {
+     "costly_negative": 14,
+     "fires": 93,
+     "negative": 54,
+     "per_game": 0.359,
+     "z_vs_rest": 1.61
+    },
+    "S12": {
+     "costly_negative": 5,
+     "fires": 62,
+     "negative": 38,
+     "per_game": 0.125,
+     "z_vs_rest": -1.68
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-12-07": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 124,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 21,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 10,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 16,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 14,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 14,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-08": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 162,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 7,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 24,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 21,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 21,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 21,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 24,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-09": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 144,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 14,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 23,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 13,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 9,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 18,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 13,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-10": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 1126,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 87,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 95,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 85,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 78,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 116,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 103,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 69,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 104,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 147,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 111,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 131,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-11": {
+   "cohort_rate_per_move": 0.0039,
+   "costly_negative": 59,
+   "example": {
+    "best": "Qb6",
+    "cp_loss": 300,
+    "game": "G-S07-35",
+    "move_number": 9,
+    "phase": "opening",
+    "played": "Qxb2",
+    "student": "S07"
+   },
+   "fires": 808,
+   "mde_per_student_points": 0.6,
+   "median_per_game": 0.128,
+   "per_student": {
+    "S01": {
+     "costly_negative": 2,
+     "fires": 41,
+     "negative": 7,
+     "per_game": 0.05,
+     "z_vs_rest": -1.4
+    },
+    "S02": {
+     "costly_negative": 7,
+     "fires": 67,
+     "negative": 23,
+     "per_game": 0.175,
+     "z_vs_rest": 1.08
+    },
+    "S03": {
+     "costly_negative": 7,
+     "fires": 60,
+     "negative": 25,
+     "per_game": 0.175,
+     "z_vs_rest": 0.71
+    },
+    "S04": {
+     "costly_negative": 7,
+     "fires": 65,
+     "negative": 21,
+     "per_game": 0.175,
+     "z_vs_rest": 1.47
+    },
+    "S05": {
+     "costly_negative": 3,
+     "fires": 86,
+     "negative": 25,
+     "per_game": 0.075,
+     "z_vs_rest": -1.36
+    },
+    "S06": {
+     "costly_negative": 2,
+     "fires": 66,
+     "negative": 21,
+     "per_game": 0.05,
+     "z_vs_rest": -1.38
+    },
+    "S07": {
+     "costly_negative": 5,
+     "fires": 87,
+     "negative": 41,
+     "per_game": 0.125,
+     "z_vs_rest": 0.06
+    },
+    "S09": {
+     "costly_negative": 4,
+     "fires": 77,
+     "negative": 23,
+     "per_game": 0.1,
+     "z_vs_rest": -0.78
+    },
+    "S10": {
+     "costly_negative": 10,
+     "fires": 92,
+     "negative": 35,
+     "per_game": 0.25,
+     "z_vs_rest": 1.32
+    },
+    "S11": {
+     "costly_negative": 5,
+     "fires": 89,
+     "negative": 33,
+     "per_game": 0.128,
+     "z_vs_rest": -0.18
+    },
+    "S12": {
+     "costly_negative": 7,
+     "fires": 78,
+     "negative": 27,
+     "per_game": 0.175,
+     "z_vs_rest": 0.53
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-12-12": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 799,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 52,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 69,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 56,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 59,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 92,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 65,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 66,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 81,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 104,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 80,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 75,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-13": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 434,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 27,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 30,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 39,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 35,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 47,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 38,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 37,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 47,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 58,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 28,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 48,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-14": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 32,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 3,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 6,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 6,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 4,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 9
+  },
+  "CG-12-15": {
+   "cohort_rate_per_move": 0.0008,
+   "costly_negative": 12,
+   "example": {
+    "best": "Qd2",
+    "cp_loss": 299,
+    "game": "G-S06-01",
+    "move_number": 9,
+    "phase": "opening",
+    "played": "fxe4",
+    "student": "S06"
+   },
+   "fires": 226,
+   "mde_per_student_points": 0.3,
+   "median_per_game": 0.025,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 10,
+     "negative": 4,
+     "per_game": 0.0,
+     "z_vs_rest": -1.05
+    },
+    "S02": {
+     "costly_negative": 1,
+     "fires": 12,
+     "negative": 7,
+     "per_game": 0.025,
+     "z_vs_rest": 0.04
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 24,
+     "negative": 5,
+     "per_game": 0.0,
+     "z_vs_rest": -1.1
+    },
+    "S04": {
+     "costly_negative": 2,
+     "fires": 16,
+     "negative": 8,
+     "per_game": 0.05,
+     "z_vs_rest": 1.32
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 23,
+     "negative": 13,
+     "per_game": 0.0,
+     "z_vs_rest": -1.19
+    },
+    "S06": {
+     "costly_negative": 2,
+     "fires": 23,
+     "negative": 12,
+     "per_game": 0.05,
+     "z_vs_rest": 1.04
+    },
+    "S07": {
+     "costly_negative": 1,
+     "fires": 17,
+     "negative": 7,
+     "per_game": 0.025,
+     "z_vs_rest": 0.01
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 19,
+     "negative": 9,
+     "per_game": 0.0,
+     "z_vs_rest": -1.14
+    },
+    "S10": {
+     "costly_negative": 3,
+     "fires": 28,
+     "negative": 13,
+     "per_game": 0.075,
+     "z_vs_rest": 1.47
+    },
+    "S11": {
+     "costly_negative": 1,
+     "fires": 30,
+     "negative": 11,
+     "per_game": 0.026,
+     "z_vs_rest": -0.1
+    },
+    "S12": {
+     "costly_negative": 2,
+     "fires": 24,
+     "negative": 8,
+     "per_game": 0.05,
+     "z_vs_rest": 0.8
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 4,
+   "students_firing": 11
+  },
+  "CG-12-16": {
+   "cohort_rate_per_move": 0.004,
+   "costly_negative": 62,
+   "example": {
+    "best": "Ke7",
+    "cp_loss": 300,
+    "game": "G-S10-09",
+    "move_number": 53,
+    "phase": "endgame",
+    "played": "h4",
+    "student": "S10"
+   },
+   "fires": 393,
+   "mde_per_student_points": 0.7,
+   "median_per_game": 0.15,
+   "per_student": {
+    "S01": {
+     "costly_negative": 3,
+     "fires": 22,
+     "negative": 22,
+     "per_game": 0.075,
+     "z_vs_rest": -1.02
+    },
+    "S02": {
+     "costly_negative": 1,
+     "fires": 15,
+     "negative": 15,
+     "per_game": 0.025,
+     "z_vs_rest": -1.87
+    },
+    "S03": {
+     "costly_negative": 10,
+     "fires": 56,
+     "negative": 56,
+     "per_game": 0.25,
+     "z_vs_rest": 1.9
+    },
+    "S04": {
+     "costly_negative": 6,
+     "fires": 25,
+     "negative": 25,
+     "per_game": 0.15,
+     "z_vs_rest": 0.83
+    },
+    "S05": {
+     "costly_negative": 8,
+     "fires": 47,
+     "negative": 47,
+     "per_game": 0.2,
+     "z_vs_rest": 0.62
+    },
+    "S06": {
+     "costly_negative": 2,
+     "fires": 28,
+     "negative": 28,
+     "per_game": 0.05,
+     "z_vs_rest": -1.46
+    },
+    "S07": {
+     "costly_negative": 3,
+     "fires": 30,
+     "negative": 30,
+     "per_game": 0.075,
+     "z_vs_rest": -0.98
+    },
+    "S09": {
+     "costly_negative": 12,
+     "fires": 56,
+     "negative": 56,
+     "per_game": 0.3,
+     "z_vs_rest": 2.54
+    },
+    "S10": {
+     "costly_negative": 8,
+     "fires": 52,
+     "negative": 52,
+     "per_game": 0.2,
+     "z_vs_rest": 0.35
+    },
+    "S11": {
+     "costly_negative": 2,
+     "fires": 26,
+     "negative": 26,
+     "per_game": 0.051,
+     "z_vs_rest": -1.62
+    },
+    "S12": {
+     "costly_negative": 7,
+     "fires": 36,
+     "negative": 36,
+     "per_game": 0.175,
+     "z_vs_rest": 0.39
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 10,
+   "students_firing": 11
+  },
+  "CG-12-17": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 9,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 4,
+     "negative": 4,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 5
+  },
+  "CG-12-18": {
+   "cohort_rate_per_move": 0.0059,
+   "costly_negative": 90,
+   "example": {
+    "best": "Qd2",
+    "cp_loss": 299,
+    "game": "G-S06-01",
+    "move_number": 9,
+    "phase": "opening",
+    "played": "fxe4",
+    "student": "S06"
+   },
+   "fires": 442,
+   "mde_per_student_points": 0.8,
+   "median_per_game": 0.2,
+   "per_student": {
+    "S01": {
+     "costly_negative": 5,
+     "fires": 44,
+     "negative": 24,
+     "per_game": 0.125,
+     "z_vs_rest": -0.99
+    },
+    "S02": {
+     "costly_negative": 7,
+     "fires": 22,
+     "negative": 22,
+     "per_game": 0.175,
+     "z_vs_rest": -0.09
+    },
+    "S03": {
+     "costly_negative": 13,
+     "fires": 40,
+     "negative": 40,
+     "per_game": 0.325,
+     "z_vs_rest": 1.73
+    },
+    "S04": {
+     "costly_negative": 10,
+     "fires": 39,
+     "negative": 39,
+     "per_game": 0.25,
+     "z_vs_rest": 1.54
+    },
+    "S05": {
+     "costly_negative": 10,
+     "fires": 46,
+     "negative": 46,
+     "per_game": 0.25,
+     "z_vs_rest": 0.19
+    },
+    "S06": {
+     "costly_negative": 6,
+     "fires": 26,
+     "negative": 26,
+     "per_game": 0.15,
+     "z_vs_rest": -0.58
+    },
+    "S07": {
+     "costly_negative": 8,
+     "fires": 20,
+     "negative": 20,
+     "per_game": 0.2,
+     "z_vs_rest": 0.22
+    },
+    "S09": {
+     "costly_negative": 8,
+     "fires": 40,
+     "negative": 40,
+     "per_game": 0.2,
+     "z_vs_rest": -0.29
+    },
+    "S10": {
+     "costly_negative": 10,
+     "fires": 56,
+     "negative": 56,
+     "per_game": 0.25,
+     "z_vs_rest": -0.11
+    },
+    "S11": {
+     "costly_negative": 2,
+     "fires": 35,
+     "negative": 35,
+     "per_game": 0.051,
+     "z_vs_rest": -2.28
+    },
+    "S12": {
+     "costly_negative": 11,
+     "fires": 74,
+     "negative": 47,
+     "per_game": 0.275,
+     "z_vs_rest": 0.76
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-12-19": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 837,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 75,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 82,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 58,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 79,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 99,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 50,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 78,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 103,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 49,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 81,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 83,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-12-20": {
+   "cohort_rate_per_move": 0.0007,
+   "costly_negative": 10,
+   "example": {
+    "best": "Bd2",
+    "cp_loss": 318,
+    "game": "G-S04-09",
+    "move_number": 15,
+    "phase": "opening",
+    "played": "Nf6+",
+    "student": "S04"
+   },
+   "fires": 436,
+   "mde_per_student_points": 0.3,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 3,
+     "fires": 32,
+     "negative": 9,
+     "per_game": 0.075,
+     "z_vs_rest": 2.45
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 31,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -0.94
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 46,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -1.01
+    },
+    "S04": {
+     "costly_negative": 3,
+     "fires": 32,
+     "negative": 7,
+     "per_game": 0.075,
+     "z_vs_rest": 2.86
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": -1.08
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 49,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": -0.95
+    },
+    "S07": {
+     "costly_negative": 1,
+     "fires": 65,
+     "negative": 12,
+     "per_game": 0.025,
+     "z_vs_rest": 0.2
+    },
+    "S09": {
+     "costly_negative": 1,
+     "fires": 40,
+     "negative": 7,
+     "per_game": 0.025,
+     "z_vs_rest": 0.02
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 68,
+     "negative": 3,
+     "per_game": 0.0,
+     "z_vs_rest": -1.14
+    },
+    "S11": {
+     "costly_negative": 2,
+     "fires": 33,
+     "negative": 7,
+     "per_game": 0.051,
+     "z_vs_rest": 1.19
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 28,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": -1.04
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S04"
+   ],
+   "students_costly_negative_2plus": 3,
+   "students_firing": 11
+  },
+  "CG-12-21": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 129,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 8,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 13,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 13,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 15,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 13,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 10,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-13-05": {
+   "cohort_rate_per_move": 0.0066,
+   "costly_negative": 101,
+   "example": {
+    "best": "Bb5",
+    "cp_loss": 305,
+    "game": "G-S11-33",
+    "move_number": 36,
+    "phase": "endgame",
+    "played": "Ba4",
+    "student": "S11"
+   },
+   "fires": 697,
+   "mde_per_student_points": 0.8,
+   "median_per_game": 0.275,
+   "per_student": {
+    "S01": {
+     "costly_negative": 14,
+     "fires": 58,
+     "negative": 58,
+     "per_game": 0.35,
+     "z_vs_rest": 1.97
+    },
+    "S02": {
+     "costly_negative": 3,
+     "fires": 21,
+     "negative": 21,
+     "per_game": 0.075,
+     "z_vs_rest": -1.88
+    },
+    "S03": {
+     "costly_negative": 11,
+     "fires": 45,
+     "negative": 45,
+     "per_game": 0.275,
+     "z_vs_rest": 0.6
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 31,
+     "negative": 31,
+     "per_game": 0.0,
+     "z_vs_rest": -2.76
+    },
+    "S05": {
+     "costly_negative": 12,
+     "fires": 69,
+     "negative": 69,
+     "per_game": 0.3,
+     "z_vs_rest": 0.45
+    },
+    "S06": {
+     "costly_negative": 8,
+     "fires": 69,
+     "negative": 69,
+     "per_game": 0.2,
+     "z_vs_rest": -0.16
+    },
+    "S07": {
+     "costly_negative": 6,
+     "fires": 61,
+     "negative": 61,
+     "per_game": 0.15,
+     "z_vs_rest": -0.85
+    },
+    "S09": {
+     "costly_negative": 2,
+     "fires": 63,
+     "negative": 63,
+     "per_game": 0.05,
+     "z_vs_rest": -2.65
+    },
+    "S10": {
+     "costly_negative": 17,
+     "fires": 88,
+     "negative": 88,
+     "per_game": 0.425,
+     "z_vs_rest": 1.69
+    },
+    "S11": {
+     "costly_negative": 14,
+     "fires": 102,
+     "negative": 102,
+     "per_game": 0.359,
+     "z_vs_rest": 1.65
+    },
+    "S12": {
+     "costly_negative": 14,
+     "fires": 90,
+     "negative": 90,
+     "per_game": 0.35,
+     "z_vs_rest": 1.37
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 10,
+   "students_firing": 11
+  },
+  "CG-13-06": {
+   "cohort_rate_per_move": 0.0025,
+   "costly_negative": 39,
+   "example": {
+    "best": "Rxa2",
+    "cp_loss": 296,
+    "game": "G-S06-26",
+    "move_number": 30,
+    "phase": "middlegame",
+    "played": "Bb1",
+    "student": "S06"
+   },
+   "fires": 284,
+   "mde_per_student_points": 0.5,
+   "median_per_game": 0.1,
+   "per_student": {
+    "S01": {
+     "costly_negative": 6,
+     "fires": 24,
+     "negative": 24,
+     "per_game": 0.15,
+     "z_vs_rest": 1.56
+    },
+    "S02": {
+     "costly_negative": 4,
+     "fires": 25,
+     "negative": 25,
+     "per_game": 0.1,
+     "z_vs_rest": 0.51
+    },
+    "S03": {
+     "costly_negative": 5,
+     "fires": 22,
+     "negative": 22,
+     "per_game": 0.125,
+     "z_vs_rest": 0.79
+    },
+    "S04": {
+     "costly_negative": 4,
+     "fires": 16,
+     "negative": 16,
+     "per_game": 0.1,
+     "z_vs_rest": 0.8
+    },
+    "S05": {
+     "costly_negative": 3,
+     "fires": 33,
+     "negative": 33,
+     "per_game": 0.075,
+     "z_vs_rest": -0.57
+    },
+    "S06": {
+     "costly_negative": 4,
+     "fires": 37,
+     "negative": 37,
+     "per_game": 0.1,
+     "z_vs_rest": 0.43
+    },
+    "S07": {
+     "costly_negative": 4,
+     "fires": 17,
+     "negative": 17,
+     "per_game": 0.1,
+     "z_vs_rest": 0.45
+    },
+    "S09": {
+     "costly_negative": 1,
+     "fires": 19,
+     "negative": 19,
+     "per_game": 0.025,
+     "z_vs_rest": -1.52
+    },
+    "S10": {
+     "costly_negative": 3,
+     "fires": 30,
+     "negative": 30,
+     "per_game": 0.075,
+     "z_vs_rest": -0.74
+    },
+    "S11": {
+     "costly_negative": 2,
+     "fires": 40,
+     "negative": 40,
+     "per_game": 0.051,
+     "z_vs_rest": -0.87
+    },
+    "S12": {
+     "costly_negative": 3,
+     "fires": 21,
+     "negative": 21,
+     "per_game": 0.075,
+     "z_vs_rest": -0.45
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 10,
+   "students_firing": 11
+  },
+  "CG-13-07": {
+   "cohort_rate_per_move": 0.0147,
+   "costly_negative": 225,
+   "example": {
+    "best": "Rc7",
+    "cp_loss": 299,
+    "game": "G-S10-15",
+    "move_number": 46,
+    "phase": "endgame",
+    "played": "Rxc2",
+    "student": "S10"
+   },
+   "fires": 896,
+   "mde_per_student_points": 1.2,
+   "median_per_game": 0.5,
+   "per_student": {
+    "S01": {
+     "costly_negative": 30,
+     "fires": 95,
+     "negative": 37,
+     "per_game": 0.75,
+     "z_vs_rest": 2.66
+    },
+    "S02": {
+     "costly_negative": 22,
+     "fires": 82,
+     "negative": 27,
+     "per_game": 0.55,
+     "z_vs_rest": 0.96
+    },
+    "S03": {
+     "costly_negative": 33,
+     "fires": 88,
+     "negative": 40,
+     "per_game": 0.825,
+     "z_vs_rest": 2.87
+    },
+    "S04": {
+     "costly_negative": 17,
+     "fires": 64,
+     "negative": 21,
+     "per_game": 0.425,
+     "z_vs_rest": 0.34
+    },
+    "S05": {
+     "costly_negative": 17,
+     "fires": 93,
+     "negative": 24,
+     "per_game": 0.425,
+     "z_vs_rest": -1.45
+    },
+    "S06": {
+     "costly_negative": 24,
+     "fires": 85,
+     "negative": 35,
+     "per_game": 0.6,
+     "z_vs_rest": 1.27
+    },
+    "S07": {
+     "costly_negative": 18,
+     "fires": 66,
+     "negative": 22,
+     "per_game": 0.45,
+     "z_vs_rest": -0.14
+    },
+    "S09": {
+     "costly_negative": 20,
+     "fires": 83,
+     "negative": 26,
+     "per_game": 0.5,
+     "z_vs_rest": -0.46
+    },
+    "S10": {
+     "costly_negative": 23,
+     "fires": 101,
+     "negative": 32,
+     "per_game": 0.575,
+     "z_vs_rest": -0.59
+    },
+    "S11": {
+     "costly_negative": 13,
+     "fires": 83,
+     "negative": 15,
+     "per_game": 0.333,
+     "z_vs_rest": -1.76
+    },
+    "S12": {
+     "costly_negative": 8,
+     "fires": 56,
+     "negative": 12,
+     "per_game": 0.2,
+     "z_vs_rest": -3.18
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S03"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-13-16": {
+   "cohort_rate_per_move": 0.0343,
+   "costly_negative": 525,
+   "example": {
+    "best": "f5",
+    "cp_loss": 300,
+    "game": "G-S05-35",
+    "move_number": 15,
+    "phase": "opening",
+    "played": "Nd2",
+    "student": "S05"
+   },
+   "fires": 4840,
+   "mde_per_student_points": 1.9,
+   "median_per_game": 1.2,
+   "per_student": {
+    "S01": {
+     "costly_negative": 60,
+     "fires": 464,
+     "negative": 233,
+     "per_game": 1.5,
+     "z_vs_rest": 2.51
+    },
+    "S02": {
+     "costly_negative": 44,
+     "fires": 384,
+     "negative": 188,
+     "per_game": 1.1,
+     "z_vs_rest": 0.29
+    },
+    "S03": {
+     "costly_negative": 60,
+     "fires": 459,
+     "negative": 243,
+     "per_game": 1.5,
+     "z_vs_rest": 1.81
+    },
+    "S04": {
+     "costly_negative": 61,
+     "fires": 339,
+     "negative": 155,
+     "per_game": 1.525,
+     "z_vs_rest": 4.23
+    },
+    "S05": {
+     "costly_negative": 48,
+     "fires": 422,
+     "negative": 224,
+     "per_game": 1.2,
+     "z_vs_rest": -1.03
+    },
+    "S06": {
+     "costly_negative": 43,
+     "fires": 430,
+     "negative": 183,
+     "per_game": 1.075,
+     "z_vs_rest": -0.13
+    },
+    "S07": {
+     "costly_negative": 43,
+     "fires": 453,
+     "negative": 216,
+     "per_game": 1.075,
+     "z_vs_rest": -0.06
+    },
+    "S09": {
+     "costly_negative": 51,
+     "fires": 519,
+     "negative": 245,
+     "per_game": 1.275,
+     "z_vs_rest": -0.05
+    },
+    "S10": {
+     "costly_negative": 51,
+     "fires": 490,
+     "negative": 245,
+     "per_game": 1.275,
+     "z_vs_rest": -1.29
+    },
+    "S11": {
+     "costly_negative": 37,
+     "fires": 432,
+     "negative": 210,
+     "per_game": 0.949,
+     "z_vs_rest": -1.7
+    },
+    "S12": {
+     "costly_negative": 27,
+     "fires": 448,
+     "negative": 163,
+     "per_game": 0.675,
+     "z_vs_rest": -3.67
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S04"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-13-17": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 4239,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 297,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 383,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 391,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 318,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 407,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 400,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 384,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 446,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 450,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 373,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 390,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 4239,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-13-19": {
+   "cohort_rate_per_move": 0.0009,
+   "costly_negative": 14,
+   "example": {
+    "best": "Kf2",
+    "cp_loss": 300,
+    "game": "G-S03-26",
+    "move_number": 25,
+    "phase": "middlegame",
+    "played": "Kh2",
+    "student": "S03"
+   },
+   "fires": 450,
+   "mde_per_student_points": 0.3,
+   "median_per_game": 0.025,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 37,
+     "negative": 4,
+     "per_game": 0.0,
+     "z_vs_rest": -1.14
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 33,
+     "negative": 4,
+     "per_game": 0.0,
+     "z_vs_rest": -1.11
+    },
+    "S03": {
+     "costly_negative": 4,
+     "fires": 57,
+     "negative": 17,
+     "per_game": 0.1,
+     "z_vs_rest": 2.51
+    },
+    "S04": {
+     "costly_negative": 1,
+     "fires": 37,
+     "negative": 2,
+     "per_game": 0.025,
+     "z_vs_rest": 0.02
+    },
+    "S05": {
+     "costly_negative": 1,
+     "fires": 39,
+     "negative": 5,
+     "per_game": 0.025,
+     "z_vs_rest": -0.41
+    },
+    "S06": {
+     "costly_negative": 1,
+     "fires": 30,
+     "negative": 3,
+     "per_game": 0.025,
+     "z_vs_rest": -0.16
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 47,
+     "negative": 4,
+     "per_game": 0.0,
+     "z_vs_rest": -1.12
+    },
+    "S09": {
+     "costly_negative": 2,
+     "fires": 45,
+     "negative": 6,
+     "per_game": 0.05,
+     "z_vs_rest": 0.57
+    },
+    "S10": {
+     "costly_negative": 4,
+     "fires": 58,
+     "negative": 8,
+     "per_game": 0.1,
+     "z_vs_rest": 2.01
+    },
+    "S11": {
+     "costly_negative": 1,
+     "fires": 35,
+     "negative": 6,
+     "per_game": 0.026,
+     "z_vs_rest": -0.26
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 32,
+     "negative": 2,
+     "per_game": 0.0,
+     "z_vs_rest": -1.24
+    }
+   },
+   "polarity_unknown": 4,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 3,
+   "students_firing": 11
+  },
+  "CG-14-01": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 16,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 0,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 10,
+     "negative": 1,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 1,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 2,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 6
+  },
+  "CG-14-14": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 9420,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 850,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 774,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 871,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 842,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 961,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 858,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 882,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 798,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 849,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 776,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 959,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-14-36": {
+   "cohort_rate_per_move": 0.0,
+   "costly_negative": 0,
+   "example": null,
+   "fires": 182,
+   "mde_per_student_points": null,
+   "median_per_game": 0.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 0,
+     "fires": 17,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S02": {
+     "costly_negative": 0,
+     "fires": 12,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S03": {
+     "costly_negative": 0,
+     "fires": 15,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S04": {
+     "costly_negative": 0,
+     "fires": 5,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S05": {
+     "costly_negative": 0,
+     "fires": 19,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S06": {
+     "costly_negative": 0,
+     "fires": 11,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S07": {
+     "costly_negative": 0,
+     "fires": 10,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S09": {
+     "costly_negative": 0,
+     "fires": 23,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S10": {
+     "costly_negative": 0,
+     "fires": 31,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S11": {
+     "costly_negative": 0,
+     "fires": 17,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    },
+    "S12": {
+     "costly_negative": 0,
+     "fires": 22,
+     "negative": 0,
+     "per_game": 0.0,
+     "z_vs_rest": 0.0
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 0,
+   "students_firing": 11
+  },
+  "CG-20-01": {
+   "cohort_rate_per_move": 0.0137,
+   "costly_negative": 209,
+   "example": {
+    "best": "Bc4",
+    "cp_loss": 300,
+    "game": "G-S06-29",
+    "move_number": 7,
+    "phase": "opening",
+    "played": "Bd3",
+    "student": "S06"
+   },
+   "fires": 994,
+   "mde_per_student_points": 1.2,
+   "median_per_game": 0.5,
+   "per_student": {
+    "S01": {
+     "costly_negative": 21,
+     "fires": 89,
+     "negative": 89,
+     "per_game": 0.525,
+     "z_vs_rest": 0.84
+    },
+    "S02": {
+     "costly_negative": 20,
+     "fires": 104,
+     "negative": 104,
+     "per_game": 0.5,
+     "z_vs_rest": 0.81
+    },
+    "S03": {
+     "costly_negative": 31,
+     "fires": 103,
+     "negative": 103,
+     "per_game": 0.775,
+     "z_vs_rest": 2.85
+    },
+    "S04": {
+     "costly_negative": 20,
+     "fires": 67,
+     "negative": 67,
+     "per_game": 0.5,
+     "z_vs_rest": 1.47
+    },
+    "S05": {
+     "costly_negative": 13,
+     "fires": 90,
+     "negative": 90,
+     "per_game": 0.325,
+     "z_vs_rest": -2.03
+    },
+    "S06": {
+     "costly_negative": 25,
+     "fires": 100,
+     "negative": 100,
+     "per_game": 0.625,
+     "z_vs_rest": 1.9
+    },
+    "S07": {
+     "costly_negative": 22,
+     "fires": 87,
+     "negative": 87,
+     "per_game": 0.55,
+     "z_vs_rest": 1.2
+    },
+    "S09": {
+     "costly_negative": 17,
+     "fires": 92,
+     "negative": 92,
+     "per_game": 0.425,
+     "z_vs_rest": -0.81
+    },
+    "S10": {
+     "costly_negative": 23,
+     "fires": 118,
+     "negative": 118,
+     "per_game": 0.575,
+     "z_vs_rest": -0.21
+    },
+    "S11": {
+     "costly_negative": 8,
+     "fires": 79,
+     "negative": 79,
+     "per_game": 0.205,
+     "z_vs_rest": -2.68
+    },
+    "S12": {
+     "costly_negative": 9,
+     "fires": 65,
+     "negative": 65,
+     "per_game": 0.225,
+     "z_vs_rest": -2.7
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S03"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-20-02": {
+   "cohort_rate_per_move": 0.0116,
+   "costly_negative": 177,
+   "example": {
+    "best": "c4",
+    "cp_loss": 305,
+    "game": "G-S05-20",
+    "move_number": 11,
+    "phase": "opening",
+    "played": "cxd4",
+    "student": "S05"
+   },
+   "fires": 873,
+   "mde_per_student_points": 1.1,
+   "median_per_game": 0.325,
+   "per_student": {
+    "S01": {
+     "costly_negative": 10,
+     "fires": 70,
+     "negative": 70,
+     "per_game": 0.25,
+     "z_vs_rest": -1.34
+    },
+    "S02": {
+     "costly_negative": 11,
+     "fires": 66,
+     "negative": 66,
+     "per_game": 0.275,
+     "z_vs_rest": -0.9
+    },
+    "S03": {
+     "costly_negative": 31,
+     "fires": 94,
+     "negative": 94,
+     "per_game": 0.775,
+     "z_vs_rest": 3.86
+    },
+    "S04": {
+     "costly_negative": 16,
+     "fires": 65,
+     "negative": 65,
+     "per_game": 0.4,
+     "z_vs_rest": 1.08
+    },
+    "S05": {
+     "costly_negative": 15,
+     "fires": 91,
+     "negative": 91,
+     "per_game": 0.375,
+     "z_vs_rest": -0.89
+    },
+    "S06": {
+     "costly_negative": 12,
+     "fires": 73,
+     "negative": 73,
+     "per_game": 0.3,
+     "z_vs_rest": -0.76
+    },
+    "S07": {
+     "costly_negative": 13,
+     "fires": 62,
+     "negative": 62,
+     "per_game": 0.325,
+     "z_vs_rest": -0.45
+    },
+    "S09": {
+     "costly_negative": 23,
+     "fires": 88,
+     "negative": 88,
+     "per_game": 0.575,
+     "z_vs_rest": 1.45
+    },
+    "S10": {
+     "costly_negative": 23,
+     "fires": 119,
+     "negative": 119,
+     "per_game": 0.575,
+     "z_vs_rest": 0.64
+    },
+    "S11": {
+     "costly_negative": 10,
+     "fires": 74,
+     "negative": 74,
+     "per_game": 0.256,
+     "z_vs_rest": -1.62
+    },
+    "S12": {
+     "costly_negative": 13,
+     "fires": 71,
+     "negative": 71,
+     "per_game": 0.325,
+     "z_vs_rest": -1.12
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S03"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-20-03": {
+   "cohort_rate_per_move": 0.0295,
+   "costly_negative": 452,
+   "example": {
+    "best": "Ke7",
+    "cp_loss": 300,
+    "game": "G-S10-09",
+    "move_number": 53,
+    "phase": "endgame",
+    "played": "h4",
+    "student": "S10"
+   },
+   "fires": 452,
+   "mde_per_student_points": 1.7,
+   "median_per_game": 0.875,
+   "per_student": {
+    "S01": {
+     "costly_negative": 57,
+     "fires": 57,
+     "negative": 57,
+     "per_game": 1.425,
+     "z_vs_rest": 3.24
+    },
+    "S02": {
+     "costly_negative": 31,
+     "fires": 31,
+     "negative": 31,
+     "per_game": 0.775,
+     "z_vs_rest": -0.94
+    },
+    "S03": {
+     "costly_negative": 82,
+     "fires": 82,
+     "negative": 82,
+     "per_game": 2.05,
+     "z_vs_rest": 6.69
+    },
+    "S04": {
+     "costly_negative": 31,
+     "fires": 31,
+     "negative": 31,
+     "per_game": 0.775,
+     "z_vs_rest": -0.11
+    },
+    "S05": {
+     "costly_negative": 36,
+     "fires": 36,
+     "negative": 36,
+     "per_game": 0.9,
+     "z_vs_rest": -1.79
+    },
+    "S06": {
+     "costly_negative": 28,
+     "fires": 28,
+     "negative": 28,
+     "per_game": 0.7,
+     "z_vs_rest": -1.68
+    },
+    "S07": {
+     "costly_negative": 48,
+     "fires": 48,
+     "negative": 48,
+     "per_game": 1.2,
+     "z_vs_rest": 1.85
+    },
+    "S09": {
+     "costly_negative": 35,
+     "fires": 35,
+     "negative": 35,
+     "per_game": 0.875,
+     "z_vs_rest": -1.48
+    },
+    "S10": {
+     "costly_negative": 45,
+     "fires": 45,
+     "negative": 45,
+     "per_game": 1.125,
+     "z_vs_rest": -1.03
+    },
+    "S11": {
+     "costly_negative": 25,
+     "fires": 25,
+     "negative": 25,
+     "per_game": 0.641,
+     "z_vs_rest": -2.71
+    },
+    "S12": {
+     "costly_negative": 34,
+     "fires": 34,
+     "negative": 34,
+     "per_game": 0.85,
+     "z_vs_rest": -1.67
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S01",
+    "S03"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-20-04": {
+   "cohort_rate_per_move": 0.0054,
+   "costly_negative": 83,
+   "example": {
+    "best": "Rc7",
+    "cp_loss": 299,
+    "game": "G-S10-15",
+    "move_number": 46,
+    "phase": "endgame",
+    "played": "Rxc2",
+    "student": "S10"
+   },
+   "fires": 354,
+   "mde_per_student_points": 0.8,
+   "median_per_game": 0.175,
+   "per_student": {
+    "S01": {
+     "costly_negative": 10,
+     "fires": 41,
+     "negative": 41,
+     "per_game": 0.25,
+     "z_vs_rest": 1.19
+    },
+    "S02": {
+     "costly_negative": 11,
+     "fires": 37,
+     "negative": 37,
+     "per_game": 0.275,
+     "z_vs_rest": 1.75
+    },
+    "S03": {
+     "costly_negative": 11,
+     "fires": 30,
+     "negative": 30,
+     "per_game": 0.275,
+     "z_vs_rest": 1.29
+    },
+    "S04": {
+     "costly_negative": 5,
+     "fires": 19,
+     "negative": 19,
+     "per_game": 0.125,
+     "z_vs_rest": -0.35
+    },
+    "S05": {
+     "costly_negative": 6,
+     "fires": 47,
+     "negative": 47,
+     "per_game": 0.15,
+     "z_vs_rest": -0.98
+    },
+    "S06": {
+     "costly_negative": 12,
+     "fires": 29,
+     "negative": 29,
+     "per_game": 0.3,
+     "z_vs_rest": 2.02
+    },
+    "S07": {
+     "costly_negative": 7,
+     "fires": 29,
+     "negative": 29,
+     "per_game": 0.175,
+     "z_vs_rest": 0.06
+    },
+    "S09": {
+     "costly_negative": 8,
+     "fires": 37,
+     "negative": 37,
+     "per_game": 0.2,
+     "z_vs_rest": -0.04
+    },
+    "S10": {
+     "costly_negative": 7,
+     "fires": 37,
+     "negative": 37,
+     "per_game": 0.175,
+     "z_vs_rest": -0.87
+    },
+    "S11": {
+     "costly_negative": 4,
+     "fires": 31,
+     "negative": 31,
+     "per_game": 0.103,
+     "z_vs_rest": -1.37
+    },
+    "S12": {
+     "costly_negative": 2,
+     "fires": 17,
+     "negative": 17,
+     "per_game": 0.05,
+     "z_vs_rest": -2.28
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-20-07": {
+   "cohort_rate_per_move": 0.0067,
+   "costly_negative": 103,
+   "example": {
+    "best": "Qxg1+",
+    "cp_loss": 295,
+    "game": "G-S07-02",
+    "move_number": 22,
+    "phase": "middlegame",
+    "played": "Nf2+",
+    "student": "S07"
+   },
+   "fires": 103,
+   "mde_per_student_points": 0.8,
+   "median_per_game": 0.275,
+   "per_student": {
+    "S01": {
+     "costly_negative": 12,
+     "fires": 12,
+     "negative": 12,
+     "per_game": 0.3,
+     "z_vs_rest": 1.18
+    },
+    "S02": {
+     "costly_negative": 13,
+     "fires": 13,
+     "negative": 13,
+     "per_game": 0.325,
+     "z_vs_rest": 1.71
+    },
+    "S03": {
+     "costly_negative": 11,
+     "fires": 11,
+     "negative": 11,
+     "per_game": 0.275,
+     "z_vs_rest": 0.53
+    },
+    "S04": {
+     "costly_negative": 7,
+     "fires": 7,
+     "negative": 7,
+     "per_game": 0.175,
+     "z_vs_rest": -0.08
+    },
+    "S05": {
+     "costly_negative": 12,
+     "fires": 12,
+     "negative": 12,
+     "per_game": 0.3,
+     "z_vs_rest": 0.38
+    },
+    "S06": {
+     "costly_negative": 4,
+     "fires": 4,
+     "negative": 4,
+     "per_game": 0.1,
+     "z_vs_rest": -1.64
+    },
+    "S07": {
+     "costly_negative": 8,
+     "fires": 8,
+     "negative": 8,
+     "per_game": 0.2,
+     "z_vs_rest": -0.18
+    },
+    "S09": {
+     "costly_negative": 4,
+     "fires": 4,
+     "negative": 4,
+     "per_game": 0.1,
+     "z_vs_rest": -2.02
+    },
+    "S10": {
+     "costly_negative": 12,
+     "fires": 12,
+     "negative": 12,
+     "per_game": 0.3,
+     "z_vs_rest": 0.06
+    },
+    "S11": {
+     "costly_negative": 8,
+     "fires": 8,
+     "negative": 8,
+     "per_game": 0.205,
+     "z_vs_rest": -0.49
+    },
+    "S12": {
+     "costly_negative": 12,
+     "fires": 12,
+     "negative": 12,
+     "per_game": 0.3,
+     "z_vs_rest": 0.62
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-20-08": {
+   "cohort_rate_per_move": 0.0281,
+   "costly_negative": 430,
+   "example": {
+    "best": "Bc4",
+    "cp_loss": 300,
+    "game": "G-S06-29",
+    "move_number": 7,
+    "phase": "opening",
+    "played": "Bd3",
+    "student": "S06"
+   },
+   "fires": 430,
+   "mde_per_student_points": 1.7,
+   "median_per_game": 1.0,
+   "per_student": {
+    "S01": {
+     "costly_negative": 48,
+     "fires": 48,
+     "negative": 48,
+     "per_game": 1.2,
+     "z_vs_rest": 2.06
+    },
+    "S02": {
+     "costly_negative": 39,
+     "fires": 39,
+     "negative": 39,
+     "per_game": 0.975,
+     "z_vs_rest": 0.79
+    },
+    "S03": {
+     "costly_negative": 54,
+     "fires": 54,
+     "negative": 54,
+     "per_game": 1.35,
+     "z_vs_rest": 2.46
+    },
+    "S04": {
+     "costly_negative": 50,
+     "fires": 50,
+     "negative": 50,
+     "per_game": 1.25,
+     "z_vs_rest": 3.83
+    },
+    "S05": {
+     "costly_negative": 36,
+     "fires": 36,
+     "negative": 36,
+     "per_game": 0.9,
+     "z_vs_rest": -1.46
+    },
+    "S06": {
+     "costly_negative": 42,
+     "fires": 42,
+     "negative": 42,
+     "per_game": 1.05,
+     "z_vs_rest": 1.08
+    },
+    "S07": {
+     "costly_negative": 29,
+     "fires": 29,
+     "negative": 29,
+     "per_game": 0.725,
+     "z_vs_rest": -1.16
+    },
+    "S09": {
+     "costly_negative": 40,
+     "fires": 40,
+     "negative": 40,
+     "per_game": 1.0,
+     "z_vs_rest": -0.34
+    },
+    "S10": {
+     "costly_negative": 42,
+     "fires": 42,
+     "negative": 42,
+     "per_game": 1.05,
+     "z_vs_rest": -1.13
+    },
+    "S11": {
+     "costly_negative": 32,
+     "fires": 32,
+     "negative": 32,
+     "per_game": 0.821,
+     "z_vs_rest": -1.24
+    },
+    "S12": {
+     "costly_negative": 18,
+     "fires": 18,
+     "negative": 18,
+     "per_game": 0.45,
+     "z_vs_rest": -3.99
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [
+    "S04"
+   ],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-20-09": {
+   "cohort_rate_per_move": 0.046,
+   "costly_negative": 705,
+   "example": {
+    "best": "Ke7",
+    "cp_loss": 300,
+    "game": "G-S10-09",
+    "move_number": 53,
+    "phase": "endgame",
+    "played": "h4",
+    "student": "S10"
+   },
+   "fires": 705,
+   "mde_per_student_points": 2.2,
+   "median_per_game": 1.6,
+   "per_student": {
+    "S01": {
+     "costly_negative": 62,
+     "fires": 62,
+     "negative": 62,
+     "per_game": 1.55,
+     "z_vs_rest": 0.35
+    },
+    "S02": {
+     "costly_negative": 57,
+     "fires": 57,
+     "negative": 57,
+     "per_game": 1.425,
+     "z_vs_rest": 0.04
+    },
+    "S03": {
+     "costly_negative": 82,
+     "fires": 82,
+     "negative": 82,
+     "per_game": 2.05,
+     "z_vs_rest": 2.3
+    },
+    "S04": {
+     "costly_negative": 64,
+     "fires": 64,
+     "negative": 64,
+     "per_game": 1.6,
+     "z_vs_rest": 2.23
+    },
+    "S05": {
+     "costly_negative": 66,
+     "fires": 66,
+     "negative": 66,
+     "per_game": 1.65,
+     "z_vs_rest": -1.01
+    },
+    "S06": {
+     "costly_negative": 64,
+     "fires": 64,
+     "negative": 64,
+     "per_game": 1.6,
+     "z_vs_rest": 0.72
+    },
+    "S07": {
+     "costly_negative": 59,
+     "fires": 59,
+     "negative": 59,
+     "per_game": 1.475,
+     "z_vs_rest": 0.11
+    },
+    "S09": {
+     "costly_negative": 63,
+     "fires": 63,
+     "negative": 63,
+     "per_game": 1.575,
+     "z_vs_rest": -0.78
+    },
+    "S10": {
+     "costly_negative": 72,
+     "fires": 72,
+     "negative": 72,
+     "per_game": 1.8,
+     "z_vs_rest": -1.08
+    },
+    "S11": {
+     "costly_negative": 46,
+     "fires": 46,
+     "negative": 46,
+     "per_game": 1.179,
+     "z_vs_rest": -2.47
+    },
+    "S12": {
+     "costly_negative": 70,
+     "fires": 70,
+     "negative": 70,
+     "per_game": 1.75,
+     "z_vs_rest": 0.09
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  },
+  "CG-20-10": {
+   "cohort_rate_per_move": 0.0355,
+   "costly_negative": 544,
+   "example": {
+    "best": "Ke7",
+    "cp_loss": 300,
+    "game": "G-S10-09",
+    "move_number": 53,
+    "phase": "endgame",
+    "played": "h4",
+    "student": "S10"
+   },
+   "fires": 544,
+   "mde_per_student_points": 1.9,
+   "median_per_game": 1.175,
+   "per_student": {
+    "S01": {
+     "costly_negative": 46,
+     "fires": 46,
+     "negative": 46,
+     "per_game": 1.15,
+     "z_vs_rest": 0.01
+    },
+    "S02": {
+     "costly_negative": 45,
+     "fires": 45,
+     "negative": 45,
+     "per_game": 1.125,
+     "z_vs_rest": 0.2
+    },
+    "S03": {
+     "costly_negative": 65,
+     "fires": 65,
+     "negative": 65,
+     "per_game": 1.625,
+     "z_vs_rest": 2.27
+    },
+    "S04": {
+     "costly_negative": 43,
+     "fires": 43,
+     "negative": 43,
+     "per_game": 1.075,
+     "z_vs_rest": 0.85
+    },
+    "S05": {
+     "costly_negative": 52,
+     "fires": 52,
+     "negative": 52,
+     "per_game": 1.3,
+     "z_vs_rest": -0.73
+    },
+    "S06": {
+     "costly_negative": 46,
+     "fires": 46,
+     "negative": 46,
+     "per_game": 1.15,
+     "z_vs_rest": 0.09
+    },
+    "S07": {
+     "costly_negative": 47,
+     "fires": 47,
+     "negative": 47,
+     "per_game": 1.175,
+     "z_vs_rest": 0.33
+    },
+    "S09": {
+     "costly_negative": 53,
+     "fires": 53,
+     "negative": 53,
+     "per_game": 1.325,
+     "z_vs_rest": -0.03
+    },
+    "S10": {
+     "costly_negative": 59,
+     "fires": 59,
+     "negative": 59,
+     "per_game": 1.475,
+     "z_vs_rest": -0.47
+    },
+    "S11": {
+     "costly_negative": 33,
+     "fires": 33,
+     "negative": 33,
+     "per_game": 0.846,
+     "z_vs_rest": -2.54
+    },
+    "S12": {
+     "costly_negative": 55,
+     "fires": 55,
+     "negative": 55,
+     "per_game": 1.375,
+     "z_vs_rest": 0.22
+    }
+   },
+   "polarity_unknown": 0,
+   "students_above_bar": [],
+   "students_costly_negative_2plus": 11,
+   "students_firing": 11
+  }
+ },
+ "games": {
+  "S01": 40,
+  "S02": 40,
+  "S03": 40,
+  "S04": 40,
+  "S05": 40,
+  "S06": 40,
+  "S07": 40,
+  "S09": 40,
+  "S10": 40,
+  "S11": 39,
+  "S12": 40
+ },
+ "moves": {
+  "S01": 1292,
+  "S02": 1232,
+  "S03": 1406,
+  "S04": 1070,
+  "S05": 1608,
+  "S06": 1278,
+  "S07": 1265,
+  "S09": 1498,
+  "S10": 1757,
+  "S11": 1400,
+  "S12": 1505
+ },
+ "note": "fires as of move_observations schema 27 (cohort copy pulled 15 Dec 2026)",
+ "students": [
+  "S01",
+  "S02",
+  "S03",
+  "S04",
+  "S05",
+  "S06",
+  "S07",
+  "S09",
+  "S10",
+  "S11",
+  "S12"
+ ]
+}
