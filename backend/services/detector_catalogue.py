@@ -581,6 +581,8 @@ def _threat_recognition(ctx: MoveContext) -> Optional[Dict[str, Any]]:
         gain = _bf.capture_gain(after, mv)
         if gain > other_gain:
             other, other_gain = mv, gain
+    # A reader must read `answered` AND `new_capture`: answered=True can sit
+    # on a costly move that lost something else (new_capture names it).
     return {"threat_before": standing.uci(),
             "still_there": still,
             "answered": not still,
