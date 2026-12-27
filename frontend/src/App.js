@@ -10,6 +10,7 @@ import "@/App.css";
 
 // Pages
 import Landing from "@/pages/Landing";
+import LandingCoach from "@/pages/LandingCoach";
 import LandingV2 from "@/pages/LandingV2";
 import HomeV2 from "@/pages/HomeV2";
 import Login from "@/pages/Login";
@@ -451,7 +452,10 @@ function AppRouter() {
         app, which is exactly what it did. */}
     <ErrorBoundary where="route">
     <Routes>
-      <Route path="/" element={<Landing />} />
+      {/* The public landing page. The previous one stays reachable at
+          /landing-old so nothing is lost while the new one is being judged. */}
+      <Route path="/" element={<LandingCoach />} />
+      <Route path="/landing-old" element={<Landing />} />
       {/* design preview routes - not linked from anywhere */}
       <Route path="/v2" element={<LandingV2 />} />
       <Route path="/home-v2" element={<HomeV2 />} />

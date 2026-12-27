@@ -55,11 +55,20 @@ export default function HeroBoard({
   line = "The rook left the only file that mattered.",
   moveLabel = "Move 16",
   className = "",
+  // The landing demo lights up the pieces that make a threat and draws no
+  // arrow, because the section's whole point is "don't just follow the arrow".
+  // Defaults leave the hero board exactly as it was.
+  highlight = [],
+  arrow = true,
 }) {
   const reduce = useReducedMotion();
   const squares = useMemo(() => parseFen(fen), [fen]);
   const a = sqIndex(from);
   const b = sqIndex(to);
+  const extra = useMemo(
+    () => (Array.isArray(highlight) ? highlight.map(sqIndex).filter(Boolean) : []),
+    [highlight],
+  );
 
   return (
     <div className={`relative ${className}`}>
@@ -80,8 +89,9 @@ export default function HeroBoard({
             {squares.map((sq, i) => {
               const dark = (sq.rank + sq.file) % 2 === 1;
               const lit =
-                (a && sq.rank === a.rank && sq.file === a.file) ||
-                (b && sq.rank === b.rank && sq.file === b.file);
+                (arrow && a && sq.rank === a.rank && sq.file === a.file) ||
+                (arrow && b && sq.rank === b.rank && sq.file === b.file) ||
+                extra.some((e) => e.rank === sq.rank && e.file === sq.file);
               return (
                 <div
                   key={i}
@@ -93,6 +103,8 @@ export default function HeroBoard({
                   {lit && (
                     <span
                       aria-hidden="true"
+                      data-testid="hb-lit"
+                      data-square={`${"abcdefgh"[sq.file]}${8 - sq.rank}`}
                       className="absolute inset-0"
                       style={{ background: "rgb(var(--cg-accent-rgb) / 0.42)" }}
                     />
@@ -120,7 +132,7 @@ export default function HeroBoard({
           </div>
 
           {/* the coach's arrow -- only when we actually know both squares */}
-          {a && b && (
+          {arrow && a && b && (
           <svg
             viewBox="0 0 8 8"
             preserveAspectRatio="none"
@@ -150,7 +162,10 @@ export default function HeroBoard({
         </div>
       </motion.div>
 
-      {/* the coach, overlapping the board -- the layer that makes it a product shot */}
+      {/* the coach, overlapping the board -- the layer that makes it a product shot.
+          Skipped when there is no caption: the landing demo puts its own words
+          in the card around the board. */}
+      {caption ? (
       <motion.figure
         initial={reduce ? false : { opacity: 0, y: 22 }}
         animate={{ opacity: 1, y: 0 }}
@@ -170,6 +185,7 @@ export default function HeroBoard({
         <p className="mt-2 text-body font-semibold leading-snug text-white sm:text-base">{caption}</p>
         <p className="mt-1 text-note leading-relaxed text-white/60">{line}</p>
       </motion.figure>
+      ) : null}
     </div>
   );
 }
