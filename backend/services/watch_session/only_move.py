@@ -10,10 +10,23 @@ two plies deeper, on the position the feature exists for. A coach may not make a
 flips with search depth. This module is the instrument for counting that over real games
 (`agrees`, `every_move`), not the shipped rule. See scope 21 for what changed.
 
-The coach may say "this was the only move" only when the engine proves it HERE, at
-Watch's own depth. The stored `best_is_only_move` flag from analysis_worker is judged
-elsewhere at another depth; using it would let two numbers on one screen disagree, so
-it is never read.
+TWO OTHER DEFINITIONS OF "ONLY MOVE" ALREADY EXIST IN THIS REPO (checked 2026-12-27).
+Corrected here: an earlier version of this header said the stored flag was "judged
+elsewhere at another depth". That was written without reading it and is wrong.
+
+  - `best_is_only_move` (stockfish_service.py:1463, ONLY_MOVE_CP=150, PUNISHMENT_DEPTH=18)
+    is the SAME bar at the SAME depth as this module's deeper pass. It differs in three
+    ways that matter: it reads 3 candidate lines, not 2; it is computed ONLY inside
+    `if is_bad_move:`, so it does not exist for a move the student played well; and a
+    position with one legal move sets it True (`len(candidates) == 1`), where this module
+    returns None because scope 21 holds that forced is not a find.
+  - `mpv_only_move` (scripts/difficulty/multipv_pass.py:153) is a THIRD definition and the
+    loosest: a 100cp bar at depth 12 over 5 lines, for every scored position.
+
+So this module is not a new test so much as a stricter one: the same 150 bar, demanded at
+two depths instead of one, with forced moves and already-lost positions excluded. Nothing
+here reads either stored flag. Before any of this is wired into Watch, one of the three
+must become the single source — see scope 21 and `/single-source-of-truth`.
 
 What this module does NOT do: name the reason. The reason comes from walking a natural
 alternative and letting the board provers in lines.py name what happens there (on

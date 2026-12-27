@@ -1055,6 +1055,31 @@ would be a *strength* claim ("you find the only move when there is one"), which 
 cohort-compare rule cannot be said from one student. Counting the other ten is the unblocking
 step; it has not been run.
 
+### Two only-move signals already exist (checked 2026-12-27) - one must become the source
+
+Before any of this is wired, note that the repo already answers "is this the only move?" twice,
+and this module would be a third. All three were read, not assumed:
+
+| | bar | depth | lines | computed when | one legal move | already lost |
+|---|---|---|---|---|---|---|
+| `best_is_only_move`<br>`stockfish_service.py:1463` | 150 (`ONLY_MOVE_CP`) | 18 (`PUNISHMENT_DEPTH`) | 3 | **only inside `if is_bad_move:`** - inaccuracy, mistake, blunder | True | not guarded |
+| `mpv_only_move`<br>`multipv_pass.py:153` | **100** | **12** | 5 | every scored position in the difficulty pass | True (`second = best - CLAMP`) | not guarded |
+| `only_move.py:the_only_move` | 150, swept | **14 and 18, must agree** | 2 | any position | **None** - forced is not a find | `cp <= -500` -> None |
+
+**How this module relates to them: the same test as the stored flag, made stricter.** Same 150
+bar, same deeper depth - an earlier note in `only_move.py` claiming it was "judged at another
+depth" was written without reading it and has been corrected. The real differences are the
+two-depth agreement, excluding forced moves, and excluding already-lost positions.
+`mpv_only_move` is a genuinely third and looser definition (100cp at depth 12).
+
+**The consequence that matters most**, and the reason the stored flag cannot simply be reused:
+`best_is_only_move` is computed only for bad moves. It is absent exactly where the student
+played the only move correctly - which is the 96 of 146 above, the strengths evidence. A
+strengths claim cannot be built on it at all without moving that computation.
+
+If any of this ships, one definition becomes the single source and the others call it
+(`/single-source-of-truth`). Not done; no code written for it.
+
 ### Open questions
 
 - **The bar.** How much worse must the second-best move be before "only" is honest? Proposal:
