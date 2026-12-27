@@ -21,7 +21,16 @@ The second file here is the guardian's proof: see `_stored_proof`.
 """
 import chess
 
-from routes.coach_play import apply_game_over_to_update, _stored_proof
+from routes.coach_play import apply_game_over_to_update
+
+
+def _proof_of(proof):
+    """Imported inside the test so the mate-flag tests above still RUN against
+    a build that predates `_stored_proof`, and fail on their own behaviour
+    rather than on a collection error that hides them."""
+    from routes.coach_play import _stored_proof
+
+    return _stored_proof(proof)
 
 
 def _mated_board():
@@ -98,14 +107,14 @@ def test_a_guardian_row_records_that_the_board_proved_it():
     only caption_verified made all three guard rows on session a24cec4b read as
     unverified when all three were true on the board.
     """
-    row = _stored_proof({"caption_verified": False, "board_verified": True})
+    row = _proof_of({"caption_verified": False, "board_verified": True})
 
     assert row["board_verified"] is True
     assert row["caption_verified"] is False
 
 
 def test_an_advisory_row_still_records_its_caption_check_and_rule():
-    row = _stored_proof(
+    row = _proof_of(
         {"caption_verified": True, "board_verified": True, "rule_name": "R12_blunder"}
     )
 
@@ -115,7 +124,41 @@ def test_an_advisory_row_still_records_its_caption_check_and_rule():
 
 def test_a_decision_with_no_proof_claims_nothing():
     for empty in (None, {}):
-        row = _stored_proof(empty)
+        row = _proof_of(empty)
         assert row["caption_verified"] is False
         assert row["board_verified"] is False
         assert row["rule_name"] is None
+
+
+# ------------------------------------- what the cleanup script may delete
+
+def test_the_cleanup_only_spares_a_game_that_really_ended_in_mate():
+    """The predicate that decides which stored flags get removed.
+
+    It must be strict in BOTH directions: a live game loses the flag, and a
+    real checkmate keeps it. `status: completed` on its own is not evidence of
+    a mate -- a resignation and a draw are completed too.
+    """
+    from scripts.clear_leaked_mate_flag import _really_ended_in_mate
+
+    # The session this was found on: live game, no ending recorded.
+    assert not _really_ended_in_mate(
+        {"status": "active", "result": None, "termination_reason": ""}
+    )
+    # Completed, but not by mate: resignation, draw, abandonment.
+    assert not _really_ended_in_mate({"status": "completed", "result": "loss"})
+    assert not _really_ended_in_mate(
+        {"status": "completed", "result": "draw", "termination_reason": "stalemate"}
+    )
+    assert not _really_ended_in_mate({"status": "abandoned", "result": None})
+    # A reason with no result is a half-written ending, not proof.
+    assert not _really_ended_in_mate(
+        {"status": "completed", "result": None, "termination_reason": "checkmate"}
+    )
+    # A real checkmate keeps its flag.
+    assert _really_ended_in_mate(
+        {"status": "completed", "result": "loss", "termination_reason": "checkmate"}
+    )
+    assert _really_ended_in_mate(
+        {"status": "completed", "result": "win", "termination_reason": "checkmate"}
+    )
