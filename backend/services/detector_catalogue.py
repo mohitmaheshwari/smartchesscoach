@@ -552,9 +552,18 @@ def _king_evacuation(ctx: MoveContext) -> Optional[Dict[str, Any]]:
 def _threat_recognition(ctx: MoveContext) -> Optional[Dict[str, Any]]:
     """A real material threat stood against him. Did his move answer it?
     'Real' means a plainly winning capture exists for the opponent, not
-    that the engine dislikes the position."""
+    that the engine dislikes the position.
+
+    `still_there` is about THAT capture: it is still legal after his move
+    and still wins. It used to be "any winning capture exists after his
+    move", so a bishop that ran from one attacker to a square where another
+    piece takes it read as the first threat still standing, with a threat
+    move that was no longer legal (76 costly moves on the cohort copy,
+    27 Dec). A different capture he allowed is a different event, named
+    `new_capture` and kept out of `answered`. CG-20-01/02 (a man newly left
+    hanging) and CG-20-08 (a one-capture refutation, at 200 cp or more)
+    cover most of those moves, but not all: 65 of the 76."""
     after = ctx.after_board
-    threat = _bf.winning_capture(after)
     before = ctx.board.copy(stack=False)
     try:
         before.push(chess.Move.null())
@@ -563,9 +572,19 @@ def _threat_recognition(ctx: MoveContext) -> Optional[Dict[str, Any]]:
     standing = _bf.winning_capture(before)
     if standing is None:
         return None
+    still = (standing in after.legal_moves
+             and _bf.capture_gain(after, standing) > 0)
+    other, other_gain = None, 0
+    for mv in after.legal_moves:
+        if mv == standing:
+            continue
+        gain = _bf.capture_gain(after, mv)
+        if gain > other_gain:
+            other, other_gain = mv, gain
     return {"threat_before": standing.uci(),
-            "still_there": bool(threat),
-            "answered": not bool(threat),
+            "still_there": still,
+            "answered": not still,
+            "new_capture": other.uci() if other is not None else None,
             "move": ctx.move.uci()}
 
 
