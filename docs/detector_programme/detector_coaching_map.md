@@ -40,6 +40,14 @@ This uses the caches. To refresh them:
 
 ## What some columns mean
 
+- **status:** `exists` means the finding reaches a student by some path AND a curriculum idea teaches it. `partly` means one of the two is missing. `proposed` means the detector is not registered and there is no curriculum idea.
+- **Two ways to reach a student.** A row can reach a student in two ways, and they are separate columns:
+  - `bus_reaches_player`: the new detector bus speaks for this id through `detector_bus_moments.bus_claim`. This is the board's `reaches_player`; 7 rows today, all mates.
+  - `older_path_authorised`: an older detector (a gap, caption or concept detector, listed in `detector_reconciliation.csv`) covers the same idea. It had a caller on 30 Nov, and `detector_quality.is_authorized` allows it today at caption or plan grade.
+  - CG-20-01 is an example: `bus_reaches_player` = no, but `gap:piece_safety:simple_hang` and `tactic:free_piece_exact` reach the student, so its status is `exists`.
+- **event_group:** authored. Rows that see the same event from different sides share one group: one problem for the coach, not several names for it. `REPORT.md` ranks missing content by group. Rows not seen on the cohort carry their catalogue category instead.
+- **board_check:** over every costly-miss fire, the share where the claim holds on the board. It is checked with python-chess, and exchanges are counted by a swap routine. The column also says whether the rule is independent of the detector. The facet rows (CG-05) reuse the detector's own function, so for them the engine check is the independent part.
+- **cohort_example:** each example passed the board rule and a local Stockfish check: the stored best move beats the played move by at least 100 cp at depth 14. Every checked candidate, pass or fail, is logged.
 - **A costly miss:** the move lost at least 100 cp, and the detector's payload says the student missed, allowed or left something.
 - **Per-student MDE:** the smallest difference in per-move rate between one student and the rest that could be detected. It uses a two-sided 0.05 test with a Bonferroni correction over 11 students (z 2.84) at 80% power.
 - **"Above bar":** a student whose rate is above the rest at z 2.84 or more. This is a rate per move, so it mixes in the student's general error rate. Read the row's diagnostic method before calling it a finding.

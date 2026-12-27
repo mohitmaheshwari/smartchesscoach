@@ -2,10 +2,16 @@
  "costly_cp": 100,
  "detectors": {
   "CG-05-03": {
+   "board_check": {
+    "of": 242,
+    "pass": 242,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0158,
    "costly_negative": 242,
    "example": {
     "best": "f5",
+    "checked": "no defender on ['c6'] after the move; engine d14 gap 272",
     "cp_loss": 300,
     "game": "G-S05-35",
     "move_number": 15,
@@ -103,10 +109,16 @@
    "students_firing": 11
   },
   "CG-05-04": {
+   "board_check": {
+    "of": 408,
+    "pass": 408,
+    "rule": "same function as the detector (missed_kind.describe_miss); engine check is the independent part"
+   },
    "cohort_rate_per_move": 0.0266,
    "costly_negative": 408,
    "example": {
     "best": "Nc3",
+    "checked": "best b1c3 has opposite_wing=True on the board; engine d14 gap 269",
     "cp_loss": 300,
     "game": "G-S06-27",
     "move_number": 10,
@@ -202,10 +214,16 @@
    "students_firing": 11
   },
   "CG-05-05": {
+   "board_check": {
+    "of": 449,
+    "pass": 449,
+    "rule": "same function as the detector (missed_kind.describe_miss); engine check is the independent part"
+   },
    "cohort_rate_per_move": 0.0293,
    "costly_negative": 449,
    "example": {
     "best": "Bc4",
+    "checked": "best f1c4 has is_long_range=True on the board; engine d14 gap 319",
     "cp_loss": 300,
     "game": "G-S06-29",
     "move_number": 7,
@@ -303,10 +321,16 @@
    "students_firing": 11
   },
   "CG-05-06": {
+   "board_check": {
+    "of": 394,
+    "pass": 394,
+    "rule": "same function as the detector (missed_kind.describe_miss); engine check is the independent part"
+   },
    "cohort_rate_per_move": 0.0257,
    "costly_negative": 394,
    "example": {
     "best": "Nc3",
+    "checked": "best b1c3 has is_knight_move=True on the board; engine d14 gap 271",
     "cp_loss": 300,
     "game": "G-S06-27",
     "move_number": 10,
@@ -402,10 +426,16 @@
    "students_firing": 11
   },
   "CG-05-07": {
+   "board_check": {
+    "of": 387,
+    "pass": 387,
+    "rule": "same function as the detector (missed_kind.describe_miss); engine check is the independent part"
+   },
    "cohort_rate_per_move": 0.0253,
    "costly_negative": 387,
    "example": {
     "best": "Ke7",
+    "checked": "best d6e7 has is_backward=True on the board; engine d14 gap 226",
     "cp_loss": 300,
     "game": "G-S10-09",
     "move_number": 53,
@@ -501,10 +531,16 @@
    "students_firing": 11
   },
   "CG-05-08": {
+   "board_check": {
+    "of": 1657,
+    "pass": 1657,
+    "rule": "same function as the detector (missed_kind.describe_miss); engine check is the independent part"
+   },
    "cohort_rate_per_move": 0.1082,
    "costly_negative": 1657,
    "example": {
     "best": "Ke7",
+    "checked": "best d6e7 has is_quiet=True on the board; engine d14 gap 294",
     "cp_loss": 300,
     "game": "G-S10-09",
     "move_number": 53,
@@ -602,10 +638,16 @@
    "students_firing": 11
   },
   "CG-05-09": {
+   "board_check": {
+    "of": 136,
+    "pass": 136,
+    "rule": "same function as the detector (missed_kind.describe_miss); engine check is the independent part"
+   },
    "cohort_rate_per_move": 0.0089,
    "costly_negative": 136,
    "example": {
     "best": "Nd5",
+    "checked": "best c3d5 has is_discovered=True on the board; engine d14 gap 152",
     "cp_loss": 305,
     "game": "G-S04-37",
     "move_number": 25,
@@ -701,6 +743,7 @@
    "students_firing": 11
   },
   "CG-05-10": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -792,16 +835,22 @@
    "students_firing": 11
   },
   "CG-05-11": {
+   "board_check": {
+    "of": 163,
+    "pass": 163,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0106,
    "costly_negative": 163,
    "example": {
-    "best": "Rc7",
-    "cp_loss": 299,
-    "game": "G-S10-15",
-    "move_number": 46,
-    "phase": "endgame",
-    "played": "Rxc2",
-    "student": "S10"
+    "best": "c4",
+    "checked": "no defender on ['d4'] after the move; engine d14 gap 307",
+    "cp_loss": 305,
+    "game": "G-S05-20",
+    "move_number": 11,
+    "phase": "opening",
+    "played": "cxd4",
+    "student": "S05"
    },
    "fires": 163,
    "mde_per_student_points": 1.1,
@@ -891,10 +940,16 @@
    "students_firing": 11
   },
   "CG-05-12": {
+   "board_check": {
+    "of": 421,
+    "pass": 421,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0275,
    "costly_negative": 421,
    "example": {
     "best": "Nxc6",
+    "checked": "best e5c6 forcing=True, played forcing=False; engine d14 gap 263",
     "cp_loss": 298,
     "game": "G-S07-09",
     "move_number": 13,
@@ -992,10 +1047,16 @@
    "students_firing": 11
   },
   "CG-05-13": {
+   "board_check": {
+    "of": 615,
+    "pass": 615,
+    "rule": "same function as the detector (missed_kind.describe_miss); engine check is the independent part"
+   },
    "cohort_rate_per_move": 0.0402,
    "costly_negative": 615,
    "example": {
     "best": "Na6",
+    "checked": "best b8a6 has on_edge=True on the board; engine d14 gap 305",
     "cp_loss": 300,
     "game": "G-S10-32",
     "move_number": 18,
@@ -1091,10 +1152,16 @@
    "students_firing": 11
   },
   "CG-07-02": {
+   "board_check": {
+    "of": 413,
+    "pass": 365,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.027,
    "costly_negative": 413,
    "example": {
     "best": "Kf2",
+    "checked": "opponent wins material on ['c2'] (swap count); engine d14 gap 240",
     "cp_loss": 300,
     "game": "G-S03-26",
     "move_number": 25,
@@ -1190,16 +1257,22 @@
    "students_firing": 11
   },
   "CG-07-03": {
+   "board_check": {
+    "of": 225,
+    "pass": 174,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0147,
    "costly_negative": 225,
    "example": {
-    "best": "Rc7",
-    "cp_loss": 299,
-    "game": "G-S10-15",
-    "move_number": 46,
-    "phase": "endgame",
-    "played": "Rxc2",
-    "student": "S10"
+    "best": "axb6",
+    "checked": "opponent nets 200 cp on b7 by the swap count; engine d14 gap 313",
+    "cp_loss": 293,
+    "game": "G-S01-22",
+    "move_number": 25,
+    "phase": "middlegame",
+    "played": "Rb7",
+    "student": "S01"
    },
    "fires": 896,
    "mde_per_student_points": 1.2,
@@ -1291,10 +1364,16 @@
    "students_firing": 11
   },
   "CG-07-06": {
+   "board_check": {
+    "of": 1,
+    "pass": 1,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0001,
    "costly_negative": 1,
    "example": {
     "best": "Kb2",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 9998",
     "cp_loss": 1000,
     "game": "G-S03-10",
     "move_number": 33,
@@ -1392,10 +1471,16 @@
    "students_firing": 2
   },
   "CG-07-07": {
+   "board_check": {
+    "of": 452,
+    "pass": 417,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0295,
    "costly_negative": 452,
    "example": {
     "best": "Ke7",
+    "checked": "capture a6a5 nets 100 cp by the swap count; engine d14 gap 268",
     "cp_loss": 300,
     "game": "G-S10-09",
     "move_number": 53,
@@ -1494,16 +1579,22 @@
    "students_firing": 11
   },
   "CG-07-08": {
+   "board_check": {
+    "of": 225,
+    "pass": 174,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0147,
    "costly_negative": 225,
    "example": {
-    "best": "Rc7",
-    "cp_loss": 299,
-    "game": "G-S10-15",
-    "move_number": 46,
-    "phase": "endgame",
-    "played": "Rxc2",
-    "student": "S10"
+    "best": "axb6",
+    "checked": "opponent nets 200 cp on b7 by the swap count; engine d14 gap 276",
+    "cp_loss": 293,
+    "game": "G-S01-22",
+    "move_number": 25,
+    "phase": "middlegame",
+    "played": "Rb7",
+    "student": "S01"
    },
    "fires": 896,
    "mde_per_student_points": 1.2,
@@ -1595,6 +1686,7 @@
    "students_firing": 11
   },
   "CG-07-12": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -1686,6 +1778,7 @@
    "students_firing": 11
   },
   "CG-07-14": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -1777,10 +1870,16 @@
    "students_firing": 11
   },
   "CG-08-01": {
+   "board_check": {
+    "of": 19,
+    "pass": 19,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0012,
    "costly_negative": 19,
    "example": {
     "best": "Nb3",
+    "checked": "pattern move legal; engine d14 gap 309",
     "cp_loss": 324,
     "game": "G-S03-29",
     "move_number": 16,
@@ -1876,10 +1975,16 @@
    "students_firing": 11
   },
   "CG-08-02": {
+   "board_check": {
+    "of": 3,
+    "pass": 3,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0002,
    "costly_negative": 3,
    "example": {
     "best": "e4",
+    "checked": "pattern move legal; engine d14 gap 260",
     "cp_loss": 315,
     "game": "G-S04-11",
     "move_number": 10,
@@ -1975,10 +2080,16 @@
    "students_firing": 11
   },
   "CG-08-03": {
+   "board_check": {
+    "of": 23,
+    "pass": 23,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0015,
    "costly_negative": 23,
    "example": {
     "best": "Qa5+",
+    "checked": "pattern move legal; engine d14 gap 299",
     "cp_loss": 313,
     "game": "G-S02-06",
     "move_number": 9,
@@ -2074,10 +2185,16 @@
    "students_firing": 11
   },
   "CG-08-04": {
+   "board_check": {
+    "of": 12,
+    "pass": 12,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0008,
    "costly_negative": 12,
    "example": {
     "best": "Bxe2",
+    "checked": "pattern move legal; engine d14 gap 243",
     "cp_loss": 288,
     "game": "G-S09-24",
     "move_number": 15,
@@ -2173,10 +2290,16 @@
    "students_firing": 11
   },
   "CG-08-05": {
+   "board_check": {
+    "of": 11,
+    "pass": 11,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0007,
    "costly_negative": 11,
    "example": {
     "best": "Rxd8+",
+    "checked": "pattern move legal; engine d14 gap 333",
     "cp_loss": 292,
     "game": "G-S04-13",
     "move_number": 22,
@@ -2272,6 +2395,7 @@
    "students_firing": 11
   },
   "CG-08-07": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -2363,6 +2487,7 @@
    "students_firing": 11
   },
   "CG-08-08": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -2454,6 +2579,7 @@
    "students_firing": 11
   },
   "CG-08-09": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -2545,10 +2671,16 @@
    "students_firing": 11
   },
   "CG-08-10": {
+   "board_check": {
+    "of": 37,
+    "pass": 37,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0024,
    "costly_negative": 37,
    "example": {
     "best": "Nd5",
+    "checked": "pattern move legal; engine d14 gap 212",
     "cp_loss": 305,
     "game": "G-S04-37",
     "move_number": 25,
@@ -2646,6 +2778,7 @@
    "students_firing": 11
   },
   "CG-08-11": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -2737,6 +2870,7 @@
    "students_firing": 4
   },
   "CG-08-12": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -2828,6 +2962,7 @@
    "students_firing": 1
   },
   "CG-08-13": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -2919,15 +3054,21 @@
    "students_firing": 11
   },
   "CG-08-14": {
+   "board_check": {
+    "of": 69,
+    "pass": 69,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0045,
    "costly_negative": 69,
    "example": {
-    "best": "Qc3+",
-    "cp_loss": 306,
-    "game": "G-S05-12",
-    "move_number": 53,
-    "phase": "endgame",
-    "played": "h4",
+    "best": "O-O",
+    "checked": "pattern move legal; engine d14 gap 280",
+    "cp_loss": 291,
+    "game": "G-S05-38",
+    "move_number": 21,
+    "phase": "middlegame",
+    "played": "Nxd4",
     "student": "S05"
    },
    "fires": 136,
@@ -3018,6 +3159,7 @@
    "students_firing": 11
   },
   "CG-08-17": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -3109,10 +3251,16 @@
    "students_firing": 11
   },
   "CG-08-18": {
+   "board_check": {
+    "of": 8,
+    "pass": 8,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0005,
    "costly_negative": 8,
    "example": {
     "best": "Qxc1",
+    "checked": "pattern move legal; engine d14 gap 273",
     "cp_loss": 266,
     "game": "G-S05-01",
     "move_number": 20,
@@ -3208,6 +3356,7 @@
    "students_firing": 11
   },
   "CG-08-19": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -3299,6 +3448,7 @@
    "students_firing": 11
   },
   "CG-08-21": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -3390,6 +3540,7 @@
    "students_firing": 11
   },
   "CG-08-22": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -3481,6 +3632,7 @@
    "students_firing": 10
   },
   "CG-08-23": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -3572,6 +3724,7 @@
    "students_firing": 1
   },
   "CG-08-24": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -3663,10 +3816,16 @@
    "students_firing": 11
   },
   "CG-08-25": {
+   "board_check": {
+    "of": 53,
+    "pass": 53,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0035,
    "costly_negative": 53,
    "example": {
     "best": "axb6",
+    "checked": "pattern move legal; engine d14 gap 278",
     "cp_loss": 293,
     "game": "G-S01-22",
     "move_number": 25,
@@ -3764,6 +3923,7 @@
    "students_firing": 11
   },
   "CG-08-30": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -3855,6 +4015,7 @@
    "students_firing": 11
   },
   "CG-08-33": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -3946,6 +4107,7 @@
    "students_firing": 10
   },
   "CG-08-35": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -4037,10 +4199,16 @@
    "students_firing": 11
   },
   "CG-09-01": {
+   "board_check": {
+    "of": 5,
+    "pass": 5,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0003,
    "costly_negative": 5,
    "example": {
     "best": "Qf2#",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 9280",
     "cp_loss": 219,
     "game": "G-S04-40",
     "move_number": 17,
@@ -4136,10 +4304,16 @@
    "students_firing": 11
   },
   "CG-09-02": {
+   "board_check": {
+    "of": 9,
+    "pass": 9,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0006,
    "costly_negative": 9,
    "example": {
     "best": "Bf6+",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 9356",
     "cp_loss": 363,
     "game": "G-S07-18",
     "move_number": 28,
@@ -4235,6 +4409,7 @@
    "students_firing": 11
   },
   "CG-09-05": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -4326,6 +4501,7 @@
    "students_firing": 3
   },
   "CG-09-07": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -4417,10 +4593,16 @@
    "students_firing": 10
   },
   "CG-09-09": {
+   "board_check": {
+    "of": 1,
+    "pass": 1,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0001,
    "costly_negative": 1,
    "example": {
     "best": "Rh1#",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 9761",
     "cp_loss": 667,
     "game": "G-S01-03",
     "move_number": 43,
@@ -4518,6 +4700,7 @@
    "students_firing": 3
   },
   "CG-09-13": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -4609,6 +4792,7 @@
    "students_firing": 2
   },
   "CG-09-17": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -4700,6 +4884,7 @@
    "students_firing": 8
   },
   "CG-09-18": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -4791,6 +4976,7 @@
    "students_firing": 1
   },
   "CG-09-19": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -4882,6 +5068,7 @@
    "students_firing": 10
   },
   "CG-09-21": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -4973,10 +5160,16 @@
    "students_firing": 6
   },
   "CG-09-27": {
+   "board_check": {
+    "of": 14,
+    "pass": 14,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0009,
    "costly_negative": 14,
    "example": {
     "best": "Bf6+",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 9425",
     "cp_loss": 363,
     "game": "G-S07-18",
     "move_number": 28,
@@ -5072,10 +5265,16 @@
    "students_firing": 11
   },
   "CG-09-28": {
+   "board_check": {
+    "of": 48,
+    "pass": 48,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0031,
    "costly_negative": 48,
    "example": {
     "best": "Kh8",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 9391",
     "cp_loss": 303,
     "game": "G-S03-24",
     "move_number": 25,
@@ -5171,6 +5370,7 @@
    "students_firing": 11
   },
   "CG-11-07": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -5262,6 +5462,7 @@
    "students_firing": 11
   },
   "CG-12-01": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -5353,10 +5554,16 @@
    "students_firing": 11
   },
   "CG-12-02": {
+   "board_check": {
+    "of": 41,
+    "pass": 41,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0027,
    "costly_negative": 41,
    "example": {
     "best": "c4",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 325",
     "cp_loss": 305,
     "game": "G-S05-20",
     "move_number": 11,
@@ -5452,6 +5659,7 @@
    "students_firing": 11
   },
   "CG-12-03": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -5543,6 +5751,7 @@
    "students_firing": 11
   },
   "CG-12-04": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -5634,6 +5843,7 @@
    "students_firing": 7
   },
   "CG-12-05": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -5725,10 +5935,16 @@
    "students_firing": 11
   },
   "CG-12-06": {
+   "board_check": {
+    "of": 102,
+    "pass": 102,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0067,
    "costly_negative": 102,
    "example": {
     "best": "Ne5",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 251",
     "cp_loss": 298,
     "game": "G-S10-16",
     "move_number": 26,
@@ -5824,6 +6040,7 @@
    "students_firing": 11
   },
   "CG-12-07": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -5915,6 +6132,7 @@
    "students_firing": 11
   },
   "CG-12-08": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -6006,6 +6224,7 @@
    "students_firing": 11
   },
   "CG-12-09": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -6097,6 +6316,7 @@
    "students_firing": 11
   },
   "CG-12-10": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -6188,10 +6408,16 @@
    "students_firing": 11
   },
   "CG-12-11": {
+   "board_check": {
+    "of": 59,
+    "pass": 59,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0039,
    "costly_negative": 59,
    "example": {
     "best": "Qb6",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 306",
     "cp_loss": 300,
     "game": "G-S07-35",
     "move_number": 9,
@@ -6287,6 +6513,7 @@
    "students_firing": 11
   },
   "CG-12-12": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -6378,6 +6605,7 @@
    "students_firing": 11
   },
   "CG-12-13": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -6469,6 +6697,7 @@
    "students_firing": 11
   },
   "CG-12-14": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -6560,10 +6789,16 @@
    "students_firing": 9
   },
   "CG-12-15": {
+   "board_check": {
+    "of": 12,
+    "pass": 12,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0008,
    "costly_negative": 12,
    "example": {
     "best": "Qd2",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 202",
     "cp_loss": 299,
     "game": "G-S06-01",
     "move_number": 9,
@@ -6659,10 +6894,16 @@
    "students_firing": 11
   },
   "CG-12-16": {
+   "board_check": {
+    "of": 62,
+    "pass": 62,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.004,
    "costly_negative": 62,
    "example": {
     "best": "Ke7",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 295",
     "cp_loss": 300,
     "game": "G-S10-09",
     "move_number": 53,
@@ -6758,6 +6999,7 @@
    "students_firing": 11
   },
   "CG-12-17": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -6849,10 +7091,16 @@
    "students_firing": 5
   },
   "CG-12-18": {
+   "board_check": {
+    "of": 90,
+    "pass": 90,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0059,
    "costly_negative": 90,
    "example": {
     "best": "Qd2",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 269",
     "cp_loss": 299,
     "game": "G-S06-01",
     "move_number": 9,
@@ -6948,6 +7196,7 @@
    "students_firing": 11
   },
   "CG-12-19": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -7039,10 +7288,16 @@
    "students_firing": 11
   },
   "CG-12-20": {
+   "board_check": {
+    "of": 10,
+    "pass": 10,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0007,
    "costly_negative": 10,
    "example": {
     "best": "Bd2",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 347",
     "cp_loss": 318,
     "game": "G-S04-09",
     "move_number": 15,
@@ -7140,6 +7395,7 @@
    "students_firing": 11
   },
   "CG-12-21": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -7231,16 +7487,22 @@
    "students_firing": 11
   },
   "CG-13-05": {
+   "board_check": {
+    "of": 101,
+    "pass": 101,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0066,
    "costly_negative": 101,
    "example": {
-    "best": "Bb5",
-    "cp_loss": 305,
-    "game": "G-S11-33",
-    "move_number": 36,
+    "best": "Kxb5",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 212",
+    "cp_loss": 294,
+    "game": "G-S02-04",
+    "move_number": 51,
     "phase": "endgame",
-    "played": "Ba4",
-    "student": "S11"
+    "played": "Rxa7",
+    "student": "S02"
    },
    "fires": 697,
    "mde_per_student_points": 0.8,
@@ -7330,10 +7592,16 @@
    "students_firing": 11
   },
   "CG-13-06": {
+   "board_check": {
+    "of": 39,
+    "pass": 39,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0025,
    "costly_negative": 39,
    "example": {
     "best": "Rxa2",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 277",
     "cp_loss": 296,
     "game": "G-S06-26",
     "move_number": 30,
@@ -7429,16 +7697,22 @@
    "students_firing": 11
   },
   "CG-13-07": {
+   "board_check": {
+    "of": 225,
+    "pass": 174,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0147,
    "costly_negative": 225,
    "example": {
-    "best": "Rc7",
-    "cp_loss": 299,
-    "game": "G-S10-15",
-    "move_number": 46,
-    "phase": "endgame",
-    "played": "Rxc2",
-    "student": "S10"
+    "best": "axb6",
+    "checked": "opponent nets 200 cp on b7 by the swap count; engine d14 gap 295",
+    "cp_loss": 293,
+    "game": "G-S01-22",
+    "move_number": 25,
+    "phase": "middlegame",
+    "played": "Rb7",
+    "student": "S01"
    },
    "fires": 896,
    "mde_per_student_points": 1.2,
@@ -7530,16 +7804,22 @@
    "students_firing": 11
   },
   "CG-13-16": {
+   "board_check": {
+    "of": 525,
+    "pass": 348,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0343,
    "costly_negative": 525,
    "example": {
-    "best": "f5",
+    "best": "Kf2",
+    "checked": "threat e3c2 still nets 100 cp after the move; engine d14 gap 307",
     "cp_loss": 300,
-    "game": "G-S05-35",
-    "move_number": 15,
-    "phase": "opening",
-    "played": "Nd2",
-    "student": "S05"
+    "game": "G-S03-26",
+    "move_number": 25,
+    "phase": "middlegame",
+    "played": "Kh2",
+    "student": "S03"
    },
    "fires": 4840,
    "mde_per_student_points": 1.9,
@@ -7631,6 +7911,7 @@
    "students_firing": 11
   },
   "CG-13-17": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -7722,10 +8003,16 @@
    "students_firing": 11
   },
   "CG-13-19": {
+   "board_check": {
+    "of": 14,
+    "pass": 14,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0009,
    "costly_negative": 14,
    "example": {
     "best": "Kf2",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 284",
     "cp_loss": 300,
     "game": "G-S03-26",
     "move_number": 25,
@@ -7821,6 +8108,7 @@
    "students_firing": 11
   },
   "CG-14-01": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -7912,6 +8200,7 @@
    "students_firing": 6
   },
   "CG-14-14": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -8003,6 +8292,7 @@
    "students_firing": 11
   },
   "CG-14-36": {
+   "board_check": null,
    "cohort_rate_per_move": 0.0,
    "costly_negative": 0,
    "example": null,
@@ -8094,10 +8384,16 @@
    "students_firing": 11
   },
   "CG-20-01": {
+   "board_check": {
+    "of": 209,
+    "pass": 199,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0137,
    "costly_negative": 209,
    "example": {
     "best": "Bc4",
+    "checked": "opponent wins material on ['d4'] (swap count); engine d14 gap 306",
     "cp_loss": 300,
     "game": "G-S06-29",
     "move_number": 7,
@@ -8195,10 +8491,16 @@
    "students_firing": 11
   },
   "CG-20-02": {
+   "board_check": {
+    "of": 177,
+    "pass": 165,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0116,
    "costly_negative": 177,
    "example": {
     "best": "c4",
+    "checked": "opponent wins material on ['d4'] (swap count); engine d14 gap 295",
     "cp_loss": 305,
     "game": "G-S05-20",
     "move_number": 11,
@@ -8296,10 +8598,16 @@
    "students_firing": 11
   },
   "CG-20-03": {
+   "board_check": {
+    "of": 452,
+    "pass": 417,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0295,
    "costly_negative": 452,
    "example": {
     "best": "Ke7",
+    "checked": "capture a6a5 nets 100 cp by the swap count; engine d14 gap 273",
     "cp_loss": 300,
     "game": "G-S10-09",
     "move_number": 53,
@@ -8398,16 +8706,22 @@
    "students_firing": 11
   },
   "CG-20-04": {
+   "board_check": {
+    "of": 83,
+    "pass": 83,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0054,
    "costly_negative": 83,
    "example": {
-    "best": "Rc7",
-    "cp_loss": 299,
-    "game": "G-S10-15",
-    "move_number": 46,
+    "best": "Rh1",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 9463",
+    "cp_loss": 312,
+    "game": "G-S11-25",
+    "move_number": 48,
     "phase": "endgame",
-    "played": "Rxc2",
-    "student": "S10"
+    "played": "Qxg5+",
+    "student": "S11"
    },
    "fires": 354,
    "mde_per_student_points": 0.8,
@@ -8497,10 +8811,16 @@
    "students_firing": 11
   },
   "CG-20-07": {
+   "board_check": {
+    "of": 103,
+    "pass": 103,
+    "rule": "no board rule; legality and engine only"
+   },
    "cohort_rate_per_move": 0.0067,
    "costly_negative": 103,
    "example": {
     "best": "Qxg1+",
+    "checked": "no board rule for this row; engine check only; engine d14 gap 276",
     "cp_loss": 295,
     "game": "G-S07-02",
     "move_number": 22,
@@ -8596,10 +8916,16 @@
    "students_firing": 11
   },
   "CG-20-08": {
+   "board_check": {
+    "of": 430,
+    "pass": 423,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0281,
    "costly_negative": 430,
    "example": {
     "best": "Bc4",
+    "checked": "reply c5d4 nets 300 cp; engine d14 gap 310",
     "cp_loss": 300,
     "game": "G-S06-29",
     "move_number": 7,
@@ -8697,10 +9023,16 @@
    "students_firing": 11
   },
   "CG-20-09": {
+   "board_check": {
+    "of": 705,
+    "pass": 614,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.046,
    "costly_negative": 705,
    "example": {
     "best": "Ke7",
+    "checked": "no single capture wins material; engine d14 gap 270",
     "cp_loss": 300,
     "game": "G-S10-09",
     "move_number": 53,
@@ -8796,10 +9128,16 @@
    "students_firing": 11
   },
   "CG-20-10": {
+   "board_check": {
+    "of": 544,
+    "pass": 479,
+    "rule": "independent swap-count rule"
+   },
    "cohort_rate_per_move": 0.0355,
    "costly_negative": 544,
    "example": {
     "best": "Ke7",
+    "checked": "no single capture wins material; engine d14 gap 311",
     "cp_loss": 300,
     "game": "G-S10-09",
     "move_number": 53,

@@ -78,11 +78,11 @@ BANDS = ((0, 999, "<1000"), (1000, 1399, "1000-1399"),
          (1400, 1799, "1400-1799"), (1800, 9999, "1800+"))
 
 COLUMNS = [
-    "detector_id", "skill", "subskill", "status",
+    "detector_id", "skill", "subskill", "event_group", "status",
     "possible_underlying_causes", "diagnostic_method", "teaching_intervention",
     "existing_content", "missing_content", "improvement_evidence",
-    "fires_on_cohort_schema27", "cohort_example", "prevention_power",
-    "registered", "scope", "grade", "reaches_player", "curriculum_ideas",
+    "fires_on_cohort_schema27", "board_check", "cohort_example", "prevention_power",
+    "registered", "scope", "grade", "bus_reaches_player", "older_path_authorised", "curriculum_ideas",
     "lichess_supply", "validation", "intended_surface", "outcomes",
 ]
 
@@ -167,9 +167,135 @@ def _snake_to_lichess(theme: str) -> str:
     return LICHESS_ALIAS.get(theme, theme.replace("_", "").lower())
 
 
+
+# ------------------------------------------------------------ board checks
+# Every cohort example is checked on the board before it is shown: the
+# detector's claim is re-tested with python-chess (exchanges counted by a
+# swap routine, never by eye), and with --engine the stored best move must
+# beat the played move by COSTLY_CP at ENGINE_DEPTH. An example that fails
+# is logged and the next candidate is tried.
+
+ENGINE_DEPTH = 14
+VAL = {1: 100, 2: 300, 3: 300, 4: 500, 5: 900, 6: 20000}
+
+
+def _see(board, sq) -> int:
+    """What the side to move gains by the best capture sequence on sq."""
+    import chess
+    caps = [m for m in board.legal_moves if m.to_square == sq and board.is_capture(m)
+            and not board.is_en_passant(m) and m.promotion in (None, chess.QUEEN)]
+    victim = board.piece_at(sq)
+    if not caps or victim is None:
+        return 0
+    m = min(caps, key=lambda mv: VAL[board.piece_type_at(mv.from_square)])
+    after = board.copy(stack=False)
+    after.push(m)
+    return max(0, VAL[victim.piece_type] - _see(after, sq))
+
+
+def _gain(board, move) -> int:
+    """Material the mover nets by playing move, after the best recaptures."""
+    victim = board.piece_at(move.to_square)
+    after = board.copy(stack=False)
+    after.push(move)
+    return (VAL[victim.piece_type] if victim else 0) - _see(after, move.to_square)
+
+
+def _sq(s):
+    import chess
+    return chess.parse_square(s["square"] if isinstance(s, dict) else s)
+
+
+def board_check(did: str, p: Dict[str, Any], fen: str, played_uci: str,
+                best_uci: Optional[str]) -> (bool, str):
+    import chess
+    before = chess.Board(fen)
+    played = chess.Move.from_uci(played_uci)
+    if played not in before.legal_moves:
+        return False, "played move not legal on the stored board"
+    mover = before.turn
+    after = before.copy(stack=False)
+    after.push(played)
+    best = chess.Move.from_uci(best_uci) if best_uci else None
+    if best is not None and best not in before.legal_moves:
+        return False, "stored best move not legal"
+    if did in ("CG-20-01", "CG-20-02", "CG-07-02"):
+        sqs = p.get("left_hanging") or p.get("still_hanging") or []
+        hits = [s for s in sqs if (pc := after.piece_at(_sq(s))) and pc.color == mover and _see(after, _sq(s)) > 0]
+        return (bool(hits), "opponent wins material on %s (swap count)" % hits if hits else
+                "no square in %s loses material by the swap count" % sqs)
+    if did in ("CG-05-03", "CG-05-11"):
+        sqs = [s for s in (p.get("loose") or [])]
+        hits = [chess.square_name(_sq(s)) for s in sqs
+                if (pc := after.piece_at(_sq(s))) and pc.color == mover and not after.attackers(mover, _sq(s))]
+        return (bool(hits), "no defender on %s after the move" % hits if hits else "every listed piece still defended")
+    if did in ("CG-07-03", "CG-07-08", "CG-13-07"):
+        g = _see(after, played.to_square)
+        return (g > 0, "opponent nets %d cp on %s by the swap count" % (g, chess.square_name(played.to_square)))
+    if did in ("CG-07-07", "CG-20-03"):
+        cap = chess.Move.from_uci(p.get("capture_available") or p.get("available"))
+        if cap not in before.legal_moves:
+            return False, "listed capture not legal"
+        g = _gain(before, cap)
+        return (g > 0, "capture %s nets %d cp by the swap count" % (cap.uci(), g))
+    if did == "CG-13-16":
+        t = chess.Move.from_uci(p["threat_before"])
+        if t not in after.legal_moves:
+            return False, "threat move not legal after the student's move"
+        g = _gain(after, t)
+        return (g > 0, "threat %s still nets %d cp after the move" % (t.uci(), g))
+    if did == "CG-20-08":
+        r = chess.Move.from_uci(p["refutation"])
+        if r not in after.legal_moves:
+            return False, "refutation not legal"
+        g, chk = _gain(after, r), after.gives_check(r)
+        return (g > 0 or chk, "reply %s nets %d cp%s" % (r.uci(), g, ", gives check" if chk else ""))
+    if did in ("CG-20-09", "CG-20-10"):
+        wins = [m.uci() for m in after.legal_moves if after.is_capture(m) and _gain(after, m) > 0]
+        return (not wins, "no single capture wins material" if not wins else "capture %s wins material" % wins)
+    if did == "CG-05-12":
+        bf = before.is_capture(best) or before.gives_check(best)
+        pf = before.is_capture(played) or before.gives_check(played)
+        return (bf and not pf, "best %s forcing=%s, played forcing=%s" % (best.uci(), bf, pf))
+    if did.startswith("CG-05-") and best is not None:
+        from services.missed_kind import describe_miss
+        axis = (p.get("axis") or "")
+        mk = describe_miss(before, played, best_uci, 1000)
+        ok = bool(mk and axis and getattr(mk, axis))
+        return ok, "best %s has %s=%s on the board" % (best.uci(), axis, ok)
+    if p.get("executing_move"):
+        return (chess.Move.from_uci(p["executing_move"]) in before.legal_moves, "pattern move legal")
+    return True, "no board rule for this row; engine check only"
+
+
+INDEPENDENT_RULES = {"CG-20-01", "CG-20-02", "CG-07-02", "CG-05-03", "CG-05-11", "CG-07-03", "CG-07-08",
+                     "CG-13-07", "CG-07-07", "CG-20-03", "CG-13-16", "CG-20-08", "CG-20-09", "CG-20-10", "CG-05-12"}
+
+
+def board_rule_kind(did: str) -> str:
+    if did in INDEPENDENT_RULES:
+        return "independent swap-count rule"
+    if did.startswith("CG-05-"):
+        return "same function as the detector (missed_kind.describe_miss); engine check is the independent part"
+    return "no board rule; legality and engine only"
+
+
+def engine_gap(engine, fen: str, played_uci: str, best_uci: str) -> Optional[int]:
+    import chess
+    import chess.engine
+    b = chess.Board(fen)
+    out = []
+    for u in (best_uci, played_uci):
+        info = engine.analyse(b, chess.engine.Limit(depth=ENGINE_DEPTH), root_moves=[chess.Move.from_uci(u)])
+        out.append(info["score"].pov(b.turn).score(mate_score=10000))
+    return out[0] - out[1]
+
 # ------------------------------------------------------------- cohort fires
 
-def cohort_fires(cohort: str, evals_path: str) -> Dict[str, Any]:
+def cohort_fires(cohort: str, evals_path: str, engine_path: Optional[str] = None,
+                 example_log: Optional[str] = None) -> Dict[str, Any]:
+    if BACKEND not in sys.path:
+        sys.path.insert(0, BACKEND)
     with open(os.path.join(cohort, "move_observations.json"), encoding="utf-8") as fh:
         mo = json.load(fh)
     best = {}
@@ -182,7 +308,7 @@ def cohort_fires(cohort: str, evals_path: str) -> Dict[str, Any]:
     neg = defaultdict(Counter)          # did -> student -> costly negative fires
     neg_any = defaultdict(Counter)      # did -> student -> negative fires
     unknown = Counter()
-    example: Dict[str, Any] = {}
+    candidates = defaultdict(list)
     for d in mo:
         u = d["user_id"]
         if u in LEFT_OUT:
@@ -203,13 +329,52 @@ def cohort_fires(cohort: str, evals_path: str) -> Dict[str, Any]:
             neg_any[did][u] += 1
             if cp >= COSTLY_CP:
                 neg[did][u] += 1
-                cur = example.get(did)
-                # a typical costly miss, not a mate-score outlier
-                if cur is None or abs(cp - 300) < abs(cur["cp_loss"] - 300):
-                    example[did] = {"student": u, "game": d["game_id"],
-                                    "move_number": d["move_number"],
-                                    "played": d.get("move_san"), "best": b_san,
-                                    "cp_loss": cp, "phase": d.get("phase")}
+                candidates[did].append((abs(cp - 300), u, d, p, b_uci, b_san))
+    # how often the claim holds on the board, over every costly-miss fire
+    board_rate = {}
+    for did, cands in candidates.items():
+        ok_n = 0
+        for _, u, d, p, b_uci, b_san in cands:
+            try:
+                ok_n += bool(board_check(did, p, d["fen_before"], d["move_uci"], b_uci)[0])
+            except Exception:                                 # noqa: BLE001
+                pass
+        board_rate[did] = (ok_n, len(cands))
+    # a typical costly miss (closest to 300 cp, not a mate-score outlier),
+    # checked on the board and, with an engine, by the engine
+    example: Dict[str, Any] = {}
+    log = []
+    engine = None
+    if engine_path:
+        import chess.engine
+        engine = chess.engine.SimpleEngine.popen_uci(engine_path)
+    try:
+        for did in sorted(candidates):
+            for _, u, d, p, b_uci, b_san in sorted(candidates[did], key=lambda c: c[0])[:25]:
+                tag = "%s %s %s move %s %s (engine best %s, stored cp %s)" % (
+                    did, u, d["game_id"], d["move_number"], d.get("move_san"), b_san, d.get("cp_loss"))
+                try:
+                    ok, why = board_check(did, p, d["fen_before"], d["move_uci"], b_uci)
+                except Exception as exc:                      # noqa: BLE001
+                    ok, why = False, "check raised %s" % exc
+                if ok and engine is not None and b_uci:
+                    gap = engine_gap(engine, d["fen_before"], d["move_uci"], b_uci)
+                    ok = gap is not None and gap >= COSTLY_CP
+                    why += "; engine d%d gap %s" % (ENGINE_DEPTH, gap)
+                log.append("%s  %s  %s" % ("PASS" if ok else "FAIL", tag, why))
+                if ok:
+                    example[did] = {"student": u, "game": d["game_id"], "move_number": d["move_number"],
+                                    "played": d.get("move_san"), "best": b_san, "cp_loss": d.get("cp_loss"),
+                                    "phase": d.get("phase"), "checked": why}
+                    break
+            else:
+                log.append("NONE  %s  no candidate passed the board check" % did)
+    finally:
+        if engine is not None:
+            engine.quit()
+    if example_log:
+        with open(example_log, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(log) + "\n")
     students = sorted(moves)
     out = {"note": SCHEMA_NOTE, "students": students,
            "moves": dict(moves), "games": {u: len(games[u]) for u in students},
@@ -240,6 +405,8 @@ def cohort_fires(cohort: str, evals_path: str) -> Dict[str, Any]:
             "students_above_bar": [u for u in students if per[u]["z_vs_rest"] >= Z_BAR],
             "per_student": per,
             "example": example.get(did),
+            "board_check": ({"pass": board_rate[did][0], "of": board_rate[did][1], "rule": board_rule_kind(did)}
+                            if did in board_rate else None),
         }
     return out
 
@@ -403,9 +570,9 @@ def build(args) -> List[Dict[str, str]]:
                              f["median_per_game"], f["mde_per_student_points"],
                              ",".join(f["students_above_bar"]) or "none"))
             e = f.get("example")
-            example = ("%s %s move %s: played %s, engine %s (%s)" % (e["student"], e["game"], e["move_number"],
-                                                                     e["played"], e["best"], e["phase"])
-                       if e else "")
+            example = ("%s %s move %s: played %s, engine %s (%s); checked: %s" % (
+                e["student"], e["game"], e["move_number"], e["played"], e["best"], e["phase"],
+                e.get("checked", "not checked")) if e else "")
         else:
             fires_cell = "" if not registered else "registered; 0 fires on the cohort"
             example = ""
@@ -451,6 +618,7 @@ def build(args) -> List[Dict[str, str]]:
             "detector_id": did,
             "skill": row["category"],
             "subskill": row["detector"],
+            "event_group": a.get("event_group") or "(not seen on the cohort) " + row["category"],
             "status": status,
             "possible_underlying_causes": a.get("possible_underlying_causes") or "PROPOSED: not yet written",
             "diagnostic_method": diag,
@@ -465,10 +633,15 @@ def build(args) -> List[Dict[str, str]]:
             "fires_on_cohort_schema27": fires_cell,
             "cohort_example": example,
             "prevention_power": power,
+            "board_check": ("%d of %d costly-miss fires hold on the board (%.0f%%); %s"
+                            % (f["board_check"]["pass"], f["board_check"]["of"],
+                               100.0 * f["board_check"]["pass"] / max(1, f["board_check"]["of"]),
+                               f["board_check"]["rule"]) if f and f.get("board_check") else ""),
             "registered": "yes" if registered else "no",
             "scope": b.get("scope") or "",
             "grade": b.get("status") or "",
-            "reaches_player": "yes" if b.get("reaches_player") else "no",
+            "bus_reaches_player": "yes" if b.get("reaches_player") else "no",
+            "older_path_authorised": ";".join(older_live),
             "curriculum_ideas": ";".join(all_ideas),
             "lichess_supply": "; ".join(supply),
             "validation": "; ".join(val) or ("unvalidated" if registered else ""),
@@ -483,13 +656,15 @@ def main() -> int:
     ap.add_argument("--cohort", help="FOUNDATION/cohort folder (read in place)")
     ap.add_argument("--evals", help="student_evals.json with best_move_uci per move")
     ap.add_argument("--lichess", help="lichess_db_puzzle.csv.zst, to refresh the theme cache")
+    ap.add_argument("--engine", help="Stockfish binary, to engine-check each cohort example")
+    ap.add_argument("--example-log", help="one line per example checked")
     ap.add_argument("--pylib", help="extra folder holding zstandard, for --lichess")
     ap.add_argument("--out", default=OUT_CSV)
     args = ap.parse_args()
     if args.cohort:
         if not args.evals:
             ap.error("--cohort needs --evals")
-        data = cohort_fires(args.cohort, args.evals)
+        data = cohort_fires(args.cohort, args.evals, args.engine, args.example_log)
         with open(FIRES_CACHE, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=1, sort_keys=True)
         print("fires cache:", len(data["detectors"]), "detectors,", len(data["students"]), "students")
