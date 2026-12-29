@@ -455,14 +455,44 @@ def _evaluations(analysis: Optional[Mapping[str, Any]]) -> Dict[str, Dict[str, A
     return out
 
 
-def _observations(rows: Iterable[Mapping[str, Any]]) -> Dict[int, Dict[str, Any]]:
-    out: Dict[int, Dict[str, Any]] = {}
-    for row in rows or []:
+def _observation_key(row: Mapping[str, Any]) -> Optional[Tuple[int, bool]]:
+    """(move number, True for White) of the move an observation is about.
+
+    Never the stored `ply`. The deriver writes White's move N as ply 2N and
+    Black's as 2N-1 (move_observation_deriver.py, the "ply" field), while the
+    move rows here count ply 1 = White's first move. Joining the two on ply
+    put every note on the OPPONENT's move beside the student's -- a black
+    student's note landed on the move before, a white student's on the reply
+    after. Seen on a real reading, 2026-12-29: the opponent's 486-second
+    think was handed to the AI as the student's, and the letter warned the
+    student about a clock they had not used.
+    """
+    colour = str(row.get("color") or "").lower()
+    if colour not in ("white", "black"):
+        return None
+    white = colour == "white"
+    number = row.get("move_number")
+    if number is None:
+        # Only the stored ply: undo the deriver's own formula, nothing else.
         try:
             ply = int(row.get("ply"))
         except (TypeError, ValueError):
-            continue
-        out[ply] = dict(row)
+            return None
+        number = ply // 2 if white else (ply + 1) // 2
+    try:
+        number = int(number)
+    except (TypeError, ValueError):
+        return None
+    return (number, white) if number >= 1 else None
+
+
+def _observations(rows: Iterable[Mapping[str, Any]]) -> Dict[Tuple[int, bool], Dict[str, Any]]:
+    out: Dict[Tuple[int, bool], Dict[str, Any]] = {}
+    for row in rows or []:
+        key = _observation_key(row)
+        if key is None:
+            continue               # a row we cannot place is left out, never guessed
+        out[key] = dict(row)
     return out
 
 
@@ -672,18 +702,20 @@ def detector_text(entries: Sequence[Mapping[str, Any]],
     for i, entry in enumerate(entries, start=1):
         gid = str((entry.get("game") or {}).get("game_id") or "")
         rows = _observations(observations.get(gid) or [])
-        by_ply = {m["ply"]: m for m in (moves.get(gid) or [])}
+        by_move = {(m["move_number"], bool(m["white"])): m
+                   for m in (moves.get(gid) or [])}
         engine = engines.get(gid) or {}
         found_here: List[str] = []
-        for ply in sorted(rows):
-            if not fired_count(rows[ply]):
+        for key in sorted(rows, key=lambda k: (k[0], not k[1])):
+            if not fired_count(rows[key]):
                 continue
-            move = by_ply.get(ply) or {}
+            move = by_move.get(key) or {}
             where = (f"{move.get('move_number')}{'.' if move.get('white') else '...'} "
-                     f"{move.get('san')}" if move.get("san") else f"ply {ply}")
-            said = what_each_detector_saw(rows[ply])
+                     f"{move.get('san')}" if move.get("san")
+                     else f"{key[0]}{'.' if key[1] else '...'} (move not in the game text)")
+            said = what_each_detector_saw(rows[key])
             facts = what_was_seen(
-                rows[ply], move,
+                rows[key], move,
                 engine.get(_position(move.get("fen_before"))) if move else None)
             if said:
                 found_here.append(f"  {where}: " + "; ".join(said)
@@ -793,7 +825,8 @@ async def gather_for_reading(db, user_id: str,
     try:
         rows = await db.move_observations.find(
             {"user_id": user_id, "game_id": {"$in": ids}},
-            {"_id": 0, "game_id": 1, "ply": 1, "detectors.fired": 1},
+            {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
+             "detectors.fired": 1},
         ).to_list(length=4000)
         for row in rows:
             observations.setdefault(str(row.get("game_id")), []).append(row)

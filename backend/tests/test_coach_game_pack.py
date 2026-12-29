@@ -381,7 +381,8 @@ def test_nothing_the_ai_reads_calls_the_student_he():
                                 "his_move": "Bc4", "better": "d4"}]}}),
         pack.detector_text(
             [{"game": game("g1", colour="white"), "why": "the student lost"}],
-            {"g1": [{"ply": 1, "detectors": {"fired": {"CG-01-01": {}}}}]},
+            {"g1": [{"ply": 2, "move_number": 1, "color": "white",
+                     "detectors": {"fired": {"CG-01-01": {}}}}]},
             {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}),
     ]
     for why in [w for _, w in pack.BUCKETS]:
@@ -406,7 +407,9 @@ def test_the_opponents_moves_carry_no_engine_verdict():
 def test_the_detector_section_is_separate_and_says_it_may_be_wrong():
     entries = [{"game": game("g1", colour="white"), "why": "the student lost"}]
     moves = {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}
-    observations = {"g1": [{"ply": 7, "detectors": {"fired": {"CG-01-01": {}}}}]}
+    # A row as the deriver writes it: White's move 4 is stored as ply 8.
+    observations = {"g1": [{"ply": 8, "move_number": 4, "color": "white",
+                            "detectors": {"fired": {"CG-01-01": {}}}}]}
     text = pack.detector_text(entries, observations, moves)
     assert "Often wrong" in text
     assert "Game 1:" in text
@@ -415,6 +418,64 @@ def test_the_detector_section_is_separate_and_says_it_may_be_wrong():
     # repeats it as though someone had observed it (93, 2026-12-10).
     assert "Overconfidence" not in text
     assert "CG-01-01" not in text
+
+
+def _notes_for(colour, rows):
+    entries = [{"game": game("g1", colour=colour), "why": "the student lost"}]
+    moves = {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}
+    return pack.detector_text(entries, {"g1": rows}, moves)
+
+
+def test_a_white_students_note_lands_on_their_own_move():
+    # Rows exactly as move_observation_deriver writes them for White: move N
+    # is ply 2N. Joined on ply, these landed on Black's replies (1...e5,
+    # 3...Nf6), the opponent's moves. 2026-12-29.
+    text = _notes_for("white", [
+        {"ply": 2, "move_number": 1, "color": "white",
+         "detectors": {"fired": {"CG-02-01": {}}}},
+        {"ply": 6, "move_number": 3, "color": "white",
+         "detectors": {"fired": {"CG-02-01": {}}}},
+    ])
+    assert "1. e4" in text and "3. Bb5" in text
+    assert "e5" not in text and "Nf6" not in text
+
+
+def test_a_black_students_note_lands_on_their_own_move():
+    # For Black the deriver writes move N as ply 2N-1. Joined on ply, these
+    # landed on White's move before (1. e4, 4. Ng5).
+    text = _notes_for("black", [
+        {"ply": 1, "move_number": 1, "color": "black",
+         "detectors": {"fired": {"CG-02-01": {}}}},
+        {"ply": 7, "move_number": 4, "color": "black",
+         "detectors": {"fired": {"CG-02-01": {}}}},
+    ])
+    assert "1... e5" in text and "4... Nxe4" in text
+    assert "e4:" not in text.replace("Nxe4", "") and "Ng5" not in text
+
+
+def test_the_clock_on_a_note_is_the_students_own_think():
+    # The real case: the opponent's long think was printed under the
+    # student's notes. Black's 2...Nc6 took 17s; White's 3. Bb5 took 6s.
+    text = _notes_for("black", [
+        {"ply": 3, "move_number": 2, "color": "black",
+         "detectors": {"fired": {"CG-02-01": {}}}},
+    ])
+    assert "2... Nc6" in text and "took 17s" in text
+    assert "Bb5" not in text and "took 6s" not in text
+
+
+def test_a_row_with_only_the_stored_ply_is_placed_by_the_derivers_formula():
+    white = _notes_for("white", [{"ply": 8, "color": "white",
+                                   "detectors": {"fired": {"CG-02-01": {}}}}])
+    black = _notes_for("black", [{"ply": 5, "color": "black",
+                                   "detectors": {"fired": {"CG-02-01": {}}}}])
+    assert "4. Ng5" in white
+    assert "3... Nf6" in black
+
+
+def test_a_row_we_cannot_place_is_left_out_not_guessed():
+    assert _notes_for("white", [{"ply": 3,
+                                 "detectors": {"fired": {"CG-02-01": {}}}}]) == ""
 
 
 def test_nothing_found_means_no_section_at_all():
@@ -476,7 +537,8 @@ def test_a_detector_with_no_sentence_yet_is_pointed_at_but_not_named():
 def test_a_flagged_move_we_know_nothing_else_about_is_still_pointed_at():
     entries = [{"game": game("g1", colour="white"), "why": "the student lost"}]
     moves = {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}
-    observations = {"g1": [{"ply": 1, "detectors": {"fired": {"CG-99-99": {}}}}]}
+    observations = {"g1": [{"ply": 2, "move_number": 1, "color": "white",
+                            "detectors": {"fired": {"CG-99-99": {}}}}]}
     text = pack.detector_text(entries, observations, moves)
     assert "1. e4" in text and "CG-99-99" not in text
 
@@ -558,7 +620,8 @@ def test_end_to_end_gives_text_with_the_games_before_our_labels():
                   "worst_eval": -300, "errors": 3, "pressed": 0, "rushed": 0}],
         analyses=[{"game_id": "g_new", "stockfish_analysis": {
             "move_evaluations": [{"eval_before": 0}, {"eval_before": 30}]}}],
-        observations=[{"game_id": "g_new", "ply": 7,
+        observations=[{"game_id": "g_new", "ply": 8, "move_number": 4,
+                       "color": "white",
                        "detectors": {"fired": {"CG-01-01": {}}}}],
     )
     out = asyncio.run(pack.gather_for_reading(
