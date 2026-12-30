@@ -39,7 +39,8 @@ def pack_games():
                         "fen_before": m["fen_before"],
                         "ply": m["ply"], "fen_after": m["fen_after"],
                         "before_seconds": m["before_seconds"],
-                        "spent_seconds": m["spent_seconds"]} for m in moves],
+                        "spent_seconds": m["spent_seconds"],
+                        "line": []} for m in moves],
              "student_is_white": True,
              "student_rating": 1704, "opponent_rating": 1690}]
 
@@ -332,19 +333,49 @@ def test_the_second_try_is_told_exactly_which_facts_were_wrong():
     assert "was Ng5 and Nxe4, not Qh5" in second
 
 
-def test_wrong_twice_keeps_the_old_letter_and_stores_nothing():
-    # A stale reading beats a wrong one. Nothing is deleted either.
+def test_wrong_twice_drops_the_failed_claim_and_keeps_the_rest():
+    # SCOPE_1_4_2, signed 30 Dec: "A failed claim is dropped and logged. The
+    # rest is kept." (Until 31 Dec one wrong fact sank the whole reading.)
     db = FakeDB(coach_file={cr.FIELD: {"letter": "the old letter",
                                        "version": cr.READING_VERSION}})
-    wrong = answer(facts=[{"claim": "They played Qh5", "game": 1, "move": 4}])
+    wrong = answer(facts=[{"claim": "They played Qh5", "game": 1, "move": 4,
+                           "evidence": ["G1:P7"]},
+                          {"claim": "They played Ng5 with the knight", "game": 1,
+                           "move": 4, "evidence": ["G1:P7"]}])
+    ai = fake_ai(wrong, wrong)
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert out["ok"] and out["attempts"] == 2
+    reading = out["reading"]
+    assert [d["claim"] for d in reading["dropped"]] == ["They played Qh5"]
+    assert [f["claim"] for f in reading["facts"]] == ["They played Ng5 with the knight"]
+    assert reading["letter"] == "You play for the attack, and I like that."
+    assert len(db._file.updates) == 1
+
+
+def test_a_letter_with_nothing_true_left_keeps_the_old_letter():
+    # A stale reading beats an empty one. Nothing is deleted either.
+    db = FakeDB(coach_file={cr.FIELD: {"letter": "the old letter",
+                                       "version": cr.READING_VERSION}})
+    wrong = answer(letter="Qh5 was your best idea.")
     ai = fake_ai(wrong, wrong)
     out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
     assert not out["ok"]
-    assert out["reason"] == "the facts did not check out"
-    assert out["attempts"] == 2
+    assert out["reason"] == "nothing of the letter checked out"
+    assert out["dropped"][0]["where"] == "letter"
     assert db._file.updates == []
     kept = asyncio.run(cr.read_reading(db, "u1"))
     assert kept["letter"] == "the old letter"
+
+
+def test_a_sentence_repeating_a_dropped_fact_goes_with_it():
+    # The letter cites no ids, so a false fact can sit in it on true tokens.
+    games = pack_games()
+    out = json.loads(answer(
+        letter="You play for the attack. Your Nxe4 took the pawn on e4 for free.",
+        facts=[{"claim": "Black played Nxe4 and then Qh5", "game": 1, "move": 4}]))
+    kept, dropped, refused = cr.keep_what_checks(out, games)
+    assert refused == "" and kept["letter"] == "You play for the attack."
+    assert [d["where"] for d in dropped] == ["facts", "letter"]
 
 
 def test_a_model_that_will_not_answer_is_not_a_crash():
@@ -622,12 +653,16 @@ def test_talk_that_only_names_real_moves_is_fine():
     assert cr.check_talk({"say": ["Ng5 was the moment."]}, pack_games(), []) == []
 
 
-def test_a_reading_with_a_bad_talk_is_not_stored():
+def test_a_bad_talk_line_is_dropped_and_never_stored():
     db = FakeDB()
-    bad = answer(talk={"say": ["Play Qh5."]})
+    bad = answer(talk={"say": ["Play Qh5.", "Look at this knight."]})
     ai = fake_ai(bad, bad)
     out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
-    assert not out["ok"] and db._file.updates == []
+    assert out["ok"]
+    assert out["reading"]["talk"]["say"] == ["Look at this knight."]
+    stored = db._file.updates[0][1]["$set"][cr.FIELD]
+    assert "Qh5" not in json.dumps([stored["letter"], stored["talk"]])
+    assert stored["dropped"][0]["claim"] == "Play Qh5."      # logged, not shown
 
 
 # --- a time is never a number (coordinator, 22 Dec, from run 4) --------------
@@ -865,8 +900,10 @@ def test_a_good_move_named_in_the_talk_bins_the_whole_reading():
             "takeaway": "t"}
     ai = fake_ai(answer(talk=talk), answer(talk=talk))
     out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
-    assert not out["ok"]
-    assert db._file.updates == [], "nothing may be stored when the check fails"
+    assert out["ok"] and out["reading"]["talk"]["if_good"] is None
+    stored = db._file.updates[0][1]["$set"][cr.FIELD]
+    assert "Bb5" not in json.dumps([stored["letter"], stored["talk"]]), \
+        "a line that fails the check never reaches what the student reads"
 
 
 def test_the_rewrite_is_held_to_the_same_gate_as_the_first_letter():

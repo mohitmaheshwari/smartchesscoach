@@ -134,3 +134,97 @@ def test_a_list_of_squares_after_on_is_squares_not_pawn_moves():
     # pawn move a2. A pawn move written on its own is still read as a move.
     assert cr.san_in("Black's bishop captured pawns on c4, a2 and h4") == []
     assert cr.san_in("then a4 and h4 were played") == ["a4", "h4"]
+
+
+# --- 31 Dec: who takes what, real threats, and the teaching position -------------
+#
+# From the review of SCOPE_1_4_2's paid run. The real cases (a claim that one
+# side's king took a pawn that the other side's king took in the engine line, a
+# talk line praising a move for meeting a mate threat that did not exist, a
+# teaching position given as an id's P number) are kept as local regression
+# checks outside the repo; these are made-up games with the same shapes.
+
+def _with_line(games, ply, line):
+    for row in games[0]["moves"]:
+        if row["ply"] == ply:
+            row["line"] = list(line)
+    return games
+
+
+def test_who_takes_what_in_the_printed_engine_line():
+    games = _with_line(games_from(TRADE, student_white=False), 6, ["Bxc6", "dxc6"])
+    right = cr.check_fact({"claim": "After 3...a6 the line has White's bishop taking on c6",
+                           "game": 1, "move": 3, "evidence": ["G1:P6"]}, games)
+    assert right["verdict"] != "wrong", right
+    wrong = cr.check_fact({"claim": "After 3...a6 the line has Black's bishop taking on c6",
+                           "game": 1, "move": 3, "evidence": ["G1:P6"]}, games)
+    assert wrong["verdict"] == "wrong"
+    assert "White's bishop that took on c6" in wrong["why"]
+
+
+def test_who_takes_what_in_the_played_moves():
+    games = games_from(TRADE)
+    assert cr.check_fact({"claim": "White's bishop takes the knight on c6", "game": 1,
+                          "move": 4, "evidence": ["G1:P7"]}, games)["verdict"] != "wrong"
+    out = cr.check_fact({"claim": "White's queen takes the knight on c6", "game": 1,
+                         "move": 4, "evidence": ["G1:P7"]}, games)
+    assert out["verdict"] == "wrong" and "never takes" in out["why"]
+
+
+def test_the_letter_is_held_to_who_takes_what_across_the_games():
+    games = games_from(TRADE)
+    assert cr.check_letter("White's bishop took on c6.", games) == []
+    said = cr.check_letter("White's queen took on c6.", games)
+    assert said and "never takes on c6" in said[0]["why"]
+
+
+def test_arriving_on_a_square_is_not_a_pawn_move():
+    assert cr.san_in("White's king reaching d4 and d5 before taking the f-pawn") == []
+
+
+NO_MATE = chess.Board("6k1/5ppp/8/8/1n6/8/P4PPP/6K1 w - - 0 1")
+BACK_RANK = chess.Board("3r2k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1")
+
+
+def test_a_mate_threat_must_be_real():
+    said = "This keeps you safe from the immediate mate threat."
+    assert "no mate threat" in cr.threat_claim_wrong(said, NO_MATE, False, True)
+    assert cr.threat_claim_wrong(said, BACK_RANK, False, True) is None
+
+
+def test_a_threat_to_a_piece_must_be_real():
+    fork = chess.Board("6k1/8/8/8/3p4/2N1R3/8/6K1 w - - 0 1")
+    assert cr.threat_claim_wrong("Black threatens your rook on e3 and your knight on c3.",
+                                 fork, False, True) is None
+    safe = chess.Board("6k1/8/8/8/3p4/R7/8/6K1 w - - 0 1")
+    why = cr.threat_claim_wrong("Black threatens the rook on a3.", safe, False, True)
+    assert why and "does not threaten the rook on a3" in why
+    assert cr.threat_claim_wrong("Black threatens your rook.", safe, False, True)
+
+
+def test_questions_and_no_threat_are_left_alone():
+    assert cr.threat_claim_wrong("What does Black threaten?", NO_MATE, False, True) is None
+    assert cr.threat_claim_wrong("There is no threat to your king.", NO_MATE, False, True) is None
+    assert cr.threat_claim_wrong("If you castle, Black threatens mate.", NO_MATE, False, True) is None
+
+
+def test_the_talk_is_proved_on_the_teaching_position():
+    games = games_from(TRADE)
+    teach = {"game": 1, "move": 5, "side": "white", "idea": "x"}
+    talk = {"if_good": "Good. This keeps you safe from the mate threat."}
+    said = cr.check_talk(talk, games, [], teach)
+    assert any("no mate threat" in item["why"] for item in said)
+    assert cr.check_talk({"if_good": "Good."}, games, [], teach) == []
+
+
+def test_a_teaching_position_that_does_not_exist_is_refused():
+    games = games_from(TRADE)
+    wrong = cr.moment_wrong({"game": 1, "move": 9, "side": "white"}, games)
+    assert wrong and "not the P number" in wrong[0]["why"]
+    assert cr.moment_wrong({"game": 1, "move": 5, "side": "white"}, games) == []
+
+
+def test_the_engine_line_is_only_carried_where_the_text_printed_it():
+    row = games_from(TRADE)[0]["moves"][6]          # 4. Bxc6, White's move
+    assert pack.printed_line({}, row, True) == []    # no engine row: nothing printed
+    assert pack.printed_line({}, row, False) == []   # the opponent's move: never a line

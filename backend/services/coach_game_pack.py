@@ -619,6 +619,20 @@ def _engine_note(row: Mapping[str, Any]) -> str:
     return note
 
 
+def printed_line(engine: Mapping[str, Any], row: Mapping[str, Any],
+                 student_white: Optional[bool]) -> List[str]:
+    """The engine line game_text printed after this move, as SAN, or [].
+
+    Same rule as game_text: only the student's own moves carry an engine note,
+    and only when _engine_note printed one."""
+    if row.get("white") is not student_white:
+        return []
+    engine_row = engine.get(_position(row.get("fen_before"))) or {}
+    if "the engine then plays" not in _engine_note(engine_row):
+        return []
+    return punishment_line(engine_row).split()
+
+
 def game_text(entry: Mapping[str, Any],
               analysis: Optional[Mapping[str, Any]] = None,
               number: Optional[int] = None,
@@ -984,7 +998,13 @@ async def gather_for_reading(db, user_id: str,
                        "fen_before": m["fen_before"],
                        "ply": m["ply"], "fen_after": m["fen_after"],
                        "before_seconds": m["before_seconds"],
-                       "spent_seconds": m["spent_seconds"]}
+                       "spent_seconds": m["spent_seconds"],
+                       # The engine line the text printed after this move
+                       # ("the engine then plays ..."), as SAN, or []. The
+                       # checker proves "who takes what in the line" on it.
+                       "line": printed_line(
+                           _evaluations(analyses.get(str(c["game"].get("game_id")))),
+                           m, user_is_white(c["game"]))}
                       for m in move_rows.get(str(c["game"].get("game_id")), [])],
             # Every id the text printed, and what it says: the checker reads
             # these and nothing else (SCOPE_1_4_2 change 4).

@@ -214,8 +214,12 @@ def ratings_printed(letter: Any, talk: Any,
 #: Trial 5 (22 Dec): "Black's queen took h3 with check" was refused as the pawn
 #: move h3, so a capture verb names a square too. A pawn capture is written
 #: with an x (gxh3), which is still checked.
+#: 31 Dec (paid call 2 of SCOPE_1_4_2): "White's king reaching d4 and d5" read
+#: d4 as a pawn move, so a false claim was refused for the wrong reason; a
+#: verb of arriving names a square too.
 _SQUARE_WORDS = frozenset(("on", "to", "from", "at", "onto", "toward", "towards",
-                           "square", "squares", "via",
+                           "square", "squares", "via", "into", "through",
+                           "reach", "reaches", "reached", "reaching",
                            "took", "takes", "take", "taking",
                            "captured", "captures", "capture", "capturing"))
 _BARE_SQUARE = re.compile(r"^[a-h][1-8][+#]?$")
@@ -547,6 +551,247 @@ def material_claim_wrong(text: str, game: Mapping[str, Any], ply: int) -> Option
     return None
 
 
+# --------------------------------------------- who takes what, and real threats
+#
+# Two more rules from the review of SCOPE_1_4_2's paid run (31 Dec).
+#   7. WHO TAKES WHAT. "White's king ... takes the f-pawn" must be a capture by
+#      that side's piece of that target, in the cited moves or the engine line
+#      printed with them. Paid call 2 said White's king took the f-pawn; in
+#      the line it was Black's king (Kxf4).
+#   8. A THREAT IS REAL. "safe from the mate threat", "threatens the rook":
+#      with the threatened side passing, the other side really can mate (in
+#      one or two) or win that piece. Paid call 4 praised a move for meeting a
+#      mate threat after 25...Nb4; there was none -- the mate came from 26.Rd2.
+
+_PIECE_NAMES = {"king": 6, "queen": 5, "rook": 4, "bishop": 3, "knight": 2, "pawn": 1}
+_SUBJECT = re.compile(
+    r"\b(white|black|your|their|you|they|he|she|the opponent|the student)"
+    r"(?:['’]s)?(?:\s+(king|queen|rook|bishop|knight|pawn)\b)?", re.I)
+_CAPTURE_VERB = re.compile(
+    r"\b(takes?|taking|took|captures?|capturing|captured|grabs?|grabbing|grabbed|"
+    r"wins?|winning|won|picks? up|picking up|picked up)\b", re.I)
+_CAPTURE_TARGET = re.compile(
+    r"\s+(?:the|a|an|your|their|white['’]s|black['’]s|its|his|her)?\s*"
+    r"(?:([a-h])-pawn\b|(?:pawns?|knight|bishop|rook|queen)\s+on\s+([a-h][1-8])\b|"
+    r"(?:on\s+)?([a-h][1-8])\b)", re.I)
+_MAYBE = re.compile(r"\b(could|would|might|can|may|should|if|try|tries|tried|"
+                    r"wants?|wanted|threat\w*|not|never|no longer)\b", re.I)
+
+
+def _colour_of(word: str, student_white: Optional[bool]) -> Optional[bool]:
+    word = word.lower()
+    if word == "white":
+        return True
+    if word == "black":
+        return False
+    if student_white is None:
+        return None
+    if word in ("you", "your", "the student"):
+        return bool(student_white)
+    if word in ("their", "they", "he", "she", "the opponent"):
+        return not student_white
+    return None
+
+
+def _captures(game: Mapping[str, Any], plies: Optional[Sequence[int]],
+              reach: int = 12) -> List[Tuple[bool, int, int, Optional[int]]]:
+    """(colour, piece type, to-square, captured piece type) for every capture
+    in the window: the played moves from each ply `reach` on, and the engine
+    line printed after it. `plies` None means the whole game, lines included."""
+    import chess
+    rows = _by_ply(game)
+    starts = sorted(rows) if plies is None else sorted(set(plies))
+    seen: set = set()
+    out: List[Tuple[bool, int, int, Optional[int]]] = []
+
+    def add(board, move):
+        if not board.is_capture(move):
+            return
+        piece = board.piece_at(move.from_square)
+        victim = board.piece_at(move.to_square)
+        victim_type = victim.piece_type if victim else chess.PAWN   # en passant
+        if piece:
+            out.append((piece.color, piece.piece_type, move.to_square, victim_type))
+
+    for start in starts:
+        span = [start] if plies is None else range(start, start + reach + 1)
+        for ply in span:
+            row = rows.get(ply)
+            if not row or ply in seen or not row.get("fen_before") or not row.get("uci"):
+                continue
+            seen.add(ply)
+            try:
+                add(chess.Board(row["fen_before"]), chess.Move.from_uci(row["uci"]))
+            except Exception:                                  # noqa: BLE001
+                continue
+        row = rows.get(start) or {}
+        if row.get("line") and row.get("fen_after"):
+            board = chess.Board(row["fen_after"])
+            for san in row["line"]:
+                try:
+                    move = board.parse_san(san)
+                except Exception:                              # noqa: BLE001
+                    break
+                add(board, move)
+                board.push(move)
+    return out
+
+
+def capture_claim_wrong(text: str, game: Mapping[str, Any],
+                        plies: Optional[Sequence[int]]) -> Optional[str]:
+    """Rule 7. Why "<side>'s <piece> takes <target>" is false, or None.
+
+    Read only when the clause names the side AND the piece right before the
+    verb, and the target is a square or a file's pawn; anything looser is
+    left alone. `plies` None checks the whole game (the letter and the talk,
+    which cite nothing)."""
+    import chess
+    student_white = game.get("student_is_white")
+    text = str(text or "")
+    found_any = None
+    for verb in _CAPTURE_VERB.finditer(text):
+        target = _CAPTURE_TARGET.match(text, verb.end())
+        if not target:
+            continue
+        clause_start = max(text.rfind(c, 0, verb.start()) for c in ".;:!?") + 1
+        clause = text[clause_start:verb.start()]
+        subjects = list(_SUBJECT.finditer(clause))
+        if not subjects or not subjects[-1].group(2):
+            continue
+        if _MAYBE.search(clause[subjects[-1].end():]):
+            continue
+        colour = _colour_of(subjects[-1].group(1), student_white)
+        if colour is None:
+            continue
+        piece = _PIECE_NAMES[subjects[-1].group(2).lower()]
+        file_letter, on_square, bare_square = target.groups()
+        if found_any is None:
+            found_any = _captures(game, plies)
+        if file_letter:
+            hits = [c for c in found_any if c[3] == chess.PAWN
+                    and chess.square_file(c[2]) == "abcdefgh".index(file_letter.lower())]
+            what = f"the {file_letter.lower()}-pawn"
+        else:
+            sq = chess.parse_square((on_square or bare_square).lower())
+            hits = [c for c in found_any if c[2] == sq]
+            what = f"on {(on_square or bare_square).lower()}"
+        if any(c[0] == colour and c[1] == piece for c in hits):
+            continue
+        side = "White" if colour else "Black"
+        where = "in the cited moves or the engine line printed with them" \
+            if plies is not None else "anywhere in this game"
+        other = next((c for c in hits), None)
+        tail = ""
+        if other:
+            tail = (f"; it was {'White' if other[0] else 'Black'}'s "
+                    f"{chess.piece_name(other[1])} that took {what}")
+        return (f"{side}'s {subjects[-1].group(2).lower()} never takes {what} "
+                f"{where}{tail}")
+    return None
+
+
+_THREAT = re.compile(r"\bthreat\w*", re.I)
+_NO_THREAT = re.compile(r"\b(no|not a|not any|without|never a)\s+(?:\w+\s+){0,2}threat",
+                        re.I)
+_THREATENER = re.compile(
+    r"\b(white|black|you|they)(?:['’]s\s+(?:king|queen|rook|bishop|knight|pawn))?"
+    r"\s+(?:now\s+|also\s+|then\s+|still\s+)?(?:threaten\w*|(?:is|was|are|were)\s+threatening)",
+    re.I)
+_MATE_WORD = re.compile(r"\b(mate|mating|checkmate)\b", re.I)
+
+
+_OWNED = re.compile(
+    r"\b(your|their|white['’]s|black['’]s)\s+((?:[a-h]-)?(?:queen|rook|bishop|knight|pawn)s?"
+    r"(?:\s*(?:,|and)\s*(?:the\s+)?(?:[a-h]-)?(?:queen|rook|bishop|knight|pawn)s?)*)", re.I)
+
+
+def _mates_within(board: Any, moves: int) -> bool:
+    """The side to move can force mate in at most `moves` (1 or 2)."""
+    for move in list(board.legal_moves):
+        if moves < 2 and not board.gives_check(move):
+            continue
+        board.push(move)
+        try:
+            if board.is_checkmate():
+                return True
+            if moves >= 2 and not board.is_game_over():
+                if all(_after_reply_mates(board, reply)
+                       for reply in list(board.legal_moves)):
+                    return True
+        finally:
+            board.pop()
+    return False
+
+
+def _after_reply_mates(board: Any, reply: Any) -> bool:
+    board.push(reply)
+    try:
+        return _mates_within(board, 1)
+    finally:
+        board.pop()
+
+
+def threat_claim_wrong(text: str, board: Any, default_threatener: bool,
+                       student_white: Optional[bool]) -> Optional[str]:
+    """Rule 8. Why a threat claim about `board` is false, or None.
+
+    The threatener is the side named as threatening ("White threatens"),
+    else `default_threatener`. If it is not to move, the other side passes
+    (a null move) first. A mate threat holds when it then mates in one or
+    two; a threat to a piece holds when that piece can then be won (the same
+    legal-capture count as the board facts). Questions, "if" lines and "no
+    threat" are left alone; so is a board in check, where passing is illegal."""
+    import chess
+    from services.position_change import winnable
+    text = str(text or "")
+    if not _THREAT.search(text) or text.rstrip().endswith("?"):
+        return None
+    if re.search(r"\bif\b", text, re.I) or _NO_THREAT.search(text):
+        return None
+    named = _THREATENER.search(text)
+    threatener = default_threatener
+    if named:
+        got = _colour_of(named.group(1), student_white)
+        if got is not None:
+            threatener = got
+    if board.is_check():
+        return None
+    b = board.copy(stack=False)
+    if b.turn != threatener:
+        b.push(chess.Move.null())
+    side = "White" if threatener else "Black"
+    if _MATE_WORD.search(text):
+        if not _mates_within(b, 2):
+            return (f"there is no mate threat: even if the other side passed, "
+                    f"{side} could not mate")
+        return None
+    loose = winnable(b, not threatener) or {}
+    squares = [chess.parse_square(s) for s in _SQUARE.findall(text)]
+    victims = [sq for sq in squares
+               if b.piece_at(sq) is not None and b.piece_at(sq).color != threatener
+               and b.piece_at(sq).piece_type != chess.KING]
+    if victims:
+        for sq in victims:
+            if sq not in loose:
+                return (f"{side} does not threaten the {chess.piece_name(b.piece_at(sq).piece_type)} "
+                        f"on {chess.square_name(sq)}: it could not be won even if the "
+                        f"other side passed")
+        return None
+    # No square: the pieces named as the threatened side's own ("your rook
+    # and knight", "Black's queen"). A piece named any other way is left alone.
+    kinds = set()
+    for group in _OWNED.finditer(text):
+        if _colour_of(group.group(1).replace("’", "'").split("'")[0],
+                      student_white) == (not threatener):
+            kinds.update(_PIECE_NAMES[w.lower()] for w in
+                         re.findall(r"(queen|rook|bishop|knight|pawn)", group.group(2), re.I))
+    for kind in kinds:
+        if not any(b.piece_at(sq).piece_type == kind for sq in loose):
+            return (f"{side} does not threaten any {chess.piece_name(kind)}: none "
+                    f"could be won even if the other side passed")
+    return None
+
+
 def check_evidence(fact: Mapping[str, Any], game: Mapping[str, Any], number: int,
                    verdict: Dict[str, Any]) -> Dict[str, Any]:
     """Rules 1-6 above, for one fact whose move check already passed."""
@@ -575,7 +820,13 @@ def check_evidence(fact: Mapping[str, Any], game: Mapping[str, Any], number: int
         uci = str((rows.get(ply) or {}).get("uci") or "")
         allowed.update({uci[0:2], uci[2:4]})
     for move in san_in(claim):
-        allowed.update(_SQUARE.findall(move))
+        # Inside a move there is no word edge before the square ("Bxc4").
+        allowed.update(re.findall(r"[a-h][1-8]", move))
+    for ply in plies:
+        # The engine line printed after a cited move was shown with its id,
+        # so its squares may be named ("the line has White's king reach d4").
+        for san in (rows.get(ply) or {}).get("line") or []:
+            allowed.update(re.findall(r"[a-h][1-8]", san))
     missing = sorted(set(_SQUARE.findall(claim)) - allowed)
     if missing:
         return {"claim": claim, "verdict": "wrong",
@@ -603,6 +854,15 @@ def check_evidence(fact: Mapping[str, Any], game: Mapping[str, Any], number: int
                 "why": f"the line {bad_line} cannot be played from a cited position"}
     for ply in plies[:1]:
         why = material_claim_wrong(claim, game, ply)
+        if why:
+            return {"claim": claim, "verdict": "wrong", "why": why}
+    why = capture_claim_wrong(claim, game, plies)
+    if why:
+        return {"claim": claim, "verdict": "wrong", "why": why}
+    first = rows.get(plies[0]) or {}
+    if first.get("fen_after"):
+        why = threat_claim_wrong(claim, chess.Board(first["fen_after"]),
+                                 bool(first.get("white")), game.get("student_is_white"))
         if why:
             return {"claim": claim, "verdict": "wrong", "why": why}
     if _MIND.search(claim):
@@ -781,7 +1041,57 @@ def check_talk(talk: Any, games: Sequence[Mapping[str, Any]],
                                                   "the talk says")
             wrong.append(item)
     wrong.extend(check_the_answer_lines(talk, games, teach_first))
+    wrong.extend(talk_threats_wrong(said, games, teach_first))
     return wrong
+
+
+def moment_wrong(teach_first: Any, games: Sequence[Mapping[str, Any]]
+                 ) -> List[Dict[str, Any]]:
+    """teach_first must point at a real move, or the card has no position.
+
+    31 Dec, paid call 4 of SCOPE_1_4_2: teach_first said move 51 in a game of
+    26 moves -- the P number of the id [G1:P51], not the move number. The
+    reading passed every check and would have been stored with no teaching
+    position. Blocking, so the model is told and writes it again."""
+    if the_moment(teach_first, games) is not None:
+        return []
+    tf = teach_first if isinstance(teach_first, Mapping) else {}
+    return [{"claim": (f"teach_first says game {tf.get('game')}, move {tf.get('move')}, "
+                       f"{tf.get('side')}"),
+             "verdict": "wrong",
+             "why": ("there is no such move. \"move\" is the move number printed "
+                     "before the dot, such as 26 in \"26. Rd2\", not the P number "
+                     "of an id")}]
+
+
+def talk_threats_wrong(said: Sequence[str], games: Sequence[Mapping[str, Any]],
+                       teach_first: Any) -> List[Dict[str, Any]]:
+    """Rule 8 on the talk. The talk is spoken at the teaching position, with
+    the student to move, so a threat is the opponent's unless a side is named."""
+    import chess
+    moment = the_moment(teach_first, games)
+    if not moment or not moment.get("fen_before"):
+        return []
+    try:
+        board = chess.Board(moment["fen_before"])
+    except Exception:                                      # noqa: BLE001
+        return []
+    game = next((g for g in games
+                 if str(g.get("game_id")) == str(moment.get("game_id"))), {})
+    out: List[Dict[str, Any]] = []
+    for text in said:
+        for sentence in sentences(text):
+            why = threat_claim_wrong(sentence, board, not board.turn,
+                                     game.get("student_is_white"))
+            if why:
+                out.append({"claim": f"the talk says \"{sentence.strip()[:120]}\"",
+                            "verdict": "wrong", "why": why})
+    return out
+
+
+def sentences(text: Any) -> List[str]:
+    """The sentences of a piece of student text, as written."""
+    return [x for x in re.split(r"(?<=[.!?])\s+", str(text or "").strip()) if x.strip()]
 
 
 # ------------------------------------------------------------------ the model call
@@ -841,6 +1151,54 @@ def check_letter(letter: Any, games: Sequence[Mapping[str, Any]],
         out.append({"claim": f"the letter says {move}", "verdict": "wrong",
                     "why": f"{move} is not a move played in any of these games"})
     out.extend(letter_material_wrong(letter, games))
+    out.extend(letter_board_claims_wrong(letter, games))
+    return out
+
+
+def _numbered_move(sentence: str, games: Sequence[Mapping[str, Any]]
+                   ) -> Optional[Tuple[Mapping[str, Any], int]]:
+    """(game, ply) of the one numbered move ("26.Rd2") this sentence names,
+    when it is found exactly once in the games; else None."""
+    for found in _NUMBERED_MOVE.finditer(sentence):
+        if not _SAN.fullmatch(found.group(3)):
+            continue
+        number, white, san = int(found.group(1)), found.group(2) == ".", bare(found.group(3))
+        hits = [(g, int(r["ply"])) for g in games or []
+                for r in (g.get("moves") or [])
+                if r.get("ply") and int(r.get("move_number") or 0) == number
+                and bool(r.get("white")) == white and bare(r.get("san")) == san]
+        return hits[0] if len(hits) == 1 else None
+    return None
+
+
+def letter_board_claims_wrong(letter: Any, games: Sequence[Mapping[str, Any]]
+                              ) -> List[Dict[str, Any]]:
+    """Rules 7 and 8 on text that cites no ids (the letter, the talk).
+
+    Who takes what: wrong only when that capture happens in NONE of the games,
+    their engine lines included -- the letter does not say which game it means.
+    A threat: checked only on a sentence that names its move with a number."""
+    import chess
+    out: List[Dict[str, Any]] = []
+    for sentence in sentences(letter):
+        reasons = [capture_claim_wrong(sentence, g, None) for g in games or []]
+        if reasons and all(reasons):
+            out.append({"claim": f"the letter says \"{sentence.strip()[:120]}\"",
+                        "verdict": "wrong", "why": reasons[0]})
+            continue
+        if not _THREAT.search(sentence):
+            continue
+        hit = _numbered_move(sentence, games)
+        if hit is None:
+            continue
+        row = _by_ply(hit[0]).get(hit[1]) or {}
+        if not row.get("fen_after"):
+            continue
+        why = threat_claim_wrong(sentence, chess.Board(row["fen_after"]),
+                                 bool(row.get("white")), hit[0].get("student_is_white"))
+        if why:
+            out.append({"claim": f"the letter says \"{sentence.strip()[:120]}\"",
+                        "verdict": "wrong", "why": why})
     return out
 
 
@@ -963,8 +1321,8 @@ def _parse(answer: Any) -> Optional[Dict[str, Any]]:
 def _again(wrong: Sequence[Mapping[str, Any]]) -> str:
     """What the second attempt is told. The failures, named, and nothing else."""
     lines = ["Your answer did not check out. These are wrong -- not matters "
-             "of opinion, but moves that are not in the games you were given, "
-             "or times written as numbers:"]
+             "of opinion, but things the games and the board you were given "
+             "show to be false, or times written as numbers:"]
     for item in wrong:
         lines.append(f"- \"{item.get('claim')}\": {item.get('why')}")
     lines.append("Read those moves again in the games above. Write the whole "
@@ -1016,6 +1374,103 @@ def _rewrite(against: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+# ------------------------------------------------------- drop what fails, keep the rest
+#
+# SCOPE_1_4_2, signed 30 Dec: "A failed claim is dropped and logged. The rest
+# is kept." Until 31 Dec one failed claim refused the whole reading (after one
+# retry), which the coordinator's review called a deviation from the signed
+# scope. Now, on the last attempt, each failed claim is taken out on its own:
+#   - a wrong fact leaves the fact list;
+#   - a sentence of the letter, the talk or the idea that fails a check is
+#     taken out of it, and so is a sentence that repeats a dropped fact (two of
+#     its squares or moves, or one of its piece moves);
+#   - every drop is logged on the reading as `dropped`, with its reason.
+# The reading is still refused when what is left cannot teach: no letter left,
+# or a teaching position that no longer resolves. What is kept is checked
+# again in full; if anything there still fails, the reading is refused.
+
+_ECHO_SAN = re.compile(r"^[KQRBN]|x")
+
+
+def _echo_tokens(claim: str) -> Tuple[set, set]:
+    """(squares, piece moves) a dropped fact named, to find where it is repeated."""
+    moves = {m for m in san_in(claim) if _ECHO_SAN.search(m)}
+    return set(_SQUARE.findall(claim)), moves
+
+
+def _echoes(sentence: str, dropped_tokens: Sequence[Tuple[set, set]]) -> bool:
+    squares = set(_SQUARE.findall(sentence))
+    moves = set(san_in(sentence))
+    for fact_squares, fact_moves in dropped_tokens:
+        if moves & fact_moves:
+            return True
+        if len((squares | moves) & (fact_squares | fact_moves)) >= 2:
+            return True
+    return False
+
+
+def keep_what_checks(out: Mapping[str, Any], games: Sequence[Mapping[str, Any]]
+                     ) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], str]:
+    """(the answer with every failed claim taken out, what was dropped and why,
+    "" or the reason the whole reading is refused)."""
+    kept = dict(out)
+    dropped: List[Dict[str, Any]] = []
+    facts = [f for f in (out.get("facts") or []) if isinstance(f, Mapping)]
+    kept_facts, echo = [], []
+    for fact, verdict in zip(facts, [check_fact(f, games) for f in facts]):
+        if verdict["verdict"] == "wrong":
+            dropped.append({"where": "facts", "claim": verdict["claim"],
+                            "why": verdict.get("why")})
+            echo.append(_echo_tokens(str(fact.get("claim") or "")))
+        else:
+            kept_facts.append(fact)
+    kept["facts"] = kept_facts
+    teach_first = out.get("teach_first")
+
+    def keep_sentences(where: str, text: Any, check) -> Optional[str]:
+        if not isinstance(text, str):
+            return text
+        left = []
+        for sentence in sentences(text):
+            wrong = check(sentence) + times_said(sentence)
+            why = wrong[0].get("why") if wrong else (
+                "it repeats a fact that was dropped" if _echoes(sentence, echo) else None)
+            if why:
+                dropped.append({"where": where, "claim": sentence, "why": why})
+            else:
+                left.append(sentence)
+        return " ".join(left) or None
+
+    kept["letter"] = keep_sentences(
+        "letter", out.get("letter"), lambda x: check_letter(x, games, kept_facts))
+    talk = out.get("talk")
+    if isinstance(talk, Mapping):
+        new_talk: Dict[str, Any] = {}
+        for key, value in talk.items():
+            def check(x, key=key):
+                return check_talk({key: x}, games, kept_facts, teach_first)
+            if isinstance(value, (list, tuple)):
+                items = [keep_sentences(f"talk {key}", v, check) for v in value]
+                new_talk[key] = [v for v in items if v]
+            else:
+                new_talk[key] = keep_sentences(f"talk {key}", value, check)
+        kept["talk"] = new_talk
+    if isinstance(teach_first, Mapping) and isinstance(teach_first.get("idea"), str):
+        kept["teach_first"] = dict(teach_first, idea=keep_sentences(
+            "teach_first idea", teach_first["idea"],
+            lambda x: check_letter(x, games, kept_facts)))
+    if not kept.get("letter"):
+        return None, dropped, "nothing of the letter checked out"
+    if the_moment(kept.get("teach_first"), games) is None:
+        return None, dropped, "the teaching position does not resolve"
+    again = (check_letter(kept.get("letter"), games, kept_facts)
+             + check_talk(kept.get("talk"), games, kept_facts, kept.get("teach_first"))
+             + times_said(kept.get("letter"), kept.get("talk"), kept.get("teach_first")))
+    if not check_facts(kept_facts, games)["ok"] or again:
+        return None, dropped, "what was kept still did not check out"
+    return kept, dropped, ""
+
+
 async def write_reading(
     db,
     user_id: str,
@@ -1033,9 +1488,12 @@ async def write_reading(
 
     Returns `{"ok": bool, "reason": str, "reading": dict|None, "attempts": int,
     "facts": dict, "pack_chars": int}`. `ok` false with a reason is a normal
-    outcome: no games, a model that would not answer, or a fact list that did
-    not check out twice. In every one of those the student keeps whatever
-    reading they already had, which `write_reading` never deletes.
+    outcome: no games, a model that would not answer, or a second answer
+    whose failed claims, once dropped, left nothing that can teach
+    (keep_what_checks). In every one of those the student keeps whatever
+    reading they already had, which `write_reading` never deletes. A first
+    answer with a failed claim is sent back once; on the second, each failed
+    claim is dropped on its own and the rest is kept (SCOPE_1_4_2).
     """
     bundle = await pack.gather_for_reading(db, user_id, limit=limit)
     if not bundle.get("text"):
@@ -1051,6 +1509,7 @@ async def write_reading(
     attempts = 0
     critic: Dict[str, Any] = {"asked": False, "against": [], "verdict": ""}
     rewritten = False
+    dropped: List[Dict[str, Any]] = []
     for attempt in range(1, MAX_ATTEMPTS + 1):
         attempts = attempt
         try:
@@ -1107,10 +1566,23 @@ async def write_reading(
                                 out.get("facts"), out.get("teach_first"))
         in_letter += times_said(out.get("letter"), out.get("talk"),
                                 out.get("teach_first"))
+        in_letter += moment_wrong(out.get("teach_first"), bundle.get("games") or [])
         if in_letter:
             facts["checked"] = list(facts["checked"]) + in_letter
             facts["wrong"] = list(facts["wrong"]) + in_letter
             facts["ok"] = False
+        if not facts["ok"] and attempt >= MAX_ATTEMPTS:
+            # The last attempt: drop each failed claim, keep the rest (scope).
+            trimmed, dropped, refused = keep_what_checks(out, bundle.get("games") or [])
+            if trimmed is None:
+                logger.info("coach reading: refused after dropping %s claims: %s",
+                            len(dropped), refused)
+                return {"ok": False, "reason": refused, "reading": None,
+                        "attempts": attempt, "facts": facts, "dropped": dropped,
+                        "pack_chars": bundle["chars"]}
+            logger.info("coach reading: %s claims dropped, the rest kept", len(dropped))
+            out = trimmed
+            facts = check_facts(out.get("facts"), bundle.get("games") or [])
         if facts["ok"]:
             # One critic pass, and at most one rewrite from it. If the
             # rewrite fails its own fact check the student gets the letter
@@ -1146,6 +1618,8 @@ async def write_reading(
                         again_letter += times_said(out_again.get("letter"),
                                                    out_again.get("talk"),
                                                    out_again.get("teach_first"))
+                        again_letter += moment_wrong(out_again.get("teach_first"),
+                                                     bundle.get("games") or [])
                         if again["ok"] and not again_letter:
                             out, facts = out_again, again
                         else:
@@ -1165,6 +1639,8 @@ async def write_reading(
                 "critic": critic,
                 "rewritten_after_critic": rewritten,
                 "facts": facts["checked"],
+                # Every claim taken out before this reading was kept, and why.
+                "dropped": dropped,
                 "facts_right": facts["right"],
                 "facts_unverified": facts["unverified"],
                 # Draft 6 says leave ratings out of what the student reads.
