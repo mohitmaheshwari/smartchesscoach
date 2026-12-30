@@ -1384,6 +1384,9 @@ def _rewrite(against: Sequence[Mapping[str, Any]]) -> str:
 #   - a sentence of the letter, the talk or the idea that fails a check is
 #     taken out of it, and so is a sentence that repeats a dropped fact (two of
 #     its squares or moves, or one of its piece moves);
+#   - a sentence that names a move or a square no kept fact names is taken
+#     out too (coordinator, 31 Dec): the letter and talk cite no ids, so they
+#     must stand on the facts that did check out. This runs on every reading;
 #   - every drop is logged on the reading as `dropped`, with its reason.
 # The reading is still refused when what is left cannot teach: no letter left,
 # or a teaching position that no longer resolves. What is kept is checked
@@ -1409,6 +1412,37 @@ def _echoes(sentence: str, dropped_tokens: Sequence[Tuple[set, set]]) -> bool:
     return False
 
 
+def _fact_tokens(facts: Sequence[Mapping[str, Any]]) -> Tuple[set, set]:
+    """(squares, moves) the kept facts name. A square inside a move counts
+    (Kd4 names d4), so "the king reached d4" can lean on a fact saying Kd4."""
+    squares: set = set()
+    moves: set = set()
+    for fact in facts:
+        claim = str(fact.get("claim") or "")
+        squares.update(_SQUARE.findall(claim))
+        for move in san_in(claim):
+            moves.add(move)
+            squares.update(re.findall(r"[a-h][1-8]", move))
+    return squares, moves
+
+
+def unmatched(sentence: str, tokens: Tuple[set, set]) -> List[str]:
+    """Moves and squares this sentence names that no kept fact names.
+
+    Coordinator, 31 Dec: the letter and the talk cite no ids, so their checks
+    were weaker than the fact checks. Now a sentence that names a move or a
+    square must stand on the kept facts, by the same rule as a cited fact:
+    every move and square it names appears in them. A sentence that names
+    none (an opinion, a habit, a question) is left to the other checks."""
+    squares, moves = tokens
+    named_moves = san_in(sentence)
+    missing = [m for m in named_moves if m not in moves]
+    inside = {sq for m in named_moves for sq in re.findall(r"[a-h][1-8]", m)}
+    missing += [sq for sq in _SQUARE.findall(sentence)
+                if sq not in squares and sq not in inside and sq not in missing]
+    return missing
+
+
 def keep_what_checks(out: Mapping[str, Any], games: Sequence[Mapping[str, Any]]
                      ) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], str]:
     """(the answer with every failed claim taken out, what was dropped and why,
@@ -1425,6 +1459,7 @@ def keep_what_checks(out: Mapping[str, Any], games: Sequence[Mapping[str, Any]]
         else:
             kept_facts.append(fact)
     kept["facts"] = kept_facts
+    tokens = _fact_tokens(kept_facts)
     teach_first = out.get("teach_first")
 
     def keep_sentences(where: str, text: Any, check) -> Optional[str]:
@@ -1433,8 +1468,11 @@ def keep_what_checks(out: Mapping[str, Any], games: Sequence[Mapping[str, Any]]
         left = []
         for sentence in sentences(text):
             wrong = check(sentence) + times_said(sentence)
-            why = wrong[0].get("why") if wrong else (
-                "it repeats a fact that was dropped" if _echoes(sentence, echo) else None)
+            missing = unmatched(sentence, tokens)
+            why = (wrong[0].get("why") if wrong else
+                   "it repeats a fact that was dropped" if _echoes(sentence, echo) else
+                   f"it names {', '.join(missing)}, which no kept fact names"
+                   if missing else None)
             if why:
                 dropped.append({"where": where, "claim": sentence, "why": why})
             else:
@@ -1626,6 +1664,18 @@ async def write_reading(
                             logger.info("coach reading: the rewrite did not "
                                         "check out; keeping the first letter")
                             out = kept
+            # Every reading, passed or trimmed, goes through the drop before
+            # it is kept: a sentence naming a move or square no kept fact
+            # names is dropped even when nothing failed (coordinator, 31 Dec).
+            trimmed, dropped_now, refused = keep_what_checks(
+                out, bundle.get("games") or [])
+            dropped = dropped + [d for d in dropped_now if d not in dropped]
+            if trimmed is None:
+                logger.info("coach reading: refused after the drop: %s", refused)
+                return {"ok": False, "reason": refused, "reading": None,
+                        "attempts": attempt, "facts": facts, "dropped": dropped,
+                        "pack_chars": bundle["chars"]}
+            out = trimmed
             reading = {
                 "letter": out.get("letter"),
                 "connection": out.get("connection"),

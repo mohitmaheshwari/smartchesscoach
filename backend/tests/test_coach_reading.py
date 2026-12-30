@@ -997,3 +997,25 @@ def test_a_mate_said_without_its_mark_is_the_move_played():
         {"move_number": 42, "white": True, "san": "Qg4#", "uci": "d1g4", "fen_before": "x"}]}]
     assert cr.check_fact({"claim": "White mated with Qg4", "game": 1, "move": 42}, games)["verdict"] == "right"
     assert cr.check_fact({"claim": "White mated with Qh4", "game": 1, "move": 42}, games)["verdict"] == "wrong"
+
+
+# --- 31 Dec: what the letter and talk name must stand on a kept fact -----------
+
+def test_a_letter_sentence_naming_a_move_no_kept_fact_names_is_dropped():
+    # Even when nothing failed: the letter cites no ids, so it must stand on
+    # the facts that did check out (coordinator, 31 Dec).
+    db = FakeDB()
+    good = answer(letter="You play for the attack. Your Nxe4 was a brave capture. "
+                         "Your Ng5 came too early.")
+    ai = fake_ai(good, critic_says())
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert out["ok"]
+    assert out["reading"]["letter"] == "You play for the attack. Your Ng5 came too early."
+    assert out["reading"]["dropped"][0]["why"] == "it names Nxe4, which no kept fact names"
+
+
+def test_a_square_inside_a_kept_move_counts():
+    tokens = cr._fact_tokens([{"claim": "They played Ng5 with the knight"}])
+    assert cr.unmatched("The knight landed on g5.", tokens) == []
+    assert cr.unmatched("The knight landed on f7.", tokens) == ["f7"]
+    assert cr.unmatched("Keep your style.", tokens) == []
