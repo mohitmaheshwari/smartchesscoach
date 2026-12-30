@@ -539,9 +539,13 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       perMoveRequest.catch(() => {}); // read, and reported, below
       // 9H: the clock line, from the watch's verdict on this game (one
       // line at the habit's move, or none). Silent if it fails.
+      // The whole payload is kept now, not just `.line`: the same response
+      // also carries `move_time_facts`, one plain clock fact per big mistake
+      // (SCOPE_STEP2.md). It used to be narrowed to `.line` here, which threw
+      // the facts away before anything could read them.
       const clockLineRequest = Promise.resolve()
         .then(() => fetch(`${API}/coach/play/clock-practice/review-line/${gameId}`, { credentials: "include" }))
-        .then((r) => (r && r.ok ? r.json() : null)).then((j) => (j && j.line) || null).catch(() => null);
+        .then((r) => (r && r.ok ? r.json() : null)).then((j) => j || null).catch(() => null);
       let focusBadges = {};
       try {
         const bRes = await fetch(`${API}/games/${gameId}/focus-badges`, { credentials: "include" });
@@ -648,12 +652,25 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           const b = badgesForCard(m, focusBadges[String(m.move_number)]);
           return b.length ? { ...m, _focus_badges: b } : m;
         });
-        const clockLine = await clockLineRequest;
+        const clockPayload = await clockLineRequest;
         if (!ownsRequest()) return;
+        const clockLine = clockPayload && clockPayload.line;
         if (clockLine) {
           perMoveData = perMoveData.map((m) => (
             m.is_user_move && Number(m.move_number) === Number(clockLine.move_number)
               ? { ...m, _clock_line: clockLine } : m));
+        }
+        // One time fact per big mistake, at that mistake's own move. A move
+        // can carry this and the game-level line at once; they say different
+        // things. Keyed by move number because that is what the backend
+        // attaches by, and only on the student's own moves.
+        const timeFacts = (clockPayload && clockPayload.move_time_facts) || [];
+        if (timeFacts.length) {
+          const byMove = new Map(timeFacts.map((f) => [Number(f.move_number), f]));
+          perMoveData = perMoveData.map((m) => {
+            const fact = m.is_user_move ? byMove.get(Number(m.move_number)) : null;
+            return fact ? { ...m, _time_fact: fact } : m;
+          });
         }
       }
 
@@ -2924,6 +2941,23 @@ const MoveCoachingCardV5 = ({
         {!move.narrative && ownStepSentence(move) && (
           <p className="leading-relaxed text-zinc-700 dark:text-zinc-300" data-testid="move-own-step">
             {ownStepSentence(move)}
+          </p>
+        )}
+
+        {/* One plain fact about the clock on this move, under the caption it
+            belongs to (SCOPE_STEP2.md section 2). Only on a mistake or a
+            blunder, and only about THIS move -- the game-level clock line
+            above says a different thing and both may appear. The text is
+            rendered exactly as the server sends it and never carries a
+            number, which backend/tests/test_time_fact_says_no_numbers.py
+            locks. One line, same indent on phone and desktop, no new row of
+            controls and no icon column. */}
+        {move._time_fact && move._time_fact.text && (
+          <p className="text-note text-gray-700 dark:text-zinc-300"
+             data-testid="move-time-fact"
+             data-fact={move._time_fact.key}>
+            <span aria-hidden="true" className="mr-1">♟</span>
+            {move._time_fact.text}
           </p>
         )}
 

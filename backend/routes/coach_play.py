@@ -1146,7 +1146,18 @@ async def clock_practice_review_line(game_id: str, user: User = Depends(get_curr
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("clock review line failed for %s: %s", game_id, str(exc)[:160])
         line = None
-    return {"game_id": game_id, "line": line}
+    # One plain clock fact per big mistake, attached at that move
+    # (SCOPE_STEP2.md). Added ALONGSIDE "line", never in place of it: the
+    # review reads `.line` today and the game-level sentence keeps its place.
+    # Its own try/except, so a fault here can never cost the student the line
+    # that already works.
+    try:
+        from services.move_time_fact import facts_for_game
+        move_facts = await facts_for_game(db, user.user_id, game_id)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("move time facts failed for %s: %s", game_id, str(exc)[:160])
+        move_facts = []
+    return {"game_id": game_id, "line": line, "move_time_facts": move_facts}
 
 
 @router.get("/clock-practice")
