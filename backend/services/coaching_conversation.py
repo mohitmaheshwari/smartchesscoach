@@ -50,6 +50,9 @@ import json
 import logging
 import os
 import re
+
+import chess
+
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
@@ -283,9 +286,15 @@ def describe_facts(facts: MomentFacts) -> str:
         f"{mover} to move, move {facts.move_number}. The student played "
         f"{facts.played_san}.",
         "",
-        "Every move below was evaluated by the same engine at the same depth, so "
-        "they are comparable with each other. A positive score is good for the "
-        "student. These are the ONLY moves and lines you may name.",
+        "Every move below was looked at by the same engine to the same depth, "
+        "so the scores can be set against each other. A positive score is good "
+        "for the student. These are the ONLY moves and lines you may name.",
+        "",
+        "Everything in these notes is for YOU. None of it is words for him. He "
+        "is an 1100-rated player who sees a board, not a score, a line, a "
+        "material count or a rule about what you may claim. Never write "
+        "'evaluations', 'comparable', 'supplied', 'material record', 'the "
+        "facts above' or 'engine line' to him: say what happens on the board.",
         "",
         "A score and a legal capture do NOT add up to a tactical claim. If you "
         "want to say a move wins material, the material line under that move has "
@@ -327,8 +336,20 @@ def describe_facts(facts: MomentFacts) -> str:
                              f"{abs(net)}cp DOWN. Do not say {option.san} wins "
                              f"material.")
             else:
-                lines.append("      material by the end of that line: level. "
-                             "Nothing is won or lost in material here.")
+                # Refuse-only, like the two branches above it. This one used to
+                # say "level. Nothing is won or lost in material here." -- a
+                # claim, from the same short count the comment above says can
+                # only refuse one. Reported 30 Dec: the coach told a student
+                # the material "stays level for both moves" on a position where
+                # the card under it said the exchange costs him a queen for a
+                # bishop. The queen goes to a fork that lands past the end of
+                # this line, so the count is right and the sentence is false.
+                lines.append(f"      material counted at the end of that short "
+                             f"line ({len(option.line_san)} half-moves): level. "
+                             f"A count that short cannot see a fork one move "
+                             f"past the end of it, so this is NOT a reason to "
+                             f"say material is level, even, or unchanged. Say "
+                             f"nothing about material for {option.san}.")
         replies = option.legal_replies
         if len(replies) == 1:
             lines.append(
@@ -403,6 +424,99 @@ def describe_facts(facts: MomentFacts) -> str:
             for k, v in keep.items():
                 lines.append(f"  {k}: {v}")
     return "\n".join(lines)
+
+
+def describe_student_line(fen_before: str, moves: Sequence[str]) -> List[str]:
+    """The line the student just showed on the board, replayed move by move.
+
+    Reported 30 Dec. The student was asked "play the line you had in mind for
+    both sides", he played one, and the coach answered about a different move
+    entirely. Two things caused that and this fixes the first: his line reached
+    the model only as the sentence "On the board he played: ...", with no board
+    facts under it, while every engine option came with a line, a score and a
+    material count. The coach had nothing to say about his line, so it said
+    something about the moves it did have.
+
+    Everything here is python-chess on the position he was asked about. No
+    engine, no score, and no judgement of him -- he is allowed to be wrong, and
+    an illegal move in his line is a fact about the board, not a verdict on him.
+    He moves first from `fen_before`, so even plies are his.
+    """
+    played = [str(san).strip() for san in (moves or []) if str(san).strip()]
+    if not played:
+        return []
+    try:
+        board = chess.Board(fen_before)
+    except ValueError:
+        return []
+
+    out = ["", "--- the line HE played on the board, replayed from this "
+               "position ---"]
+    for index, san in enumerate(played):
+        try:
+            move = board.parse_san(san)
+        except (ValueError, chess.InvalidMoveError, chess.IllegalMoveError,
+                chess.AmbiguousMoveError):
+            out.append(f"  {san}: NOT legal here. His line stops being playable "
+                       f"at this move, so everything after it never happens. Do "
+                       f"not answer as if it did.")
+            return out
+        who = "he" if index % 2 == 0 else "the opponent"
+        notes = []
+        if board.is_en_passant(move):
+            notes.append(f"takes the pawn en passant on "  # allow-noncentral-caption: a note to the model, never shown
+                         f"{chess.square_name(move.to_square)}")
+        else:
+            captured = board.piece_at(move.to_square)
+            if captured is not None:
+                notes.append(f"takes the "
+                             f"{chess.piece_name(captured.piece_type)} on "
+                             f"{chess.square_name(move.to_square)}")
+        board.push(move)
+        if board.is_checkmate():
+            notes.append("checkmate")
+        elif board.is_check():
+            notes.append("check")
+        out.append(f"  {index + 1}. {san} ({who})"
+                   + (f" -- {', '.join(notes)}" if notes else ""))
+
+    # NOT a material count. His line is short too, and a count over a short
+    # line is the very thing that produced the false sentence this function
+    # exists to prevent: on the reported position his line ends a bishop up
+    # and loses the queen on the move after it. What IS safe is the position
+    # his line arrives at, read directly off the board.
+    out.append(f"  where his line ends: "
+               f"{'he is' if board.turn == chess.Board(fen_before).turn else 'the opponent is'}"
+               f" to move"
+               + (", in check" if board.is_check() else "")
+               + (" -- checkmate" if board.is_checkmate() else "") + ".")
+    his_colour = chess.Board(fen_before).turn
+    loose = []
+    for square in chess.SquareSet(board.occupied_co[his_colour]):
+        piece = board.piece_at(square)
+        if piece is None or piece.piece_type in (chess.PAWN, chess.KING):
+            continue
+        if board.attackers(not his_colour, square) and not board.attackers(
+                his_colour, square):
+            loose.append(f"his {chess.piece_name(piece.piece_type)} on "
+                         f"{chess.square_name(square)}")
+    if loose:
+        named = (loose[0] if len(loose) == 1
+                 else " and ".join([", ".join(loose[:-1]), loose[-1]]))
+        out.append(f"  at the end of his line the opponent attacks {named}, "
+                   f"and nothing of his defends "
+                   f"{'them' if len(loose) > 1 else 'it'}. That is what his "
+                   f"line walks into, and it is the thing to tell him about.")
+    else:
+        out.append("  at the end of his line nothing of his is left attacked "
+                   "and undefended. Do not invent a cost it does not have.")
+    out.append("  Do NOT count the material in his line and report it: it is "
+               "as short as the lines above and a count that short cannot see "
+               "the move after it.")
+    out.append("  You MAY name every move in his line: he played them, they are "
+               "on the board. Answer the line he showed you before anything "
+               "else.")
+    return out
 
 
 def describe_game_read(read: Optional[Dict[str, Any]]) -> List[str]:
@@ -881,6 +995,33 @@ def _verifier_facts(facts: MomentFacts) -> Dict[str, Any]:
 _ENGINE_NUMBER_RX = re.compile(
     r"[+-]?\b\d{3,}\b(?!\s*(?:elo|rated))|\bcentipawns?\b|\b\d+\s?cp\b", re.I)
 
+# Our own note-taking words, which a student must never read. The notes the
+# coach is given are a working document -- scores, lines, material counts, the
+# rules about what may be claimed -- and on 30 Dec the model answered a student
+# with "in these comparable evaluations, even though the supplied material
+# record stays level for both moves". Neither phrase is in our code: it was
+# repeating the register of its own briefing back at an 1100-rated player.
+#
+# The phrases are banned here rather than only softened in the prompt because
+# this is the one gate every student-visible sentence passes. Each entry says
+# what to say instead, because the correction is handed back to the model and a
+# ban with no alternative just buys another refusal.
+_HOUSE_WORDS = (
+    (re.compile(r"\bevaluations?\b", re.I),
+     "say 'the engine's view', or just say which move is better"),
+    (re.compile(r"\bcomparable\b", re.I),
+     "say 'these were looked at the same way'"),
+    (re.compile(r"\bsupplied\b|\bprovided\b", re.I),
+     "drop it -- he cannot see what was supplied to you"),
+    (re.compile(r"\bmaterial record\b|\bmaterial count\b", re.I),
+     "say what is actually won or lost: 'you end up a rook down'"),
+    (re.compile(r"\bthe (?:facts|lines|options|score)s? above\b", re.I),
+     "he cannot see anything above; say the thing itself"),
+    (re.compile(r"\bengine line\b|\bstructured\b|\bverified facts?\b", re.I),
+     "these are our words for our notes, not words for him"),
+)
+
+
 _SAN_RX = re.compile(
     r"\b(?:O-O-O|O-O|[KQRBN][a-h1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)[+#]?"
 )
@@ -1120,15 +1261,25 @@ def _check_material_claim(body: str, facts: MomentFacts) -> List[Dict[str, str]]
 
 def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts, *,
                     moves_played: Optional[Dict[str, Sequence[str]]] = None,
+                    student_line: Optional[Sequence[str]] = None,
                     ) -> List[Dict[str, str]]:
     """Check every sentence the student would see. Questions are not exempt.
 
     `moves_played` is what really happened in the game, {"white": [...],
     "black": [...]}. Coach Chat passes it because he may ask about any of it.
+
+    `student_line` is the line the student has just shown on the board in
+    answer to a question. Those moves are nameable for the same reason: he
+    played them, so they are not invented. Without this the coach was thrown
+    out for naming the student's own moves and retried its way back into the
+    engine's vocabulary, which is how a reply to "play the line you had in
+    mind" came back about a move he never mentioned (reported 30 Dec).
     """
     packet = _verifier_facts(facts)
     happened = {str(m).rstrip("+#")
                 for side in (moves_played or {}).values() for m in side}
+    happened |= {str(m).strip().rstrip("+#")
+                 for m in (student_line or []) if str(m).strip()}
     if moves_played:
         packet["moves_played"] = dict(moves_played)
     violations: List[Dict[str, str]] = []
@@ -1150,6 +1301,16 @@ def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts, *,
                            f"'winning', 'losing', 'about equal' or 'you end up a rook "
                            f"down' instead of a centipawn figure."),
             })
+        for pattern, instead in _HOUSE_WORDS:
+            found = pattern.findall(body)
+            if found:
+                violations.append({
+                    "check": "house_words_in_student_text",
+                    "where": where,
+                    "detail": (f"says {', '.join(sorted(set(w.lower() for w in found)))} "
+                               f"to the student. That is our word for our own "
+                               f"notes, not his: {instead}."),
+                })
         for item in _check_material_claim(body, facts):
             violations.append({**item, "where": where})
         unknown = [m for m in _unverified_move_names(body, facts)
@@ -1334,9 +1495,14 @@ the time you should not -- but you must say something back: acknowledge what he 
 saw, correct what cannot happen, name what he got right, or close the moment with \
 the one thing worth keeping from it. A conversation ends; it does not vanish.
 
-Same hard rules: only name moves, squares and lines that appear in the verified \
-facts you were given; a premise is a claim; never say a reply is forced unless the \
-facts say the opponent has exactly one legal move; two plain sentences.
+Same hard rules: only name moves, squares and lines that appear in the facts \
+you were given -- plus every move of the line HE just played, which you may \
+always name, because he played it; a premise is a claim; never say a reply is \
+forced unless the facts say the opponent has exactly one legal move; two plain \
+sentences.
+
+When he has shown you a line, that line is the subject. Answer what happens in \
+it, using the replay you were given, before you mention any other move.
 
 Reply with JSON only:
 {
@@ -1437,6 +1603,9 @@ async def respond_to_reply(
     from services.student_briefing import for_this_move, mixed_subjects, move_briefing
 
     student = for_this_move(student)
+    # His own line, replayed on the board, so the coach has something true to
+    # say about it instead of falling back on the engine's moves (30 Dec).
+    his_line = describe_student_line(facts.fen_before, reply.moves_played)
 
     prompt = (
         f"{describe_facts(facts)}\n\n"
@@ -1444,6 +1613,7 @@ async def respond_to_reply(
         f"{move_briefing(student, GameConversationState(), facts)}\n\n"
         f"--- you asked him ---\n{asked.text}\n\n"
         f"--- he answered ---\n{reply.describe()}\n"
+        + ("\n".join(his_line) + "\n" if his_line else "")
     )
 
     attempts = 0
@@ -1469,7 +1639,9 @@ async def respond_to_reply(
                                 "where": "payload"}]
             continue
 
-        violations = verify_act_text(payload, facts) + mixed_subjects(
+        violations = verify_act_text(
+            payload, facts, student_line=reply.moves_played,
+        ) + mixed_subjects(
             payload, student, asked=f"{asked.text} {reply.describe()}")
         if not violations:
             act = _coerce(payload, facts, attempts=attempts, violations=(), model=model)

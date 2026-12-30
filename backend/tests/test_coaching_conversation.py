@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from services.coaching_conversation import (  # noqa: E402
     ActKind,
+    CoachAct,
     GameConversationState,
     InputMode,
     StudentContext,
@@ -473,3 +474,184 @@ def test_the_all_accounts_escape_hatch_is_not_hardcoded_on():
         assert "COACHING_CONVERSATION_ROLLOUT=all" not in text
         assert "COACHING_CONVERSATION_ROLLOUT=${COACHING_CONVERSATION_ROLLOUT:-all}" \
             not in text
+
+
+# ---------------------------------------------------------------------------
+# Reported 30 Dec. The student was asked to play the line he had in mind, he
+# played Qc6 Bb5 Qxb5 Nxc7+, and the coach answered: "Qd6 was much stronger
+# than Qc6 in these comparable evaluations, even though the supplied material
+# record stays level for both moves." Three faults in one sentence: our own
+# note-taking words reached him, the material claim was false, and his line was
+# ignored.
+#
+# FORK_FEN is a CONSTRUCTED position of the same shape, not his. It is here
+# because the shape is what the tests need and it can be checked on the board
+# from this file alone: after Qc6 Bb5 Qxb5, Nxc7+ forks the king on e8 and the
+# queen on b5, and every legal reply to the check loses the queen to Nxb5.
+FORK_FEN = "r3k3/2pq1ppp/8/3N4/8/8/5PPP/5BK1 b - - 0 1"
+HIS_LINE = ["Qc6", "Bb5", "Qxb5", "Nxc7+"]
+
+
+def fork_facts():
+    """Qc6 with a TWO-move engine line, which is where the count goes wrong."""
+    return build_moment_facts(
+        fen_before=FORK_FEN, played_san="Qc6", move_number=12,
+        stored={"cp_loss": 640, "evaluation": "blunder", "best_move": "Qd6"},
+        engine=FakeEngine([
+            {"move_san": "Qd6", "move_uci": "d7d6", "eval_cp": 20,
+             "line_san": ["Qd6", "Nf4"]},
+            {"move_san": "Qc6", "move_uci": "d7c6", "eval_cp": -620,
+             "line_san": ["Qc6", "Bb5"]},
+        ], fallback_cp=-620))
+
+
+def test_the_short_count_and_the_board_disagree_on_this_position():
+    """The premise of the whole fix, proved on the board, not assumed."""
+    from services.coaching_moment_facts import material_by_the_end_of
+
+    # Two plies of Qc6 Bb5 take nothing: the count really is level.
+    assert material_by_the_end_of(FORK_FEN, ["Qc6", "Bb5"]) == 0
+
+    # And the queen is lost anyway, one move past the end of that line.
+    board = chess.Board(FORK_FEN)
+    for san in HIS_LINE:
+        board.push(board.parse_san(san))        # raises if the line is wrong
+    queen = chess.B5
+    assert board.piece_at(queen) == chess.Piece(chess.QUEEN, chess.BLACK)
+    assert board.attackers(chess.WHITE, queen)
+    assert not board.attackers(chess.BLACK, queen)
+    replies = list(board.legal_moves)
+    assert replies, "black must have a reply to the check"
+    for reply in replies:
+        after = board.copy()
+        after.push(reply)
+        assert any(m.to_square == queen for m in after.legal_moves), (
+            "on this position every legal reply still loses the queen"
+        )
+
+
+def test_a_level_short_count_is_never_told_to_the_coach_as_level():
+    """Refuse-only, the same rule the +100 and -100 branches already follow."""
+    notes = describe_facts(fork_facts())
+
+    assert "Nothing is won or lost in material here" not in notes
+    assert "level" in notes, "the count is still reported, as a count"
+    assert "NOT a reason to say material is level" in notes
+    assert "Say nothing about material for Qc6" in notes
+
+
+def test_his_own_line_is_replayed_move_by_move():
+    from services.coaching_conversation import describe_student_line
+
+    said = "\n".join(describe_student_line(FORK_FEN, HIS_LINE))
+
+    assert "1. Qc6 (he)" in said
+    assert "2. Bb5 (the opponent)" in said
+    assert "3. Qxb5 (he) -- takes the bishop on b5" in said
+    assert "4. Nxc7+ (the opponent) -- takes the pawn on c7, check" in said
+    # The thing worth telling him, read straight off the final position.
+    # Both the queen and the rook are hanging at the end of it.
+    assert "attacks his queen on b5 and his rook on a8" in said
+    assert "nothing of his defends them" in said
+    assert "You MAY name every move in his line" in said
+
+
+def test_his_line_is_not_handed_over_as_a_material_count():
+    """His line is as short as the engine's, so the same rule binds it.
+
+    Counted to the end, Qc6 Bb5 Qxb5 Nxc7+ leaves him a bishop for a pawn UP.
+    Reporting that would be the reported bug with the sign flipped.
+    """
+    from services.coaching_conversation import describe_student_line
+    from services.coaching_moment_facts import material_by_the_end_of
+
+    assert material_by_the_end_of(FORK_FEN, HIS_LINE) == 200     # the trap
+    said = "\n".join(describe_student_line(FORK_FEN, HIS_LINE))
+
+    assert "comes out ahead" not in said
+    assert "200" not in said
+    assert "a count that short cannot see the move after it" in said
+
+
+def test_an_illegal_move_stops_the_replay_and_says_so():
+    from services.coaching_conversation import describe_student_line
+
+    said = "\n".join(describe_student_line(FORK_FEN, ["Qc6", "Qh8"]))
+
+    assert "Qh8: NOT legal here" in said
+    assert "do not answer as if it did" in said.lower()
+
+
+def test_the_coach_may_name_the_moves_the_student_just_played():
+    facts = fork_facts()
+    # Qxb5 is HIS second move. It is three plies in, so it is not a legal
+    # reply to Qc6 and it appears in no engine line: without his own line it
+    # is a move the coach is not allowed to mention. (Nxc7 happens to be a
+    # legal reply to Qc6, so it was already nameable -- checked, not assumed.)
+    assert "Qxb5" not in verified_move_vocabulary(facts)
+    payload = {"text": "After Qxb5 the knight comes to c7 and hits both.",
+               "if_skipped": "", "options": []}
+
+    blocked = verify_act_text(payload, facts)
+    assert any(v["check"] == "unverified_move_name" for v in blocked), (
+        "without his line, naming his own move was thrown out -- this is what "
+        "pushed the coach back onto the engine's moves"
+    )
+
+    allowed = verify_act_text(payload, facts, student_line=HIS_LINE)
+    assert not [v for v in allowed if v["check"] == "unverified_move_name"]
+
+
+def test_our_own_note_taking_words_never_reach_the_student():
+    """The sentence as it was actually said to him, 30 Dec."""
+    facts = fork_facts()
+    payload = {"text": ("Qd6 was much stronger than Qc6 in these comparable "
+                        "evaluations, even though the supplied material record "
+                        "stays level for both moves."),
+               "if_skipped": "", "options": []}
+
+    violations = verify_act_text(payload, facts, student_line=HIS_LINE)
+    house = [v for v in violations if v["check"] == "house_words_in_student_text"]
+
+    assert house, "the reported sentence must not be sayable"
+    said = " ".join(v["detail"] for v in house)
+    for word in ("comparable", "evaluations", "supplied", "material record"):
+        assert word in said, f"{word} should have been caught"
+
+
+def test_plain_coaching_english_still_passes():
+    """The gate must not cost the coach ordinary sentences."""
+    facts = fork_facts()
+    payload = {"text": ("After Qxb5 the knight jumps to c7, hits your king and "
+                        "your queen at once, and the queen cannot get away."),
+               "if_skipped": "", "options": []}
+
+    violations = verify_act_text(payload, facts, student_line=HIS_LINE)
+    assert not violations, violations
+
+
+def test_the_reply_prompt_carries_his_line():
+    facts = fork_facts()
+    asked = CoachAct(kind=ActKind.ASK, text="Play the line you had in mind.",
+                     input_mode=InputMode.BOARD)
+    reply = StudentReply(moves_played=tuple(HIS_LINE))
+    model = scripted(json.dumps({
+        "kind": "explain",
+        "text": "After Nxc7+ the knight hits your king and your queen at once.",
+        "input_mode": "none", "options": [], "if_skipped": "",
+        "focus_san": "Qc6", "rationale": "answer his line",
+        "remember": {"observation": "he saw the pin, not the fork"},
+    }))
+
+    act = asyncio.run(
+        respond_to_reply(facts, asked, reply, student=StudentContext(),
+                         llm=model)
+    )
+
+    prompt = model.state["prompts"][-1]
+    assert "the line HE played on the board" in prompt
+    assert "Nxc7+ (the opponent)" in prompt
+    assert "his queen on b5" in prompt
+    assert "Do NOT count the material in his line" in prompt
+    # And the answer about his own line was not thrown out.
+    assert act.kind is ActKind.EXPLAIN
