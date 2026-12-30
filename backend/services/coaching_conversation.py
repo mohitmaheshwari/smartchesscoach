@@ -977,8 +977,20 @@ Reply with JSON only:
 }"""
 
 
-def _verifier_facts(facts: MomentFacts) -> Dict[str, Any]:
-    """The evidence packet narrator_claim_verifier expects, from MomentFacts."""
+def _verifier_facts(facts: MomentFacts,
+                    student_line: Optional[Sequence[str]] = None,
+                    ) -> Dict[str, Any]:
+    """The evidence packet narrator_claim_verifier expects, from MomentFacts.
+
+    `student_line` is a line the student played OUT on the board. It belongs in
+    `evidence_lines` because it is evidence: those positions were on his screen.
+    Without it the shared verifier knows the moves by name (verify_act_text puts
+    them in the whitelist) but has no board on which they are legal, so it
+    refuses them as the wrong side's move -- measured 30 Dec, "gives Qxb5 to the
+    student, but the student cannot play Qxb5 in any position you were given".
+    That is this module's packet to fix, not the shared verifier's logic: every
+    caption in the product goes through that.
+    """
     best = next((o for o in facts.options if o.is_engine_best), None)
     played = facts.played
     return {
@@ -994,7 +1006,9 @@ def _verifier_facts(facts: MomentFacts) -> Dict[str, Any]:
         # are in evidence and not whose they are, which is how "your opponent
         # can play Bxf3" was said of the student's own move on 2026-12-09.
         "user_color": "white" if facts.mover_is_white else "black",
-        "evidence_lines": [list(o.line_san) or [o.san] for o in facts.options],
+        "evidence_lines": ([list(o.line_san) or [o.san] for o in facts.options]
+                           + ([[str(m) for m in student_line]]
+                              if student_line else [])),
     }
 
 
@@ -1341,7 +1355,7 @@ def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts, *,
     engine's vocabulary, which is how a reply to "play the line you had in
     mind" came back about a move he never mentioned (reported 30 Dec).
     """
-    packet = _verifier_facts(facts)
+    packet = _verifier_facts(facts, student_line)
     happened = {str(m).rstrip("+#")
                 for side in (moves_played or {}).values() for m in side}
     happened |= {str(m).strip().rstrip("+#")

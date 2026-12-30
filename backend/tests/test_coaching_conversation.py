@@ -779,3 +779,33 @@ def test_describing_the_position_the_line_reaches_is_never_refused():
     found = [v for v in verify_act_text(payload, facts, student_line=HIS_LINE)
              if v["check"] == "imagined_line_told_as_history"]
     assert not found, found
+
+
+def test_a_move_from_his_own_line_may_be_attributed_to_him():
+    """Nameable was not enough: it had to be attributable.
+
+    Qxb5 is legal only in the position his line reaches after Qc6 Bb5, which is
+    not one of the engine's. The shared verifier knew Qxb5 by name but had no
+    board on which he could play it, so it refused the sentence as the wrong
+    side's move and the reply was held. Measured on a real gpt-4o-mini run, 30
+    Dec: "gives Qxb5 to the student, but the student cannot play Qxb5 in any
+    position you were given."
+
+    Fixed in THIS module's evidence packet, not in narrator_claim_verifier,
+    which every caption in the product goes through.
+    """
+    facts = fork_facts()
+    payload = {"kind": "explain",
+               "text": "If you take with Qxb5, the knight comes to c7 with check.",
+               "input_mode": "none", "options": [], "if_skipped": "",
+               "focus_san": "Qc6", "rationale": "r", "remember": {}}
+    assert verify_act_text(payload, facts, student_line=HIS_LINE) == []
+    # Without his line the packet has no such board, and it is refused.
+    assert verify_act_text(payload, facts) != []
+
+
+def test_his_line_reaches_the_evidence_packet():
+    from services.coaching_conversation import _verifier_facts
+    facts = fork_facts()
+    assert list(HIS_LINE) not in _verifier_facts(facts)["evidence_lines"]
+    assert list(HIS_LINE) in _verifier_facts(facts, HIS_LINE)["evidence_lines"]
