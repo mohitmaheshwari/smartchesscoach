@@ -23,7 +23,12 @@ import statistics
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-SCHEMA_VERSION = 28  # v28 (2026-12-17): ignored_king_attack now has to show
+SCHEMA_VERSION = 29  # v29 (2026-12-30): `position_changes` on the row and on
+# opponent_previous -- what the move changed on the board (a line opened by the
+# square it left, a piece still loose, a piece that lost its last defender),
+# from services/position_change.py. SCOPE_1_4_2 (HUMAN_COACHING_INTELLIGENCE),
+# signed 30 Dec. Rows below 29 simply have no such field.
+# v28 (2026-12-17): ignored_king_attack now has to show
 # the king in the moment. It used to fire on "3+ squares near my king are
 # attacked", which nearly every middlegame satisfies, with no test that the
 # opponent threatened the king at all -- so it went on a move whose real threat
@@ -92,7 +97,7 @@ D_LIVE_CP_LOSS_FLOOR = 150
 # moved to 22, 23 and 24, so the identity named a deriver that no longer
 # existed. Nothing outside this module and its test reads it -- grepped --
 # so no stored comparison breaks; it is kept level with SCHEMA_VERSION.
-DERIVER_SEMANTIC_VERSION = "move_observation_deriver.28.0"
+DERIVER_SEMANTIC_VERSION = "move_observation_deriver.29.0"
 
 
 @lru_cache(maxsize=1)
@@ -130,6 +135,8 @@ def _deriver_identity_json() -> str:
         # opponent threatened the king at all) moves stored rows while leaving
         # the manifest byte-identical, and nothing signals the re-derive.
         "cognitive_gap_subtypes": backend_root / "services" / "cognitive_gap_subtypes.py",
+        # v29: the board facts stored as `position_changes`.
+        "position_change": backend_root / "services" / "position_change.py",
         **{
             f"prover_{name}": backend_root / "services" / f"{name}_puzzle_proof.py"
             for name in ("forced_mate", "back_rank_mate", "fork",
@@ -362,7 +369,28 @@ def _build_opponent_previous(prev_mv: Optional[Dict[str, Any]]) -> Optional[Dict
         # Kept here, inside the next user record, as the June design keeps the
         # opponent's move; their final move of a game has no next user record.
         "tactic_tags": _tactic_tags_for(prev_mv),
+        # v29: what their move changed on the board, the same facts the
+        # student's own row carries (services/position_change.py).
+        "position_changes": _position_changes(prev_mv),
     }
+
+
+def _position_changes(mv: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """services.position_change.changes for one stored move, or [] when the
+    move has no position or no uci. Never raises: a fact we cannot compute is
+    left out, not guessed."""
+    if not mv or not mv.get("fen_before"):
+        return []
+    try:
+        from services.position_change import changes
+        uci = mv.get("move_uci")
+        if not uci and mv.get("move"):
+            # Older analyses store only the SAN; read it on its own board.
+            import chess
+            uci = chess.Board(mv["fen_before"]).parse_san(str(mv["move"])).uci()
+        return changes(mv.get("fen_before"), uci) if uci else []
+    except Exception:                                      # noqa: BLE001
+        return []
 
 
 def _threat_kinds(threats: List[Dict[str, Any]]) -> set:
@@ -1470,6 +1498,10 @@ def derive_observations_for_game(
 
             # Opponent's previous move
             "opponent_previous": opponent_previous,
+
+            # v29: what this move changed on the board -- a line it opened, a
+            # piece left loose or still loose, a defender removed.
+            "position_changes": _position_changes(mv),
 
             # The user's move (raw)
             "move_san": mv.get("move"),

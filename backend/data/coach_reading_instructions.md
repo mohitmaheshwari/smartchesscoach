@@ -87,6 +87,8 @@ Opinions are yours. Facts are not. Before you write any move, clock or score, go
 
 Every fact in the letter also goes on the fact list with its game and move number. A program checks the list. The student never sees it.
 
+Every move in the games has an id in [ ], such as [G1:P19], and the board facts printed under a move have ids such as G1:P19.2. Each fact on your list must give, in "evidence", the ids of the moves and board facts it rests on. A program then checks that every square you name is in those facts or moves, that an attack or defence you describe is true on the board, that a line you write can be played, and that a piece you say was lost or won really was lost or won once the whole exchange is over. A trade is not a loss: if a piece is taken and taken back, nobody lost it.
+
 Games are numbered from 1, as in their GAME headings: the first game is game 1, never game 0. Move numbers are the move numbers in that game.
 
 ## What to return
@@ -102,5 +104,5 @@ JSON only:
       "talk": {"say": ["..."], "note": "...", "question": "...", "if_good": "...", "if_not": "...", "takeaway": "..."},
       "argues_against": [{"game": 1, "why": "...", "what_i_did_about_it": "..."}],
       "would_change_my_mind": "what the student could say or do that would change this",
-      "facts": [{"claim": "...", "game": 1, "move": 1}]
+      "facts": [{"claim": "...", "game": 1, "move": 1, "evidence": ["G1:P19", "G1:P19.2"]}]
     }

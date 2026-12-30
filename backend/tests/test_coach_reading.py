@@ -37,6 +37,7 @@ def pack_games():
              "moves": [{"move_number": m["move_number"], "white": m["white"],
                         "san": m["san"], "uci": m["uci"],
                         "fen_before": m["fen_before"],
+                        "ply": m["ply"], "fen_after": m["fen_after"],
                         "before_seconds": m["before_seconds"],
                         "spent_seconds": m["spent_seconds"]} for m in moves],
              "student_is_white": True,
@@ -55,7 +56,9 @@ def answer(**over):
         "teach_first": {"idea": "look at what the knight was doing",
                         "game": 1, "move": 4, "side": "white"},
         "would_change_my_mind": "if they showed me a quiet game",
-        "facts": [{"claim": "They played Ng5 with the knight", "game": 1, "move": 4}],
+        # SCOPE_1_4_2: a fact cites the ids the pack printed. Ng5 is ply 7.
+        "facts": [{"claim": "They played Ng5 with the knight", "game": 1, "move": 4,
+                   "evidence": ["G1:P7"]}],
     }
     out.update(over)
     return json.dumps(out)

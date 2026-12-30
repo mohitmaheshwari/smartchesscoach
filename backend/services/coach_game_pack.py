@@ -622,7 +622,8 @@ def _engine_note(row: Mapping[str, Any]) -> str:
 def game_text(entry: Mapping[str, Any],
               analysis: Optional[Mapping[str, Any]] = None,
               number: Optional[int] = None,
-              moves: Optional[Sequence[Mapping[str, Any]]] = None) -> str:
+              moves: Optional[Sequence[Mapping[str, Any]]] = None,
+              observations: Optional[Sequence[Mapping[str, Any]]] = None) -> str:
     """One game as text a model can read: the header, then every move.
 
     The real game id never appears here. 4f needs the ids to check the facts
@@ -664,17 +665,116 @@ def game_text(entry: Mapping[str, Any],
     for a, b in zip(own, own[1:]):
         next_own[a] = moves[b]
 
+    opponent = opponent_notes(observations or [], moves, white)
     for i, row in enumerate(moves):
         theirs = row["white"] is white
         prefix = (f"{row['move_number']}." if row["white"]
                   else f"{row['move_number']}...")
         engine_row = engine.get(_position(row.get("fen_before"))) or {}
         note = _engine_note(engine_row) if theirs else ""
-        lines.append(f"{prefix} {row['san']}"
+        ply_id = move_id(number, row["ply"])
+        lines.append(f"[{ply_id}] {prefix} {row['san']}"
                      + clock_text(row["before_seconds"], row["spent_seconds"])
                      + score_text(engine, row, white, next_own.get(i))
                      + note)
+        for fact_id, text in board_facts(number, row):
+            lines.append(f"    {fact_id} {text}")
+        said = opponent.get(row["ply"])
+        if said:
+            lines.append(f"    {ply_id}.opp {said}")
     return "\n".join(lines)
+
+
+# ------------------------------------------------- the board facts, with their ids
+#
+# SCOPE_1_4_2 (HUMAN_COACHING_INTELLIGENCE, signed 30 Dec). Every move gets an
+# id, [G2:P19], and every board fact printed under it gets one too, G2:P19.3.
+# The AI has to cite them, and coach_reading checks each cited claim against
+# the very facts and positions behind the id. The facts come from
+# services/position_change.py, the same function that stores them on the move
+# rows (schema 29), so the pack and the rows cannot disagree; they are
+# computed here from the moves rather than read from the rows so a game whose
+# rows predate schema 29 still gets them.
+
+#: Which facts the AI is shown. All of them would bury the game: a coach
+#: points at a piece that is loose, a line that opened onto a piece, a piece
+#: that lost its guard -- not at every pawn that can now be attacked.
+_SHOWN = ("line_opened", "now_winnable", "still_winnable", "no_longer_winnable",
+          "now_undefended")
+
+
+def move_id(number: Optional[int], ply: int) -> str:
+    return f"G{number or 1}:P{ply}"
+
+
+def board_facts(number: Optional[int], row: Mapping[str, Any]) -> List[Tuple[str, str]]:
+    """[(id, text)] for the facts shown under this move, numbered 1.. in order."""
+    from services.position_change import changes
+    out: List[Tuple[str, str]] = []
+    for fact in changes(str(row.get("fen_before") or ""), str(row.get("uci") or "")):
+        if not _shown(fact, row):
+            continue
+        out.append((f"{move_id(number, row['ply'])}.{len(out) + 1}", fact["text"]))
+    return out
+
+
+def _shown(fact: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    kind = fact.get("kind")
+    if kind not in _SHOWN:
+        return False
+    if kind in ("line_opened", "now_undefended", "no_longer_winnable"):
+        # Onto, or about, a piece -- not a pawn.
+        square = fact.get("target") or fact.get("square")
+        board = row.get("fen_after") if kind != "no_longer_winnable" else row.get("fen_before")
+        try:
+            piece = chess.Board(str(board)).piece_at(chess.parse_square(str(square)))
+        except Exception:                                  # noqa: BLE001
+            return False
+        if piece is None or piece.piece_type == chess.PAWN:
+            return False
+        if kind == "no_longer_winnable" and "now safe" not in str(fact.get("text")):
+            return False                    # a piece that was taken is in the moves
+    return True
+
+
+def opponent_notes(observations: Sequence[Mapping[str, Any]],
+                   moves: Sequence[Mapping[str, Any]],
+                   student_white: Optional[bool]) -> Dict[int, str]:
+    """{ply of the opponent's move: what our records say about it}.
+
+    The student's row keeps the opponent's move just before it as
+    `opponent_previous` (move_observation_deriver.py). For a Black student
+    that is White's move with the same number; for a White student, Black's
+    move one number lower. The stored SAN must match the move in the game,
+    or the note is left out rather than put on the wrong move.
+    """
+    if student_white is None:
+        return {}
+    by_key = {(m["move_number"], bool(m["white"])): m for m in moves}
+    out: Dict[int, str] = {}
+    for row in observations or []:
+        key = _observation_key(row)
+        prev = row.get("opponent_previous")
+        if key is None or not isinstance(prev, Mapping) or key[1] != student_white:
+            continue
+        number = key[0] if not student_white else key[0] - 1
+        move = by_key.get((number, not student_white))
+        if move is None or bare_san(prev.get("move_san")) != bare_san(move.get("san")):
+            continue
+        side = "White" if move["white"] else "Black"
+        bits = []
+        if prev.get("blundered"):
+            bits.append(f"the engine calls this a blunder by {side}")
+        squares = [str(s) for s in (prev.get("threat_squares") or []) if s]
+        if prev.get("created_threat") and squares:
+            bits.append(f"it made a new threat on {', '.join(squares)}")
+        if bits:
+            out[move["ply"]] = "Our records: " + "; ".join(bits) + "."
+    return out
+
+
+def bare_san(san: Any) -> str:
+    return str(san or "").rstrip("+#")
 
 
 def detector_text(entries: Sequence[Mapping[str, Any]],
@@ -773,8 +873,13 @@ HEADER = (
     "side. Where that score says \"after their reply\" it is the position at "
     "the student's NEXT turn, so some of it is the opponent's doing and not "
     "theirs. \"<-\" is the engine disagreeing with the STUDENT's move, with the "
-    "move it preferred and the line it then plays; the opponent's moves carry no "
-    "engine verdict, because we never analyse them. Read the games first. "
+    "move it preferred and the line it then plays. Under the opponent's move, "
+    "\"Our records\" says when the engine called it a blunder or when it made "
+    "a new threat; otherwise the opponent's moves carry no engine verdict. "
+    "Every move has an id in [ ], such as [G1:P19], and the board facts printed "
+    "under a move have ids such as G1:P19.2. Those facts were worked out by a "
+    "program from the position and are true; cite the ids of the facts and "
+    "moves that support each fact you state. Read the games first. "
     "What we already believe about the student comes after them, and so does "
     "what our own software guessed."
 )
@@ -826,7 +931,11 @@ async def gather_for_reading(db, user_id: str,
         rows = await db.move_observations.find(
             {"user_id": user_id, "game_id": {"$in": ids}},
             {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
-             "detectors.fired": 1},
+             "detectors.fired": 1,
+             # SCOPE_1_4_2 change 1: the opponent's move as the row keeps it.
+             "opponent_previous.move_san": 1, "opponent_previous.blundered": 1,
+             "opponent_previous.created_threat": 1,
+             "opponent_previous.threat_squares": 1},
         ).to_list(length=4000)
         for row in rows:
             observations.setdefault(str(row.get("game_id")), []).append(row)
@@ -849,7 +958,8 @@ async def gather_for_reading(db, user_id: str,
         increment = increment_seconds(entry["game"].get("time_control"))
         move_rows[gid] = _clock_pairs(str(entry["game"].get("pgn") or ""), increment)
         blocks.append(game_text(entry, analyses.get(gid), number=i,
-                                moves=move_rows[gid]))
+                                moves=move_rows[gid],
+                                observations=observations.get(gid)))
     said = student_text(student)
     if said:
         blocks.append(said)
@@ -872,9 +982,15 @@ async def gather_for_reading(db, user_id: str,
             "moves": [{"move_number": m["move_number"], "white": m["white"],
                        "san": m["san"], "uci": m["uci"],
                        "fen_before": m["fen_before"],
+                       "ply": m["ply"], "fen_after": m["fen_after"],
                        "before_seconds": m["before_seconds"],
                        "spent_seconds": m["spent_seconds"]}
                       for m in move_rows.get(str(c["game"].get("game_id")), [])],
+            # Every id the text printed, and what it says: the checker reads
+            # these and nothing else (SCOPE_1_4_2 change 4).
+            "evidence": evidence_for(n, move_rows.get(str(c["game"].get("game_id")), []),
+                                     observations.get(str(c["game"].get("game_id"))),
+                                     user_is_white(c["game"])),
             "student_is_white": user_is_white(c["game"]),
             # Both ratings, because the text prints them and so the AI can
             # quote them. 93's second Sonnet run put the student at "1693 or
@@ -885,5 +1001,21 @@ async def gather_for_reading(db, user_id: str,
             # What the engine itself proposed here, so a letter quoting the
             # better move is not mistaken for an invented one.
             "engine_moves": engine_moves(analyses.get(str(c["game"].get("game_id")))),
-        } for c in chosen],
+        } for n, c in enumerate(chosen, start=1)],
     }
+
+
+def evidence_for(number: int, moves: Sequence[Mapping[str, Any]],
+                 observations: Optional[Sequence[Mapping[str, Any]]],
+                 student_white: Optional[bool]) -> Dict[str, Dict[str, Any]]:
+    """{id: {"ply": n, "text": ...}} for every id game_text printed."""
+    out: Dict[str, Dict[str, Any]] = {}
+    opponent = opponent_notes(observations or [], moves, student_white)
+    for row in moves:
+        ply_id = move_id(number, row["ply"])
+        out[ply_id] = {"ply": row["ply"], "text": row["san"]}
+        for fact_id, text in board_facts(number, row):
+            out[fact_id] = {"ply": row["ply"], "text": text}
+        if row["ply"] in opponent:
+            out[f"{ply_id}.opp"] = {"ply": row["ply"], "text": opponent[row["ply"]]}
+    return out

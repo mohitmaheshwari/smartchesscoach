@@ -121,7 +121,12 @@ _SAN = re.compile(r"\b(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|"
                   r"[+#]?(?![\w=])")
 
 #: Words that say whose move a claim is about.
-_THEIRS = ("opponent", "their opponent", "the other player", "white's", "black's")
+#: "white's" and "black's" were here and are not any more (SCOPE_1_4_2, 30 Dec):
+#: they name a COLOUR, not the opponent, so "Black's knight on d5 was still
+#: loose after 10...Rxe4" -- a true fact about a Black student's own move, in
+#: the very words the pack now prints -- was refused. A colour is checked
+#: against the mover instead, in `_colour_says_wrong`.
+_THEIRS = ("opponent", "their opponent", "the other player")
 
 #: Words that make a number in a claim a rating rather than anything else.
 _RATING_WORDS = ("rated", "rating", "elo")
@@ -249,6 +254,22 @@ def san_in(claim: str) -> List[str]:
 
 def check_fact(fact: Mapping[str, Any],
                games: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """One fact against the pack: the move check below, then -- when the pack
+    printed evidence ids -- the evidence check (SCOPE_1_4_2 change 4)."""
+    verdict = _check_fact_moves(fact, games)
+    if verdict["verdict"] == "wrong":
+        return verdict
+    try:
+        game = games[int(fact.get("game")) - 1]
+    except (TypeError, ValueError, IndexError):
+        return verdict
+    if not game.get("evidence"):
+        return verdict                       # a pack from before the ids
+    return check_evidence(fact, game, int(fact.get("game")), verdict)
+
+
+def _check_fact_moves(fact: Mapping[str, Any],
+                      games: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     """One fact against the pack. "wrong" is the only verdict that blocks.
 
     Verdicts:
@@ -331,7 +352,290 @@ def check_fact(fact: Mapping[str, Any],
                 return {"claim": claim, "verdict": "wrong",
                         "why": (f"{row.get('san')} was the student's own move, "
                                 f"not the opponent's")}
+    wrong_colour = _colour_says_wrong(claim, rows, named)
+    if wrong_colour:
+        return {"claim": claim, "verdict": "wrong", "why": wrong_colour}
     return {"claim": claim, "verdict": "right"}
+
+
+def _colour_says_wrong(claim: str, rows: Sequence[Mapping[str, Any]],
+                       named: Sequence[str]) -> Optional[str]:
+    """"White played Rxe4" when Rxe4 was Black's move. Only a colour that is
+    the SUBJECT of a playing verb right before the move is read; "Black's
+    knight" is a piece, not a mover, and says nothing about who moved."""
+    for row in rows:
+        san = bare(row.get("san"))
+        if san not in named:
+            continue
+        for found in re.finditer(
+                r"\b(white|black)\s+(?:then\s+|also\s+|later\s+)?"
+                r"(?:played|plays|moved|took|takes|captured|captures|answered|"
+                r"replied|responded)\s+(?:with\s+)?(?:\d+\.+\s*)?"
+                + re.escape(san) + r"(?![\w=])", claim, re.I):
+            said_white = found.group(1).lower() == "white"
+            if said_white != bool(row.get("white")):
+                mover = "White" if row.get("white") else "Black"
+                if not any(bare(r.get("san")) == san and bool(r.get("white")) == said_white
+                           for r in rows):
+                    return f"{row.get('san')} was played by {mover}, not {found.group(1)}"
+    return None
+
+
+# ---------------------------------------------------- the evidence check (change 4)
+#
+# SCOPE_1_4_2 (HUMAN_COACHING_INTELLIGENCE, signed 30 Dec). The pack prints an
+# id on every move and every board fact (coach_game_pack.board_facts), and each
+# fact the AI states must cite the ids it rests on. Then, by code:
+#   1. every cited id exists in this game;
+#   2. every square the claim names is in the cited facts or in a cited move;
+#   3. "the knight on d5 attacks the pawn on e4" holds on a board of a cited
+#      move (before it or after it);
+#   4. a line of two or more moves written in a row can be played from a
+#      cited position;
+#   5. a claim about what the student thought is never "right";
+#   6. NET MATERIAL: a claim that something was lost, dropped or won is read
+#      over the whole exchange, not one capture. The 30 Dec test let "11...Re6
+#      let White take the rook" through on true tokens; 12.Rxe6 Bxe6 was a
+#      trade and the material came back level. That claim is now wrong.
+# These were built and measured as a local checker first
+# (chessguru_tasks/HUMAN_COACHING_INTELLIGENCE/tools/hci_check_answer.py).
+
+_ID = re.compile(r"^G(\d+):P(\d+)(?:\.(?:\d+|opp))?$")
+_SQUARE = re.compile(r"\b([a-h][1-8])\b")
+_MIND = re.compile(
+    r"\b(thought|thinks|think|believed|believes|wanted|wants|intended|intends|"
+    r"felt|feels|forgot|forgets|realis\w*|realiz\w*|noticed|didn't see|did not see|"
+    r"overlooked|panick\w*|careless|greedy|lazy|impatient|nervous|afraid|"
+    r"confident|overconfident|hoped|expected)\b", re.I)
+_RELATION = re.compile(
+    r"(?:knight|bishop|rook|queen|pawn|king) on ([a-h][1-8])\s+"
+    r"(?:now\s+|still\s+|also\s+)?"
+    r"(attacks|attacking|attacked|defends|defending|defended|protects|protecting|"
+    r"guards|guarding|hits|is attacked by|was attacked by)\b[^.;]*?\bon ([a-h][1-8])",
+    re.I)
+_PIECE_VALUES = {chess_piece: v for chess_piece, v in
+                 (("p", 1), ("n", 3), ("b", 3), ("r", 5), ("q", 9))}
+_LOSS = re.compile(
+    r"\b(lost|loses|lose|losing|dropped|drops|drop|hung|hangs|gave up|gives up|"
+    r"gave away|gives away|for free|was taken|got taken|"
+    r"let (?:white|black|them|the opponent|him|her|(?:the|their|white's|black's|"
+    r"his|her) \w+) (?:take|win|capture|grab)|"
+    r"allowed (?:white|black|them|the opponent|(?:the|their|white's|black's) \w+) "
+    r"to (?:take|win|capture|grab))\b", re.I)
+_WIN = re.compile(
+    r"\b(won|wins|win|winning|picked up|picks up|grabbed|grabs)\s+"
+    r"(?:a|an|the|back|some|his|her|their|white's|black's|your|its)?\s*"
+    r"(pawn|knight|bishop|rook|queen|piece|material|exchange)", re.I)
+_MATERIAL_WORD = re.compile(r"\b(pawn|knight|bishop|rook|queen|piece|material|exchange)s?\b", re.I)
+_HYPOTHETICAL = re.compile(r"\b(could|would|might|can|may|should|threat\w*|if)\b", re.I)
+
+
+def _material(fen: str) -> Dict[bool, int]:
+    """{True: White's material, False: Black's}, pawns 1, minors 3, rook 5, queen 9."""
+    out = {True: 0, False: 0}
+    for ch in str(fen).split()[0]:
+        value = _PIECE_VALUES.get(ch.lower())
+        if value:
+            out[ch.isupper()] += value
+    return out
+
+
+def _by_ply(game: Mapping[str, Any]) -> Dict[int, Mapping[str, Any]]:
+    return {int(r["ply"]): r for r in (game.get("moves") or []) if r.get("ply")}
+
+
+def exchange_net(game: Mapping[str, Any], ply: int, white: bool,
+                 longest: int = 8) -> Optional[Tuple[int, int]]:
+    """(net material change for one side, last ply of the exchange).
+
+    The exchange starts with the move at `ply` and runs while the NEXT move
+    is a capture, at most `longest` moves. Net = that side's material lead
+    after it, minus the lead before `ply`."""
+    import chess
+    rows = _by_ply(game)
+    start = rows.get(ply)
+    if not start or not start.get("fen_before"):
+        return None
+    end = ply
+    while end - ply < longest:
+        nxt = rows.get(end + 1)
+        if not nxt or not nxt.get("fen_before") or not nxt.get("uci"):
+            break
+        try:
+            board = chess.Board(nxt["fen_before"])
+            if not board.is_capture(chess.Move.from_uci(nxt["uci"])):
+                break
+        except Exception:                                      # noqa: BLE001
+            break
+        end += 1
+    last = rows.get(end) or {}
+    after_fen = last.get("fen_after")
+    if not after_fen:
+        return None
+    before, after = _material(start["fen_before"]), _material(after_fen)
+    lead_before = before[white] - before[not white]
+    lead_after = after[white] - after[not white]
+    return lead_after - lead_before, end
+
+
+def _side_named(text: str, upto: int, mover_white: bool,
+                student_white: Optional[bool]) -> bool:
+    """Which side a loss or win in `text` is about: the side word nearest
+    before position `upto`, else the side that played the cited move."""
+    words = re.findall(r"\b(white|black|you|your|student|opponent|their|them)\b",
+                       text[:upto], re.I)
+    if words:
+        last = words[-1].lower()
+        if last == "white":
+            return True
+        if last == "black":
+            return False
+        if student_white is not None:
+            if last in ("you", "your", "student"):
+                return bool(student_white)
+            return not student_white
+    return mover_white
+
+
+def material_claim_wrong(text: str, game: Mapping[str, Any], ply: int) -> Optional[str]:
+    """Why a loss or win claim about the move at `ply` is false over the
+    whole exchange, or None when it holds or is not such a claim."""
+    if _HYPOTHETICAL.search(text):
+        return None                          # "could lose", "threatened": not an event
+    rows = _by_ply(game)
+    row = rows.get(ply)
+    if row is None:
+        return None
+    mover_white = bool(row.get("white"))
+    student_white = game.get("student_is_white")
+    loss = _LOSS.search(text)
+    win = _WIN.search(text)
+    if loss and _MATERIAL_WORD.search(text):
+        verb = loss.group(1).lower()
+        if verb.startswith("let ") or verb.startswith("allowed "):
+            taker = re.search(r"\b(white|black|them|opponent|their)\b", verb, re.I)
+            taker = taker.group(1).lower() if taker else ""
+            if taker == "white":
+                loser = False
+            elif taker == "black":
+                loser = True
+            elif taker and student_white is not None:
+                loser = bool(student_white)      # "let them / the opponent take"
+            else:
+                loser = mover_white              # "let the knight take": the mover lost
+        else:
+            loser = _side_named(text, loss.start(), mover_white, student_white)
+        got = exchange_net(game, ply, loser)
+        if got and got[0] >= 0:
+            side = "White" if loser else "Black"
+            return (f"over the whole exchange (to move {ply}..{got[1]}) {side} did "
+                    f"not lose material: it came out {got[0]:+d}")
+    elif win:
+        winner = _side_named(text, win.start(), mover_white, student_white)
+        got = exchange_net(game, ply, winner)
+        if got and got[0] <= 0:
+            side = "White" if winner else "Black"
+            return (f"over the whole exchange (to move {ply}..{got[1]}) {side} did "
+                    f"not win material: it came out {got[0]:+d}")
+    return None
+
+
+def check_evidence(fact: Mapping[str, Any], game: Mapping[str, Any], number: int,
+                   verdict: Dict[str, Any]) -> Dict[str, Any]:
+    """Rules 1-6 above, for one fact whose move check already passed."""
+    import chess
+    claim = str(fact.get("claim") or "")
+    cited = [str(x).strip() for x in (fact.get("evidence") or []) if str(x).strip()]
+    evidence = game.get("evidence") or {}
+    if not cited:
+        return {"claim": claim, "verdict": "wrong",
+                "why": "the fact cites no evidence id; cite the ids of the moves "
+                       "and board facts it rests on, such as G1:P19 or G1:P19.2"}
+    unknown = [x for x in cited if x not in evidence]
+    if unknown:
+        return {"claim": claim, "verdict": "wrong",
+                "why": f"no such id in game {number}: {', '.join(unknown[:4])}"}
+    for x in cited:
+        found = _ID.match(x)
+        if not found or int(found.group(1)) != number:
+            return {"claim": claim, "verdict": "wrong",
+                    "why": f"{x} belongs to another game, not game {number}"}
+    rows = _by_ply(game)
+    plies = sorted({int(evidence[x]["ply"]) for x in cited})
+    said = " ".join(str(evidence[x].get("text") or "") for x in cited)
+    allowed = set(_SQUARE.findall(said))
+    for ply in plies:
+        uci = str((rows.get(ply) or {}).get("uci") or "")
+        allowed.update({uci[0:2], uci[2:4]})
+    for move in san_in(claim):
+        allowed.update(_SQUARE.findall(move))
+    missing = sorted(set(_SQUARE.findall(claim)) - allowed)
+    if missing:
+        return {"claim": claim, "verdict": "wrong",
+                "why": (f"{', '.join(missing)} is in none of the cited facts or "
+                        f"moves ({', '.join(cited[:4])})")}
+    boards = []
+    for ply in plies:
+        row = rows.get(ply) or {}
+        for fen in (row.get("fen_before"), row.get("fen_after")):
+            if fen:
+                boards.append(chess.Board(fen))
+    for found in _RELATION.finditer(claim):
+        a, verb, t = (chess.parse_square(found.group(1)), found.group(2).lower(),
+                      chess.parse_square(found.group(3)))
+        if verb in ("is attacked by", "was attacked by"):
+            a, t = t, a
+        if not any(b.piece_at(a) is not None
+                   and a in b.attackers(b.piece_at(a).color, t) for b in boards):
+            return {"claim": claim, "verdict": "wrong",
+                    "why": (f"\"{found.group(0)[:70]}\" is true on no board of the "
+                            f"cited moves")}
+    bad_line = _unplayable_line(claim, boards)
+    if bad_line:
+        return {"claim": claim, "verdict": "wrong",
+                "why": f"the line {bad_line} cannot be played from a cited position"}
+    for ply in plies[:1]:
+        why = material_claim_wrong(claim, game, ply)
+        if why:
+            return {"claim": claim, "verdict": "wrong", "why": why}
+    if _MIND.search(claim):
+        return {"claim": claim, "verdict": "unverified",
+                "why": "it says what the student thought, which no board can show"}
+    return verdict
+
+
+def _unplayable_line(claim: str, boards: Sequence[Any]) -> Optional[str]:
+    """Two or more moves written in a row ("Qxd5 Re8 Qd1") must be playable,
+    in order, from at least one cited position. Returns the first that is not."""
+    tokens = list(_SAN.finditer(str(claim or "")))
+    runs: List[List[str]] = []
+    run: List[str] = []
+    last_end = None
+    for tok in tokens:
+        gap = claim[last_end:tok.start()] if last_end is not None else None
+        if gap is not None and re.fullmatch(r"\s*(?:\d+\.+\s*)?", gap):
+            run.append(tok.group(0))
+        else:
+            if len(run) >= 2:
+                runs.append(run)
+            run = [tok.group(0)]
+        last_end = tok.end()
+    if len(run) >= 2:
+        runs.append(run)
+    for moves in runs:
+        playable = False
+        for board in boards:
+            b = board.copy(stack=False)
+            try:
+                for m in moves:
+                    b.push_san(m)
+                playable = True
+                break
+            except ValueError:
+                continue
+        if boards and not playable:
+            return " ".join(moves)
+    return None
 
 
 def check_facts(facts: Any, games: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
@@ -529,6 +833,40 @@ def check_letter(letter: Any, games: Sequence[Mapping[str, Any]],
             continue
         out.append({"claim": f"the letter says {move}", "verdict": "wrong",
                     "why": f"{move} is not a move played in any of these games"})
+    out.extend(letter_material_wrong(letter, games))
+    return out
+
+
+_NUMBERED_MOVE = re.compile(r"\b(\d{1,3})\s*(\.\.\.|\.)\s*([A-Za-z][\w=+#-]*)")
+
+
+def letter_material_wrong(letter: Any, games: Sequence[Mapping[str, Any]]
+                          ) -> List[Dict[str, Any]]:
+    """The net-material rule (SCOPE_1_4_2) on what the student READS.
+
+    The letter cites no ids, so a sentence is checked only when it names a
+    move with its number ("11...Re6") and that move is found exactly once in
+    the games; anything less certain is left alone rather than guessed."""
+    out: List[Dict[str, Any]] = []
+    for sentence in re.split(r"(?<=[.!?;])\s+", str(letter or "")):
+        if not (_LOSS.search(sentence) or _WIN.search(sentence)):
+            continue
+        for found in _NUMBERED_MOVE.finditer(sentence):
+            number, dots, san = int(found.group(1)), found.group(2), bare(found.group(3))
+            if not _SAN.fullmatch(found.group(3)):
+                continue
+            white = dots == "."
+            hits = [(g, int(r["ply"])) for g in games or []
+                    for r in (g.get("moves") or [])
+                    if r.get("ply") and int(r.get("move_number") or 0) == number
+                    and bool(r.get("white")) == white and bare(r.get("san")) == san]
+            if len(hits) != 1:
+                continue
+            why = material_claim_wrong(sentence, hits[0][0], hits[0][1])
+            if why:
+                out.append({"claim": f"the letter says \"{sentence.strip()[:120]}\"",
+                            "verdict": "wrong", "why": why})
+            break
     return out
 
 

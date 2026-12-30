@@ -79,11 +79,16 @@ def test_schema_bumps_for_additive_d_live_fact():
     # mate. NOT additive for king_safety: a stored v27 subtype can be wrong and
     # has to be re-derived. No field changed shape.
     #
+    # v29 (2026-12-30) `position_changes` on the row and on opponent_previous:
+    # what the move changed on the board (services/position_change.py).
+    # Additive: no existing field changed meaning; a v28 row simply has no
+    # board facts. SCOPE_1_4_2 (HUMAN_COACHING_INTELLIGENCE), signed 30 Dec.
+    #
     # This assertion is a deliberate pin on the record shape, so it firing
     # is the point -- bump it only alongside a real, described change. It had
     # been left at 19 through five bumps, so it was firing for no one; the
     # descriptions above are the debt it was meant to collect.
-    assert SCHEMA_VERSION == 28
+    assert SCHEMA_VERSION == 29
 
 
 def test_legally_capturable_losing_piece_is_miss_when_both_gates_pass():
@@ -179,6 +184,8 @@ def test_deriver_identity_is_deterministic_complete_and_defensively_copied():
         # ignored_king_attack moves stored subtypes, and without this entry the
         # identity stayed byte-identical and nothing signalled the re-derive.
         "cognitive_gap_subtypes",
+        # v29: the board facts stored as position_changes.
+        "position_change",
         "tactic_opportunity",
         "tactic_payoff",
         "shape_detectors",
