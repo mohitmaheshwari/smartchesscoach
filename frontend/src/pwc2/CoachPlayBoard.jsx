@@ -9,6 +9,7 @@ import { forwardRef, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { MOTION_TIMING } from "@/lib/motion";
 import LichessBoard from "./LichessBoard";
+import { clockSeconds } from "./clockDisplay";
 import { Button } from "@/components/ui/button";
 import { useBoardMuted, useMuteButtonShown } from "@/components/BoardSoundToggle";
 import { playSound } from "@/lib/chessSounds";
@@ -114,6 +115,28 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
   const shownClock = clockRunningSince
     ? Math.max(0, storedClock - (clockNow - clockRunningSince) / 1000)
     : storedClock;
+
+  // ─── the two clocks of an ordinary game ────────────────────────────────
+  // Both used to sit at the starting time for the whole game: the student's
+  // clock was only ever lowered inside a function nothing calls any more, and
+  // the coach's was lowered nowhere at all. The server keeps them now
+  // (backend/services/coach_clock.py) and this only continues the last thing
+  // it said, for whichever side is thinking.
+  //
+  // `arrivedAt` is when THIS payload reached the device, so the running side
+  // is drawn from two differences and never from the device's wall clock,
+  // which on a phone can be minutes off. Keyed on `server_now`, so every
+  // fresh answer re-anchors and drift cannot accumulate.
+  const [arrivedAt, setArrivedAt] = useState(() => Date.now());
+  const serverNow = session?.server_now;
+  useEffect(() => { setArrivedAt(Date.now()); }, [serverNow]);
+  const ticking = session?.clock_ticking_for;
+  useEffect(() => {
+    if (ticking !== "player" && ticking !== "coach") return undefined;
+    const id = setInterval(() => setClockNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [ticking]);
+  const gameClocks = clockSeconds(session, clockNow, arrivedAt);
   const mmss = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
   useEffect(() => {
     if (gameOver && !wasOver.current) playSound("gameEnd");
@@ -186,12 +209,10 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
               <Brain className="w-4 h-4 text-primary" />
               <span className="font-medium">Coach</span>
             </div>
-            <Badge variant="outline" className="text-xs">
+            <Badge variant="outline" className="text-xs" data-testid="coach-clock"
+                   data-ticking={gameClocks.ticking === "coach" ? "yes" : "no"}>
               <Clock className="w-3 h-3 mr-1" />
-              {Math.floor((session?.coach_time_remaining || 900) / 60)}:
-              {String(
-                Math.floor((session?.coach_time_remaining || 900) % 60)
-              ).padStart(2, "0")}
+              {mmss(gameClocks.coach)}
             </Badge>
           </div>
         )}
@@ -554,12 +575,11 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                   checklist under the coach sheet. Resign and Flip have to stay
                   reachable; the clock is the one thing here that is also shown
                   elsewhere on the screen. */}
-              <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex">
+              <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex"
+                     data-testid="student-clock"
+                     data-ticking={gameClocks.ticking === "player" ? "yes" : "no"}>
                 <Clock className="w-3 h-3 mr-1" />
-                {Math.floor((session?.user_time_remaining || 900) / 60)}:
-                {String(
-                  Math.floor((session?.user_time_remaining || 900) % 60)
-                ).padStart(2, "0")}
+                {mmss(gameClocks.user)}
               </Badge>
               <Button
                 variant="outline"

@@ -1572,6 +1572,21 @@ async def get_coach_play_state(
     except Exception as _moment_error:
         logger.warning(f"session moment projection failed: {_moment_error}")
 
+    # Both clocks, the instant they were true at, and which side is running.
+    # The browser draws a running clock from these and never keeps time of its
+    # own: a clock the client decides is a clock the client can cheat, and two
+    # tabs on one game would disagree. In its own try/except so a clock fault
+    # can never cost the state read.
+    try:
+        from services.coach_clock import shown_clocks
+
+        if isinstance(state.get("session"), dict):
+            state["session"].update(
+                shown_clocks(session_doc, datetime.now(timezone.utc))
+            )
+    except Exception as _clock_error:
+        logger.warning(f"clock projection failed: {_clock_error}")
+
     if session_doc.get("pwc2"):
         try:
             if isinstance(state.get("session"), dict):
@@ -9615,6 +9630,17 @@ async def make_coach_play_move(
             "coach_move_pending": not game_over,
             "action_revision": action_revision,
         }
+        # The student's think ends here. Charge their clock for it and stamp
+        # the instant, which is also when the coach's clock starts -- one
+        # timestamp for both, so the coach thinking can never cost the
+        # student. Nothing here can end the game: `clock_fields` writes only
+        # a clock and a stamp, and a test reads its source to keep it that
+        # way until the abandonment rule exists (services/coach_clock.py).
+        from services.coach_clock import clock_fields
+
+        update_fields.update(
+            clock_fields(session_doc, "player", datetime.now(timezone.utc))
+        )
         if is_unified and move_number == 1:
             update_fields["unified_journey.first_move_at"] = (
                 datetime.now(timezone.utc).isoformat()
@@ -10335,7 +10361,12 @@ async def _apply_coach_move(
     try:
         surface_session = await db.coach_sessions.find_one(
             {"session_id": session_id},
-            {"_id": 0, "game_mode": 1, "experience_version": 1, "user_id": 1},
+            # The last three are the clock's: how long the game is, what the
+            # coach has left, and when the coach's think began. A projection
+            # that leaves them out does not fail -- it silently charges the
+            # coach from the game's base time on every move.
+            {"_id": 0, "game_mode": 1, "experience_version": 1, "user_id": 1,
+             "time_control": 1, "coach_time_remaining": 1, "last_move_at": 1},
         ) or {}
         quiet_surface = (
             surface_session.get("game_mode") == "play"
@@ -10393,6 +10424,16 @@ async def _apply_coach_move(
         # that applies a move. See apply_game_over_to_update.
         update["_user_is_mated"] = True  # the coach just moved, so the user is mated
         update = apply_game_over_to_update(board, update, surface_session)
+
+        # The coach's think ends here, so the coach's clock pays for it and
+        # the student's is untouched. Applied AFTER the game-over helper, which
+        # owns its own keys and must not have the clock's mixed into its
+        # reasoning. A game that just ended still records the time it took.
+        from services.coach_clock import clock_fields
+
+        update.update(
+            clock_fields(surface_session, "coach", datetime.now(timezone.utc))
+        )
 
         # Compare-and-swap, not read-modify-write: trigger_coach_move_endpoint
         # and _process_move_and_respond can be resolving the same turn right now.

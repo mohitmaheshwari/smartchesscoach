@@ -9,6 +9,7 @@ import { forwardRef, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { MOTION_TIMING } from "@/lib/motion";
 import LichessBoard from "@/components/LichessBoard";
+import { clockSeconds } from "@/pwc2/clockDisplay";
 import { Button } from "@/components/ui/button";
 import { useBoardMuted, useMuteButtonShown } from "@/components/BoardSoundToggle";
 import { playSound } from "@/lib/chessSounds";
@@ -113,6 +114,22 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
     ? Math.max(0, storedClock - (clockNow - clockRunningSince) / 1000)
     : storedClock;
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+  // The two clocks of an ordinary game. The server keeps them now
+  // (backend/services/coach_clock.py); this only continues its last answer
+  // for whichever side is thinking, from two differences rather than from
+  // the device's wall clock. Clock practice above is untouched: it has its
+  // own tick for its own first move.
+  const [arrivedAt, setArrivedAt] = useState(() => Date.now());
+  const serverNow = session?.server_now;
+  useEffect(() => { setArrivedAt(Date.now()); }, [serverNow]);
+  const ticking = session?.clock_ticking_for;
+  useEffect(() => {
+    if (ticking !== "player" && ticking !== "coach") return undefined;
+    const id = setInterval(() => setClockNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [ticking]);
+  const gameClocks = clockSeconds(session, clockNow, arrivedAt);
   useEffect(() => {
     if (gameOver && !wasOver.current) playSound("gameEnd");
     wasOver.current = Boolean(gameOver);
@@ -179,14 +196,16 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
             <Brain className="w-4 h-4 text-primary" />
             <span className="font-medium">Coach</span>
           </div>
-          {/* The coach's clock is never lowered (9H audit), so in clock
-              practice, where only his clock matters, it is not shown. */}
-          <Badge variant="outline" className={`text-xs${clockPractice ? " hidden" : ""}`} data-testid="coach-clock">
+          {/* The coach's clock IS lowered now -- the server charges it on the
+              coach's own move (services/coach_clock.py). It stays hidden in
+              clock practice, where only the student's clock is the point. The
+              old note here said it was never lowered; that was true until
+              this change and would have been read as still true. */}
+          <Badge variant="outline" className={`text-xs${clockPractice ? " hidden" : ""}`}
+                 data-testid="coach-clock"
+                 data-ticking={gameClocks.ticking === "coach" ? "yes" : "no"}>
             <Clock className="w-3 h-3 mr-1" />
-            {Math.floor((session?.coach_time_remaining || 900) / 60)}:
-            {String(
-              Math.floor((session?.coach_time_remaining || 900) % 60)
-            ).padStart(2, "0")}
+            {mmss(gameClocks.coach)}
           </Badge>
         </div>
         </>
@@ -526,10 +545,15 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                 checklist under the coach sheet. Resign and Flip have to stay
                 reachable; the clock is the one thing here that is also shown
                 elsewhere on the screen. */}
-            <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex" data-testid="player-clock">
+            {/* Clock practice keeps its own `shownClock`, which runs off the
+                moment the position was put up rather than off a move. Every
+                other game reads the server's clock. Mixing the two would
+                charge a practice position twice. */}
+            <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex"
+                   data-testid="player-clock"
+                   data-ticking={!clockPractice && gameClocks.ticking === "player" ? "yes" : "no"}>
               <Clock className="w-3 h-3 mr-1" />
-              {Math.floor(shownClock / 60)}:
-              {String(Math.floor(shownClock % 60)).padStart(2, "0")}
+              {mmss(clockPractice ? shownClock : gameClocks.user)}
             </Badge>
             <Button
               variant="outline"
