@@ -25,7 +25,20 @@ import pytest
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 
-from services.lichess_board_play import LiveGame, _apply_state  # noqa: E402
+import services.lichess_board_play as play  # noqa: E402
+from services.lichess_board_play import (  # noqa: E402
+    NOT_A_CLOCK_MS, LiveGame, _apply_state,
+)
+
+
+def a_full_game_event(game: LiveGame, event: dict) -> None:
+    """One `gameFull` through the real handler, which reads the game out of the
+    module's own registry rather than taking it as an argument."""
+    play._GAMES["u1"] = game
+    try:
+        play._apply_game_event("u1", event)
+    finally:
+        play._GAMES.pop("u1", None)
 
 
 def a_game(**kw) -> LiveGame:
@@ -133,6 +146,141 @@ def test_the_board_payload_carries_both():
     # And still nothing an engine produced.
     for forbidden in ("eval", "cp_loss", "best_move", "evaluation", "caption"):
         assert forbidden not in payload
+
+
+# ------------------------------------------------- a game with no clock
+
+# Mohit, 30 December: a casual game against Stockfish level 6, created with no
+# time control, drew 35791:23 and 35791:16 on the two bars. That number is
+# 2147483647 ms -- the largest signed 32-bit value -- which is what Lichess puts
+# in wtime/btime when there is no clock. The board must say there is no clock,
+# not invent 24 days.
+
+
+def test_the_sentinel_really_is_what_was_on_screen():
+    """The number Mohit saw, worked back to the millisecond it came from, so a
+    later reader can see this is the same bug and not a lookalike."""
+    seconds = NOT_A_CLOCK_MS // 1000
+    assert (seconds // 60, seconds % 60) == (35791, 23)
+
+
+def test_a_clockless_reading_is_not_a_time():
+    """Even with nobody having said whether this game has a clock."""
+    game = a_game()
+    _apply_state(game, {"moves": "e2e4", "wtime": NOT_A_CLOCK_MS, "btime": NOT_A_CLOCK_MS})
+
+    assert game.white_time_ms is None, "35791:23 is not a clock reading"
+    assert game.black_time_ms is None
+    # None is what the board draws as "--:--" (clockText in LiveGameSurfaces).
+    assert game.as_payload()["white_time_ms"] is None
+    assert game.as_payload()["black_time_ms"] is None
+
+
+def test_a_clockless_reading_leaves_no_age_behind():
+    """With no reading there is nothing to be stale, and an age with no time
+    beside it is how the browser's own guard gets a number to subtract."""
+    game = a_game()
+    _apply_state(game, {"moves": "e2e4", "wtime": NOT_A_CLOCK_MS, "btime": NOT_A_CLOCK_MS})
+
+    assert game.clock_age_ms() is None
+
+
+def test_gamefull_without_a_clock_says_so_and_every_later_reading_is_dropped():
+    """The fact, read from Lichess's own shape: no `clock` object, no clock.
+    This is the guard that holds whatever the time fields carry."""
+    game = a_game()
+    a_full_game_event(game, {
+        "type": "gameFull",
+        "rated": False,
+        "speed": "correspondence",
+        # No "clock" key at all -- a game created with no time control.
+        "state": {"type": "gameState", "moves": "", "wtime": NOT_A_CLOCK_MS,
+                  "btime": NOT_A_CLOCK_MS, "status": "started"},
+    })
+    assert game.has_clock is False
+    assert game.white_time_ms is None and game.black_time_ms is None
+
+    # Any number at all in a game we have been told has no clock is still not
+    # a clock. This is the half of the guard that matters: a sentinel counted
+    # down by a few seconds reads as an ordinary number, and only `has_clock`
+    # catches it.
+    _apply_state(game, {"moves": "e2e4 e7e5", "wtime": 600_000,
+                        "btime": NOT_A_CLOCK_MS - 7_000})
+    assert game.white_time_ms is None and game.black_time_ms is None
+
+
+def test_nothing_ticks_in_a_game_with_no_clock():
+    game = a_game(moves="e2e4", has_clock=False)
+    assert game.ticking() is None
+    assert game.as_payload()["ticking"] is None
+
+
+def test_gamefull_with_a_clock_is_unchanged():
+    """The guard must not cost a real game its clock."""
+    game = a_game()
+    a_full_game_event(game, {
+        "type": "gameFull",
+        "rated": True,
+        "speed": "blitz",
+        "clock": {"initial": 300_000, "increment": 3_000},
+        "state": {"type": "gameState", "moves": "e2e4", "wtime": 300_000,
+                  "btime": 298_400, "status": "started"},
+    })
+    assert game.has_clock is True
+    assert game.white_time_ms == 300_000
+    assert game.black_time_ms == 298_400
+    assert game.ticking() == "black"
+    assert game.clock_age_ms() is not None
+
+
+def test_a_flagged_clock_is_still_a_reading():
+    """Zero is a real number of seconds left. Only the sentinel is not."""
+    game = a_game(has_clock=True)
+    _apply_state(game, {"moves": "e2e4 e7e5", "wtime": 0, "btime": 1_200})
+
+    assert game.white_time_ms == 0, "0:00 must reach the board, not vanish"
+    assert game.black_time_ms == 1_200
+    assert game.clock_age_ms() is not None
+
+
+def test_anything_at_or_past_the_sentinel_is_refused():
+    """A bound, not an equality test: 2147483647 is where a 32-bit clock stops
+    counting, so at it or past it the number has stopped meaning anything."""
+    for value in (NOT_A_CLOCK_MS, NOT_A_CLOCK_MS + 1, 2 ** 40):
+        game = a_game()
+        _apply_state(game, {"moves": "e2e4", "wtime": value, "btime": value})
+        assert game.white_time_ms is None, f"{value} ms is not a clock"
+    # And one millisecond below it is still a number we pass through, because
+    # inventing an upper bound of our own is how a real long game loses its
+    # clock.
+    game = a_game()
+    _apply_state(game, {"moves": "e2e4", "wtime": NOT_A_CLOCK_MS - 1,
+                        "btime": NOT_A_CLOCK_MS - 1})
+    assert game.white_time_ms == NOT_A_CLOCK_MS - 1
+
+
+def test_the_bound_alone_does_not_catch_a_counted_down_sentinel():
+    """Written down so nobody later reads the bound as the whole fix.
+
+    If Lichess ever runs the clockless sentinel DOWN rather than resending it,
+    the reading that arrives is an ordinary-looking number and this bound lets
+    it through. `has_clock`, set from `gameFull`, is what actually holds -- and
+    `gameFull` is the first event on the board stream, so it is set before any
+    reading arrives in a real game (services/lichess_board_play._run_game_stream
+    relies on that same ordering for the player's colour).
+    """
+    unguarded = a_game()                       # nobody has said: has_clock None
+    _apply_state(unguarded, {"moves": "e2e4", "wtime": NOT_A_CLOCK_MS - 7_000,
+                             "btime": NOT_A_CLOCK_MS - 7_000})
+    assert unguarded.white_time_ms == NOT_A_CLOCK_MS - 7_000, (
+        "the bound is a backstop, not the fix -- if this ever starts passing, "
+        "the bound was widened and that choice needs its own reason"
+    )
+
+    told = a_game(has_clock=False)             # gameFull has been read
+    _apply_state(told, {"moves": "e2e4", "wtime": NOT_A_CLOCK_MS - 7_000,
+                        "btime": NOT_A_CLOCK_MS - 7_000})
+    assert told.white_time_ms is None and told.black_time_ms is None
 
 
 if __name__ == "__main__":

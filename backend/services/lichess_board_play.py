@@ -146,6 +146,13 @@ class LiveGame:
     # is called off. Sent in the opening moves and when a player goes away.
     move_by_ms: Optional[int] = None
     expiration_at: Optional[float] = None
+    # Does this game have a clock at all? `gameFull` carries a `clock` object
+    # ({initial, increment}) only for a game created with a time control, so
+    # its absence is the fact that there is none. True/False once gameFull has
+    # been seen; None means nobody has told us yet (a game picked back up
+    # after a restart, before its first event), and then NOT_A_CLOCK_MS below
+    # is what keeps a nonsense reading off the board.
+    has_clock: Optional[bool] = None
 
     @property
     def finished(self) -> bool:
@@ -194,6 +201,7 @@ class LiveGame:
         guess rather than a reading:
 
         * the game is over -- both clocks stopped;
+        * the game has no clock at all (see `has_clock`);
         * the stream is dead -- we no longer know the position, so we do not
           know whose turn it is, and we would run down the wrong player;
         * no move has been played yet. Lichess's own handling of the clock
@@ -202,6 +210,12 @@ class LiveGame:
           as a broken clock. Sitting still and then stepping down does not.
         """
         if self.finished or not self.stream_alive:
+            return None
+        if self.has_clock is False:
+            # A game with no clock has nothing to run down. Saying "black" here
+            # was harmless on screen -- there is no number to move -- but it is
+            # still a reading we do not have, and it started a redraw timer in
+            # the browser that had nothing to redraw.
             return None
         plies = len((self.moves or "").split())
         if plies == 0:
@@ -423,6 +437,8 @@ def _apply_game_event(user_id: str, event: Dict[str, Any]) -> None:
                 )
                 _GAMES.pop(user_id, None)
                 return
+        # Before the state, so the first reading is already judged against it.
+        game.has_clock = bool(event.get("clock"))
         state = event.get("state") or {}
         _apply_state(game, state)
     elif kind == "gameState":
@@ -467,19 +483,58 @@ def _nudge(user_id: str, kind: str) -> None:
         logger.info("live play: could not nudge the room for %s: %s", user_id, exc)
 
 
+# Lichess's gameState always carries wtime and btime -- the API schema lists
+# both as required -- including for a game that has no clock at all. Mohit, 30
+# Dec, casual against Stockfish level 6 with no time control: both sides read
+# 35791:23, which is 2147483647 ms, the largest signed 32-bit number. That is
+# not a time anyone has left; it is the field saying "there is no clock here".
+NOT_A_CLOCK_MS = 2147483647
+
+
+def _clock_reading(game: LiveGame, value: Any) -> Optional[int]:
+    """One side's remaining time from a board update, or None when this game
+    has no clock to show.
+
+    Two independent ways of knowing, because each covers where the other is
+    blind:
+
+    * `gameFull` carried no `clock` object, so the game was created with no
+      time control. This is the FACT, read from Lichess's own shape, and it
+      holds however the time fields are filled in.
+    * the number is 2147483647 ms or more -- 24.8 days. The Lichess API schema
+      documents no maximum for these fields and says nothing about a clockless
+      game, so this stays as the backstop: it covers a game picked back up
+      after a restart, where gameFull has not arrived yet and `has_clock` is
+      still None, and it would still hold if the shape above ever changed.
+
+    Zero is a real reading (a flagged clock) and is kept as one.
+    """
+    if game.has_clock is False or value is None:
+        return None
+    try:
+        ms = int(value)
+    except (TypeError, ValueError):
+        return None
+    return None if ms >= NOT_A_CLOCK_MS else ms
+
+
 def _apply_state(game: LiveGame, state: Dict[str, Any]) -> None:
     game.moves = state.get("moves", game.moves) or ""
     game.status = state.get("status", game.status) or game.status
     game.winner = state.get("winner", game.winner)
-    if state.get("wtime") is not None:
-        game.white_time_ms = state.get("wtime")
-    if state.get("btime") is not None:
-        game.black_time_ms = state.get("btime")
-    if state.get("wtime") is not None or state.get("btime") is not None:
+    fresh = False
+    for field_name, attr in (("wtime", "white_time_ms"), ("btime", "black_time_ms")):
+        if state.get(field_name) is None:
+            continue
+        reading = _clock_reading(game, state[field_name])
+        setattr(game, attr, reading)
+        fresh = fresh or reading is not None
+    if fresh:
         # Stamped here, where the reading arrives, and not where the payload is
         # built: the gap between the two is exactly the staleness we owe the
         # browser. Lichess's number already includes any increment added after
         # the move, so nothing about the time control needs modelling here.
+        # A clockless game stamps nothing: there is no reading to go stale.
         game.clock_at = time.monotonic()
     if state.get("wdraw"):
         game.draw_offer_from = "white"
