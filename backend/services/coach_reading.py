@@ -243,7 +243,14 @@ def san_in(claim: str) -> List[str]:
     for found in _SAN.finditer(text):
         token = found.group(0)
         if _BARE_SQUARE.match(token):
-            before = re.findall(r"[A-Za-z]+", text[:found.start()])
+            # A list of squares after a square word stays squares: "pawns on
+            # c4, a2 and h4" (the first paid run of SCOPE_1_4_2, 30 Dec, had a
+            # true fact refused because "a2" was read as a pawn move). Step
+            # back over squares, commas and "and"/"or" to the word before.
+            before = re.findall(r"[A-Za-z]+[1-8]?", text[:found.start()])
+            while before and (re.fullmatch(r"[a-h][1-8]", before[-1])
+                              or before[-1].lower() in ("and", "or")):
+                before.pop()
             if before and before[-1].lower() in _SQUARE_WORDS:
                 continue
         move = bare(token)

@@ -127,3 +127,10 @@ def test_the_opponents_move_carries_its_note_for_either_colour():
     wrong_san = [{"move_number": 4, "color": "black",
                   "opponent_previous": {"move_san": "Nf3", "blundered": True}}]
     assert pack.opponent_notes(wrong_san, moves, False) == {}
+
+
+def test_a_list_of_squares_after_on_is_squares_not_pawn_moves():
+    # The first paid run: "captured pawns on c4, a2 and h4" was refused as the
+    # pawn move a2. A pawn move written on its own is still read as a move.
+    assert cr.san_in("Black's bishop captured pawns on c4, a2 and h4") == []
+    assert cr.san_in("then a4 and h4 were played") == ["a4", "h4"]
