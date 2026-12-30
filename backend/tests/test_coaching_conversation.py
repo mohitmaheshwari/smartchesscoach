@@ -551,7 +551,9 @@ def test_his_own_line_is_replayed_move_by_move():
     assert "- Nxc7+ (the opponent) -- takes the pawn on c7, check" in said
     # The thing worth telling him, read straight off the final position.
     # Both the queen and the rook are hanging at the end of it.
-    assert "attacks his queen on b5 and his rook on a8" in said
+    # "his queen on b5" would be a claim about the board he is looking at, and
+    # the queen only reaches b5 inside his line. See the test below.
+    assert "attacks the queen he plays to b5 and his rook on a8" in said
     assert "nothing of his defends them" in said
     assert "You MAY name every move in his line" in said
 
@@ -651,7 +653,7 @@ def test_the_reply_prompt_carries_his_line():
     prompt = model.state["prompts"][-1]
     assert "the line he PLAYED OUT for you" in prompt
     assert "Nxc7+ (the opponent)" in prompt
-    assert "his queen on b5" in prompt
+    assert "the queen he plays to b5" in prompt
     assert "Do NOT count the material in his line" in prompt
     # And the answer about his own line was not thrown out.
     assert act.kind is ActKind.EXPLAIN
@@ -809,3 +811,29 @@ def test_his_line_reaches_the_evidence_packet():
     facts = fork_facts()
     assert list(HIS_LINE) not in _verifier_facts(facts)["evidence_lines"]
     assert list(HIS_LINE) in _verifier_facts(facts, HIS_LINE)["evidence_lines"]
+
+
+def test_a_square_his_line_fills_is_not_claimed_as_the_board():
+    """"queen on b5" is false of the position he is looking at.
+
+    At the move under discussion b5 is empty; his queen only gets there after
+    Qxb5, inside his own line. The shared verifier refuses the phrase, and it
+    is right to -- a student looking at the board sees no queen on b5. A piece
+    already on its square at the root still gets "on <square>".
+    """
+    from services.coaching_conversation import describe_student_line
+    said = "\n".join(describe_student_line(FORK_FEN, HIS_LINE))
+    assert "queen on b5" not in said
+    assert "the queen he plays to b5" in said
+    assert "his rook on a8" in said, "a8 really does hold his rook at the root"
+
+
+def test_the_end_of_line_sentence_passes_the_shared_verifier():
+    """The whole point: the coach can now say it and be allowed to."""
+    facts = fork_facts()
+    payload = {"kind": "explain",
+               "text": ("In your line the knight lands on c7 with check, and "
+                        "the queen you play to b5 has nothing defending it."),
+               "input_mode": "none", "options": [], "if_skipped": "",
+               "focus_san": "Qc6", "rationale": "r", "remember": {}}
+    assert verify_act_text(payload, facts, student_line=HIS_LINE) == []

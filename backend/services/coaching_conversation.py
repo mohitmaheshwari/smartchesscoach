@@ -503,8 +503,23 @@ def describe_student_line(fen_before: str, moves: Sequence[str]) -> List[str]:
             continue
         if board.attackers(not his_colour, square) and not board.attackers(
                 his_colour, square):
-            loose.append(f"his {chess.piece_name(piece.piece_type)} on "
-                         f"{chess.square_name(square)}")
+            # "his queen on b5" is a claim about the board in front of him,
+            # and at the move under discussion b5 is empty -- the queen only
+            # gets there inside his line. The shared verifier refuses it, and
+            # it is right to: a student looking at the position sees no queen
+            # on b5. So a piece that is NOT already on that square at the root
+            # is named as something his line puts there. Measured 30 Dec on a
+            # real run: "says 'queen on b5' but b5 holds nothing", which held
+            # the reply and cost him the answer.
+            root = chess.Board(fen_before)
+            at_root = root.piece_at(square)
+            name = chess.piece_name(piece.piece_type)
+            if at_root is not None and at_root.piece_type == piece.piece_type \
+                    and at_root.color == his_colour:
+                loose.append(f"his {name} on {chess.square_name(square)}")
+            else:
+                loose.append(f"the {name} he plays to "
+                             f"{chess.square_name(square)}")
     if loose:
         named = (loose[0] if len(loose) == 1
                  else " and ".join([", ".join(loose[:-1]), loose[-1]]))
