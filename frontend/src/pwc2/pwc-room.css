@@ -218,7 +218,12 @@
   .pwc-unified .pwc-coach-col { background: hsl(var(--card)); }
   .pwc-unified .pwc-room-bar { min-height: 44px; }
   .pwc-unified .pwc-room-clock { font-size: 1rem; padding: 0.2rem 0.55rem; }
-  .pwc-unified .pwc-room-tools { gap: 0.35rem; }
+  /* The bars carry a clock from 30 Dec, so give the turn chip a smaller
+     face and keep the two groups at their own width: the chip has no
+     shrink and was drawing on top of the clock. */
+  .pwc-unified .pwc-room-turn { font-size: 0.75rem; padding: 0.15rem 0.45rem; }
+  .pwc-unified .pwc-room-who { flex: 0 1 auto; }
+  .pwc-unified .pwc-room-tools { flex: 0 0 auto; gap: 0.35rem; }
   .pwc-unified .pwc-room-tool { padding: 0 0.6rem; }
   .pwc-unified .pwc-room-tool span { display: none; }
   /* The app header has its own sound button. */
@@ -420,4 +425,16 @@
   /* Choosing: the button that starts it must be on the screen, above the menu. */
   .pwc-unified.pwc-live[data-choosing="true"] .pwc-room-bar { display: none; }
   .pwc-unified.pwc-live[data-choosing="true"] .pwc-board-col > div > div { max-width: min(100%, max(150px, calc(100dvh - 530px))); }
+}
+
+/* On a phone the room bar is only about 256px wide -- it matches the
+   board, not the screen -- and the name, the turn chip, the clock and
+   two buttons want 308px. Measured in an iPhone 13 profile, not
+   guessed: the chip was drawing on top of the clock.
+   The clock keeps the space. Nothing is lost: the coach panel right
+   under the board already says whose move it is in bigger type, and
+   the running clock is marked as the side to move. On a tablet the bar
+   is wide enough, so both stay. */
+@media (max-width: 560px) {
+  .pwc-unified .pwc-room-bar .pwc-room-turn { display: none; }
 }
