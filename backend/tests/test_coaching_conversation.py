@@ -655,3 +655,27 @@ def test_the_reply_prompt_carries_his_line():
     assert "Do NOT count the material in his line" in prompt
     # And the answer about his own line was not thrown out.
     assert act.kind is ActKind.EXPLAIN
+
+
+def test_provided_as_plain_english_is_not_refused():
+    """"provided you keep the knight" is good coaching English.
+
+    The house-word gate exists to keep our note-taking vocabulary off his
+    screen, not to police a conditional. A refusal here costs him a real
+    answer and buys nothing, so "provided" is caught only where it points at
+    our own notes -- and "supplied", which has no board sense at all, is
+    caught everywhere.
+    """
+    facts = fork_facts()
+    fine = {"kind": "explain", "text": "You can hold this, provided you keep "
+                                      "the knight on d5.",
+            "input_mode": "none", "options": [], "if_skipped": "",
+            "focus_san": "Qc6", "rationale": "r", "remember": {}}
+    assert verify_act_text(fine, facts) == []
+
+    for bad in ("Look at the provided facts.", "Look at the provided lines.",
+                "That is the supplied best move."):
+        payload = dict(fine, text=bad)
+        found = [v for v in verify_act_text(payload, facts)
+                 if v["check"] == "house_words_in_student_text"]
+        assert found, bad

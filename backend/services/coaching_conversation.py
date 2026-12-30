@@ -1011,7 +1011,12 @@ _HOUSE_WORDS = (
      "say 'the engine's view', or just say which move is better"),
     (re.compile(r"\bcomparable\b", re.I),
      "say 'these were looked at the same way'"),
-    (re.compile(r"\bsupplied\b|\bprovided\b", re.I),
+    # "provided" alone would refuse ordinary coaching English -- "provided you
+    # keep the knight" is a perfectly good sentence, and a refusal there costs
+    # him a real answer. So it is only caught where it points at OUR notes.
+    # "supplied" stays unconditional: it has no board sense at all.
+    (re.compile(r"\bsupplied\b|\bprovided (?:facts?|notes?|lines?|data|"
+                r"material|evaluations?|information|context|record)\b", re.I),
      "drop it -- he cannot see what was supplied to you"),
     (re.compile(r"\bmaterial record\b|\bmaterial count\b", re.I),
      "say what is actually won or lost: 'you end up a rook down'"),
