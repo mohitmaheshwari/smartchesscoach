@@ -213,6 +213,60 @@ def test_a_negative_stored_clock_is_shown_as_zero():
     assert shown["user_time_remaining"] == 0.0
 
 
+# ------------------------------------------- the projection that feeds it
+# The coach's move is applied from a PROJECTED read of the session
+# (routes/coach_play.py), not a whole one. A projection that leaves the clock
+# fields out does not raise: `clock_fields` cannot tell "this game has no
+# clock yet" from "you did not ask for it", so it falls back to the game's
+# base time and silently refunds the coach to full on every single move. The
+# arithmetic tests above all pass a complete document and would never see it,
+# which is why these read the route itself.
+
+def test_a_projection_without_the_clock_fields_fails_silently():
+    # The failure mode itself, written down: no error, just a wrong answer.
+    projected = {"game_mode": "coach", "experience_version": "unified_v1"}
+    fields = cc.clock_fields(projected, "coach", NOW)
+    assert fields["coach_time_remaining"] == 900.0
+    assert "coach_time_remaining_charged" not in fields
+
+
+def test_the_coach_move_read_asks_for_the_clock_fields():
+    import inspect
+    import re
+
+    from routes import coach_play
+
+    source = inspect.getsource(coach_play)
+    # The projection that feeds the coach's own move.
+    block = re.search(
+        r'\{"_id": 0, "game_mode": 1, "experience_version": 1, "user_id": 1,'
+        r'(.{0,200}?)\}',
+        source, re.S)
+    assert block, (
+        "the coach-move session projection in routes/coach_play.py has moved; "
+        "find it and check it still asks for the clock fields"
+    )
+    for field in ("time_control", "coach_time_remaining", "last_move_at"):
+        assert f'"{field}": 1' in block.group(1), (
+            f"the coach-move projection does not ask for {field!r}. Without "
+            "it the coach is charged from the game's base time on every move "
+            "instead of from its own last stamp, and nothing raises."
+        )
+
+
+def test_the_coach_is_charged_from_its_own_stamp_not_from_the_base():
+    # The end-to-end claim, on the shape the route actually passes: a coach
+    # with 840 seconds left that thinks for 20 has 830, not 890.
+    as_projected = {
+        "game_mode": "coach", "experience_version": "unified_v1",
+        "user_id": "u1", "time_control": "15+10",
+        "coach_time_remaining": 840.0, "last_move_at": _ago(20),
+    }
+    fields = cc.clock_fields(as_projected, "coach", NOW)
+    assert fields["coach_time_remaining"] == pytest.approx(830.0)
+    assert fields["coach_time_remaining"] != pytest.approx(890.0)
+
+
 # ------------------------------------------------------------ the held rule
 def test_the_clock_never_ends_the_game():
     """Flag-fall is HELD. Nothing in this module may end anything.
