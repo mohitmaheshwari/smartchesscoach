@@ -649,7 +649,7 @@ def test_the_reply_prompt_carries_his_line():
     )
 
     prompt = model.state["prompts"][-1]
-    assert "the line HE played on the board" in prompt
+    assert "the line he PLAYED OUT for you" in prompt
     assert "Nxc7+ (the opponent)" in prompt
     assert "his queen on b5" in prompt
     assert "Do NOT count the material in his line" in prompt
@@ -695,3 +695,87 @@ def test_his_line_is_not_handed_over_with_move_numbers():
         assert san in body, san
     for ordinal in ("1.", "2.", "3.", "4."):
         assert ordinal not in body, f"{ordinal} would be read as a move number"
+
+
+def test_his_imagined_line_is_not_told_back_as_history():
+    """"the opponent played Bb5" asserts something that never happened.
+
+    He played Qc6 for real; Bb5, Qxb5 and Nxc7+ he played OUT on the board to
+    show an idea. Naming them is fine -- they are his. Saying somebody MADE
+    them is a claim about the game, and the game went another way. This is the
+    sentence a real gpt-4o-mini run produced on his own position, 30 Dec.
+    """
+    facts = fork_facts()
+    payload = {
+        "kind": "explain",
+        "text": ("After your move Qc6, the opponent played Bb5, attacking your "
+                 "queen. When you took the bishop with Qxb5, the opponent "
+                 "responded with Nxc7+."),
+        "input_mode": "none", "options": [], "if_skipped": "",
+        "focus_san": "Qc6", "rationale": "r", "remember": {},
+    }
+    found = [v for v in verify_act_text(payload, facts, student_line=HIS_LINE)
+             if v["check"] == "imagined_line_told_as_history"]
+    assert found, "an imagined line reported as history must not reach him"
+    assert any("would play" in v["detail"] for v in found), found
+
+
+def test_the_same_line_said_as_his_line_passes():
+    """The fix has to leave the coach a way to say the true thing."""
+    facts = fork_facts()
+    for good in (
+        "In your line, after Qc6 they would play Bb5 and hit your queen.",
+        "If you take with Qxb5, the knight comes to c7 with check.",
+        "In your line the knight lands on c7, and your queen on b5 has nothing "
+        "defending it.",
+    ):
+        payload = {"kind": "explain", "text": good, "input_mode": "none",
+                   "options": [], "if_skipped": "", "focus_san": "Qc6",
+                   "rationale": "r", "remember": {}}
+        found = [v for v in verify_act_text(payload, facts, student_line=HIS_LINE)
+                 if v["check"] == "imagined_line_told_as_history"]
+        assert not found, (good, found)
+
+
+def test_his_own_move_may_still_be_spoken_of_in_the_past():
+    """Qc6 he really played. Past tense about it is simply true."""
+    facts = fork_facts()
+    payload = {"kind": "explain", "text": "You played Qc6 and took the diagonal.",
+               "input_mode": "none", "options": [], "if_skipped": "",
+               "focus_san": "Qc6", "rationale": "r", "remember": {}}
+    found = [v for v in verify_act_text(payload, facts, student_line=HIS_LINE)
+             if v["check"] == "imagined_line_told_as_history"]
+    assert not found, found
+
+
+def test_a_move_really_played_in_the_game_is_not_imagined():
+    """moves_played narrows it further: what the game really contains is real."""
+    facts = fork_facts()
+    payload = {"kind": "explain", "text": "The opponent played Bb5.",
+               "input_mode": "none", "options": [], "if_skipped": "",
+               "focus_san": "Qc6", "rationale": "r", "remember": {}}
+    without = [v for v in verify_act_text(payload, facts, student_line=HIS_LINE)
+               if v["check"] == "imagined_line_told_as_history"]
+    assert without, "with no game moves, Bb5 is only his idea"
+    withgame = [v for v in verify_act_text(
+        payload, facts, student_line=HIS_LINE,
+        moves_played={"white": ["Bb5"], "black": ["Qc6"]})
+        if v["check"] == "imagined_line_told_as_history"]
+    assert not withgame, "the game really contains Bb5, so it is history"
+
+
+def test_describing_the_position_the_line_reaches_is_never_refused():
+    """The gate must not touch what the coach is actually for.
+
+    "attacks", "hangs", "wins" describe the position his line reaches. Only
+    verbs that assert somebody MADE the move are the problem.
+    """
+    facts = fork_facts()
+    payload = {"kind": "explain",
+               "text": ("Nxc7+ forks your king and your rook on a8, and your "
+                        "queen on b5 hangs."),
+               "input_mode": "none", "options": [], "if_skipped": "",
+               "focus_san": "Qc6", "rationale": "r", "remember": {}}
+    found = [v for v in verify_act_text(payload, facts, student_line=HIS_LINE)
+             if v["check"] == "imagined_line_told_as_history"]
+    assert not found, found

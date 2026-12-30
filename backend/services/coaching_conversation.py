@@ -450,8 +450,8 @@ def describe_student_line(fen_before: str, moves: Sequence[str]) -> List[str]:
     except ValueError:
         return []
 
-    out = ["", "--- the line HE played on the board, replayed from this "
-               "position ---"]
+    out = ["", "--- the line he PLAYED OUT for you from this position (his "
+               "idea; the game may have gone another way) ---"]
     for index, san in enumerate(played):
         try:
             move = board.parse_san(san)
@@ -518,9 +518,14 @@ def describe_student_line(fen_before: str, moves: Sequence[str]) -> List[str]:
     out.append("  Do NOT count the material in his line and report it: it is "
                "as short as the lines above and a count that short cannot see "
                "the move after it.")
-    out.append("  You MAY name every move in his line: he played them, they are "
-               "on the board. Answer the line he showed you before anything "
+    out.append("  You MAY name every move in his line: he played them out, they "
+               "are on the board. Answer the line he showed you before anything "
                "else.")
+    out.append("  This is a line he PLAYED OUT for you, not the game. Unless you "
+               "know a move in it was really played, never write that the "
+               "opponent played, took, captured or responded with it. Say it as "
+               "his line: \"in your line they would play Bb5\", \"if you take "
+               "with Qxb5, the knight comes to c7\".")
     return out
 
 
@@ -1269,6 +1274,57 @@ def _check_material_claim(body: str, facts: MomentFacts) -> List[Dict[str, str]]
     return violations
 
 
+# A move the student played OUT on the board is nameable, but it is not
+# history. Reported 30 Dec: after the replay went in, the coach answered "the
+# opponent PLAYED Bb5 ... the opponent RESPONDED with Nxc7+" about a line that
+# never happened -- White played Nc3 in the real game. Nothing in that sentence
+# is false about the board; it is false about what occurred, which is a
+# different claim and one the student cannot check.
+#
+# Only verbs that assert somebody MADE the move. Not "attacked", "wins",
+# "hangs": those describe the position the line reaches, which is exactly what
+# the coach is meant to talk about.
+_MOVE_MADE_PAST_RX = re.compile(
+    r"\b(played|took|captured|responded|replied|answered|moved|went|grabbed)\b",
+    re.I)
+# Framing that already tells him the line is hypothetical. A sentence carrying
+# any of these is not asserting history, so it passes -- this is what keeps the
+# check off ordinary conditional coaching English.
+_IMAGINED_FRAMING_RX = re.compile(
+    r"\bwould\b|\bif\b|\bwere\b|\bcould\b|\bcan\b|\bwill\b|\bmight\b"
+    r"|\bmay\b|\bimagine\b|\bsuppose\b|\bin (?:your|that|this) line\b",
+    re.I)
+
+
+def _check_imagined_as_history(body: str, imagined: Sequence[str]
+                               ) -> List[Dict[str, str]]:
+    """Does a sentence say somebody MADE a move that was never made?"""
+    if not imagined:
+        return []
+    found: List[Dict[str, str]] = []
+    for sentence in _SENTENCE_RX.findall(body):
+        if not sentence.strip():
+            continue
+        if _IMAGINED_FRAMING_RX.search(sentence):
+            continue
+        here = [san for san in imagined
+                if re.search(re.escape(san.rstrip("+#")), sentence)]
+        if not here:
+            continue
+        verb = _MOVE_MADE_PAST_RX.search(sentence)
+        if not verb:
+            continue
+        found.append({
+            "check": "imagined_line_told_as_history",
+            "detail": (f"says {verb.group(0).lower()} about "
+                       f"{', '.join(sorted(set(here)))}, which he played OUT on "
+                       f"the board and nobody played in the game. Say it as his "
+                       f"line -- \"in your line they would play "
+                       f"{here[0]}\" -- not as something that happened."),
+        })
+    return found
+
+
 def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts, *,
                     moves_played: Optional[Dict[str, Sequence[str]]] = None,
                     student_line: Optional[Sequence[str]] = None,
@@ -1290,6 +1346,14 @@ def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts, *,
                 for side in (moves_played or {}).values() for m in side}
     happened |= {str(m).strip().rstrip("+#")
                  for m in (student_line or []) if str(m).strip()}
+    # Nameable and actually-played are two different things. His own move is
+    # real; the rest of a line he played out for us is not, unless moves_played
+    # says otherwise.
+    really = {str(m).rstrip("+#")
+              for side in (moves_played or {}).values() for m in side}
+    really.add(str(facts.played_san).strip().rstrip("+#"))
+    imagined = [str(m).strip() for m in (student_line or [])
+                if str(m).strip() and str(m).strip().rstrip("+#") not in really]
     if moves_played:
         packet["moves_played"] = dict(moves_played)
     violations: List[Dict[str, str]] = []
@@ -1311,6 +1375,8 @@ def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts, *,
                            f"'winning', 'losing', 'about equal' or 'you end up a rook "
                            f"down' instead of a centipawn figure."),
             })
+        for item in _check_imagined_as_history(body, imagined):
+            violations.append({**item, "where": where})
         for pattern, instead in _HOUSE_WORDS:
             found = pattern.findall(body)
             if found:
