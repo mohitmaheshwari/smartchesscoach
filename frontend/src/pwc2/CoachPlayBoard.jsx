@@ -202,6 +202,17 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                 <span className="pwc-room-turn">{coachThinking ? "Thinking…" : "To move"}</span>
               )}
             </div>
+            {/* Mohit asked for a clock here, 30 Dec. Same element, class and
+                low-time mark as the room against a person
+                (LichessRoom.jsx:56-62), so the two rooms read alike rather
+                than each inventing a clock. Reaching 0:00 is not an ending:
+                flag-fall waits on the rule for games a student leaves. */}
+            <span className="pwc-room-clock"
+                  data-low={gameClocks.coach <= 30}
+                  data-ticking={gameClocks.ticking === "coach" ? "yes" : "no"}
+                  data-testid="room-coach-clock">
+              {mmss(gameClocks.coach)}
+            </span>
           </div>
         ) : (
           <div className="flex items-center justify-between mb-2 p-2 rounded-lg bg-muted/50 text-sm">
@@ -517,6 +528,19 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
               {isPlayerTurn && !gameOver && !clockDone && <span className="pwc-room-turn">Your move</span>}
             </div>
             <div className="pwc-room-tools">
+              {/* The student's clock sits with the tools rather than as a
+                  third child of the bar: the bar is space-between, and a
+                  third child would push "You" and the buttons apart. Clock
+                  practice keeps its own clock above the board and is not
+                  shown here, or the same seconds would be counted twice. */}
+              {!clockPractice && (
+                <span className="pwc-room-clock"
+                      data-low={gameClocks.user <= 30}
+                      data-ticking={gameClocks.ticking === "player" ? "yes" : "no"}
+                      data-testid="room-student-clock">
+                  {mmss(gameClocks.user)}
+                </span>
+              )}
               <button type="button" className="pwc-room-tool pwc-room-sound !px-0" onClick={() => setSoundOff(!soundOff)} title={soundOff ? "Board sound off" : "Board sound on"} aria-label={soundOff ? "Turn board sound on" : "Turn board sound off"} aria-pressed={!soundOff} data-testid="board-sound-toggle">
                 {soundOff ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
               </button>
