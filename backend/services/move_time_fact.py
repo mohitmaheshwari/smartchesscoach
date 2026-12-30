@@ -33,12 +33,15 @@ median move already takes 16.7 seconds. Absolute cuts covered 27.5 / 35.5 /
 covers 27.9 / 30.4 / 34.8 / 28.6. Measured in
 `chessguru_tasks/TIME_CONTEXT/logs/step2_coverage_run1.log` over 14,704 moves.
 
-Per student where there is enough of their own play, cohort otherwise: a
-cohort cut can be badly wrong for one person (S03's own cut covers 25.1 per
-cent of their big mistakes where the cohort cut covers 10.7; S11's own 27.0
-against the cohort's 54.8). Where a student has their own cut, own and cohort
-pick the same fact 89.6 per cent of the time, so the fallback is a stand-in
-rather than a different feature.
+Per student, from their own play. A shared cut can be badly wrong for one
+person: S03's own cut covers 25.1 per cent of their big mistakes where the
+cohort cut covers 10.7, and S11's own covers 27.0 against the cohort's 54.8.
+Where a student has their own cut, own and cohort pick the same fact 89.6 per
+cent of the time, which is why the scope treats a shared cut as a reasonable
+stand-in rather than a different feature.
+
+V1 HAS NO STAND-IN. A student without enough of their own play in a family
+gets silence, not a borrowed cut. `facts_for_game` carries the reason.
 
 NO FLOOR. A one-second floor was considered for the dropped sentence and
 measured to do the opposite of its purpose: it RAISED blitz coverage from 30.4
@@ -66,7 +69,9 @@ BIG_MISTAKES = frozenset({"mistake", "blunder"})
 LOW_PERCENTILE = 10
 HIGH_PERCENTILE = 90
 
-#: Below this many of a student's own moves in a family, use the cohort cut.
+#: Below this many of a student's own moves in a family, V1 says nothing at
+#: all. The scope asks for a cohort cut here; see `facts_for_game` for why
+#: this version stays silent instead.
 MIN_MOVES_FOR_OWN = 200
 
 #: A base time under this many seconds is blitz, at or above it is rapid.
