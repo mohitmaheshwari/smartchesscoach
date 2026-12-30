@@ -477,7 +477,12 @@ def describe_student_line(fen_before: str, moves: Sequence[str]) -> List[str]:
             notes.append("checkmate")
         elif board.is_check():
             notes.append("check")
-        out.append(f"  {index + 1}. {san} ({who})"
+        # No "1." / "2." here. Numbering the plies from one made the coach
+        # write "1. Qc6, 2. Bb5" to a student whose game was on move 7 -- it
+        # read our list positions as move numbers and published them. Measured
+        # on a real gpt-4o-mini run, 30 Dec. A dash carries the order without
+        # claiming a move number we are not tracking.
+        out.append(f"  - {san} ({who})"
                    + (f" -- {', '.join(notes)}" if notes else ""))
 
     # NOT a material count. His line is short too, and a count over a short

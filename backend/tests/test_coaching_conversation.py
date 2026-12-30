@@ -545,10 +545,10 @@ def test_his_own_line_is_replayed_move_by_move():
 
     said = "\n".join(describe_student_line(FORK_FEN, HIS_LINE))
 
-    assert "1. Qc6 (he)" in said
-    assert "2. Bb5 (the opponent)" in said
-    assert "3. Qxb5 (he) -- takes the bishop on b5" in said
-    assert "4. Nxc7+ (the opponent) -- takes the pawn on c7, check" in said
+    assert "- Qc6 (he)" in said
+    assert "- Bb5 (the opponent)" in said
+    assert "- Qxb5 (he) -- takes the bishop on b5" in said
+    assert "- Nxc7+ (the opponent) -- takes the pawn on c7, check" in said
     # The thing worth telling him, read straight off the final position.
     # Both the queen and the rook are hanging at the end of it.
     assert "attacks his queen on b5 and his rook on a8" in said
@@ -679,3 +679,19 @@ def test_provided_as_plain_english_is_not_refused():
         found = [v for v in verify_act_text(payload, facts)
                  if v["check"] == "house_words_in_student_text"]
         assert found, bad
+
+
+def test_his_line_is_not_handed_over_with_move_numbers():
+    """The replay must not number his plies from one.
+
+    It did, and on a real gpt-4o-mini run the coach copied those list positions
+    into the student's text as move numbers -- "1. Qc6, 2. Bb5" on a game that
+    was at move 7. Our ordering cue became his notation, and it was wrong.
+    """
+    from services.coaching_conversation import describe_student_line
+    out = describe_student_line(FORK_FEN, HIS_LINE)
+    body = "\n".join(out)
+    for san in HIS_LINE:
+        assert san in body, san
+    for ordinal in ("1.", "2.", "3.", "4."):
+        assert ordinal not in body, f"{ordinal} would be read as a move number"
