@@ -633,6 +633,29 @@ def printed_line(engine: Mapping[str, Any], row: Mapping[str, Any],
     return punishment_line(engine_row).split()
 
 
+def printed_verdict(engine: Mapping[str, Any], row: Mapping[str, Any],
+                    student_white: Optional[bool]) -> Dict[str, Optional[str]]:
+    """{"better": the move the text called better, "verdict": the word it
+    printed (mistake, blunder, good...)} for this move, each None when the
+    text printed none. "noted" says whether the move had an engine note at
+    all; a student move without one was within a fifth of a pawn of the
+    engine's choice. Same rule as game_text and _engine_note."""
+    out: Dict[str, Optional[str]] = {"better": None, "verdict": None, "noted": None}
+    if row.get("white") is not student_white:
+        return out
+    engine_row = engine.get(_position(row.get("fen_before"))) or {}
+    if not engine_row:
+        return out
+    note = _engine_note(engine_row)
+    out["noted"] = "yes" if note else "no"
+    if note:
+        better = str(engine_row.get("best_move") or "").strip()
+        quality = str(engine_row.get("evaluation") or "").strip()
+        out["better"] = better or None
+        out["verdict"] = quality.lower() or None
+    return out
+
+
 def game_text(entry: Mapping[str, Any],
               analysis: Optional[Mapping[str, Any]] = None,
               number: Optional[int] = None,
@@ -1003,6 +1026,10 @@ async def gather_for_reading(db, user_id: str,
                        # ("the engine then plays ..."), as SAN, or []. The
                        # checker proves "who takes what in the line" on it.
                        "line": printed_line(
+                           _evaluations(analyses.get(str(c["game"].get("game_id")))),
+                           m, user_is_white(c["game"])),
+                       # The "<- X was better; mistake" note, when printed.
+                       **printed_verdict(
                            _evaluations(analyses.get(str(c["game"].get("game_id")))),
                            m, user_is_white(c["game"]))}
                       for m in move_rows.get(str(c["game"].get("game_id")), [])],

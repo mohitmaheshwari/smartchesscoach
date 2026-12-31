@@ -40,7 +40,8 @@ def pack_games():
                         "ply": m["ply"], "fen_after": m["fen_after"],
                         "before_seconds": m["before_seconds"],
                         "spent_seconds": m["spent_seconds"],
-                        "line": []} for m in moves],
+                        "line": [], "better": None, "verdict": None,
+                        "noted": None} for m in moves],
              "student_is_white": True,
              "student_rating": 1704, "opponent_rating": 1690}]
 

@@ -332,12 +332,21 @@ def _check_fact_moves(fact: Mapping[str, Any],
         return {"claim": claim, "verdict": "unverified",
                 "why": "no move written in notation to check"}
     played = {bare(r.get("san")) for r in rows}
+    # A fact that cites ids may name any move at a cited ply, and the better
+    # move and engine line the text printed there. 31 Dec retest: "13.Bxf6
+    # Bxf6 14.Qxd5 Qxd5" cited plies 25-29 under move 14, and "the engine
+    # preferred c6" cited the move it was printed on; both true, both were
+    # refused because only the one cited move number was read.
+    played |= _cited_moves(fact, game)
     # "After ...Bxf3+, Black had almost no clock left" is about the move AFTER
     # Bxf3+, and trial 5 cited it there (move 30), so a true fact was refused.
     # A move written straight after "after" may be one move earlier than the
     # cited one -- one move, and only that move, still checked against the row.
     before = {bare(r.get("san")) for r in (game.get("moves") or [])
               if int(r.get("move_number") or 0) == move_number - 1}
+    # ...or the move just before the first ply the fact cites (31 Dec retest:
+    # "After h6, White exchanged bishops..." cited the plies after 12...h6).
+    before |= _move_before_cited(fact, game)
     for move in named:
         if move not in played and move in before and re.search(
                 r"\bafter\s+(?:\d+\.+\s*|\.\.\.\s*)?" + re.escape(move),
@@ -367,6 +376,37 @@ def _check_fact_moves(fact: Mapping[str, Any],
     if wrong_colour:
         return {"claim": claim, "verdict": "wrong", "why": wrong_colour}
     return {"claim": claim, "verdict": "right"}
+
+
+def _cited_moves(fact: Mapping[str, Any], game: Mapping[str, Any]) -> set:
+    """Moves played at the plies this fact cites, and the better move and
+    engine line printed at them. Empty when the pack has no ids."""
+    evidence = game.get("evidence") or {}
+    by_ply = {int(r["ply"]): r for r in (game.get("moves") or []) if r.get("ply")}
+    out: set = set()
+    for x in (fact.get("evidence") or []):
+        item = evidence.get(str(x).strip())
+        if not item:
+            continue
+        row = by_ply.get(int(item["ply"])) or {}
+        out.add(bare(row.get("san")))
+        if row.get("better"):
+            out.add(bare(row["better"]))
+        out.update(bare(m) for m in (row.get("line") or []))
+    out.discard("")
+    return out
+
+
+def _move_before_cited(fact: Mapping[str, Any], game: Mapping[str, Any]) -> set:
+    """The move played just before the first ply this fact cites, or empty."""
+    evidence = game.get("evidence") or {}
+    plies = [int(evidence[str(x).strip()]["ply"]) for x in (fact.get("evidence") or [])
+             if str(x).strip() in evidence]
+    if not plies:
+        return set()
+    row = next((r for r in (game.get("moves") or [])
+                if r.get("ply") and int(r["ply"]) == min(plies) - 1), None)
+    return {bare(row.get("san"))} if row else set()
 
 
 def _colour_says_wrong(claim: str, rows: Sequence[Mapping[str, Any]],
@@ -439,6 +479,10 @@ _WIN = re.compile(
     r"(pawn|knight|bishop|rook|queen|piece|material|exchange)", re.I)
 _MATERIAL_WORD = re.compile(r"\b(pawn|knight|bishop|rook|queen|piece|material|exchange)s?\b", re.I)
 _HYPOTHETICAL = re.compile(r"\b(could|would|might|can|may|should|threat\w*|if)\b", re.I)
+#: "The game went on without White winning the knight" says NO material
+#: changed hands; read as a win claim it was refused (31 Dec retest).
+_NEGATED = re.compile(r"\b(without|not|never|no|didn't|did not|failed to|"
+                      r"couldn't|could not|wasn't|was not)\b", re.I)
 
 
 def _material(fen: str) -> Dict[bool, int]:
@@ -521,6 +565,9 @@ def material_claim_wrong(text: str, game: Mapping[str, Any], ply: int) -> Option
     student_white = game.get("student_is_white")
     loss = _LOSS.search(text)
     win = _WIN.search(text)
+    for found in (loss, win):
+        if found and _NEGATED.search(text[max(0, text.rfind(",", 0, found.start()) + 1):found.start()]):
+            return None                      # "without winning", "did not lose"
     if loss and _MATERIAL_WORD.search(text):
         verb = loss.group(1).lower()
         if verb.startswith("let ") or verb.startswith("allowed "):
@@ -697,12 +744,30 @@ _THREATENER = re.compile(
     r"\b(white|black|you|they)(?:['’]s\s+(?:king|queen|rook|bishop|knight|pawn))?"
     r"\s+(?:now\s+|also\s+|then\s+|still\s+)?(?:threaten\w*|(?:is|was|are|were)\s+threatening)",
     re.I)
-_MATE_WORD = re.compile(r"\b(mate|mating|checkmate)\b", re.I)
+#: A MATE threat names mate as the threat itself: "mate threat", "threat of
+#: mate", "threatens checkmate", "mating threat". "you answered the pawn
+#: threat ... their queen delivered checkmate" is a threat to a pawn and a
+#: mate that happened; read as a mate threat it was refused (31 Dec retest).
+_MATE_WORD = re.compile(
+    r"\b(?:mat(?:e|ing)|checkmate)\s+threat|\bthreat\w*\s+(?:of\s+|to\s+)?(?:a\s+)?"
+    r"(?:mate|checkmate|mating)\b|\bthreaten\w*\s+(?:to\s+)?(?:check)?mate", re.I)
 
 
-_OWNED = re.compile(
-    r"\b(your|their|white['’]s|black['’]s)\s+((?:[a-h]-)?(?:queen|rook|bishop|knight|pawn)s?"
-    r"(?:\s*(?:,|and)\s*(?:the\s+)?(?:[a-h]-)?(?:queen|rook|bishop|knight|pawn)s?)*)", re.I)
+_PIECES_GROUP = (r"((?:[a-h]-)?(?:queen|rook|bishop|knight|pawn)s?"
+                 r"(?:\s*(?:,|and)\s*(?:the\s+|your\s+|their\s+)?(?:[a-h]-)?"
+                 r"(?:queen|rook|bishop|knight|pawn)s?)*)")
+_OWNER = r"(your|their|white['’]s|black['’]s)"
+#: The pieces a threat is ABOUT, said only these ways: "threatens your rook",
+#: "a threat to their queen", "your rook and knight are under threat",
+#: "putting your rook and knight under threat". 31 Dec retest: "you answered
+#: the pawn threat with your rook" names a rook that is not threatened.
+_THREAT_TARGETS = (
+    re.compile(r"\bthreaten\w*\s+(?:both\s+)?" + _OWNER + r"\s+" + _PIECES_GROUP, re.I),
+    re.compile(r"\bthreat\w*\s+(?:to|against|on)\s+" + _OWNER + r"\s+" + _PIECES_GROUP, re.I),
+    re.compile(r"\b" + _OWNER + r"\s+" + _PIECES_GROUP
+               + r"\s+(?:(?:is|are|was|were|now|still|both)\s+){0,2}"
+               r"(?:under\s+(?:a\s+)?threat|threatened)\b", re.I),
+)
 
 
 def _mates_within(board: Any, moves: int) -> bool:
@@ -777,18 +842,52 @@ def threat_claim_wrong(text: str, board: Any, default_threatener: bool,
                         f"on {chess.square_name(sq)}: it could not be won even if the "
                         f"other side passed")
         return None
-    # No square: the pieces named as the threatened side's own ("your rook
-    # and knight", "Black's queen"). A piece named any other way is left alone.
+    # No square: the pieces a threat phrase names as threatened ("threatens
+    # your rook", "your rook and knight under threat"). Others are left alone.
     kinds = set()
-    for group in _OWNED.finditer(text):
-        if _colour_of(group.group(1).replace("’", "'").split("'")[0],
-                      student_white) == (not threatener):
-            kinds.update(_PIECE_NAMES[w.lower()] for w in
-                         re.findall(r"(queen|rook|bishop|knight|pawn)", group.group(2), re.I))
+    for pattern in _THREAT_TARGETS:
+        for group in pattern.finditer(text):
+            if _colour_of(group.group(1).replace("’", "'").split("'")[0],
+                          student_white) == (not threatener):
+                kinds.update(_PIECE_NAMES[w.lower()] for w in
+                             re.findall(r"(queen|rook|bishop|knight|pawn)", group.group(2), re.I))
     for kind in kinds:
         if not any(b.piece_at(sq).piece_type == kind for sq in loose):
             return (f"{side} does not threaten any {chess.piece_name(kind)}: none "
                     f"could be won even if the other side passed")
+    return None
+
+
+_MISTAKE = re.compile(r"\b(mistakes?|blunders?|errors?|inaccurac(?:y|ies)|bad moves?)\b", re.I)
+_NOT_A_MISTAKE = re.compile(r"\b(?:not|no|never)\s+(?:a\s+|an\s+)?(?:real\s+|big\s+)?"
+                            r"(?:mistake|blunder|error|inaccuracy|bad move)", re.I)
+_BAD_VERDICTS = ("inaccuracy", "mistake", "blunder", "miss", "missed win")
+
+
+def verdict_claim_wrong(claim: str, game: Mapping[str, Any],
+                        plies: Sequence[int]) -> Optional[str]:
+    """Rule 9. A move this claim calls a mistake must be one the engine
+    marked as an inaccuracy, mistake or blunder where the text printed it.
+
+    31 Dec retest: "long thinks did not prevent mistakes, including the
+    think before Qxf8" -- the text called 22.Qxf8 good. Only moves at cited
+    plies that carry an engine note are read; the opponent's moves carry no
+    verdict and are left alone."""
+    if not _MISTAKE.search(claim) or _NOT_A_MISTAKE.search(claim):
+        return None
+    named = set(san_in(claim))
+    rows = _by_ply(game)
+    for ply in plies:
+        row = rows.get(ply) or {}
+        san = bare(row.get("san"))
+        if san not in named or not row.get("noted"):
+            continue
+        verdict = str(row.get("verdict") or "").lower()
+        if row["noted"] == "no":
+            return (f"{row.get('san')} was not a mistake: it was within a fifth of "
+                    f"a pawn of the engine's own choice")
+        if verdict and verdict not in _BAD_VERDICTS:
+            return f"{row.get('san')} was not a mistake: the engine called it {verdict}"
     return None
 
 
@@ -856,7 +955,7 @@ def check_evidence(fact: Mapping[str, Any], game: Mapping[str, Any], number: int
         why = material_claim_wrong(claim, game, ply)
         if why:
             return {"claim": claim, "verdict": "wrong", "why": why}
-    why = capture_claim_wrong(claim, game, plies)
+    why = capture_claim_wrong(claim, game, plies) or verdict_claim_wrong(claim, game, plies)
     if why:
         return {"claim": claim, "verdict": "wrong", "why": why}
     first = rows.get(plies[0]) or {}
@@ -1436,7 +1535,10 @@ def unmatched(sentence: str, tokens: Tuple[set, set]) -> List[str]:
     none (an opinion, a habit, a question) is left to the other checks."""
     squares, moves = tokens
     named_moves = san_in(sentence)
-    missing = [m for m in named_moves if m not in moves]
+    # A bare square read as a pawn move ("keeping d5 safe") also matches a
+    # fact naming that square: the two cannot be told apart in prose.
+    missing = [m for m in named_moves if m not in moves
+               and not (_BARE_SQUARE.match(m) and m in squares)]
     inside = {sq for m in named_moves for sq in re.findall(r"[a-h][1-8]", m)}
     missing += [sq for sq in _SQUARE.findall(sentence)
                 if sq not in squares and sq not in inside and sq not in missing]

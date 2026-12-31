@@ -228,3 +228,60 @@ def test_the_engine_line_is_only_carried_where_the_text_printed_it():
     row = games_from(TRADE)[0]["moves"][6]          # 4. Bxc6, White's move
     assert pack.printed_line({}, row, True) == []    # no engine row: nothing printed
     assert pack.printed_line({}, row, False) == []   # the opponent's move: never a line
+
+
+# --- 31 Dec retest: true facts the old one-move rule refused -------------------
+
+def test_a_fact_may_name_any_move_at_the_plies_it_cites():
+    games = games_from(TRADE)
+    out = cr.check_fact({"claim": "White played Bxc6 and Black took back with dxc6",
+                         "game": 1, "move": 5, "evidence": ["G1:P7", "G1:P8"]}, games)
+    assert out["verdict"] != "wrong", out
+    out = cr.check_fact({"claim": "White played Bxc6 and then Qh5", "game": 1, "move": 5,
+                         "evidence": ["G1:P7", "G1:P8"]}, games)
+    assert out["verdict"] == "wrong"
+
+
+def test_the_better_move_printed_at_a_cited_ply_may_be_named():
+    games = games_from(TRADE)
+    games[0]["moves"][6].update(better="Ba4", verdict="mistake", noted="yes")
+    out = cr.check_fact({"claim": "The engine preferred Ba4 to Bxc6", "game": 1, "move": 4,
+                         "evidence": ["G1:P7"]}, games)
+    assert out["verdict"] != "wrong", out
+
+
+def test_after_may_name_the_move_just_before_the_cited_plies():
+    games = games_from(TRADE)
+    out = cr.check_fact({"claim": "After a6, White took on c6 with Bxc6", "game": 1,
+                         "move": 5, "evidence": ["G1:P7"]}, games)
+    assert out["verdict"] != "wrong", out
+
+
+def test_without_winning_is_not_a_win_claim():
+    game = games_from(TRADE)[0]
+    assert cr.material_claim_wrong("The game went on without White winning the bishop",
+                                   game, 7) is None
+    assert cr.material_claim_wrong("White won the bishop", game, 7)
+
+
+def test_a_threat_to_a_pawn_beside_a_mate_that_happened_is_no_mate_threat():
+    said = "You answered the pawn threat with your rook, and their queen delivered checkmate."
+    assert cr.threat_claim_wrong(said, NO_MATE, False, True) is None
+    assert cr.threat_claim_wrong("They had a threat of mate.", NO_MATE, False, True)
+
+
+def test_a_move_called_a_mistake_must_be_one():
+    games = games_from(TRADE)
+    games[0]["moves"][6].update(better="Ba4", verdict="good", noted="yes")
+    fact = {"claim": "4.Bxc6 was a mistake", "game": 1, "move": 4, "evidence": ["G1:P7"]}
+    out = cr.check_fact(fact, games)
+    assert out["verdict"] == "wrong" and "the engine called it good" in out["why"]
+    games[0]["moves"][6]["verdict"] = "mistake"
+    assert cr.check_fact(fact, games)["verdict"] != "wrong"
+    games[0]["moves"][6]["verdict"] = "good"
+    assert cr.check_fact(dict(fact, claim="4.Bxc6 was not a mistake"), games)["verdict"] != "wrong"
+
+
+def test_a_bare_square_read_as_a_move_matches_a_fact_square():
+    tokens = cr._fact_tokens([{"claim": "White took the pawn on d5"}])
+    assert cr.unmatched("How can you keep d5 safe?", tokens) == []
