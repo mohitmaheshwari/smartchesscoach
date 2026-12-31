@@ -285,3 +285,57 @@ def test_a_move_called_a_mistake_must_be_one():
 def test_a_bare_square_read_as_a_move_matches_a_fact_square():
     tokens = cr._fact_tokens([{"claim": "White took the pawn on d5"}])
     assert cr.unmatched("How can you keep d5 safe?", tokens) == []
+
+
+# --- 31 Dec: a defence must be real, a cost must survive the exchange -----------
+
+def _one_move_game(fen, uci, number=26):
+    board = chess.Board(fen)
+    move = chess.Move.from_uci(uci)
+    san = board.san(move)
+    after = board.copy()
+    after.push(move)
+    return {"game_id": "g1", "student_is_white": board.turn == chess.WHITE,
+            "moves": [{"ply": 1, "move_number": number, "white": board.turn == chess.WHITE,
+                       "san": san, "uci": uci, "fen_before": fen, "fen_after": after.fen()}]}
+
+
+BLOCKED = "k7/8/8/8/1n6/8/P1P5/2KR4 w - - 0 1"   # the c2 pawn stands between d2 and a2
+OPEN = "k7/8/8/8/1n6/8/P7/2KR4 w - - 0 1"
+
+
+def test_a_guard_through_a_blocked_line_is_no_guard():
+    game = _one_move_game(BLOCKED, "d1d2")
+    why = cr.defence_claim_wrong("You covered the pawn with your rook.", game, [1])
+    assert why and "blocked line" in why
+    why = cr.defence_claim_wrong("You answered that threat with your rook.", game, [1])
+    assert why and "did not answer the threat" in why
+
+
+def test_a_guard_on_an_open_line_holds():
+    game = _one_move_game(OPEN, "d1d2")
+    assert cr.defence_claim_wrong("You covered the pawn with your rook.", game, [1]) is None
+    assert cr.defence_claim_wrong("You answered that threat with your rook.", game, [1]) is None
+
+
+def test_lines_about_a_move_not_played_are_left_alone():
+    game = _one_move_game(BLOCKED, "d1d2")
+    for said in ("Find a move that covers the pawn.", "Could your rook cover the pawn?",
+                 "You moved the rook instead of covering the pawn."):
+        assert cr.defence_claim_wrong(said, game, [1], past_only=True) is None
+
+
+def test_a_cost_that_comes_back_in_the_exchange_is_wrong():
+    game = games_from(TRADE)[0]
+    why = cr.cost_claim_wrong("That capture can cost you the bishop.", game, 7)
+    assert why and "lost no material" in why
+    assert cr.cost_claim_wrong("It costs the bishop, but you win it back.", game, 7) is None
+    assert cr.cost_claim_wrong("That move cost you the bishop.", games_from(LOSS)[0], 3) is None
+
+
+def test_the_letter_cost_is_read_at_the_teaching_move():
+    games = games_from(TRADE)
+    teach = {"game": 1, "move": 4, "side": "white", "idea": "x"}
+    said = cr.check_letter("That capture can cost you the bishop.", games, [], teach)
+    assert said and "lost no material" in said[0]["why"]
+    assert cr.check_letter("That capture can cost you the bishop.", games, []) == []

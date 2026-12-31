@@ -54,7 +54,10 @@ DEFAULT_MODEL = os.environ.get("COACHING_CONVERSATION_MODEL", "gpt-6-luna")
 #: 22 Dec, first real run (Mohit's account, gpt-6-luna): 8,000 was spent
 #: entirely on thinking on a retry, and a first answer used 7,776 of it.
 #: The second run, at 16,000, used up to 14,011. Hence 16,000.
-MAX_TOKENS = 16000
+#: 31 Dec, SCOPE_1_4_2's paid retest: one call in five used all 16,000 and
+#: gave no answer. Raised to 32,000 (coordinator; performance is not a
+#: constraint).
+MAX_TOKENS = 32000
 
 #: The critic's budget. 22 Dec, fourth real run: at 1,500 gpt-6-luna spent
 #: all of it thinking and wrote nothing, so the critic never ran. Thinking is
@@ -891,6 +894,163 @@ def verdict_claim_wrong(claim: str, game: Mapping[str, Any],
     return None
 
 
+# --------------------------------------------- a defence, and a cost (rules 10, 11)
+#
+# Coordinator, 31 Dec, from the paid retest:
+#  10. A move said to cover, guard, defend or protect a piece, or to answer or
+#      meet a threat, must do it on the board after that move, with the line
+#      open. The retest said "you covered the pawn" of 26.Rd2; White's own pawn
+#      on c2 stood between the rook and a2.
+#  11. A "cost you a pawn" claim, hedged or not, is read over the whole exchange
+#      (the same window as rule 6). If material comes back level it is wrong,
+#      unless the same sentence says it comes back. The retest said chasing the
+#      bishop "can cost you the pawn"; 15...Bxb2 took one straight back.
+
+_DEFEND_VERB = re.compile(
+    r"\b(cover(?:s|ed|ing)?|defend(?:s|ed|ing)?|guard(?:s|ed|ing)?|protect(?:s|ed|ing)?)\b"
+    r"|\b(answer(?:s|ed|ing)?|met|meets?|meeting|dealt\s+with|deals?\s+with|"
+    r"stopped|stops?|parried|parr(?:y|ies))\s+(?:the|that|this|their|his|her|a)\s+"
+    r"(?:(pawn|knight|bishop|rook|queen)\s+|\w+\s+)?threat", re.I)
+_DEFEND_PAST = re.compile(r"\b(covered|defended|guarded|protected|answered|met|dealt|"
+                          r"stopped|parried)\b", re.I)
+_DEFEND_SKIP = re.compile(r"\b(if|could|would|should|can|might|may|will|try|tries|"
+                          r"find|instead|without|not|never|didn't|failed|need|needs|"
+                          r"must|want|wants)\b|\?\s*$", re.I)
+_DEFEND_TARGET = re.compile(
+    r"\s+(?:the|your|their|that|this|a|its|his|her|white['’]s|black['’]s)?\s*"
+    r"(?:([a-h])-pawn\b|(pawn|knight|bishop|rook|queen)\s+on\s+([a-h][1-8])\b|"
+    r"(pawn|knight|bishop|rook|queen)s?\b|([a-h][1-8])\b)", re.I)
+_WITH_PIECE = re.compile(r"\bwith\s+(?:your|their|the|his|her|its|white['’]s|black['’]s)\s+"
+                         r"(king|queen|rook|bishop|knight|pawn)\b", re.I)
+
+
+def defence_claim_wrong(text: str, game: Mapping[str, Any], plies: Sequence[int],
+                        past_only: bool = False) -> Optional[str]:
+    """Rule 10. Why "<move> covered / answered the threat" is false, or None.
+
+    Judged on the moves at `plies` (a fact's cited plies, or the one move a
+    sentence is anchored to). When the sentence names the piece that moved
+    ("with your rook"), only moves of that piece count. True when, after one
+    of those moves, the moved piece guards the named piece with the line open
+    (python-chess attackers: a blocked line is no guard); a threat is also
+    answered when the threatened piece moved away or can no longer be won,
+    or a mate threat is gone. Questions, "if" and "instead of" lines, and
+    (past_only) present-tense lines about a move not yet played, are left
+    alone. A position in check is left alone."""
+    import chess
+    from services.position_change import winnable
+    text = str(text or "")
+    verb = _DEFEND_VERB.search(text)
+    if not verb or _DEFEND_SKIP.search(text):
+        return None
+    if past_only and not _DEFEND_PAST.search(text):
+        return None
+    covering = verb.group(1) is not None
+    kind = file_letter = None
+    square = None
+    if covering:
+        target = _DEFEND_TARGET.match(text, verb.end())
+        if target:
+            file_letter = target.group(1)
+            kind = target.group(2) or target.group(4)
+            square = target.group(3) or target.group(5)
+    else:
+        kind = verb.group(3)
+    named_piece = _WITH_PIECE.search(text)
+    rows = _by_ply(game)
+    judged = False
+    for ply in plies:
+        row = rows.get(ply) or {}
+        if not row.get("fen_before") or not row.get("uci"):
+            continue
+        before = chess.Board(row["fen_before"])
+        move = chess.Move.from_uci(row["uci"])
+        moved = before.piece_at(move.from_square)
+        if moved is None or before.is_check():
+            continue
+        if named_piece and moved.piece_type != _PIECE_NAMES[named_piece.group(1).lower()]:
+            continue
+        mover = before.turn
+        after = before.copy(stack=False)
+        after.push(move)
+        threatened = winnable(before, mover) or {}
+        if square:
+            targets = [chess.parse_square(square.lower())]
+        else:
+            pool = [sq for sq, pc in before.piece_map().items()
+                    if pc.color == mover and pc.piece_type != chess.KING
+                    and (kind is None or pc.piece_type == _PIECE_NAMES[kind.lower()])
+                    and (file_letter is None or chess.square_file(sq) == "abcdefgh".index(file_letter.lower()))]
+            targets = [sq for sq in pool if sq in threatened] or (pool if (kind or file_letter) else [])
+        judged = True
+        if covering:
+            if any(sq != move.from_square and move.to_square in after.attackers(mover, sq)
+                   for sq in targets):
+                return None
+            continue
+        # Answering a threat.
+        if not targets and not threatened:
+            b = before.copy(stack=False)
+            b.push(chess.Move.null())
+            if _mates_within(b, 2):
+                a = after.copy(stack=False)
+                if a.is_check() or not _mates_within(a, 2):
+                    return None
+            continue
+        still = winnable(after, mover) or {}
+        for sq in (targets or list(threatened)):
+            if move.from_square == sq and move.to_square not in still:
+                return None                      # the piece itself stepped away
+            if sq not in still or move.to_square in after.attackers(mover, sq):
+                return None
+    if not judged:
+        return None
+    what = (f"the {kind.lower()}" if kind else f"the {file_letter}-pawn" if file_letter
+            else square or "what was under threat")
+    side_move = ", ".join(f"{rows[p]['move_number']}{'.' if rows[p]['white'] else '...'}"
+                          f"{rows[p]['san']}" for p in plies if p in rows)
+    if covering:
+        return (f"after {side_move} nothing guards {what}: the moved piece does not "
+                f"reach it (a blocked line is no guard)")
+    return f"{side_move} did not answer the threat: {what} could still be won"
+
+
+_COST = re.compile(
+    r"\bcost(?:s|ing)?\s+(?:you|him|her|them|white|black|the\s+student|the\s+opponent)?\s*"
+    r"(?:the|a|an|your|their|his|her|its|one|some)?\s*(?:\w+\s+)?"
+    r"(pawn|knight|bishop|rook|queen|piece|material|exchange)s?\b", re.I)
+_COMES_BACK = re.compile(r"\b(back|regain\w*|recaptur\w*|level|even|equal|evened)\b", re.I)
+
+
+def cost_claim_wrong(text: str, game: Mapping[str, Any], ply: int) -> Optional[str]:
+    """Rule 11. Why "<it> cost you the pawn" is false over the whole exchange
+    that starts at `ply`, or None. Hedges ("can cost") are read too; a
+    sentence that says the material comes back is left alone."""
+    text = str(text or "")
+    found = _COST.search(text)
+    if not found or _COMES_BACK.search(text):
+        return None
+    row = _by_ply(game).get(ply)
+    if row is None:
+        return None
+    student_white = game.get("student_is_white")
+    who = re.match(r"\bcost(?:s|ing)?\s+(you|him|her|them|white|black|the student|the opponent)?",
+                   text[found.start():], re.I)
+    word = (who.group(1) or "").lower() if who else ""
+    payer = _colour_of(word, student_white) if word else None
+    if payer is None:
+        payer = bool(row.get("white"))
+    got = exchange_net(game, ply, payer)
+    if got and got[0] >= 0:
+        rows = _by_ply(game)
+        first, last = rows[ply], rows.get(got[1]) or rows[ply]
+        return (f"over the whole exchange ({first['move_number']}"
+                f"{'.' if first['white'] else '...'}{first['san']} to {last['move_number']}"
+                f"{'.' if last['white'] else '...'}{last['san']}) "
+                f"{'White' if payer else 'Black'} lost no material: it came out {got[0]:+d}")
+    return None
+
+
 def check_evidence(fact: Mapping[str, Any], game: Mapping[str, Any], number: int,
                    verdict: Dict[str, Any]) -> Dict[str, Any]:
     """Rules 1-6 above, for one fact whose move check already passed."""
@@ -955,7 +1115,9 @@ def check_evidence(fact: Mapping[str, Any], game: Mapping[str, Any], number: int
         why = material_claim_wrong(claim, game, ply)
         if why:
             return {"claim": claim, "verdict": "wrong", "why": why}
-    why = capture_claim_wrong(claim, game, plies) or verdict_claim_wrong(claim, game, plies)
+    why = (capture_claim_wrong(claim, game, plies) or verdict_claim_wrong(claim, game, plies)
+           or defence_claim_wrong(claim, game, plies)
+           or cost_claim_wrong(claim, game, plies[0]))
     if why:
         return {"claim": claim, "verdict": "wrong", "why": why}
     first = rows.get(plies[0]) or {}
@@ -1135,7 +1297,7 @@ def check_talk(talk: Any, games: Sequence[Mapping[str, Any]],
             said.extend(str(v) for v in value if isinstance(v, str))
     wrong: List[Dict[str, Any]] = []
     for text in said:
-        for item in check_letter(text, games, facts):
+        for item in check_letter(text, games, facts, teach_first):
             item["claim"] = item["claim"].replace("the letter says",
                                                   "the talk says")
             wrong.append(item)
@@ -1218,7 +1380,7 @@ def looks_cut_off(answer: Any) -> bool:
 
 
 def check_letter(letter: Any, games: Sequence[Mapping[str, Any]],
-                 facts: Any = ()) -> List[Dict[str, Any]]:
+                 facts: Any = (), teach_first: Any = None) -> List[Dict[str, Any]]:
     """Moves and squares named in the LETTER but not on the fact list.
 
     ad, 2026-12-10: the fact list is the model's own homework, so checking
@@ -1250,7 +1412,7 @@ def check_letter(letter: Any, games: Sequence[Mapping[str, Any]],
         out.append({"claim": f"the letter says {move}", "verdict": "wrong",
                     "why": f"{move} is not a move played in any of these games"})
     out.extend(letter_material_wrong(letter, games))
-    out.extend(letter_board_claims_wrong(letter, games))
+    out.extend(letter_board_claims_wrong(letter, games, teach_first))
     return out
 
 
@@ -1270,16 +1432,49 @@ def _numbered_move(sentence: str, games: Sequence[Mapping[str, Any]]
     return None
 
 
-def letter_board_claims_wrong(letter: Any, games: Sequence[Mapping[str, Any]]
-                              ) -> List[Dict[str, Any]]:
-    """Rules 7 and 8 on text that cites no ids (the letter, the talk).
+def _anchor(sentence: str, games: Sequence[Mapping[str, Any]],
+            teach_first: Any) -> Optional[Tuple[Mapping[str, Any], int]]:
+    """(game, ply) a sentence with no ids is about: the numbered move it
+    names, else the move played at the teaching position, else None."""
+    hit = _numbered_move(sentence, games)
+    if hit is not None:
+        return hit
+    moment = the_moment(teach_first, games) if teach_first else None
+    if not moment:
+        return None
+    game = next((g for g in games
+                 if str(g.get("game_id")) == str(moment.get("game_id"))), None)
+    if game is None:
+        return None
+    for row in (game.get("moves") or []):
+        if (row.get("ply") and int(row.get("move_number") or 0) == moment["move_number"]
+                and ("white" if row.get("white") else "black") == moment["side"]):
+            return game, int(row["ply"])
+    return None
+
+
+def letter_board_claims_wrong(letter: Any, games: Sequence[Mapping[str, Any]],
+                              teach_first: Any = None) -> List[Dict[str, Any]]:
+    """Rules 7, 8, 10 and 11 on text that cites no ids (the letter, the talk).
 
     Who takes what: wrong only when that capture happens in NONE of the games,
     their engine lines included -- the letter does not say which game it means.
-    A threat: checked only on a sentence that names its move with a number."""
+    A threat: checked only on a sentence that names its move with a number.
+    A defence (10) and a cost (11): checked on the numbered move the sentence
+    names, else on the move played at the teaching position."""
     import chess
     out: List[Dict[str, Any]] = []
     for sentence in sentences(letter):
+        anchor = _anchor(sentence, games, teach_first) \
+            if (_DEFEND_VERB.search(sentence) or _COST.search(sentence)) else None
+        if anchor is not None:
+            game, ply = anchor
+            why = (defence_claim_wrong(sentence, game, [ply], past_only=True)
+                   or cost_claim_wrong(sentence, game, ply))
+            if why:
+                out.append({"claim": f"the letter says \"{sentence.strip()[:120]}\"",
+                            "verdict": "wrong", "why": why})
+                continue
         reasons = [capture_claim_wrong(sentence, g, None) for g in games or []]
         if reasons and all(reasons):
             out.append({"claim": f"the letter says \"{sentence.strip()[:120]}\"",
@@ -1582,7 +1777,8 @@ def keep_what_checks(out: Mapping[str, Any], games: Sequence[Mapping[str, Any]]
         return " ".join(left) or None
 
     kept["letter"] = keep_sentences(
-        "letter", out.get("letter"), lambda x: check_letter(x, games, kept_facts))
+        "letter", out.get("letter"),
+        lambda x: check_letter(x, games, kept_facts, teach_first))
     talk = out.get("talk")
     if isinstance(talk, Mapping):
         new_talk: Dict[str, Any] = {}
@@ -1598,12 +1794,12 @@ def keep_what_checks(out: Mapping[str, Any], games: Sequence[Mapping[str, Any]]
     if isinstance(teach_first, Mapping) and isinstance(teach_first.get("idea"), str):
         kept["teach_first"] = dict(teach_first, idea=keep_sentences(
             "teach_first idea", teach_first["idea"],
-            lambda x: check_letter(x, games, kept_facts)))
+            lambda x: check_letter(x, games, kept_facts, teach_first)))
     if not kept.get("letter"):
         return None, dropped, "nothing of the letter checked out"
     if the_moment(kept.get("teach_first"), games) is None:
         return None, dropped, "the teaching position does not resolve"
-    again = (check_letter(kept.get("letter"), games, kept_facts)
+    again = (check_letter(kept.get("letter"), games, kept_facts, kept.get("teach_first"))
              + check_talk(kept.get("talk"), games, kept_facts, kept.get("teach_first"))
              + times_said(kept.get("letter"), kept.get("talk"), kept.get("teach_first")))
     if not check_facts(kept_facts, games)["ok"] or again:
@@ -1701,7 +1897,7 @@ async def write_reading(
         # (ad, 2026-12-10): a move named there that was never played in any of
         # these games is an invention, whether or not it reached the list.
         in_letter = check_letter(out.get("letter"), bundle.get("games") or [],
-                                 out.get("facts"))
+                                 out.get("facts"), out.get("teach_first"))
         in_letter += check_talk(out.get("talk"), bundle.get("games") or [],
                                 out.get("facts"), out.get("teach_first"))
         in_letter += times_said(out.get("letter"), out.get("talk"),
@@ -1746,7 +1942,8 @@ async def write_reading(
                                             bundle.get("games") or [])
                         again_letter = check_letter(out_again.get("letter"),
                                                     bundle.get("games") or [],
-                                                    out_again.get("facts"))
+                                                    out_again.get("facts"),
+                                                    out_again.get("teach_first"))
                         # The rewrite has to pass the SAME gate, talk
                         # included. It did not before, which left the one
                         # path that can reach the student with an unchecked
